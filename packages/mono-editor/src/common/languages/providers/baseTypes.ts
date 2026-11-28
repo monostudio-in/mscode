@@ -15,6 +15,8 @@ export interface IMarkdownString {
 export interface FormattingOptions {
   tabSize: number;
   insertSpaces: boolean;
+  indentSize?: number;
+  [key: string]: boolean | number | string | undefined;
 }
 
 export interface Location {
@@ -54,6 +56,7 @@ export type ModelLike = {
   uriString?: string;
   getValue(): string;
   getValueInRange?(range: IRange): string;
+  getFullModelRange?(): IRange;
   getLineContent(line: number): string;
   getLineCount?(): number;
   getOffsetAt?(line: number, column: number): number;

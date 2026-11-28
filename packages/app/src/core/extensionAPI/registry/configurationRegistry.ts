@@ -11,11 +11,13 @@ export type SettingType =
   | 'string'
   | 'number'
   | 'boolean'
-  | 'select'       // Maps to enum dropdown selector inputs
-  | 'textarea'     // Maps to multi-line text input fields
+  | 'select'              // Maps to enum dropdown selector inputs
+  | 'image_select_option' // Maps to visual square-thumbnail horizontal selector
+  | 'image_select'        // Alias for image_select_option
+  | 'textarea'            // Maps to multi-line text input fields
   | 'object'
   | 'array'
-  | 'button'       // Action button (does not store a value)
+  | 'button'              // Action button (does not store a value)
   | 'null';
 
 
@@ -57,6 +59,8 @@ export interface SettingDefinition {
   enum?: (string | number | boolean | null)[];
   /** Plain description names associated with structural positions inside alternative enum paths */
   enumItemLabels?: string[];
+  /** Optional preview image URLs or /settings-icons/... paths aligned with enum items */
+  enumItemImages?: string[];
   /** Rich formatting markdown text accompanying corresponding entries inside programmatic enums */
   markdownEnumDescriptions?: string[];
   /** Plain fallback context definitions tracking positions matching explicit array values */
@@ -117,10 +121,12 @@ export interface IConfigurationSection {
  * Structural definition for individual selections used in bounded 'select' schema varieties.
  */
 export interface SettingOption {
-  /** Underlying primitive string key saved back into configuration state profiles */
-  value: string;
+  /** Underlying primitive value saved back into configuration state profiles */
+  value: string | number | boolean;
   /** Natural text caption rendered visible to users inside components */
   label: string;
+  /** Optional preview image URL or /settings-icons/... path for image_select_option */
+  image?: string;
   /** Optional plain-text fallback description snippet */
   description?: string;
   /** Rich documentation layout text leveraging internal markdown renderer nodes */
@@ -177,9 +183,12 @@ class ConfigurationRegistry {
       // Transform raw format arrays into typed structures dynamically
       let options = raw.options;
       if (!options && raw.enum) {
+        const preserveTypedVal =
+          raw.type === 'image_select_option' || raw.type === 'image_select';
         options = raw.enum.map((val, i) => ({
-          value: String(val),
+          value: preserveTypedVal && val !== null ? val : String(val),
           label: raw.enumItemLabels?.[i] ?? String(val),
+          image: raw.enumItemImages?.[i],
           markdownDescription: raw.markdownEnumDescriptions?.[i],
           description: raw.enumDescriptions?.[i],
         }));

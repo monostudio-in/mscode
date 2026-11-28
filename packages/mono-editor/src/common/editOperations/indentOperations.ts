@@ -95,6 +95,7 @@ export function applyEnterKey(
   bracketEnterIndent: boolean,
   autoIndent: AutoIndentBehavior,
   trimAutoWhitespace = true,
+  insertSpaces = true,
 ): string {
   if (selection.hasMultipleCursors) {
     replaceSelectionText(model, selection, '\n', 'other');
@@ -125,6 +126,7 @@ export function applyEnterKey(
     prevLineText,
     tabSize,
     effectiveAutoIndent,
+    insertSpaces,
   );
 
   // trimAutoWhitespace: if current line is whitespace-only before caret and nothing after, clean it on Enter

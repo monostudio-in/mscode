@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { memo, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
+import './RichText.css';
 
 /**
  * Properties configuration for the RichText component.
@@ -15,123 +16,200 @@ export interface RichTextProps {
   className?: string;
 }
 
+const REMARK_PLUGINS = [remarkGfm];
+const REHYPE_PLUGINS = [rehypeRaw];
+
 /**
- * A markdown rendering component that parses and displays rich text content.
- * It includes support for GitHub Flavored Markdown (GFM) and customized styling
- * for standard markdown elements like code blocks, tables, and blockquotes.
+ * Detects whether text requires full ReactMarkdown parsing (multiline blocks, tables,
+ * markdown links, HTML tags, blockquotes, lists, or escaped characters).
  */
-export const RichText: React.FC<RichTextProps> = ({ text = '', onLinkClick, className = '' }) => {
-  if (!text) return null;
+const COMPLEX_MD_RE = /[\n|<>\\]|\]\(|^\s*[-*+>]\s|^\s*\d+\.\s|~~|```/;
 
-  // Preprocess text to format custom setting patterns: #setting# -> [`#setting#`](#setting)
-  const preprocessedText = text.replace(/`?#([a-zA-Z0-9.-]+)#`?/g, '[`#$1`](#$1)');
+/**
+ * Fast inline tokenizer for single-line descriptions containing only plain text,
+ * `#setting.id#` references, `` `inline code` ``, or `**bold**` / `*italic*`.
+ * Avoids spinning up unified/remark/rehype-raw for 95%+ of setting descriptions.
+ */
+const SIMPLE_INLINE_TOKEN_RE =
+  /`?#([a-zA-Z0-9._-]+)#`?|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
 
-  return (
-    <div 
-      style={{ lineHeight: '1.5', color: 'var(--ms-settings-desc-color)' }} 
-      className={`markdown-body ${className}`.trim()}
-    >
-      <style>{`
-        .markdown-body a code {
-          background-color: transparent !important;
-          color: inherit !important;
-          padding: 0 !important;
-        }
-        /* 🚀 NEW: HTML tags like details/summary styling fixes for MS Code */
-        .markdown-body details {
-          margin: 10px 0;
-          padding: 8px;
-          border: 1px solid var(--ms-border-light);
-          border-radius: 4px;
-          background-color: var(--ms-bg-activity);
-        }
-        .markdown-body summary {
-          cursor: pointer;
-          font-weight: 600;
-          color: var(--ms-text-main);
-        }
-        .markdown-body img {
-          max-width: 100%;
-          border-radius: 4px;
-        }
-      `}</style>
+function renderSimpleInline(
+  text: string,
+  onLinkClick?: (target: string) => void,
+): React.ReactNode {
+  if (!/[`#*]/.test(text)) {
+    return text;
+  }
 
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeRaw]}
-        components={{
-          code({ node, inline, className, children, ...props }: any) {
-            return (
-              <code 
-                style={{ 
-                  backgroundColor: 'var(--ms-code-bg)', 
-                  color: 'var(--ms-code-fg)', 
-                  padding: '2px 5px', 
-                  borderRadius: '4px', 
-                  fontFamily: 'monospace', 
-                  fontSize: '12.5px' 
-                }} 
-                {...props}
-              >
-                {children}
-              </code>
-            );
-          },
-          a({ node, href, children, ...props }) {
-            const isInternal = href?.startsWith('#');
-            return (
-              <a
-                href={href}
-                onClick={(e) => {
-                  if (isInternal) {
-                    e.preventDefault();
-                    if (onLinkClick && href) onLinkClick(href.replace('#', ''));
-                  }
-                }}
-                style={{ 
-                  color: 'var(--ms-settings-link-color)', 
-                  textDecoration: 'none', 
-                  cursor: 'pointer' 
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.textDecoration = 'underline')}
-                onMouseLeave={(e) => (e.currentTarget.style.textDecoration = 'none')}
-                {...props}
-              >
-                {children}
-              </a>
-            );
-          },
-          p({ children }) { 
-            return <p style={{ margin: '0 0 8px 0' }}>{children}</p>; 
-          },
-          table({ children }) { 
-            return <table style={{ borderCollapse: 'collapse', width: '100%', margin: '8px 0', fontSize: '13px' }}>{children}</table>; 
-          },
-          th({ children }) { 
-            return <th style={{ borderBottom: '1px solid var(--ms-border-light)', padding: '6px', textAlign: 'left', fontWeight: '600' }}>{children}</th>; 
-          },
-          td({ children }) { 
-            return <td style={{ borderBottom: '1px solid var(--ms-border-light)', padding: '6px', textAlign: 'left' }}>{children}</td>; 
-          },
-          blockquote({ children }) {
-            return (
-              <blockquote 
-                style={{ 
-                  margin: '8px 0', 
-                  paddingLeft: '10px', 
-                  borderLeft: '3px solid var(--ms-accent-color)', 
-                  color: 'var(--ms-text-faded)', 
-                  fontStyle: 'italic' 
-                }}
-              >
-                {children}
-              </blockquote>
-            );
-          }
-        }}
-      >
-        {preprocessedText}
-      </ReactMarkdown>
-    </div>
-  );
-};
+  const nodes: React.ReactNode[] = [];
+  SIMPLE_INLINE_TOKEN_RE.lastIndex = 0;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+
+  while ((match = SIMPLE_INLINE_TOKEN_RE.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+
+    if (match[1] !== undefined) {
+      const targetId = match[1];
+      nodes.push(
+        <a
+          key={keyIdx++}
+          href={`#${targetId}`}
+          className="ms-richtext-link"
+          onClick={(e) => {
+            e.preventDefault();
+            onLinkClick?.(targetId);
+          }}
+        >
+          <code className="ms-richtext-code">#{targetId}</code>
+        </a>,
+      );
+    } else if (match[2] !== undefined) {
+      nodes.push(
+        <code key={keyIdx++} className="ms-richtext-code">
+          {match[2]}
+        </code>,
+      );
+    } else if (match[3] !== undefined) {
+      nodes.push(<strong key={keyIdx++}>{match[3]}</strong>);
+    } else if (match[4] !== undefined) {
+      nodes.push(<em key={keyIdx++}>{match[4]}</em>);
+    }
+
+    lastIndex = SIMPLE_INLINE_TOKEN_RE.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+
+  return nodes.length === 1 ? nodes[0] : nodes;
+}
+
+/**
+ * High-performance markdown renderer for setting descriptions and rich text.
+ * Uses a zero-allocation fast path for plain/simple inline text and memoized
+ * ReactMarkdown + GFM only when rich block markdown is actually present.
+ */
+export const RichText: React.FC<RichTextProps> = memo(
+  ({ text = '', onLinkClick, className = '' }) => {
+    const isComplex = text.length > 0 && COMPLEX_MD_RE.test(text);
+
+    const components = useMemo(() => {
+      if (!isComplex) return undefined;
+      return {
+        code({ children, ...props }: any) {
+          return (
+            <code className="ms-richtext-code" {...props}>
+              {children}
+            </code>
+          );
+        },
+        a({ href, children, ...props }: any) {
+          const isInternal = href?.startsWith('#');
+          return (
+            <a
+              href={href}
+              className="ms-richtext-link"
+              onClick={(e) => {
+                if (isInternal) {
+                  e.preventDefault();
+                  if (onLinkClick && href) onLinkClick(href.replace('#', ''));
+                }
+              }}
+              {...props}
+            >
+              {children}
+            </a>
+          );
+        },
+        p({ children }: any) {
+          return <p style={{ margin: '0 0 8px 0' }}>{children}</p>;
+        },
+        table({ children }: any) {
+          return (
+            <table
+              style={{
+                borderCollapse: 'collapse',
+                width: '100%',
+                margin: '8px 0',
+                fontSize: '13px',
+              }}
+            >
+              {children}
+            </table>
+          );
+        },
+        th({ children }: any) {
+          return (
+            <th
+              style={{
+                borderBottom: '1px solid var(--ms-border-light)',
+                padding: '6px',
+                textAlign: 'left',
+                fontWeight: '600',
+              }}
+            >
+              {children}
+            </th>
+          );
+        },
+        td({ children }: any) {
+          return (
+            <td
+              style={{
+                borderBottom: '1px solid var(--ms-border-light)',
+                padding: '6px',
+                textAlign: 'left',
+              }}
+            >
+              {children}
+            </td>
+          );
+        },
+        blockquote({ children }: any) {
+          return (
+            <blockquote
+              style={{
+                margin: '8px 0',
+                paddingLeft: '10px',
+                borderLeft: '3px solid var(--ms-accent-color)',
+                color: 'var(--ms-text-faded)',
+                fontStyle: 'italic',
+              }}
+            >
+              {children}
+            </blockquote>
+          );
+        },
+      };
+    }, [isComplex, onLinkClick]);
+
+    if (!text) return null;
+
+    if (!isComplex) {
+      return (
+        <div className={`ms-richtext markdown-body ${className}`.trim()}>
+          {renderSimpleInline(text, onLinkClick)}
+        </div>
+      );
+    }
+
+    const preprocessedText = text.replace(/`?#([a-zA-Z0-9._-]+)#`?/g, '[`#$1`](#$1)');
+
+    return (
+      <div className={`ms-richtext markdown-body ${className}`.trim()}>
+        <ReactMarkdown
+          remarkPlugins={REMARK_PLUGINS}
+          rehypePlugins={REHYPE_PLUGINS}
+          components={components}
+        >
+          {preprocessedText}
+        </ReactMarkdown>
+      </div>
+    );
+  },
+);

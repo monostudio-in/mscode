@@ -16,14 +16,24 @@ export const menuProperties: IConfigurationSection['properties'] = {
 
   'editor.contextMenu.type': {
     title: 'Context Menu Layout',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'horizontal',
     order: 141,
     subCategory: 'Context Menu > Editor',
     tags: ['menu', 'context', 'mono'],
     description: 'Controls whether the native Mono Editor context menu opens as a horizontal mobile action bar or a vertical dropdown list.',
-    enum: ['horizontal', 'vertical'],
-    enumItemLabels: ['Horizontal Bar', 'Vertical List'],
+    options: [
+      {
+        value: 'horizontal',
+        label: 'Horizontal Bar',
+        image: '/settings-icons/context-menu-horizontal.svg',
+      },
+      {
+        value: 'vertical',
+        label: 'Vertical List',
+        image: '/settings-icons/context-menu-vertical.svg',
+      },
+    ],
   },
 
   'editor.contextMenu.animation': {

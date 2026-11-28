@@ -1,6 +1,6 @@
 // src/ui/components/QuickKeyboard/QuickKeyboardBar.tsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { MonoCommands, type IMonoEditor } from '@mono/editor';
+import { haptic, MonoCommands, type IMonoEditor } from '@mono/editor';
 import * as monaco from '@/core/mono';
 import {
   useQuickKeyboardStore,
@@ -252,6 +252,7 @@ export const QuickKeyboardBar: React.FC = () => {
     setKeys,
     modifierStates,
     toggleModifier,
+    lockModifier,
     consumeArmedModifiers,
   } = useQuickKeyboardStore();
   const { activeTabId, tabs } = useTabStore();
@@ -350,6 +351,7 @@ export const QuickKeyboardBar: React.FC = () => {
 
   const handleKeyClick = useCallback(
     (action: string) => {
+      haptic('light');
       if (action === 'ctrl' || action === 'alt' || action === 'shift') {
         toggleModifier(action as ModifierKey);
         const editor = getActiveMonoEditor();
@@ -452,6 +454,7 @@ export const QuickKeyboardBar: React.FC = () => {
   return (
     <div
       className="ms-quick-keyboard"
+      data-mono-keep-focus="true"
       style={floatingStyle}
       onMouseDown={(e) => {
         e.preventDefault();
@@ -532,6 +535,15 @@ export const QuickKeyboardBar: React.FC = () => {
               e.stopPropagation();
               if (performance.now() - lastTouchTapAtRef.current < 450) return;
               handleKeyClick(k.action);
+            }}
+            onDoubleClick={(e) => {
+              if (!isModKey) return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (performance.now() - lastTouchTapAtRef.current < 450) return;
+              lockModifier(k.action as ModifierKey);
+              const editor = getActiveMonoEditor();
+              if (editor) preserveMonoFocus(editor);
             }}
           >
             {k.icon ? <Icon name={k.icon as any} size={14} /> : k.label}

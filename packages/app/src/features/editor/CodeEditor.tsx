@@ -105,6 +105,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
       useTermisStore.getState().setActiveView('problems');
     });
 
+    // Delegate editor.action.save (e.g., QuickKeyboardBar) to workbench save (runs formatOnSave)
+    const subSave = editor.registerCommand('editor.action.save', () => {
+      void commands.executeCommand('workbench.action.files.save');
+    });
+
     // Expose active Mono editor for console/debugging
     const w = window as any;
     w.__monoEditor = editor;
@@ -162,6 +167,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
       subGotoLine?.dispose();
       subGotoSymbol?.dispose();
       subViewProblems.dispose();
+      subSave.dispose();
       useActiveEditorStore.getState().unregisterEditor(tabId, editor);
       const w = window as any;
       if (w.__monoEditor === editor) w.__monoEditor = null;

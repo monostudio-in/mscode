@@ -241,6 +241,8 @@ export interface SignatureHelpProvider {
 }
 
 export interface DocumentFormattingEditProvider {
+  id?: string;
+  extensionId?: string;
   displayName?: string;
   provideDocumentFormattingEdits(
     model: ModelLike,
@@ -250,6 +252,8 @@ export interface DocumentFormattingEditProvider {
 }
 
 export interface DocumentRangeFormattingEditProvider {
+  id?: string;
+  extensionId?: string;
   displayName?: string;
   provideDocumentRangeFormattingEdits(
     model: ModelLike,

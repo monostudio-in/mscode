@@ -2,328 +2,278 @@ import type {
   CursorBlinkingMode,
   CursorSmoothCaretAnimationMode,
 } from '../../common/config/editorOptions';
+import type { VirtualSide } from '../../common/core/SelectionState';
 
 export type CaretMotionHint = 'explicit' | 'edit' | 'immediate';
 
-export interface BlinkSample {
+export interface CursorPrepareArgs {
+  hasSelection: boolean;
+  hasMultipleCursors: boolean;
+  freeHandleActive: boolean;
+  caretLine: number;
+  caretCol: number;
+  virtualSide: VirtualSide;
+  modelVersion: number;
+  targetDocX: number;
+  targetDocY: number;
+  renderLeft: number;
+  renderTop: number;
+}
+
+export interface CursorPaintState {
   opacity: number;
   scaleY: number;
+  animPos: { x: number; y: number } | null;
 }
 
-const BLINK_HALF_PERIOD_MS = 530;
-const SMOOTH_CYCLE_MS = 1000;
-const PHASE_CYCLE_MS = 1200;
-const CARET_GLIDE_MS = 85;
+const BLINK_PERIOD_MS = 1000;
+const BLINK_IDLE_DELAY_MS = 500;
+const SMOOTH_DURATION_MS = 85;
 
-function smoothstep(t: number): number {
-  const c = Math.max(0, Math.min(1, t));
-  return c * c * (3 - 2 * c);
-}
-
-/**
- * Pure deterministic blink curve evaluator for all 5 Monaco cursorBlinking modes.
- */
-export function computeBlinkSample(mode: CursorBlinkingMode, elapsedMs: number): BlinkSample {
-  const t = Math.max(0, elapsedMs);
-  switch (mode) {
-    case 'solid':
-      return { opacity: 1, scaleY: 1 };
-    case 'blink': {
-      const inOnHalf = (t % (BLINK_HALF_PERIOD_MS * 2)) < BLINK_HALF_PERIOD_MS;
-      return { opacity: inOnHalf ? 1 : 0, scaleY: 1 };
-    }
-    case 'smooth': {
-      if (t < 220) return { opacity: 1, scaleY: 1 };
-      const phase = ((t - 220) % SMOOTH_CYCLE_MS) / SMOOTH_CYCLE_MS;
-      const opacity = 0.54 + 0.46 * Math.cos(phase * Math.PI * 2);
-      return { opacity, scaleY: 1 };
-    }
-    case 'phase': {
-      if (t < 280) return { opacity: 1, scaleY: 1 };
-      const p = ((t - 280) % PHASE_CYCLE_MS) / PHASE_CYCLE_MS;
-      let opacity = 1;
-      if (p < 0.35) {
-        opacity = 1;
-      } else if (p < 0.6) {
-        opacity = 1 - 0.92 * smoothstep((p - 0.35) / 0.25);
-      } else if (p < 0.78) {
-        opacity = 0.08;
-      } else {
-        opacity = 0.08 + 0.92 * smoothstep((p - 0.78) / 0.22);
-      }
-      return { opacity, scaleY: 1 };
-    }
-    case 'expand': {
-      if (t < 220) return { opacity: 1, scaleY: 1 };
-      const phase = ((t - 220) % SMOOTH_CYCLE_MS) / SMOOTH_CYCLE_MS;
-      const wave = 0.5 + 0.5 * Math.cos(phase * Math.PI * 2);
-      return {
-        opacity: 0.65 + 0.35 * wave,
-        scaleY: 0.25 + 0.75 * wave,
-      };
-    }
-  }
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
 }
 
 export class CursorAnimationController {
-  private blinking: CursorBlinkingMode = 'blink';
+  private onFrame: () => void;
+  private blinkingMode: CursorBlinkingMode = 'blink';
   private smoothMode: CursorSmoothCaretAnimationMode = 'off';
-  private focused = true;
+  private focused = false;
   private pointerHeld = false;
-  private hasSelection = false;
-  private draggingHandle = false;
-  private disposed = false;
+  private lastActivityAt = 0;
+  private pendingHint: CaretMotionHint = 'immediate';
 
-  private blinkOriginMs: number;
+  private lastKey = '';
+  private lastModelVersion = -1;
+  private lastDocX = 0;
+  private lastDocY = 0;
+  private hasTrackedPos = false;
+
+  private animFromX = 0;
+  private animFromY = 0;
+  private animToX = 0;
+  private animToY = 0;
+  private animStartAt = 0;
+  private animActive = false;
+
   private blinkTimer: ReturnType<typeof setTimeout> | null = null;
   private rafId = 0;
+  private disposed = false;
 
-  private caretFromX: number | null = null;
-  private caretFromY: number | null = null;
-  private caretToX: number | null = null;
-  private caretToY: number | null = null;
-  private caretCurX: number | null = null;
-  private caretCurY: number | null = null;
-  private caretAnimStartMs = 0;
-  private caretAnimating = false;
-  private lastCaretSig = '';
-  private lastModelVersion = -1;
-  private pendingHint: CaretMotionHint | null = null;
-
-  private readonly onNeedPaint: () => void;
-  private readonly nowFn: () => number;
-
-  constructor(onNeedPaint: () => void, nowFn: () => number = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
-    this.onNeedPaint = onNeedPaint;
-    this.nowFn = nowFn;
-    this.blinkOriginMs = this.nowFn();
-    this.syncScheduler();
-  }
-
-  resetTracking(modelVersion: number): void {
-    this.lastCaretSig = '';
-    this.lastModelVersion = modelVersion;
-    this.pendingHint = 'immediate';
-    this.caretAnimating = false;
-  }
-
-  notifyActivity(hint: CaretMotionHint = 'explicit'): void {
-    this.pendingHint = hint;
-    this.resetBlink();
-  }
-
-  preparePaint(params: {
-    hasSelection: boolean;
-    hasMultipleCursors: boolean;
-    freeHandleActive: boolean;
-    caretLine: number;
-    caretCol: number;
-    virtualSide?: string;
-    modelVersion: number;
-    targetDocX: number;
-    targetDocY: number;
-    renderLeft: number;
-    renderTop: number;
-  }): { opacity: number; scaleY: number; animPos: { x: number; y: number } | null } {
-    this.setSelectionState(params.hasSelection, params.freeHandleActive);
-    const caretSig = `${params.caretLine}:${params.caretCol}:${params.virtualSide ?? ''}`;
-    if (!params.hasSelection && !params.hasMultipleCursors && !params.freeHandleActive) {
-      if (caretSig !== this.lastCaretSig || params.modelVersion !== this.lastModelVersion) {
-        const hint: CaretMotionHint =
-          this.pendingHint ?? (params.modelVersion !== this.lastModelVersion ? 'edit' : 'explicit');
-        this.updateCaretTarget(params.targetDocX, params.targetDocY, hint);
-        this.resetBlink();
-      } else if (this.pendingHint !== null) {
-        this.updateCaretTarget(params.targetDocX, params.targetDocY, this.pendingHint);
-      }
-    } else {
-      this.updateCaretTarget(params.targetDocX, params.targetDocY, 'immediate');
-    }
-    this.lastCaretSig = caretSig;
-    this.lastModelVersion = params.modelVersion;
-    this.pendingHint = null;
-    const animDoc = this.sampleCaretDocPos();
-    const animPos = animDoc ? { x: animDoc.x - params.renderLeft, y: animDoc.y - params.renderTop } : null;
-    const blink = this.getBlinkSample();
-    return { opacity: blink.opacity, scaleY: blink.scaleY, animPos };
+  constructor(onFrame: () => void) {
+    this.onFrame = onFrame;
+    this.lastActivityAt = nowMs();
   }
 
   setBlinkingMode(mode: CursorBlinkingMode): void {
-    if (this.blinking === mode) return;
-    this.blinking = mode;
-    this.blinkOriginMs = this.nowFn();
-    this.syncScheduler();
+    this.blinkingMode = mode;
+    this.restartTimers();
   }
 
   getBlinkingMode(): CursorBlinkingMode {
-    return this.blinking;
+    return this.blinkingMode;
   }
 
   setSmoothCaretMode(mode: CursorSmoothCaretAnimationMode): void {
-    if (this.smoothMode === mode) return;
     this.smoothMode = mode;
     if (mode === 'off') {
-      this.caretAnimating = false;
-      this.syncScheduler();
+      this.animActive = false;
     }
-  }
-
-  getSmoothCaretMode(): CursorSmoothCaretAnimationMode {
-    return this.smoothMode;
   }
 
   setFocused(focused: boolean): void {
-    if (this.focused === focused) return;
     this.focused = focused;
-    if (focused) this.blinkOriginMs = this.nowFn();
-    this.syncScheduler();
+    this.lastActivityAt = nowMs();
+    if (!focused) {
+      this.clearTimers();
+    } else {
+      this.restartTimers();
+    }
   }
 
   setPointerHeld(held: boolean): void {
-    if (this.pointerHeld === held) return;
     this.pointerHeld = held;
-    this.blinkOriginMs = this.nowFn();
-    this.syncScheduler();
-  }
-
-  setSelectionState(hasSelection: boolean, draggingHandle: boolean): void {
-    const changed = this.hasSelection !== hasSelection || this.draggingHandle !== draggingHandle;
-    this.hasSelection = hasSelection;
-    this.draggingHandle = draggingHandle;
-    if (changed) {
-      if (hasSelection || draggingHandle) this.caretAnimating = false;
-      this.blinkOriginMs = this.nowFn();
-      this.syncScheduler();
+    this.lastActivityAt = nowMs();
+    if (held) {
+      this.animActive = false;
+      this.clearTimers();
+    } else if (this.focused) {
+      this.restartTimers();
     }
   }
 
-  isBlinkPaused(): boolean {
-    return (
-      this.blinking === 'solid' ||
-      !this.focused ||
-      this.pointerHeld ||
-      this.hasSelection ||
-      this.draggingHandle
-    );
+  notifyActivity(hint: CaretMotionHint = 'explicit'): void {
+    this.lastActivityAt = nowMs();
+    this.pendingHint = hint;
+    if (hint === 'immediate') {
+      this.animActive = false;
+    }
+    if (this.focused && !this.pointerHeld) {
+      this.restartTimers();
+    }
   }
 
-  resetBlink(): void {
-    this.blinkOriginMs = this.nowFn();
-    this.syncScheduler();
+  resetTracking(modelVersion: number): void {
+    this.lastModelVersion = modelVersion;
+    this.hasTrackedPos = false;
+    this.animActive = false;
+    this.lastKey = '';
+    this.pendingHint = 'immediate';
   }
 
-  getBlinkSample(): BlinkSample {
-    if (this.isBlinkPaused()) return { opacity: 1, scaleY: 1 };
-    return computeBlinkSample(this.blinking, this.nowFn() - this.blinkOriginMs);
-  }
+  preparePaint(args: CursorPrepareArgs): CursorPaintState {
+    const now = nowMs();
+    const key = `${args.caretLine}:${args.caretCol}:${args.virtualSide ?? ''}`;
+    const shouldSmooth =
+      !args.hasSelection &&
+      !args.hasMultipleCursors &&
+      !args.freeHandleActive &&
+      !this.pointerHeld &&
+      this.smoothMode !== 'off' &&
+      (this.smoothMode === 'on' || this.pendingHint === 'explicit') &&
+      this.pendingHint !== 'immediate';
 
-  updateCaretTarget(docX: number, docY: number, hint: CaretMotionHint): void {
-    const canAnimate =
-      hint !== 'immediate' &&
-      !this.hasSelection &&
-      !this.draggingHandle &&
-      this.caretCurX !== null &&
-      this.caretCurY !== null &&
-      (this.smoothMode === 'on' || (this.smoothMode === 'explicit' && hint === 'explicit')) &&
-      Math.hypot(docX - this.caretCurX, docY - this.caretCurY) >= 0.75;
-
-    if (canAnimate) {
-      this.caretFromX = this.caretCurX;
-      this.caretFromY = this.caretCurY;
-      this.caretToX = docX;
-      this.caretToY = docY;
-      this.caretAnimStartMs = this.nowFn();
-      this.caretAnimating = true;
-      this.syncScheduler();
-      return;
+    if (this.hasTrackedPos && (key !== this.lastKey || args.modelVersion !== this.lastModelVersion)) {
+      const dx = Math.abs(args.targetDocX - this.lastDocX);
+      const dy = Math.abs(args.targetDocY - this.lastDocY);
+      if (shouldSmooth && (dx > 0.5 || dy > 0.5)) {
+        const curPos = this.sampleAnimDocPos(now);
+        this.animFromX = curPos ? curPos.x : this.lastDocX;
+        this.animFromY = curPos ? curPos.y : this.lastDocY;
+        this.animToX = args.targetDocX;
+        this.animToY = args.targetDocY;
+        this.animStartAt = now;
+        this.animActive = true;
+      } else {
+        this.animActive = false;
+      }
     }
 
-    this.caretFromX = docX;
-    this.caretFromY = docY;
-    this.caretToX = docX;
-    this.caretToY = docY;
-    this.caretCurX = docX;
-    this.caretCurY = docY;
-    this.caretAnimating = false;
-    this.syncScheduler();
-  }
+    this.lastKey = key;
+    this.lastModelVersion = args.modelVersion;
+    this.lastDocX = args.targetDocX;
+    this.lastDocY = args.targetDocY;
+    this.hasTrackedPos = true;
+    this.pendingHint = 'explicit';
 
-  sampleCaretDocPos(): { x: number; y: number } | null {
-    if (
-      !this.caretAnimating ||
-      this.caretFromX === null ||
-      this.caretFromY === null ||
-      this.caretToX === null ||
-      this.caretToY === null
-    ) {
-      return null;
+    let animPos: { x: number; y: number } | null = null;
+    if (this.animActive) {
+      const elapsed = now - this.animStartAt;
+      if (elapsed >= SMOOTH_DURATION_MS) {
+        this.animActive = false;
+      } else {
+        const pos = this.sampleAnimDocPos(now);
+        if (pos) {
+          animPos = { x: pos.x - args.renderLeft, y: pos.y - args.renderTop };
+        }
+        this.scheduleRaf();
+      }
     }
-    const progress = Math.min(1, Math.max(0, (this.nowFn() - this.caretAnimStartMs) / CARET_GLIDE_MS));
-    if (progress >= 1) {
-      this.caretCurX = this.caretToX;
-      this.caretCurY = this.caretToY;
-      this.caretAnimating = false;
-      this.syncScheduler();
-      return null;
-    }
-    const eased = 1 - Math.pow(1 - progress, 3);
-    this.caretCurX = this.caretFromX + (this.caretToX - this.caretFromX) * eased;
-    this.caretCurY = this.caretFromY + (this.caretToY - this.caretFromY) * eased;
-    return { x: this.caretCurX, y: this.caretCurY };
-  }
 
-  isAnimatingCaret(): boolean {
-    return this.caretAnimating;
+    const { opacity, scaleY, needsContinuousRaf } = this.computeBlink(now);
+    if (needsContinuousRaf) {
+      this.scheduleRaf();
+    } else if (this.focused && !this.pointerHeld && this.blinkingMode === 'blink') {
+      this.scheduleBlinkTick(now);
+    }
+
+    return { opacity, scaleY, animPos };
   }
 
   dispose(): void {
-    if (this.disposed) return;
     this.disposed = true;
-    this.stopTimers();
+    this.clearTimers();
   }
 
-  private stopTimers(): void {
-    if (this.blinkTimer !== null) {
+  private sampleAnimDocPos(now: number): { x: number; y: number } | null {
+    if (!this.animActive) return null;
+    const t = Math.max(0, Math.min(1, (now - this.animStartAt) / SMOOTH_DURATION_MS));
+    // Cubic ease-out
+    const ease = 1 - Math.pow(1 - t, 3);
+    return {
+      x: this.animFromX + (this.animToX - this.animFromX) * ease,
+      y: this.animFromY + (this.animToY - this.animFromY) * ease,
+    };
+  }
+
+  private computeBlink(now: number): { opacity: number; scaleY: number; needsContinuousRaf: boolean } {
+    if (!this.focused) return { opacity: 0.45, scaleY: 1, needsContinuousRaf: false };
+    if (this.pointerHeld || this.blinkingMode === 'solid') {
+      return { opacity: 1, scaleY: 1, needsContinuousRaf: false };
+    }
+    const elapsed = now - this.lastActivityAt;
+    if (elapsed < BLINK_IDLE_DELAY_MS) {
+      return { opacity: 1, scaleY: 1, needsContinuousRaf: false };
+    }
+    const phase = ((elapsed - BLINK_IDLE_DELAY_MS) % BLINK_PERIOD_MS) / BLINK_PERIOD_MS;
+    switch (this.blinkingMode) {
+      case 'blink':
+        return { opacity: phase < 0.5 ? 1 : 0, scaleY: 1, needsContinuousRaf: false };
+      case 'smooth': {
+        const wave = 0.5 + 0.5 * Math.cos(phase * Math.PI * 2);
+        return { opacity: wave, scaleY: 1, needsContinuousRaf: true };
+      }
+      case 'phase': {
+        const opacity = phase < 0.35 ? 1 : phase < 0.5 ? 1 - (phase - 0.35) / 0.15 : phase < 0.85 ? 0 : (phase - 0.85) / 0.15;
+        return { opacity, scaleY: 1, needsContinuousRaf: true };
+      }
+      case 'expand': {
+        const wave = 0.5 + 0.5 * Math.cos(phase * Math.PI * 2);
+        return { opacity: 1, scaleY: 0.2 + 0.8 * wave, needsContinuousRaf: true };
+      }
+      default:
+        return { opacity: 1, scaleY: 1, needsContinuousRaf: false };
+    }
+  }
+
+  private scheduleRaf(): void {
+    if (this.disposed || this.rafId || typeof requestAnimationFrame !== 'function') return;
+    this.rafId = requestAnimationFrame(() => {
+      this.rafId = 0;
+      if (!this.disposed) this.onFrame();
+    });
+  }
+
+  private scheduleBlinkTick(now: number): void {
+    if (this.disposed || this.blinkTimer) return;
+    const elapsed = now - this.lastActivityAt;
+    let delay: number;
+    if (elapsed < BLINK_IDLE_DELAY_MS) {
+      delay = BLINK_IDLE_DELAY_MS - elapsed + 16;
+    } else {
+      const half = BLINK_PERIOD_MS / 2;
+      const into = (elapsed - BLINK_IDLE_DELAY_MS) % half;
+      delay = Math.max(16, half - into + 8);
+    }
+    this.blinkTimer = setTimeout(() => {
+      this.blinkTimer = null;
+      if (!this.disposed && this.focused) this.onFrame();
+    }, delay);
+  }
+
+  private restartTimers(): void {
+    this.clearTimers();
+    if (!this.focused || this.pointerHeld || this.blinkingMode === 'solid') return;
+    if (this.blinkingMode === 'blink') {
+      this.scheduleBlinkTick(nowMs());
+    } else {
+      this.blinkTimer = setTimeout(() => {
+        this.blinkTimer = null;
+        if (!this.disposed && this.focused) this.scheduleRaf();
+      }, BLINK_IDLE_DELAY_MS);
+    }
+  }
+
+  private clearTimers(): void {
+    if (this.blinkTimer) {
       clearTimeout(this.blinkTimer);
       this.blinkTimer = null;
     }
     if (this.rafId && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
-    }
-  }
-
-  private syncScheduler(): void {
-    this.stopTimers();
-    if (this.disposed) return;
-
-    const blinkPaused = this.isBlinkPaused();
-    const needRaf =
-      this.caretAnimating ||
-      (!blinkPaused && (this.blinking === 'smooth' || this.blinking === 'phase' || this.blinking === 'expand'));
-
-    if (needRaf) {
-      if (typeof requestAnimationFrame === 'function') {
-        const tick = () => {
-          this.rafId = 0;
-          if (this.disposed) return;
-          this.onNeedPaint();
-          this.syncScheduler();
-        };
-        this.rafId = requestAnimationFrame(tick);
-      }
-      return;
-    }
-
-    if (!blinkPaused && this.blinking === 'blink') {
-      const elapsed = Math.max(0, this.nowFn() - this.blinkOriginMs);
-      const waitMs = Math.max(16, BLINK_HALF_PERIOD_MS - (elapsed % BLINK_HALF_PERIOD_MS));
-      this.blinkTimer = setTimeout(() => {
-        this.blinkTimer = null;
-        if (this.disposed || this.isBlinkPaused() || this.blinking !== 'blink') return;
-        this.onNeedPaint();
-        this.syncScheduler();
-      }, waitMs);
     }
   }
 }

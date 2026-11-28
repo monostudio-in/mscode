@@ -12,11 +12,13 @@ import { keybindingManager } from './keybindingManager';
  */
 class MonoKeybindingBridge {
   private boundEditors = new WeakSet<IMonoEditor>();
+  private activeEditor: IMonoEditor | null = null;
 
   private hasSelectionCtx = contextKeyService.createKey('editorHasSelection', false);
   private hasTextFocusCtx = contextKeyService.createKey('editorTextFocus', false);
 
   public attach(editor: IMonoEditor): void {
+    this.activeEditor = editor;
     if (this.boundEditors.has(editor)) return;
     this.boundEditors.add(editor);
 
@@ -37,8 +39,15 @@ class MonoKeybindingBridge {
 
     actions.forEach((action: any) => {
       commands.registerCommand(action.id, () => {
-        if (!editor.hasTextFocus?.()) editor.focus();
-        action.run?.();
+        const target = this.activeEditor ?? editor;
+        if (!target.hasTextFocus?.()) target.focus();
+        if (target === editor) {
+          action.run?.();
+        } else if (typeof target.executeCommand === 'function') {
+          void target.executeCommand(action.id);
+        } else {
+          target.trigger?.('keyboard', action.id, null);
+        }
       });
 
       if (ignoredActionsForBindings.includes(action.id)) {
@@ -58,8 +67,14 @@ class MonoKeybindingBridge {
       });
     });
 
-    commands.registerCommand('editor.action.undo', () => editor.trigger('keyboard', 'undo', null));
-    commands.registerCommand('editor.action.redo', () => editor.trigger('keyboard', 'redo', null));
+    commands.registerCommand('editor.action.undo', () => {
+      const target = this.activeEditor ?? editor;
+      target.trigger('keyboard', 'undo', null);
+    });
+    commands.registerCommand('editor.action.redo', () => {
+      const target = this.activeEditor ?? editor;
+      target.trigger('keyboard', 'redo', null);
+    });
   }
 
   private syncContextKeys(editor: IMonoEditor): void {
@@ -75,11 +90,14 @@ class MonoKeybindingBridge {
     });
 
     editor.onDidFocusEditorText?.(() => {
+      this.activeEditor = editor;
       this.hasTextFocusCtx.set(true);
     });
 
     editor.onDidBlurEditorText?.(() => {
-      this.hasTextFocusCtx.set(false);
+      if (this.activeEditor === editor) {
+        this.hasTextFocusCtx.set(false);
+      }
     });
   }
 

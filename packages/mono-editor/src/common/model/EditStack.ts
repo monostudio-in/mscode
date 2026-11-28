@@ -46,19 +46,72 @@ export type StackEntry = Step & {
   steps?: Step[];
 };
 
+type CharClass = 'newline' | 'space' | 'word' | 'punct';
+
 const isWs = (ch: string): boolean => ch === ' ' || ch === '\t';
+const isNewline = (ch: string): boolean => ch === '\n' || ch === '\r';
+const WORD_RE = /[\p{L}\p{M}\p{N}_$\u200D]/u;
+
+function charClass(ch: string): CharClass {
+  if (isNewline(ch)) return 'newline';
+  if (isWs(ch)) return 'space';
+  if (WORD_RE.test(ch)) return 'word';
+  return 'punct';
+}
+
+function codePointLen(text: string, idx: number): number {
+  const cp = text.codePointAt(idx);
+  return cp !== undefined && cp > 0xffff ? 2 : 1;
+}
 
 /**
- * Monaco-like undo/redo stack over TextModel.applyEdit, with typing-burst grouping.
+ * Splits a multi-character typing/IME burst into atomic character-class runs:
+ *  - every `\r\n` / `\n` / `\r` is its own isolated step
+ *  - contiguous spaces/tabs form a `'space'` run
+ *  - contiguous word characters (including Unicode marks/Indic matras) form a `'word'` run
+ *  - contiguous punctuation characters form a `'punct'` run
+ */
+function splitTypedRuns(text: string): string[] {
+  const runs: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i]!;
+    if (ch === '\r' && text[i + 1] === '\n') {
+      runs.push('\r\n');
+      i += 2;
+      continue;
+    }
+    if (isNewline(ch)) {
+      runs.push(ch);
+      i += 1;
+      continue;
+    }
+    const step0 = codePointLen(text, i);
+    const cls = charClass(text.slice(i, i + step0));
+    let j = i + step0;
+    while (j < text.length && !isNewline(text[j]!)) {
+      const step = codePointLen(text, j);
+      if (charClass(text.slice(j, j + step)) !== cls) break;
+      j += step;
+    }
+    runs.push(text.slice(i, j));
+    i = j;
+  }
+  return runs;
+}
+
+/**
+ * Modern code-editor undo/redo stack over TextModel.applyEdit, with word/space/newline boundaries.
  *
  * Consecutive edits are merged into ONE undo step while ALL of these hold:
  *  - same kind (typing / Backspace / Delete) and not `other`
  *  - directly adjacent to the previous edit and the caret has not moved since
  *    (previous `afterSel` == this edit's `beforeSel`)
  *  - no longer than `groupIdleMs` since the previous edit (0 = no time limit)
- *  - not a word boundary: typing a space/tab after a non-space starts a new step,
- *    so Ctrl+Z removes "foo", then " bar", then " baz" (VS Code behaviour)
- *  - the previous entry has not been sealed (undo/redo, `pushStackElement()`)
+ *  - never across newlines (`\n` is always an isolated undo step)
+ *  - same character class (`word`, `space`, `punct`), so fast typing `"abc cde efg"` after 4 Enters
+ *    undoes cleanly: `"efg"` → `" "` → `"cde"` → `" "` → `"abc"` → `"\n"` → `"\n"` → `"\n"` → `"\n"`
+ *  - the previous entry has not been sealed (undo/redo, `pushStackElement()`, completion, paste, Enter)
  */
 export class EditStack {
   private undoStack: StackEntry[] = [];
@@ -125,7 +178,7 @@ export class EditStack {
       afterSel: last.afterSel,
       kind: 'other',
       time: this.clock(),
-      sealed: false,
+      sealed: true,
       steps: list.length > 1 ? list.map((p) => p.step) : undefined,
     });
   }
@@ -144,6 +197,46 @@ export class EditStack {
   ): void {
     if (this.applying) return;
     if (startOffset === endOffset && inserted === '') return;
+
+    // For live typing / mobile IME commits that batch newlines or word+space transitions
+    // (e.g. Gboard sending "abc " or "\nabc"), split into clean character-class runs so
+    // undo always steps cleanly over words, spaces, and individual newlines.
+    if (this.groupDepth === 0 && kind === 'typing' && replaced === '' && inserted.length > 1) {
+      const runs = splitTypedRuns(inserted);
+      if (runs.length > 1) {
+        let curOff = startOffset;
+        for (let i = 0; i < runs.length; i++) {
+          const piece = runs[i]!;
+          const pieceKind: UndoKind = piece.includes('\n') || piece.includes('\r') ? 'other' : 'typing';
+          this.pushSingle(
+            curOff,
+            curOff,
+            '',
+            piece,
+            i === 0 ? beforeSel : undefined,
+            i === runs.length - 1 ? afterSel : undefined,
+            pieceKind,
+          );
+          curOff += piece.length;
+        }
+        return;
+      }
+    }
+
+    const effectiveKind: UndoKind =
+      kind === 'typing' && (inserted.includes('\n') || inserted.includes('\r')) ? 'other' : kind;
+    this.pushSingle(startOffset, endOffset, replaced, inserted, beforeSel, afterSel, effectiveKind);
+  }
+
+  private pushSingle(
+    startOffset: number,
+    endOffset: number,
+    replaced: string,
+    inserted: string,
+    beforeSel?: Sel,
+    afterSel?: Sel,
+    kind: UndoKind = 'other',
+  ): void {
     const step: Step = {
       inverse: {
         startOffset,
@@ -166,7 +259,16 @@ export class EditStack {
       this.redoStack = [];
       return;
     }
-    this.commit({ ...step, beforeSel, afterSel, kind, time: now, sealed: false });
+    const hasNewline =
+      inserted.includes('\n') || inserted.includes('\r') || replaced.includes('\n') || replaced.includes('\r');
+    this.commit({
+      ...step,
+      beforeSel,
+      afterSel,
+      kind,
+      time: now,
+      sealed: kind === 'other' || hasNewline,
+    });
   }
 
   undo(model: EditStackModelLike): StackEntry | null {
@@ -240,21 +342,53 @@ export class EditStack {
     if (kind === 'typing') {
       if (replaced !== '' || start !== end) return false; // typing over a selection starts a burst, never joins one
       if (start !== s + prevInserted.length) return false; // not adjacent
-      if (inserted.includes('\n')) return false;
-      // word boundary: whitespace after a non-whitespace char
-      const last = prevInserted.length ? prevInserted[prevInserted.length - 1]! : '';
-      if (isWs(inserted[0]!) && !isWs(last) && last !== '') return false;
+      if (!prevInserted.length || !inserted.length) return false;
+      if (
+        prevInserted.includes('\n') ||
+        prevInserted.includes('\r') ||
+        inserted.includes('\n') ||
+        inserted.includes('\r')
+      ) {
+        return false;
+      }
+      // Modern editor boundaries: break on any class transition (word <-> space <-> punct)
+      const prevClass = charClass(prevInserted[prevInserted.length - 1]!);
+      const nextClass = charClass(inserted[0]!);
+      if (prevClass !== nextClass) return false;
       const text = prevInserted + inserted;
       top.forward = { startOffset: s, endOffset: s + prevReplaced.length, text };
       top.inverse = { startOffset: s, endOffset: s + text.length, text: prevReplaced };
     } else if (kind === 'deleteLeft') {
       if (inserted !== '' || end !== s) return false; // not the char right before the previous deletion
+      if (
+        replaced.includes('\n') ||
+        replaced.includes('\r') ||
+        prevReplaced.includes('\n') ||
+        prevReplaced.includes('\r')
+      ) {
+        return false;
+      }
+      // Break Backspace undo across whitespace / non-whitespace transitions
+      if (replaced.length > 0 && prevReplaced.length > 0) {
+        if (isWs(replaced[replaced.length - 1]!) !== isWs(prevReplaced[0]!)) return false;
+      }
       const text = replaced + prevReplaced;
       top.forward = { startOffset: start, endOffset: start + text.length, text: '' };
       top.inverse = { startOffset: start, endOffset: start, text };
     } else {
       // deleteRight
       if (inserted !== '' || start !== s) return false;
+      if (
+        replaced.includes('\n') ||
+        replaced.includes('\r') ||
+        prevReplaced.includes('\n') ||
+        prevReplaced.includes('\r')
+      ) {
+        return false;
+      }
+      if (replaced.length > 0 && prevReplaced.length > 0) {
+        if (isWs(prevReplaced[prevReplaced.length - 1]!) !== isWs(replaced[0]!)) return false;
+      }
       const text = prevReplaced + replaced;
       top.forward = { startOffset: s, endOffset: s + text.length, text: '' };
       top.inverse = { startOffset: s, endOffset: s, text };

@@ -346,6 +346,18 @@ export class FoldingModel {
     return changed;
   }
 
+  foldImports(): boolean {
+    let changed = false;
+    for (const r of this.ranges) {
+      if (r.kind === 'imports' && !this.collapsed.has(r.start)) {
+        this.collapsed.set(r.start, r.end);
+        changed = true;
+      }
+    }
+    if (changed) this.version++;
+    return changed;
+  }
+
   unfoldAll(): boolean {
     if (this.collapsed.size === 0) return false;
     this.collapsed.clear();

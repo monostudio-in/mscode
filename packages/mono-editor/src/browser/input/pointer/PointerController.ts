@@ -1,7 +1,9 @@
 import type { MultiCursorModifierMode, RenderMetrics } from '../../../common/config/editorOptions';
 import type { SelectionState } from '../../../common/core/SelectionState';
+import { findUrlRangeAtColumn } from '../../../common/cursor/urlSelection';
 import type { TextModel } from '../../../common/model/TextModel';
 import { graphemeRangeAt } from '../../../common/util/grapheme';
+import { haptic } from '../../../platform/haptic/haptic';
 import type { ColorHit, InlayHintHit, LinkHit, TeardropHit } from '../../render/CanvasRenderer';
 import type { ViewController } from '../../view/ViewController';
 import {
@@ -21,6 +23,7 @@ export interface PointerExtraCallbacks {
   onPinchZoom?: (scaleRatio: number) => void;
   onTapMeta?: (info: { clientX: number; clientY: number; pointerType: string }) => void;
   getMultiCursorModifier?: () => MultiCursorModifierMode;
+  getSelectWholeUrl?: () => boolean;
 }
 
 const TAP_SLOP = 14;
@@ -167,6 +170,14 @@ export class PointerController {
       this.selection.setCaret(pos.lineNumber, 1);
       return;
     }
+    if (this.extra?.getSelectWholeUrl?.() !== false) {
+      const urlHit = findUrlRangeAtColumn(line, pos.column);
+      if (urlHit) {
+        this.selection.anchor = { lineNumber: pos.lineNumber, column: urlHit.startColumn };
+        this.selection.active = { lineNumber: pos.lineNumber, column: urlHit.endColumn };
+        return;
+      }
+    }
     const idx = Math.max(0, Math.min(line.length - 1, pos.column - 1));
     const isWord = (ch: string) => /[\p{L}\p{M}\p{N}_$]/u.test(ch);
     let start = idx;
@@ -184,6 +195,7 @@ export class PointerController {
   }
 
   private onLeave = (e: PointerEvent): void => {
+    this.view.setGutterHovered(false);
     this.extra?.onMouseEvent?.('leave', e);
   };
 
@@ -285,7 +297,7 @@ export class PointerController {
         this.longPressFired = true;
         this.selecting = true;
         this.selectWordAt(this.longPressX, this.longPressY);
-        try { navigator.vibrate?.(12); } catch { /* */ }
+        haptic('selection');
         this.view.schedulePaint();
         this.onInteract('select');
       }, LONG_MS);
@@ -294,6 +306,21 @@ export class PointerController {
 
   private onMove = (e: PointerEvent): void => {
     this.extra?.onMouseEvent?.('move', e);
+    if (e.pointerType !== 'touch') {
+      const rect = this.root.getBoundingClientRect();
+      const localX = e.clientX - rect.left;
+      this.view.setGutterHovered(localX >= 0 && localX <= this.view.contentLeft + 4);
+    }
+    if (e.pointerType !== 'touch') {
+      const rect = this.root.getBoundingClientRect();
+      const localX = e.clientX - rect.left;
+      this.view.setGutterHovered(localX >= 0 && localX <= this.view.contentLeft + 4);
+    }
+    if (e.pointerType !== 'touch') {
+      const rect = this.root.getBoundingClientRect();
+      const localX = e.clientX - rect.left;
+      this.view.setGutterHovered(localX >= 0 && localX <= this.view.contentLeft + 4);
+    }
     if (e.pointerType === 'touch' && this.touchPointers.has(e.pointerId)) {
       this.touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.pinchActive && this.touchPointers.size >= 2) {
@@ -492,7 +519,7 @@ export class PointerController {
         this.view.schedulePaint();
         this.onInteract('select');
         this.lastTapT = 0;
-        try { navigator.vibrate?.(8); } catch { /* */ }
+        haptic('light');
         return;
       }
       this.clearSingleTap();

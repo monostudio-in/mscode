@@ -25,6 +25,7 @@ export interface KeyboardHandlerState {
   selection: SelectionState;
   readOnly: boolean;
   tabSize: number;
+  indentSize?: number;
   insertSpaces?: boolean;
   stickyTabStops?: boolean;
   trimAutoWhitespace?: boolean;
@@ -35,6 +36,7 @@ export interface KeyboardHandlerState {
   goalColumn: number | null;
   setGoalColumn: (c: number | null) => void;
   onChange: (ev: KeyboardChangeEvent) => void;
+  onReadOnlyEdit?: () => void;
 }
 
 function resolveNavigationKey(e: KeyboardEvent): string {
@@ -133,7 +135,7 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
 
   if (ctrl && navKey === 'Backspace') {
     e.preventDefault();
-    if (st.readOnly) return;
+    if (st.readOnly) { st.onReadOnlyEdit?.(); return; }
     if (!selection.isEmpty) {
       replaceSelectionText(model, selection, '');
       st.setGoalColumn(null);
@@ -158,7 +160,7 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
   }
   if (ctrl && navKey === 'Delete') {
     e.preventDefault();
-    if (st.readOnly) return;
+    if (st.readOnly) { st.onReadOnlyEdit?.(); return; }
     if (!selection.isEmpty) {
       replaceSelectionText(model, selection, '');
       st.setGoalColumn(null);
@@ -287,7 +289,7 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
     }
     case 'Backspace': {
       e.preventDefault();
-      if (st.readOnly) return;
+      if (st.readOnly) { st.onReadOnlyEdit?.(); return; }
       if (selection.hasMultipleCursors) {
         deleteMultiCursor(model, selection, 'left');
         st.setGoalColumn(null);
@@ -307,17 +309,18 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
       }
       const offset = model.getOffsetAt(lineNumber, column);
       if (offset > 0) {
+        const step = Math.max(1, st.indentSize ?? st.tabSize);
         let delLen = 1;
         if (column === 1) {
           delLen = model.getEOL().length;
         } else if (
           st.stickyTabStops &&
-          st.tabSize > 1 &&
+          step > 1 &&
           /^[ ]+$/.test(lineText.slice(0, column - 1))
         ) {
           const spacesBefore = column - 1;
-          const rem = spacesBefore % st.tabSize;
-          delLen = rem === 0 ? st.tabSize : rem;
+          const rem = spacesBefore % step;
+          delLen = rem === 0 ? step : rem;
         } else if (column > 2) {
           const lo = lineText.charCodeAt(column - 2);
           const hi = lineText.charCodeAt(column - 3);
@@ -333,7 +336,7 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
     }
     case 'Delete': {
       e.preventDefault();
-      if (st.readOnly) return;
+      if (st.readOnly) { st.onReadOnlyEdit?.(); return; }
       if (selection.hasMultipleCursors) {
         deleteMultiCursor(model, selection, 'right');
         st.setGoalColumn(null);
@@ -359,14 +362,15 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
     }
     case 'Enter': {
       e.preventDefault();
-      if (st.readOnly) return;
+      if (st.readOnly) { st.onReadOnlyEdit?.(); return; }
       const inserted = applyEnterKey(
         model,
         selection,
-        st.tabSize,
+        Math.max(1, st.indentSize ?? st.tabSize),
         st.bracketEnterIndent,
         st.autoIndent,
         st.trimAutoWhitespace !== false,
+        st.insertSpaces !== false,
       );
       st.setGoalColumn(null);
       st.onChange({ kind: 'enter', text: inserted });
@@ -374,18 +378,23 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
     }
     case 'Tab': {
       e.preventDefault();
-      if (st.readOnly) return;
+      if (st.readOnly) { st.onReadOnlyEdit?.(); return; }
+      const step = Math.max(1, st.indentSize ?? st.tabSize);
       if (e.shiftKey) {
-        outdentSelectionLines(model, selection, st.tabSize);
+        outdentSelectionLines(model, selection, step);
         st.setGoalColumn(null);
         st.onChange({ kind: 'indent' });
       } else {
-        const text = indentSelectionLines(model, selection, st.tabSize, st.insertSpaces !== false);
+        const text = indentSelectionLines(model, selection, step, st.insertSpaces !== false);
         st.onChange(text ? { kind: 'indent', text } : { kind: 'indent' });
       }
       break;
     }
-    default:
+    default: {
+      if (st.readOnly && !ctrl && !e.altKey && navKey.length === 1) {
+        st.onReadOnlyEdit?.();
+      }
       break;
+    }
   }
 }

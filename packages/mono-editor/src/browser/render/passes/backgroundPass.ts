@@ -1,7 +1,9 @@
 import type { FrameContext, RenderPass } from '../frameContext';
+import { paintBracketPairGuides } from './bracketGuidesPass';
 
 /**
- * Paints editor background, gutter backdrop, active-line highlights, vertical rulers, and indentation guides.
+ * Paints editor background, gutter backdrop, active-line highlights, fold highlights,
+ * vertical rulers, indentation guides, and bracket pair guides.
  */
 export const backgroundPass: RenderPass = {
   name: 'background',
@@ -15,6 +17,8 @@ export const backgroundPass: RenderPass = {
       glyphMargin,
       indentGuides,
       rulers,
+      folding,
+      foldingHighlight = true,
       renderLineHighlight = 'line',
     } = f.opts;
     const { lineHeight, gutterWidth, charWidth } = metrics;
@@ -33,12 +37,19 @@ export const backgroundPass: RenderPass = {
     ctx.clip();
 
     const highlightLine = renderLineHighlight === 'line' || renderLineHighlight === 'all';
+    const foldTint =
+      theme.foldBackground ?? (f.dark ? 'rgba(56, 139, 253, 0.11)' : 'rgba(59, 130, 246, 0.09)');
 
     for (let row = f.firstRow; row <= f.lastRow; row++) {
       const y = f.rowTopY(row);
       if (y + lineHeight < 0 || y > cssHeight) continue;
       const seg = f.getVisualLine(row);
       const line = seg.modelLine;
+
+      if (folding?.enabled && foldingHighlight && folding.isCollapsed(line)) {
+        ctx.fillStyle = foldTint;
+        ctx.fillRect(f.contentLeft, y, cssWidth - f.contentLeft, lineHeight);
+      }
 
       if (highlightLine && f.orderedSelections.some((os) => os.caretLine === line)) {
         ctx.fillStyle = theme.lineHighlight;
@@ -67,6 +78,9 @@ export const backgroundPass: RenderPass = {
         }
       }
     }
+
+    // Colorized bracket pair vertical & horizontal guides
+    paintBracketPairGuides(ctx, f);
 
     // Vertical column rulers (e.g. [80, 120])
     if (rulers && rulers.length) {

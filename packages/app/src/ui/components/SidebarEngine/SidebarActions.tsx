@@ -127,10 +127,10 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
 }) => {
   const { openMenu, openMenuDirect } = useMenuStore();
   const anchorRef    = useRef<HTMLDivElement>(null);
-  const actionIconGap : string = "6px" ;
 
   // Merge external contributions registered via menuStore.registerMenuItem(menuId, …)
   const resolved = getResolvedMenu(menuId, actions);
+  const actionIconGap: string = maxOverflow > 4 ? '2px' : '6px';
 
   if (!resolved.length) return null;
 

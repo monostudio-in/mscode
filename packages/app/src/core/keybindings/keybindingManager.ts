@@ -73,6 +73,8 @@ class KeybindingManager {
    * and blocks operational defaults to safely divert instruction signals.
    */
   private handleKeyDown(e: KeyboardEvent): void {
+    // Structural Guard: Skip events already handled by an earlier capture listener
+    if (e.defaultPrevented) return;
     // Structural Guard: Ignore lone meta keystrokes to ensure modifier key combinations register properly
     if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'NumLock', 'ScrollLock', 'OS', 'Fn'].includes(e.key)) return;
 
@@ -96,6 +98,7 @@ class KeybindingManager {
       // Exact Sequence Matches: Terminate tracking frames and trigger target processes
       if (kb.key === sequenceToTest) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         e.stopPropagation();
         
         commands.executeCommand(kb.command, kb.args);
@@ -107,6 +110,7 @@ class KeybindingManager {
       // Initial Chord Sequences: Transition core state controllers into standby mode
       if (!this.activeChordPrefix && kb.key.startsWith(`${pressedCombo} `)) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         e.stopPropagation();
         
         this.enterChordState(pressedCombo);
@@ -120,6 +124,7 @@ class KeybindingManager {
     // prevent underlying context instances (e.g., Mono Editor) from triggering default behaviors.
     if (wasInChordMode && !matchFound) {
       e.preventDefault();
+      e.stopImmediatePropagation();
       e.stopPropagation();
       console.warn(`[Keybinding] The key combination (${sequenceToTest}) does not map to an active command.`);
       this.clearChordState();

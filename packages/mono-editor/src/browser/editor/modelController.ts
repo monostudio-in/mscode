@@ -212,6 +212,7 @@ export class ModelController {
       id: this.modelUriKey,
       getValue: () => model.getValue(),
       getValueInRange: (r: IRange) => model.getValueInRange(r),
+      getFullModelRange: () => model.getFullModelRange(),
       getLineContent: (n: number) => model.getLineContent(n),
       getLineCount: () => model.getLineCount(),
       getOffsetAt: (l: number, c: number) => model.getOffsetAt(l, c),

@@ -1,7 +1,7 @@
 // src/features/explorer/hooks/useExplorerActions.ts
 
 import { useTabStore } from '@/store/tabStore';
-import { useMenuStore } from '@/store/menuStore';
+import { useMenuStore, type MenuItem } from '@/store/menuStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { fs } from '@/core/fileSystem';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
@@ -12,19 +12,40 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
 import { useFilePickerStore } from '@/store/filePickerStore';
 import { detectMediaMode } from '@/core/media/mediaKinds';
+import {
+  copySelectedRelativePaths,
+  copySelectedTree,
+  deletePathsWithConfirmation,
+  moveOrCopyPaths,
+  pasteClipboardItems,
+  stageSelectedForClipboard,
+  toggleSelectAllExplorerItems,
+  uniqueDestPath,
+} from '../utils/explorerOperations';
+import { copyTextToClipboard, toRelativePath } from '../utils/explorerTreeCopy';
 
 export function useExplorerActions() {
   const { addTab } = useTabStore();
-  const { openMenu } = useMenuStore();
+  const { openMenu, openMenuDirect } = useMenuStore();
   
   const {
     inlineAction, setInlineAction,
     triggerRefresh,
     workspacePath, 
-    expandedFolders, toggleFolder
+    expandedFolders, toggleFolder,
+    enterSelectionMode,
   } = useExplorerStore();
 
-  const { clipboardFile, setClipboardFile, clearClipboard } = useClipboardStore();
+  const {
+    clipboardFile,
+    clipboardItems,
+    setClipboardFile,
+    clearClipboard,
+  } = useClipboardStore();
+
+  const hasClipboard = clipboardItems.length > 0 || clipboardFile !== null;
+  const activeClipboardAction = clipboardItems[0]?.action ?? clipboardFile?.action ?? 'copy';
+  const activeClipboardCount = clipboardItems.length || (clipboardFile ? 1 : 0);
 
   // ─── 1. FILE/WORKSPACE HANDLERS ───
 
@@ -46,54 +67,12 @@ export function useExplorerActions() {
   // Force open as plain text (Fallback Editor)
   const handleOpenAsText = (file: FileStat) => {
     if (!file.isDirectory) {
-      // We pass a special flag or change the type to force the fallback rendering
       addTab({ id: `text-${file.path}`, type: 'fallback_text', title: `(Text) ${file.name}`, filePath: file.path } as any);
     }
   };
 
   const handleDelete = (path: string) => {
-    const fileName = path.split('/').pop() || path;
-    const notifId = `delete_${Date.now()}`; 
-
-    useNotificationStore.getState().addNotification({
-      id: notifId,
-      type: 'confirmation',
-      title: 'Delete Permanently?',
-      source: 'Explorer',
-      message: `Are you sure you want to permanently delete '${fileName}'?`,
-      actions: [
-        {
-          label: 'Delete',
-          variant: 'type1',
-          customStyle: { backgroundColor: '#d32f2f', color: '#ffffff', borderColor: '#d32f2f' },
-          onClick: async () => {
-            useNotificationStore.getState().removeNotification(notifId);
-            try {
-              await fs.delete(path);
-              const { tabs, closeTab } = useTabStore.getState();
-              tabs.forEach(t => {
-                 if (t.id === path || t.id.startsWith(path + '/')) {
-                    closeTab(t.id);
-                 }
-              });
-              triggerRefresh();
-            } catch (error) {
-              useNotificationStore.getState().addNotification({
-                type: 'error',
-                title: 'Delete Failed',
-                source: 'Explorer',
-                message: `Failed to delete '${fileName}'.`
-              });
-            }
-          }
-        },
-        {
-          label: 'Cancel',
-          variant: 'type2',
-          onClick: () => useNotificationStore.getState().removeNotification(notifId)
-        }
-      ]
-    });
+    deletePathsWithConfirmation([path]);
   };
 
   const handleInlineSubmit = async (value: string) => {
@@ -115,54 +94,25 @@ export function useExplorerActions() {
   };
   
   const handleCopyPath = async (path: string) => {
-    try { await navigator.clipboard.writeText(path); } catch (e) {}
+    await copyTextToClipboard(path);
   };
 
   const handleCopyRelativePath = async (path: string) => {
     if (!workspacePath) return;
-    const relPath = path.startsWith(workspacePath) ? path.substring(workspacePath.length + 1) : path;
-    try { await navigator.clipboard.writeText(relPath); } catch (e) {}
+    const relPath = toRelativePath(path, workspacePath);
+    await copyTextToClipboard(relPath);
   };
 
   const handlePaste = async (targetParentPath: string) => {
-    if (!clipboardFile) return;
-    try {
-      const fileName = clipboardFile.path.split('/').pop();
-      const destPath = targetParentPath === '/' ? `/${fileName}` : `${targetParentPath}/${fileName}`;
-
-      if (clipboardFile.action === 'copy') {
-        if ((fs as any).copy) await (fs as any).copy(clipboardFile.path, destPath);
-      } else if (clipboardFile.action === 'cut') {
-        await fs.rename(clipboardFile.path, destPath);
-        clearClipboard(); 
-      }
-      triggerRefresh();
-    } catch (e) { console.error('Paste failed:', e); }
+    await pasteClipboardItems(targetParentPath);
   };
 
-  /** Unique dest path if name already exists: name → name (1) → name (2) … */
-  const uniqueDestPath = async (parentPath: string, name: string): Promise<string> => {
-    const join = (n: string) =>
-      parentPath === '/' ? `/${n}` : `${parentPath.replace(/\/$/, '')}/${n}`;
-
-    let existing = new Set<string>();
-    try {
-      const entries = await fs.readDir(parentPath);
-      existing = new Set(entries.map(e => e.name));
-    } catch { /* parent may not list; still try original name */ }
-
-    if (!existing.has(name)) return join(name);
-
-    const dot = name.lastIndexOf('.');
-    const hasExt = dot > 0 && !name.startsWith('.');
-    const base = hasExt ? name.slice(0, dot) : name;
-    const ext = hasExt ? name.slice(dot) : '';
-
-    for (let i = 1; i < 500; i++) {
-      const n = `${base} (${i})${ext}`;
-      if (!existing.has(n)) return join(n);
-    }
-    return join(`${base}-${Date.now()}${ext}`);
+  const handleDropMoveOrCopy = async (
+    sourcePaths: string[],
+    targetDirPath: string,
+    mode: 'move' | 'copy',
+  ) => {
+    await moveOrCopyPaths(sourcePaths, targetDirPath, mode);
   };
 
   /**
@@ -249,7 +199,6 @@ export function useExplorerActions() {
         progress: undefined,
         actions: [],
       });
-      // Drop toast after a moment; keep in center history
       setTimeout(() => notif.dismissToast(notifId), 2500);
       return;
     }
@@ -267,11 +216,79 @@ export function useExplorerActions() {
     setTimeout(() => notif.dismissToast(notifId), 4000);
   };
 
+  // ─── 2. LONG-PRESS QUICK SELECTION MENU ───
+
+  const handleLongPress = (x: number, y: number, file: FileStat) => {
+    if (!workspacePath || file.path === workspacePath) return;
+
+    enterSelectionMode(file.path);
+
+    const selectionItems: MenuItem[] = [
+      {
+        id: 'lp-copy',
+        label: 'Copy',
+        icon: 'copy',
+        onClick: () => stageSelectedForClipboard('copy'),
+      },
+      {
+        id: 'lp-cut',
+        label: 'Cut',
+        icon: 'move',
+        onClick: () => stageSelectedForClipboard('cut'),
+      },
+      {
+        id: 'lp-select-all',
+        label: 'Select All',
+        icon: 'check-all',
+        onClick: () => void toggleSelectAllExplorerItems(),
+      },
+      { id: 'lp-sep-1', type: 'separator' },
+      {
+        id: 'lp-copy-paths',
+        label: 'Copy Path(s)',
+        icon: 'link',
+        onClick: () => void copySelectedRelativePaths(),
+      },
+      {
+        id: 'lp-copy-tree',
+        label: 'Copy Tree',
+        icon: 'list-tree',
+        onClick: () => void copySelectedTree(),
+      },
+      {
+        id: 'lp-delete',
+        label: 'Delete',
+        icon: 'trash',
+        onClick: () => deletePathsWithConfirmation(useExplorerStore.getState().selectedPaths),
+      },
+      { id: 'lp-sep-2', type: 'separator' },
+      {
+        id: 'lp-cancel-selection',
+        label: 'Cancel Selection',
+        icon: 'close',
+        onClick: () => useExplorerStore.getState().exitSelectionMode(),
+      },
+    ];
+
+    openMenuDirect(x, y, selectionItems);
+  };
+
   // ─── 3. THE ADVANCED CONTEXT MENU HANDLER ───
 
   const handleContextMenu = (e: React.MouseEvent, clickedFile?: FileStat, clickedParentPath: string = workspacePath || '/') => {
     e.preventDefault(); e.stopPropagation();
     if (!workspacePath) return;
+
+    const { selectionMode, selectedPaths } = useExplorerStore.getState();
+
+    // If selection mode is active and user right-clicks a non-root item, offer batch selection actions
+    if (selectionMode && clickedFile && clickedFile.path !== workspacePath) {
+      if (!selectedPaths.includes(clickedFile.path)) {
+        enterSelectionMode(clickedFile.path);
+      }
+      handleLongPress(e.clientX, e.clientY, clickedFile);
+      return;
+    }
 
     const targetParentPath = clickedFile ? (clickedFile.isDirectory ? clickedFile.path : clickedParentPath) : workspacePath;
 
@@ -303,6 +320,16 @@ export function useExplorerActions() {
         options: hasCustomPreviewer && clickedFile ? [
           { id: 'open-preview', label: `Open in ${previewerName}`, icon: '', onClick: () => handleFileClick(clickedFile) },
           { id: 'open-text', label: 'Open as Text', icon: '', onClick: () => handleOpenAsText(clickedFile) }
+        ] : []
+      },
+      {
+        options: clickedFile && !isRoot ? [
+          {
+            id: 'select',
+            label: 'Select',
+            icon: 'checklist',
+            onClick: () => enterSelectionMode(clickedFile.path),
+          },
         ] : []
       },
       {
@@ -344,10 +371,15 @@ export function useExplorerActions() {
       },
       {
         options: [
-          { id: 'paste', label: 'Paste', disabled: !clipboardFile, onClick: () => { handlePaste(targetParentPath); ensureOpen(); } },
-          ...(clipboardFile ? [{
+          {
+            id: 'paste',
+            label: activeClipboardCount > 1 ? `Paste (${activeClipboardCount} items)` : 'Paste',
+            disabled: !hasClipboard,
+            onClick: () => { void handlePaste(targetParentPath); ensureOpen(); },
+          },
+          ...(hasClipboard ? [{
             id: 'cancel-clipboard',
-            label: clipboardFile.action === 'cut' ? 'Cancel Cut' : 'Cancel Copy',
+            label: activeClipboardAction === 'cut' ? 'Cancel Cut' : 'Cancel Copy',
             icon: 'close',
             onClick: () => clearClipboard()
           }] : [])
@@ -355,8 +387,9 @@ export function useExplorerActions() {
       },
       {
         options: clickedFile && !isRoot ? [
-          { id: 'copypath', label: 'Copy Path', onClick: () => handleCopyPath(clickedFile.path) },
-          { id: 'copyrel',  label: 'Copy Relative Path', onClick: () => handleCopyRelativePath(clickedFile.path) },
+          { id: 'copypath', label: 'Copy Path', onClick: () => void handleCopyPath(clickedFile.path) },
+          { id: 'copyrel',  label: 'Copy Relative Path', onClick: () => void handleCopyRelativePath(clickedFile.path) },
+          { id: 'copytree', label: 'Copy Tree', icon: 'list-tree', onClick: () => void copySelectedTree([clickedFile.path]) },
         ] : []
       },
       {
@@ -375,6 +408,8 @@ export function useExplorerActions() {
     handleFileClick, 
     handleDelete, 
     handleInlineSubmit, 
-    handleContextMenu 
+    handleContextMenu,
+    handleLongPress,
+    handleDropMoveOrCopy,
   };
 }

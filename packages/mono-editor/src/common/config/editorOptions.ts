@@ -22,6 +22,33 @@ export function withEmojiFontFallback(fontFamily: string): string {
     : `${f}, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji'`;
 }
 
+export function normalizeFontWeight(weight?: string | number): string {
+  if (weight == null) return 'normal';
+  const s = String(weight).trim().toLowerCase();
+  if (!s || s === 'normal' || s === '400') return 'normal';
+  if (s === 'bold' || s === '700') return 'bold';
+  const num = Number(s);
+  if (Number.isFinite(num) && num >= 100 && num <= 900) return String(Math.round(num / 100) * 100);
+  return 'normal';
+}
+
+export function buildCanvasFont(
+  fontSize: number,
+  fontFamily: string,
+  fontWeight?: string | number,
+  italic?: boolean,
+  bold?: boolean,
+): string {
+  const baseWeight = normalizeFontWeight(fontWeight);
+  const weightToken = bold
+    ? '600 '
+    : baseWeight !== 'normal'
+      ? `${baseWeight} `
+      : '';
+  const italicToken = italic ? 'italic ' : '';
+  return `${italicToken}${weightToken}${fontSize}px ${withEmojiFontFallback(fontFamily)}`;
+}
+
 export type MonoLineNumbers =
   | 'on'
   | 'off'
@@ -43,6 +70,11 @@ export type CursorSurroundingLinesStyleMode = 'default' | 'all';
 export type CursorSmoothCaretAnimationMode = 'off' | 'explicit' | 'on';
 export type MultiCursorModifierMode = 'ctrlCmd' | 'alt';
 export type MultiCursorPasteMode = 'spread' | 'full';
+export type AutoClosingDeleteMode = 'always' | 'auto' | 'never';
+export type ShowFoldingControlsMode = 'always' | 'mouseover' | 'never';
+export type BracketPairGuidesMode = boolean | 'active';
+export type IndentSizeMode = 'tabSize' | number;
+export type ReadOnlyMessageOption = string | { value: string };
 
 // ── Gutter layout (CSS px): [ glyph margin | left pad | line numbers | pad | fold chevron | border ] ──
 /** Space reserved on the far left for breakpoints / bookmarks when `glyphMargin` is true. */
@@ -59,6 +91,7 @@ export const GUTTER_FOLD_WIDTH = 14;
 export interface RenderMetrics {
   fontFamily: string;
   fontSize: number;
+  fontWeight?: string;
   lineHeight: number;
   gutterWidth: number;
   /** Reserved width on the left edge of the gutter for breakpoints/glyphs (0 when glyphMargin is off). */
@@ -256,20 +289,28 @@ export interface MonoEditorOptions {
   value?: string;
   language?: string;
   readOnly?: boolean;
+  readOnlyMessage?: ReadOnlyMessageOption;
   fontFamily?: string;
   fontSize?: number;
+  fontWeight?: string | number;
+  fontLigatures?: boolean | string;
   lineHeight?: number;
   tabSize?: number;
+  indentSize?: IndentSizeMode;
   insertSpaces?: boolean;
   detectIndentation?: boolean;
   trimAutoWhitespace?: boolean;
   stickyTabStops?: boolean;
+  useTabStops?: boolean;
   emptySelectionClipboard?: boolean;
   formatOnPaste?: boolean;
+  formatOnType?: boolean;
+  defaultFormatter?: string;
   lineNumbers?: MonoLineNumbers;
   lineNumbersMinChars?: number;
   glyphMargin?: boolean;
   renderWhitespace?: RenderWhitespaceMode;
+  renderControlCharacters?: boolean;
   rulers?: readonly number[];
   renderLineHighlight?: RenderLineHighlightMode;
   cursorStyle?: CursorStyleMode;
@@ -322,17 +363,26 @@ export interface MonoEditorOptions {
   };
   autoClosingBrackets?: AutoClosingBehavior;
   autoClosingQuotes?: AutoClosingBehavior;
+  autoClosingDelete?: AutoClosingDeleteMode;
   autoSurround?: AutoSurroundBehavior;
   autoIndent?: AutoIndentBehavior;
   wordWrap?: WordWrapMode;
+  wordWrapColumn?: number;
   wrappingIndent?: WrappingIndentMode;
   folding?: boolean | MonoFoldingOptions;
   foldingStrategy?: FoldingStrategy;
+  foldingHighlight?: boolean;
+  foldingImportsByDefault?: boolean;
+  showFoldingControls?: ShowFoldingControlsMode;
+  showUnused?: boolean;
+  selectWholeUrl?: boolean;
   quickNav?: MonoQuickNavOptions;
   breadcrumbs?: MonoBreadcrumbsOptions;
   guides?: {
     indentation?: boolean;
     highlightActiveIndentation?: boolean;
+    bracketPairs?: BracketPairGuidesMode;
+    bracketPairsHorizontal?: BracketPairGuidesMode;
   };
   matchBrackets?: 'always' | 'near' | 'never';
   occurrencesHighlight?: boolean;

@@ -25,7 +25,7 @@ export interface ModifierSnapshot {
   lastTapAt: ModifierTimestamps;
 }
 
-export const DOUBLE_TAP_LOCK_MS = 320;
+export const DOUBLE_TAP_LOCK_MS = 500;
 
 export function createInitialModifierSnapshot(): ModifierSnapshot {
   return {
@@ -61,6 +61,22 @@ export function tapModifier(
   return {
     states: { ...snapshot.states, [mod]: next },
     lastTapAt: { ...snapshot.lastTapAt, [mod]: next === 'off' ? 0 : nowMs },
+  };
+}
+
+/**
+ * Explicitly locks a modifier (used by native `dblclick` so desktop double-clicks
+ * always lock even when the OS double-click interval exceeds `DOUBLE_TAP_LOCK_MS`).
+ */
+export function lockModifier(
+  snapshot: ModifierSnapshot,
+  mod: ModifierKey,
+  nowMs: number,
+): ModifierSnapshot {
+  if (snapshot.states[mod] === 'locked') return snapshot;
+  return {
+    states: { ...snapshot.states, [mod]: 'locked' },
+    lastTapAt: { ...snapshot.lastTapAt, [mod]: nowMs },
   };
 }
 

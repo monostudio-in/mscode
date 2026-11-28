@@ -282,6 +282,9 @@ export interface SelectionRangeProvider {
 // ── On-Type Formatting ───────────────────────────────────────────────────────
 
 export interface OnTypeFormattingEditProvider {
+  id?: string;
+  extensionId?: string;
+  displayName?: string;
   readonly autoFormatTriggerCharacters: readonly string[];
   provideOnTypeFormattingEdits(
     model: ModelLike,

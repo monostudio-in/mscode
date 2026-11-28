@@ -11,6 +11,110 @@ import { useTreeViewRegistry }  from '@/core/extensionAPI/registry/treeViewRegis
 import { FileTree }             from './components/FileTree/FileTree';
 import { SymbolsPanel }         from './components/Symbols/SymbolsPanel';
 import { GenericTreeView }      from './components/GenericTreeView/GenericTreeView';
+import type { MenuItem }        from '@/store/menuStore';
+import {
+  copySelectedRelativePaths,
+  copySelectedTree,
+  deletePathsWithConfirmation,
+  stageSelectedForClipboard,
+  toggleSelectAllExplorerItems,
+} from './utils/explorerOperations';
+
+const NORMAL_FILES_ACTIONS: MenuItem[] = [
+  {
+    id:      'explorer-new-file',
+    label:   'New File...',
+    icon:    'new-file',
+    when:    'workspacePath != null',
+    onClick: () => commands.executeCommand('explorer.newFile'),
+  },
+  {
+    id:      'explorer-new-folder',
+    label:   'New Folder...',
+    icon:    'new-folder',
+    when:    'workspacePath != null',
+    onClick: () => commands.executeCommand('explorer.newFolder'),
+  },
+  {
+    id:      'explorer-refresh',
+    label:   'Refresh Explorer',
+    icon:    'refresh',
+    when:    'workspacePath != null',
+    onClick: () => commands.executeCommand('workbench.files.action.refreshFilesExplorer'),
+  },
+  {
+    id:      'explorer-collapse-all',
+    label:   'Collapse All',
+    icon:    'collapse-all',
+    when:    'workspacePath != null',
+    onClick: () => commands.executeCommand('explorer.collapseAll'),
+  },
+  { type: 'separator', id: 'files-sep' },
+  {
+    id:      'files-open-folder',
+    label:   'Open Folder...',
+    onClick: () => commands.executeCommand('workbench.action.files.openFolder'),
+  },
+  {
+    id:      'files-close-folder',
+    label:   'Close Folder',
+    when:    'workspacePath != null',
+    onClick: () => commands.executeCommand('workbench.action.closeFolder'),
+  },
+];
+
+function buildSelectionFilesActions(selectedCount: number): MenuItem[] {
+  const noneSelected = selectedCount === 0;
+  return [
+    {
+      id:      'explorer-selection-cancel',
+      label:   'Cancel Selection',
+      icon:    'close',
+      onClick: () => useExplorerStore.getState().exitSelectionMode(),
+    },
+    {
+      id:       'explorer-selection-copy',
+      label:    'Copy',
+      icon:     'copy',
+      disabled: noneSelected,
+      onClick:  () => stageSelectedForClipboard('copy'),
+    },
+    {
+      id:       'explorer-selection-cut',
+      label:    'Cut',
+      icon:     'move',
+      disabled: noneSelected,
+      onClick:  () => stageSelectedForClipboard('cut'),
+    },
+    {
+      id:      'explorer-selection-select-all',
+      label:   'Select All',
+      icon:    'check-all',
+      onClick: () => void toggleSelectAllExplorerItems(),
+    },
+    {
+      id:       'explorer-selection-copy-paths',
+      label:    'Copy Path(s)',
+      icon:     'link',
+      disabled: noneSelected,
+      onClick:  () => void copySelectedRelativePaths(),
+    },
+    {
+      id:       'explorer-selection-copy-tree',
+      label:    'Copy Tree',
+      icon:     'list-tree',
+      disabled: noneSelected,
+      onClick:  () => void copySelectedTree(),
+    },
+    {
+      id:       'explorer-selection-delete',
+      label:    'Delete',
+      icon:     'trash',
+      disabled: noneSelected,
+      onClick:  () => deletePathsWithConfirmation(useExplorerStore.getState().selectedPaths),
+    },
+  ];
+}
 
 export function bootstrapExplorer() {
   
@@ -37,15 +141,6 @@ export function bootstrapExplorer() {
           id: 'explorer-views-container',
           label: 'Views', // Label exists, so external extensions can target it!
           flat: 1,        // it flattens itself 
-          // children: [
-          //   {
-          //     id: 'show-explorer-settings',
-          //     icon: 'settings', 
-          //     label: 'Show Explorer Settings', 
-          //     onClick: () => console.log('Explorer Settings Clicked!'),
-          //     order: 2 // Pushed below the togglers
-          //   },
-          // ],
           views: [
             {
               id: 'toggle-explorer-sections',
@@ -63,7 +158,6 @@ export function bootstrapExplorer() {
                 },
                 {
                   id: 'timeline',
-                  // keep: false, // Timeline toggler hidden completely
                 },
                 { type: 'separator', id: 'explorer-toggler-sep-1', order: 1 } 
               ]
@@ -90,48 +184,7 @@ export function bootstrapExplorer() {
         maxOverflow: 4,
         // ⋮ sits on the right of the section header → open from top-right
         menuOrigin: 'top-right',
-        actions: [
-          {
-            id:      'explorer-new-file',
-            label:   'New File...',
-            icon:    'new-file',
-            when:    'workspacePath != null',
-            onClick: () => commands.executeCommand('explorer.newFile'),
-          },
-          {
-            id:      'explorer-new-folder',
-            label:   'New Folder...',
-            icon:    'new-folder',
-            when:    'workspacePath != null',
-            onClick: () => commands.executeCommand('explorer.newFolder'),
-          },
-          {
-            id:      'explorer-refresh',
-            label:   'Refresh Explorer',
-            icon:    'refresh',
-            when:    'workspacePath != null',
-            onClick: () => commands.executeCommand('workbench.files.action.refreshFilesExplorer'),
-          },
-          {
-            id:      'explorer-collapse-all',
-            label:   'Collapse All',
-            icon:    'collapse-all',
-            when:    'workspacePath != null',
-            onClick: () => commands.executeCommand('explorer.collapseAll'),
-          },
-          { type: 'separator', id: 'files-sep' },
-          {
-            id:      'files-open-folder',
-            label:   'Open Folder...',
-            onClick: () => commands.executeCommand('workbench.action.files.openFolder'),
-          },
-          {
-            id:      'files-close-folder',
-            label:   'Close Folder',
-            when:    'workspacePath != null',
-            onClick: () => commands.executeCommand('workbench.action.closeFolder'),
-          }
-        ]
+        actions: NORMAL_FILES_ACTIONS,
       },
     
     // Outlines 
@@ -174,12 +227,41 @@ export function bootstrapExplorer() {
     ],
   });
 
+  const syncFilesSectionHeader = () => {
+    const { selectionMode, selectedPaths } = useExplorerStore.getState();
+    contextKeyService.setContext('explorerSelectionMode', selectionMode);
+
+    if (selectionMode) {
+      sidebarRegistry.updateSection('explorer', 'files', {
+        title: selectedPaths.length > 0 ? `${selectedPaths.length} Selected` : 'Select',
+        actions: buildSelectionFilesActions(selectedPaths.length),
+        maxOverflow: 7,
+      });
+    } else {
+      sidebarRegistry.updateSection('explorer', 'files', {
+        title: 'Files',
+        actions: NORMAL_FILES_ACTIONS,
+        maxOverflow: 4,
+      });
+    }
+  };
+
   useExplorerStore.subscribe((state, prevState) => {
     if (state.workspacePath !== prevState.workspacePath) {
       contextKeyService.setContext('workspacePath', state.workspacePath);
+      // Trigger section refresh so `when: 'workspacePath != null'` re-evaluates immediately
+      syncFilesSectionHeader();
+      return;
+    }
+    if (
+      state.selectionMode !== prevState.selectionMode ||
+      state.selectedPaths.length !== prevState.selectedPaths.length
+    ) {
+      syncFilesSectionHeader();
     }
   });
   contextKeyService.setContext('workspacePath', useExplorerStore.getState().workspacePath);
+  syncFilesSectionHeader();
 
   useTreeViewRegistry.subscribe((state, prevState) => {
     const addedViews = state.views.filter(v => !prevState.views.some(pv => pv.viewId === v.viewId));

@@ -148,6 +148,9 @@ export class InlayHintsController implements IEditorContribution {
         this.syncBubbleTargets(false);
       }
     }
+    if (patch.fontSize !== undefined || patch.fontFamily !== undefined) {
+      this.scheduleFetch(20);
+    }
   }
 
   onInlayHintClick(hit: InlayHintHit, meta?: InlayHintClickMeta): void {

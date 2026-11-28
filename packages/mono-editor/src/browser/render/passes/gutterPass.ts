@@ -44,6 +44,8 @@ export const gutterPass: RenderPass = {
       renderLineHighlight = 'line',
       decorations = [],
       folding,
+      showFoldingControls = 'mouseover',
+      gutterHovered = false,
     } = opts;
     if (!showLineNumbers && !glyphMargin) return;
 
@@ -109,28 +111,31 @@ export const gutterPass: RenderPass = {
         }
       }
 
-      if (showLineNumbers && folding?.enabled && folding.isFoldable(line)) {
+      if (showLineNumbers && folding?.enabled && folding.isFoldable(line) && showFoldingControls !== 'never') {
         const collapsed = folding.isCollapsed(line);
-        const cx = gutterWidth - foldGutterWidth / 2 - 1;
-        const cy = y + lineHeight / 2;
-        ctx.save();
-        ctx.strokeStyle = collapsed ? theme.foreground : theme.gutterForeground;
-        ctx.globalAlpha = collapsed ? 0.95 : 0.72;
-        ctx.lineWidth = 1.4;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        if (collapsed) {
-          ctx.moveTo(cx - 2, cy - 3.5);
-          ctx.lineTo(cx + 2, cy);
-          ctx.lineTo(cx - 2, cy + 3.5);
-        } else {
-          ctx.moveTo(cx - 3.5, cy - 2);
-          ctx.lineTo(cx, cy + 2);
-          ctx.lineTo(cx + 3.5, cy - 2);
+        const visible = showFoldingControls === 'always' || collapsed || gutterHovered;
+        if (visible) {
+          const cx = gutterWidth - foldGutterWidth / 2 - 1;
+          const cy = y + lineHeight / 2;
+          ctx.save();
+          ctx.strokeStyle = collapsed ? theme.foreground : theme.gutterForeground;
+          ctx.globalAlpha = collapsed ? 0.95 : 0.72;
+          ctx.lineWidth = 1.4;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          if (collapsed) {
+            ctx.moveTo(cx - 2, cy - 3.5);
+            ctx.lineTo(cx + 2, cy);
+            ctx.lineTo(cx - 2, cy + 3.5);
+          } else {
+            ctx.moveTo(cx - 3.5, cy - 2);
+            ctx.lineTo(cx, cy + 2);
+            ctx.lineTo(cx + 3.5, cy - 2);
+          }
+          ctx.stroke();
+          ctx.restore();
         }
-        ctx.stroke();
-        ctx.restore();
 
         const foldHitW = Math.max(18, foldGutterWidth + 2);
         foldHits.push({

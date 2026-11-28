@@ -344,7 +344,12 @@ export interface IEditorContributionHost {
   isDisposed(): boolean;
   isReadOnly(): boolean;
   isFoldingEnabled(): boolean;
+  isFoldingImportsByDefault?(): boolean;
   getTabSize(): number;
+  getIndentSize?(): number;
+  getInsertSpaces?(): boolean;
+  isFormatOnTypeEnabled?(): boolean;
+  getDefaultFormatter?(): string | undefined;
   getMultiCursorLimit?(): number;
   getFontFamily(): string;
   getFontSize(): number;

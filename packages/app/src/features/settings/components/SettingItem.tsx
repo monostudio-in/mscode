@@ -1,10 +1,11 @@
 // src/features/settings/components/SettingItem.tsx
 
-import React, { memo, useState, useRef, useCallback } from 'react';
+import React, { memo, useState, useRef, useCallback, useMemo } from 'react';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import type { SettingDefinition } from '@/core/extensionAPI/registry/configurationRegistry';
 import { Checkbox } from '@/ui/components/Checkbox/Checkbox';
 import { Select } from '@/ui/components/Select/Select';
+import { ImageSelect } from '@/ui/components/ImageSelect/ImageSelect';
 import { InputBox } from '@/ui/components/InputBox/InputBox';
 import { Button } from '@/ui/components/Button/Button';
 import { RichText } from '@/ui/components/RichText/RichText';
@@ -18,7 +19,7 @@ interface ArrayEditorProps {
   onChange: (value: string[]) => void;
 }
 
-const ArrayEditor: React.FC<ArrayEditorProps> = ({ value, onChange }) => {
+const ArrayEditor: React.FC<ArrayEditorProps> = memo(({ value, onChange }) => {
   const items = Array.isArray(value) ? (value as string[]) : [];
 
   const handleUpdate = (idx: number, newVal: string) => {
@@ -82,10 +83,12 @@ const ArrayEditor: React.FC<ArrayEditorProps> = ({ value, onChange }) => {
       </button>
     </div>
   );
-};
+});
 
 interface SettingItemProps {
   setting: SettingDefinition;
+  highlighted?: boolean;
+  onLinkClick?: (targetId: string) => void;
 }
 
 async function copyText(text: string): Promise<void> {
@@ -110,223 +113,357 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-export const SettingItem: React.FC<SettingItemProps> = memo(({ setting }) => {
-  const value = useSettingsStore(
-    (state) => state.settings[setting.id] ?? setting.defaultValue ?? (setting as any).default,
-  );
-
-  const allSettings = useSettingsStore((state) => state.settings);
-  const updateSetting = useSettingsStore((state) => state.updateSetting);
-  const openMenu = useMenuStore((s) => s.openMenu);
-  const openMenuDirect = useMenuStore((s) => s.openMenuDirect);
-
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  const handleChange = (val: unknown) => updateSetting(setting.id, val);
-
-  // description is always treated as markdown (RichText); markdownDescription wins if both set
-  let displayDescription =
-    (setting as any).markdownDescription || setting.description || '';
-
-  if (displayDescription.includes('${')) {
-    displayDescription = displayDescription.replace(
-      /\$\{([^}]+)\}/g,
-      (match: string, settingKey: string) => {
-        const replacementValue = allSettings[settingKey];
-        return replacementValue !== undefined ? String(replacementValue) : match;
-      },
-    );
+function defaultScrollToSetting(targetId: string): void {
+  const el = document.getElementById(`setting-${targetId}`);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('ms-settings-item--flash');
+    void el.offsetWidth;
+    el.classList.add('ms-settings-item--flash');
   }
+}
 
-  const defaultValue = setting.defaultValue ?? (setting as any).default;
+export const SettingItem: React.FC<SettingItemProps> = memo(
+  ({ setting, highlighted = false, onLinkClick }) => {
+    const defaultValue = setting.defaultValue ?? (setting as any).default;
 
-  const handleLinkClick = (targetId: string) => {
-    const el = document.getElementById(`setting-${targetId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      el.style.transition = 'background-color 0.3s';
-      el.style.backgroundColor = 'var(--ms-activity-hover)';
-      setTimeout(() => {
-        el.style.backgroundColor = 'transparent';
-      }, 1500);
-    }
-  };
+    // Subscribe ONLY to this setting's own value
+    const value = useSettingsStore(
+      useCallback(
+        (state) => state.settings[setting.id] ?? defaultValue,
+        [setting.id, defaultValue],
+      ),
+    );
 
-  const openContextMenu = useCallback(
-    (x: number, y: number) => {
-      const menuItems: MenuItem[] = [
-        {
-          id: 'settings.item.reset',
-          label: 'Reset Setting',
-          icon: 'refresh',
-          onClick: () => {
-            updateSetting(setting.id, defaultValue);
-          },
+    const rawDescription = (setting as any).markdownDescription || setting.description || '';
+    const hasTemplateVars = rawDescription.includes('${');
+
+    // Subscribe ONLY to referenced `${key}` values if this description uses template interpolation.
+    // Returns a constant empty string for 99% of settings so unrelated setting edits never re-render this row!
+    const displayDescription = useSettingsStore(
+      useCallback(
+        (state) => {
+          if (!hasTemplateVars) return rawDescription;
+          return rawDescription.replace(/\$\{([^}]+)\}/g, (match: string, settingKey: string) => {
+            const replacementValue = state.settings[settingKey];
+            return replacementValue !== undefined ? String(replacementValue) : match;
+          });
         },
-        { id: 'settings.item.sep', type: 'separator' },
-        {
-          id: 'settings.item.copyId',
-          label: 'Copy Setting ID',
-          icon: 'copy',
-          onClick: () => {
-            void copyText(setting.id);
-          },
-        },
-        {
-          id: 'settings.item.copyJson',
-          label: 'Copy Setting as JSON',
-          icon: 'copy',
-          onClick: () => {
-            const payload = { [setting.id]: value };
-            void copyText(JSON.stringify(payload, null, 2));
-          },
-        },
-      ];
+        [hasTemplateVars, rawDescription],
+      ),
+    );
 
-      try {
-        if (typeof openMenuDirect === 'function') {
-          openMenuDirect(x, y, menuItems);
+    const updateSetting = useSettingsStore((state) => state.updateSetting);
+    const openMenu = useMenuStore((s) => s.openMenu);
+    const openMenuDirect = useMenuStore((s) => s.openMenuDirect);
+
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [focused, setFocused] = useState(false);
+    const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const rootRef = useRef<HTMLDivElement>(null);
+
+    const handleChange = useCallback(
+      (val: unknown) => updateSetting(setting.id, val),
+      [setting.id, updateSetting],
+    );
+
+    const handleLinkClick = useCallback(
+      (targetId: string) => {
+        if (onLinkClick) {
+          onLinkClick(targetId);
         } else {
+          defaultScrollToSetting(targetId);
+        }
+      },
+      [onLinkClick],
+    );
+
+    const selectOptions = useMemo(() => {
+      const isSelectLike =
+        setting.type === 'select' ||
+        setting.type === 'image_select_option' ||
+        setting.type === 'image_select';
+      if (!isSelectLike) return [];
+      const preserveTyped =
+        setting.type === 'image_select_option' || setting.type === 'image_select';
+      return (
+        setting.options ||
+        setting.enum?.map((e, idx) => ({
+          value: preserveTyped && e !== null ? e : String(e),
+          label: setting.enumItemLabels?.[idx] ?? String(e),
+          image: setting.enumItemImages?.[idx],
+          description: setting.enumDescriptions?.[idx],
+          markdownDescription: setting.markdownEnumDescriptions?.[idx],
+        })) ||
+        []
+      );
+    }, [setting]);
+
+    const openContextMenu = useCallback(
+      (x: number, y: number) => {
+        const menuItems: MenuItem[] = [
+          {
+            id: 'settings.item.reset',
+            label: 'Reset Setting',
+            icon: 'refresh',
+            onClick: () => {
+              updateSetting(setting.id, defaultValue);
+            },
+          },
+          { id: 'settings.item.sep', type: 'separator' },
+          {
+            id: 'settings.item.copyId',
+            label: 'Copy Setting ID',
+            icon: 'copy',
+            onClick: () => {
+              void copyText(setting.id);
+            },
+          },
+          {
+            id: 'settings.item.copyJson',
+            label: 'Copy Setting as JSON',
+            icon: 'copy',
+            onClick: () => {
+              const payload = { [setting.id]: value };
+              void copyText(JSON.stringify(payload, null, 2));
+            },
+          },
+        ];
+
+        try {
+          if (typeof openMenuDirect === 'function') {
+            openMenuDirect(x, y, menuItems);
+          } else {
+            openMenu('settings/item', x, y, menuItems);
+          }
+        } catch {
           openMenu('settings/item', x, y, menuItems);
         }
-      } catch {
-        openMenu('settings/item', x, y, menuItems);
+      },
+      [defaultValue, openMenu, openMenuDirect, setting.id, updateSetting, value],
+    );
+
+    const onContextMenu = useCallback(
+      (e: React.MouseEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openContextMenu(e.clientX, e.clientY);
+      },
+      [openContextMenu],
+    );
+
+    const clearLongPress = useCallback(() => {
+      if (longPressTimer.current) {
+        clearTimeout(longPressTimer.current);
+        longPressTimer.current = null;
       }
-    },
-    [defaultValue, openMenu, openMenuDirect, setting.id, updateSetting, value],
-  );
+    }, []);
 
-  const onContextMenu = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    openContextMenu(e.clientX, e.clientY);
-  };
+    const onTouchStart = useCallback(
+      (e: React.TouchEvent) => {
+        clearLongPress();
+        const t = e.touches[0];
+        if (!t) return;
+        const x = t.clientX;
+        const y = t.clientY;
+        longPressTimer.current = setTimeout(() => {
+          longPressTimer.current = null;
+          openContextMenu(x, y);
+        }, 550);
+      },
+      [clearLongPress, openContextMenu],
+    );
 
-  const clearLongPress = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  };
-
-  const onTouchStart = (e: React.TouchEvent) => {
-    clearLongPress();
-    const t = e.touches[0];
-    if (!t) return;
-    const x = t.clientX;
-    const y = t.clientY;
-    longPressTimer.current = setTimeout(() => {
-      longPressTimer.current = null;
-      openContextMenu(x, y);
-    }, 550);
-  };
-
-  const onTouchEnd = () => clearLongPress();
-  const onTouchMove = () => clearLongPress();
-
-  const renderControl = () => {
-    switch (setting.type) {
-      case 'boolean':
-        return (
-          <div style={{ marginTop: '8px', display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-            <div style={{ paddingTop: '2px' }}>
-              <Checkbox checked={!!value} onChange={handleChange} />
-            </div>
-            <div
-              style={{
-                color: 'var(--ms-settings-desc-color)',
-                fontSize: '13px',
-                lineHeight: '1.5',
-                flex: 1,
-              }}
-            >
-              <RichText text={displayDescription} onLinkClick={handleLinkClick} />
-            </div>
-          </div>
-        );
-      case 'select': {
-        const selectedOption = setting.options?.find((opt) => String(opt.value) === String(value));
-        // description always markdown
-        const optionDescription =
-          (selectedOption as any)?.markdownDescription || selectedOption?.description;
-        return (
-          <div style={{ marginTop: '8px', maxWidth: '300px' }}>
-            <Select
-              options={
-                setting.options ||
-                setting.enum?.map((e) => ({ value: String(e), label: String(e) })) ||
-                []
-              }
-              value={String(value)}
-              onChange={handleChange}
-            />
-            {optionDescription && (
+    const renderControl = () => {
+      switch (setting.type) {
+        case 'boolean':
+          return (
+            <div style={{ marginTop: '8px', display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+              <div style={{ paddingTop: '2px' }}>
+                <Checkbox checked={!!value} onChange={handleChange} />
+              </div>
               <div
                 style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '6px',
-                  marginTop: '8px',
-                  color: 'var(--ms-code-fg)',
-                  fontStyle: 'italic',
-                  fontSize: '12px',
-                  opacity: 0.9,
+                  color: 'var(--ms-settings-desc-color)',
+                  fontSize: '13px',
+                  lineHeight: '1.5',
+                  flex: 1,
                 }}
               >
-                <span style={{ marginTop: '2px', minWidth: '14px', display: 'flex' }}>
-                  <Icon name="info" size={14} />
-                </span>
-                <RichText text={optionDescription} onLinkClick={handleLinkClick} />
+                <RichText text={displayDescription} onLinkClick={handleLinkClick} />
               </div>
-            )}
-          </div>
-        );
-      }
-      case 'button':
-        return (
-          <div style={{ marginTop: '8px' }}>
-            <Button
-              variant="type1"
-              onClick={() => {
-                const action = (setting as any).buttonAction || setting.id;
-                document.dispatchEvent(
-                  new CustomEvent('ms-settings-button', { detail: { id: setting.id, action } }),
-                );
-              }}
-            >
-              {(setting as any).buttonLabel || setting.title || 'Run'}
-            </Button>
-          </div>
-        );
+            </div>
+          );
+        case 'image_select_option':
+        case 'image_select': {
+          const selectedOption = selectOptions.find(
+            (opt) => opt.value === value || String(opt.value) === String(value),
+          );
+          const optionDescription =
+            (selectedOption as any)?.markdownDescription || selectedOption?.description;
+          return (
+            <div style={{ marginTop: '8px', width: '100%' }}>
+              <ImageSelect
+                options={selectOptions}
+                value={value as string | number | boolean}
+                onChange={handleChange}
+                ariaLabel={setting.title || setting.id}
+              />
+              {optionDescription && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '6px',
+                    marginTop: '6px',
+                    color: 'var(--ms-code-fg)',
+                    fontStyle: 'italic',
+                    fontSize: '12px',
+                    opacity: 0.9,
+                  }}
+                >
+                  <span style={{ marginTop: '2px', minWidth: '14px', display: 'flex' }}>
+                    <Icon name="info" size={14} />
+                  </span>
+                  <RichText text={optionDescription} onLinkClick={handleLinkClick} />
+                </div>
+              )}
+            </div>
+          );
+        }
+        case 'select': {
+          const hasImages = selectOptions.some((opt) => Boolean(opt.image));
+          const selectedOption = selectOptions.find((opt) => String(opt.value) === String(value));
+          const optionDescription =
+            (selectedOption as any)?.markdownDescription || selectedOption?.description;
+          if (hasImages) {
+            return (
+              <div style={{ marginTop: '8px', width: '100%' }}>
+                <ImageSelect
+                  options={selectOptions}
+                  value={value as string | number | boolean}
+                  onChange={handleChange}
+                  ariaLabel={setting.title || setting.id}
+                />
+                {optionDescription && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '6px',
+                      marginTop: '6px',
+                      color: 'var(--ms-code-fg)',
+                      fontStyle: 'italic',
+                      fontSize: '12px',
+                      opacity: 0.9,
+                    }}
+                  >
+                    <span style={{ marginTop: '2px', minWidth: '14px', display: 'flex' }}>
+                      <Icon name="info" size={14} />
+                    </span>
+                    <RichText text={optionDescription} onLinkClick={handleLinkClick} />
+                  </div>
+                )}
+              </div>
+            );
+          }
+          const stringSelectOptions = selectOptions.map((opt) => ({
+            ...opt,
+            value: String(opt.value),
+          }));
+          return (
+            <div style={{ marginTop: '8px', maxWidth: '300px' }}>
+              <Select options={stringSelectOptions} value={String(value)} onChange={handleChange} />
+              {optionDescription && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '6px',
+                    marginTop: '8px',
+                    color: 'var(--ms-code-fg)',
+                    fontStyle: 'italic',
+                    fontSize: '12px',
+                    opacity: 0.9,
+                  }}
+                >
+                  <span style={{ marginTop: '2px', minWidth: '14px', display: 'flex' }}>
+                    <Icon name="info" size={14} />
+                  </span>
+                  <RichText text={optionDescription} onLinkClick={handleLinkClick} />
+                </div>
+              )}
+            </div>
+          );
+        }
+        case 'button':
+          return (
+            <div style={{ marginTop: '8px' }}>
+              <Button
+                variant="type1"
+                onClick={() => {
+                  const action = (setting as any).buttonAction || setting.id;
+                  document.dispatchEvent(
+                    new CustomEvent('ms-settings-button', { detail: { id: setting.id, action } }),
+                  );
+                }}
+              >
+                {(setting as any).buttonLabel || setting.title || 'Run'}
+              </Button>
+            </div>
+          );
 
-      case 'number':
-      case 'string':
-        return (
-          <div style={{ marginTop: '8px', maxWidth: '300px' }}>
-            <InputBox
-              value={String(value ?? '')}
-              onChange={(val) =>
-                handleChange(setting.type === 'string' ? val : Number(val) || 0)
-              }
-            />
-          </div>
-        );
+        case 'number':
+        case 'string':
+          return (
+            <div style={{ marginTop: '8px', maxWidth: '300px' }}>
+              <InputBox
+                value={String(value ?? '')}
+                onChange={(val) =>
+                  handleChange(setting.type === 'string' ? val : Number(val) || 0)
+                }
+              />
+            </div>
+          );
 
-      case 'array': {
-        const fallbackDefault = setting.defaultValue ?? (setting as any).default;
-        const firstItem =
-          Array.isArray(value) && value.length > 0
-            ? value[0]
-            : Array.isArray(fallbackDefault) && fallbackDefault.length > 0
-              ? fallbackDefault[0]
-              : null;
+        case 'array': {
+          const firstItem =
+            Array.isArray(value) && value.length > 0
+              ? value[0]
+              : Array.isArray(defaultValue) && defaultValue.length > 0
+                ? defaultValue[0]
+                : null;
 
-        const isComplexArray = typeof firstItem === 'object' && firstItem !== null;
+          const isComplexArray = typeof firstItem === 'object' && firstItem !== null;
 
-        if (isComplexArray) {
+          if (isComplexArray) {
+            return (
+              <div style={{ marginTop: '8px' }}>
+                <Button
+                  variant="type2"
+                  onClick={() => setIsModalOpen(true)}
+                  icon={<Icon name="edit" size={14} />}
+                >
+                  Edit JSON Array
+                </Button>
+                {isModalOpen && (
+                  <ModalEditor
+                    isOpen={isModalOpen}
+                    title={`Edit: ${setting.title || setting.id}`}
+                    initialValue={value}
+                    type="array"
+                    onClose={() => setIsModalOpen(false)}
+                    onSave={handleChange}
+                  />
+                )}
+              </div>
+            );
+          }
+
+          return <ArrayEditor value={value} onChange={handleChange} />;
+        }
+
+        case 'object':
           return (
             <div style={{ marginTop: '8px' }}>
               <Button
@@ -334,129 +471,106 @@ export const SettingItem: React.FC<SettingItemProps> = memo(({ setting }) => {
                 onClick={() => setIsModalOpen(true)}
                 icon={<Icon name="edit" size={14} />}
               >
-                Edit JSON Array
+                Edit JSON Object
               </Button>
-              <ModalEditor
-                isOpen={isModalOpen}
-                title={`Edit: ${setting.title || setting.id}`}
-                initialValue={value}
-                type="array"
-                onClose={() => setIsModalOpen(false)}
-                onSave={handleChange}
-              />
+              {isModalOpen && (
+                <ModalEditor
+                  isOpen={isModalOpen}
+                  title={`Edit: ${setting.title || setting.id}`}
+                  initialValue={value}
+                  type="object"
+                  onClose={() => setIsModalOpen(false)}
+                  onSave={handleChange}
+                />
+              )}
             </div>
           );
-        }
 
-        return <ArrayEditor value={value} onChange={handleChange} />;
+        default:
+          return null;
       }
+    };
 
-      case 'object':
-        return (
-          <div style={{ marginTop: '8px' }}>
-            <Button
-              variant="type2"
-              onClick={() => setIsModalOpen(true)}
-              icon={<Icon name="edit" size={14} />}
+    const status = setting.supportStatus;
+    const statusClass =
+      status === 'removed'
+        ? ' ms-settings-item--removed'
+        : status === 'not-available'
+          ? ' ms-settings-item--not-available'
+          : '';
+
+    return (
+      <div
+        ref={rootRef}
+        id={`setting-${setting.id}`}
+        className={`ms-settings-item${focused ? ' ms-settings-item--focused' : ''}${highlighted ? ' ms-settings-item--flash' : ''}${statusClass}`}
+        tabIndex={0}
+        onFocus={() => setFocused(true)}
+        onBlur={(e) => {
+          if (rootRef.current?.contains(e.relatedTarget as Node)) return;
+          setFocused(false);
+        }}
+        onContextMenu={onContextMenu}
+        onTouchStart={onTouchStart}
+        onTouchEnd={clearLongPress}
+        onTouchMove={clearLongPress}
+        onTouchCancel={clearLongPress}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <span
+            className="ms-settings-item-title"
+            style={{
+              fontSize: '14px',
+              color: 'var(--ms-settings-title-color)',
+              fontWeight: '600',
+            }}
+          >
+            {setting.title || (setting as any).label || setting.id}
+          </span>
+          <span
+            style={{
+              fontSize: '11px',
+              color: 'var(--ms-text-faded)',
+              fontFamily: 'monospace',
+              opacity: 0.6,
+            }}
+          >
+            {setting.id}
+          </span>
+          {status === 'not-available' && (
+            <span
+              className="ms-settings-badge ms-settings-badge--not-available"
+              title={setting.supportNote || 'Not yet implemented in Mono Editor'}
             >
-              Edit JSON Object
-            </Button>
-            <ModalEditor
-              isOpen={isModalOpen}
-              title={`Edit: ${setting.title || setting.id}`}
-              initialValue={value}
-              type="object"
-              onClose={() => setIsModalOpen(false)}
-              onSave={handleChange}
-            />
-          </div>
-        );
-
-      default:
-        return null;
-    }
-  };
-
-  const status = setting.supportStatus;
-  const statusClass =
-    status === 'removed'
-      ? ' ms-settings-item--removed'
-      : status === 'not-available'
-        ? ' ms-settings-item--not-available'
-        : '';
-
-  return (
-    <div
-      ref={rootRef}
-      id={`setting-${setting.id}`}
-      className={`ms-settings-item${focused ? ' ms-settings-item--focused' : ''}${statusClass}`}
-      tabIndex={0}
-      onFocus={() => setFocused(true)}
-      onBlur={(e) => {
-        // keep focus ring if focus moved inside the item
-        if (rootRef.current?.contains(e.relatedTarget as Node)) return;
-        setFocused(false);
-      }}
-      onContextMenu={onContextMenu}
-      onTouchStart={onTouchStart}
-      onTouchEnd={onTouchEnd}
-      onTouchMove={onTouchMove}
-      onTouchCancel={onTouchEnd}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-        <span
-          className="ms-settings-item-title"
-          style={{
-            fontSize: '14px',
-            color: 'var(--ms-settings-title-color)',
-            fontWeight: '600',
-          }}
-        >
-          {setting.title || (setting as any).label || setting.id}
-        </span>
-        <span
-          style={{
-            fontSize: '11px',
-            color: 'var(--ms-text-faded)',
-            fontFamily: 'monospace',
-            opacity: 0.6,
-          }}
-        >
-          {setting.id}
-        </span>
-        {status === 'not-available' && (
-          <span
-            className="ms-settings-badge ms-settings-badge--not-available"
-            title={setting.supportNote || 'Not yet implemented in Mono Editor'}
-          >
-            Not Available
-          </span>
-        )}
-        {status === 'removed' && (
-          <span
-            className="ms-settings-badge ms-settings-badge--removed"
-            title={setting.supportNote || 'Legacy Monaco setting — not needed in Mono Editor'}
-          >
-            Removed
-          </span>
-        )}
-        {(setting as any).experimental && (
-          <span className="ms-settings-badge ms-settings-badge--experimental">
-            Experimental
-          </span>
-        )}
-      </div>
-      {setting.supportNote && (
-        <div className="ms-settings-support-note">{setting.supportNote}</div>
-      )}
-      <div className={status ? 'ms-settings-control--muted' : undefined}>
-        {renderControl()}
-      </div>
-      {setting.type !== 'boolean' && displayDescription && (
-        <div style={{ color: 'var(--ms-settings-desc-color)', fontSize: '13px', marginTop: '4px' }}>
-          <RichText text={displayDescription} onLinkClick={handleLinkClick} />
+              Not Available
+            </span>
+          )}
+          {status === 'removed' && (
+            <span
+              className="ms-settings-badge ms-settings-badge--removed"
+              title={setting.supportNote || 'Legacy Monaco setting — not needed in Mono Editor'}
+            >
+              Removed
+            </span>
+          )}
+          {(setting as any).experimental && (
+            <span className="ms-settings-badge ms-settings-badge--experimental">
+              Experimental
+            </span>
+          )}
         </div>
-      )}
-    </div>
-  );
-});
+        {setting.supportNote && (
+          <div className="ms-settings-support-note">{setting.supportNote}</div>
+        )}
+        <div className={status ? 'ms-settings-control--muted' : undefined}>
+          {renderControl()}
+        </div>
+        {setting.type !== 'boolean' && displayDescription && (
+          <div style={{ color: 'var(--ms-settings-desc-color)', fontSize: '13px', marginTop: '4px' }}>
+            <RichText text={displayDescription} onLinkClick={handleLinkClick} />
+          </div>
+        )}
+      </div>
+    );
+  },
+);

@@ -13,6 +13,7 @@ export class FoldingController implements IFoldingContribution {
   private readonly host: IEditorContributionHost;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private unsubFeatures: { dispose(): void } | null = null;
+  private importsAutoFolded = false;
 
   constructor(host: IEditorContributionHost) {
     this.host = host;
@@ -45,10 +46,13 @@ export class FoldingController implements IFoldingContribution {
     this.unsubFeatures = languageFeatures.onDidChange(() => {
       this.scheduleProviderSync(60);
     });
+    this.applyDefaultImportFold();
     this.scheduleProviderSync(80);
   }
 
   onModelChange(_model: TextModel): void {
+    this.importsAutoFolded = false;
+    this.applyDefaultImportFold();
     this.scheduleProviderSync(80);
   }
 
@@ -57,6 +61,9 @@ export class FoldingController implements IFoldingContribution {
   }
 
   onOptionsChange(patch: Partial<MonoEditorOptions>): void {
+    if (patch.foldingImportsByDefault === true && !this.importsAutoFolded) {
+      this.applyDefaultImportFold();
+    }
     if (patch.folding !== undefined || patch.foldingStrategy !== undefined || patch.language !== undefined) {
       this.scheduleProviderSync(60);
     }
@@ -111,12 +118,25 @@ export class FoldingController implements IFoldingContribution {
       this.timer = null;
       if (this.host.isDisposed() || !this.host.isFoldingEnabled()) return;
       void this.host.folding.update(this.host.modelAsFeatureLike()).then((changed) => {
-        if (changed && !this.host.isDisposed()) {
+        if (this.host.isDisposed()) return;
+        const autoFolded = this.applyDefaultImportFold(false);
+        if (changed || autoFolded) {
           this.host.view.projection.invalidate();
           this.host.view.schedulePaint();
         }
       });
     }, delayMs);
+  }
+
+  private applyDefaultImportFold(commit = true): boolean {
+    if (this.importsAutoFolded || !this.host.isFoldingEnabled()) return false;
+    if (!this.host.isFoldingImportsByDefault?.()) return false;
+    const folded = this.host.folding.foldImports();
+    if (folded) {
+      this.importsAutoFolded = true;
+      if (commit) this.commitFoldView();
+    }
+    return folded;
   }
 
   private foldCurrent(): void {

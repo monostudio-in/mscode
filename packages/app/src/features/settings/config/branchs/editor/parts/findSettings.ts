@@ -80,7 +80,7 @@ export const formattingProperties: IConfigurationSection['properties'] = {
     subCategory: 'Format',
     defaultValue: false,
     order: 1,
-    tags: ['formatting'],
+    tags: ['formatting', 'mono'],
     markdownDescription: 'Format a file on save. A formatter must be available, the file must not be saved after delay, and the editor must not be shutting down.',
   },
 
@@ -90,15 +90,14 @@ export const formattingProperties: IConfigurationSection['properties'] = {
     subCategory: 'Format',
     defaultValue: 'file',
     order: 2,
-    tags: ['formatting'],
-    supportStatus: 'not-available',
+    tags: ['formatting', 'mono'],
     markdownDescription: 'Controls if format on save formats the whole file or only modifications. Only applies when `#editor.formatOnSave#` is enabled.',
     enum: ['file', 'modifications', 'modificationsIfAvailable'],
     enumItemLabels: ['File', 'Modifications', 'Modifications If Available'],
     enumDescriptions: [
       'Format the whole file.',
-      'Format modifications (requires source control).',
-      'Format modifications if a source control plugin is available, otherwise format the whole file.',
+      'Format modified lines only.',
+      'Format modified lines if available, otherwise format the whole file.',
     ],
   },
 
@@ -108,8 +107,7 @@ export const formattingProperties: IConfigurationSection['properties'] = {
     subCategory: 'Format',
     defaultValue: false,
     order: 3,
-    tags: ['formatting'],
-    supportStatus: 'not-available',
+    tags: ['formatting', 'mono'],
     description: 'Controls whether the editor should automatically format the line after typing.',
   },
 
@@ -129,7 +127,7 @@ export const formattingProperties: IConfigurationSection['properties'] = {
     subCategory: 'Format',
     defaultValue: '',
     order: 5,
-    tags: ['formatting'],
+    tags: ['formatting', 'mono'],
     markdownDescription: 'Defines a default formatter which takes precedence over all other formatter settings. Must be the identifier of an extension contributing a formatter.',
   },
 };

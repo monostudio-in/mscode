@@ -3,7 +3,7 @@ import { nextGraphemeOffset } from '../util/grapheme';
 
 import type { VirtualGhostRow } from '../virtualText/ghostTextTypes';
 
-export type WordWrapMode = 'off' | 'on';
+export type WordWrapMode = 'off' | 'on' | 'wordWrapColumn' | 'bounded';
 export type WrappingIndentMode = 'none' | 'same' | 'indent';
 
 export interface VisualLine {
@@ -38,6 +38,7 @@ export interface ProjectionParams {
   hasFolds: boolean;
   isLineHidden: (lineNumber: number) => boolean;
   wordWrap: WordWrapMode;
+  wordWrapColumn?: number;
   wrappingIndent: WrappingIndentMode;
   /** Available content width in CSS px for text wrapping */
   wrapWidthPx: number;
@@ -90,6 +91,7 @@ export class ViewLineProjection {
       hasFolds,
       isLineHidden,
       wordWrap,
+      wordWrapColumn = 80,
       wrappingIndent,
       wrapWidthPx,
       tabSize,
@@ -103,8 +105,16 @@ export class ViewLineProjection {
     this.lastModel = model;
     this.modelLineCount = model.getLineCount();
 
-    const effectiveWrap = wordWrap === 'on' && wrapWidthPx > Math.max(charWidth * 6, 48);
-    const key = `${modelVersion}|${foldVersion}|${hasFolds ? 1 : 0}|${effectiveWrap ? 1 : 0}|${wrappingIndent}|${Math.floor(wrapWidthPx)}|${tabSize}|${Math.round(charWidth * 10)}|${ghostVersion}|${hasGhostRows ? 1 : 0}`;
+    const minWrapPx = Math.max(charWidth * 6, 48);
+    const colWidthPx = Math.max(minWrapPx, Math.max(10, wordWrapColumn | 0) * charWidth);
+    let effectiveWrapWidthPx = wrapWidthPx;
+    if (wordWrap === 'wordWrapColumn') {
+      effectiveWrapWidthPx = colWidthPx;
+    } else if (wordWrap === 'bounded') {
+      effectiveWrapWidthPx = Math.min(wrapWidthPx, colWidthPx);
+    }
+    const effectiveWrap = wordWrap !== 'off' && effectiveWrapWidthPx > minWrapPx;
+    const key = `${modelVersion}|${foldVersion}|${hasFolds ? 1 : 0}|${wordWrap}|${effectiveWrap ? 1 : 0}|${wrappingIndent}|${Math.floor(effectiveWrapWidthPx)}|${tabSize}|${Math.round(charWidth * 10)}|${ghostVersion}|${hasGhostRows ? 1 : 0}`;
     if (key === this.cacheKey) return;
     this.cacheKey = key;
 
@@ -120,10 +130,10 @@ export class ViewLineProjection {
     const out: VisualLine[] = [];
     const firstMap = new Map<number, number>();
     const total = model.getLineCount();
-    const maxWrapIndent = Math.floor(wrapWidthPx * 0.45);
+    const maxWrapIndent = Math.floor(effectiveWrapWidthPx * 0.45);
     const appendGhostRows = (ln: number) => {
       if (!hasGhostRows || !getLineGhostRows) return;
-      const gRows = getLineGhostRows(ln, wrapWidthPx, effectiveWrap);
+      const gRows = getLineGhostRows(ln, effectiveWrapWidthPx, effectiveWrap);
       for (const gr of gRows) {
         out.push({
           visualRow: out.length,
@@ -162,9 +172,9 @@ export class ViewLineProjection {
         continue;
       }
 
-      // Quick ASCII width check: if entire line fits in wrapWidthPx, 1 segment!
+      // Quick ASCII width check: if entire line fits in effectiveWrapWidthPx, 1 segment!
       const totalPx = measureColumnX(text, len + 1);
-      if (totalPx <= wrapWidthPx) {
+      if (totalPx <= effectiveWrapWidthPx) {
         out.push({
           visualRow: out.length,
           modelLine: ln,
@@ -191,7 +201,7 @@ export class ViewLineProjection {
       while (segStartOff < len) {
         const isFirst = segIndex === 0;
         const indentPx = isFirst ? 0 : contIndentPx;
-        const availW = Math.max(charWidth * 2, wrapWidthPx - indentPx);
+        const availW = Math.max(charWidth * 2, effectiveWrapWidthPx - indentPx);
         const startX = measureColumnX(text, segStartOff + 1);
 
         // Find largest grapheme-aligned offset whose width fits in availW

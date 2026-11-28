@@ -54,11 +54,18 @@ export const displayProperties: IConfigurationSection['properties'] = {
     order: 10,
     tags: ['display', 'wrap', 'mono'],
     description: 'Controls how lines should wrap in Mono Editor.',
-    enum: ['off', 'on'],
-    enumItemLabels: ['Off', 'On (Viewport)'],
+    enum: ['off', 'on', 'wordWrapColumn', 'bounded'],
+    enumItemLabels: [
+      'Off',
+      'On (Viewport)',
+      'Word Wrap Column',
+      'Bounded (Min of Viewport & Column)',
+    ],
     enumDescriptions: [
       'Lines will never wrap.',
       'Lines will wrap at the viewport width.',
+      'Lines will wrap at `#editor.wordWrapColumn#`.',
+      'Lines will wrap at the minimum of viewport width and `#editor.wordWrapColumn#`.',
     ],
   },
 
@@ -69,9 +76,8 @@ export const displayProperties: IConfigurationSection['properties'] = {
     minimum: 1,
     maximum: 10000,
     order: 11,
-    tags: ['display', 'wrap'],
-    supportStatus: 'not-available',
-    markdownDescription: 'Controls the column at which to wrap when column-based word wrap is supported.',
+    tags: ['display', 'wrap', 'mono'],
+    markdownDescription: 'Controls the wrapping column of the editor when `#editor.wordWrap#` is `wordWrapColumn` or `bounded`.',
   },
 
   'editor.wrappingIndent': {
@@ -153,8 +159,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
     type: 'boolean',
     defaultValue: true,
     order: 22,
-    tags: ['display'],
-    supportStatus: 'not-available',
+    tags: ['display', 'mono'],
     description: 'Controls whether the editor should render control characters.',
   },
 
@@ -167,6 +172,15 @@ export const displayProperties: IConfigurationSection['properties'] = {
     order: 23,
     tags: ['display', 'links', 'mono'],
     description: 'Controls whether the editor detects URLs and makes them clickable.',
+  },
+
+  'editor.selectWholeUrl': {
+    title: 'Select Whole URL',
+    type: 'boolean',
+    defaultValue: true,
+    order: 23.5,
+    tags: ['display', 'links', 'selection', 'mono'],
+    description: 'When double-clicking or long-pressing inside an http:// or https:// URL, select the entire URL instead of a single word.',
   },
 
   'editor.colorDecorators': {
@@ -415,8 +429,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
     defaultValue: 'false',
     order: 52,
     subCategory: 'Guides',
-    tags: ['display', 'brackets'],
-    supportStatus: 'not-available',
+    tags: ['display', 'brackets', 'mono'],
     description: 'Controls whether bracket pair guides are enabled or not.',
     enum: ['true', 'active', 'false'],
     enumItemLabels: ['True', 'Active', 'False'],
@@ -428,8 +441,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
     defaultValue: 'active',
     order: 53,
     subCategory: 'Guides',
-    tags: ['display', 'brackets'],
-    supportStatus: 'not-available',
+    tags: ['display', 'brackets', 'mono'],
     description: 'Controls whether horizontal bracket pair guides are enabled or not.',
     enum: ['true', 'active', 'false'],
     enumItemLabels: ['True', 'Active', 'False'],
@@ -462,8 +474,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
     type: 'boolean',
     defaultValue: true,
     order: 62,
-    tags: ['folding'],
-    supportStatus: 'not-available',
+    tags: ['folding', 'mono'],
     description: 'Controls whether the editor should highlight folded ranges.',
   },
 
@@ -472,8 +483,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
     type: 'boolean',
     defaultValue: false,
     order: 63,
-    tags: ['folding'],
-    supportStatus: 'not-available',
+    tags: ['folding', 'mono'],
     description: 'Controls whether the editor automatically collapses import ranges.',
   },
 
@@ -495,8 +505,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
     type: 'select',
     defaultValue: 'mouseover',
     order: 65,
-    tags: ['folding', 'gutter'],
-    supportStatus: 'not-available',
+    tags: ['folding', 'gutter', 'mono'],
     description: 'Controls when the folding controls on the gutter are shown.',
     enum: ['always', 'never', 'mouseover'],
     enumItemLabels: ['Always', 'Never', 'Mouse Over'],
@@ -649,8 +658,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
     type: 'boolean',
     defaultValue: true,
     order: 101,
-    tags: ['display', 'linting'],
-    supportStatus: 'not-available',
+    tags: ['display', 'linting', 'mono'],
     markdownDescription: 'Controls fading/dimming of unused variables.',
   },
 
@@ -658,12 +666,24 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.stickyScroll.enabled': {
     title: 'Sticky Scroll',
-    type: 'boolean',
+    type: 'image_select_option',
     defaultValue: true,
     order: 110,
     subCategory: 'Sticky Scroll',
     tags: ['display', 'scroll', 'mono'],
     markdownDescription: 'Shows the nested current scopes pinned at the top of the editor during scroll.',
+    options: [
+      {
+        value: true,
+        label: 'On (Pinned Scopes)',
+        image: '/settings-icons/sticky-scroll-on.svg',
+      },
+      {
+        value: false,
+        label: 'Off',
+        image: '/settings-icons/sticky-scroll-off.svg',
+      },
+    ],
   },
 
   'editor.stickyScroll.maxLineCount': {

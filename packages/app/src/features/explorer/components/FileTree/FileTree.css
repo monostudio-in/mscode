@@ -60,3 +60,73 @@
 .ms-file-tree-container::-webkit-scrollbar-thumb:hover {
   background-color: var(--ms-text-faded);
 }
+
+/* ── Multi-Selection Mode ─────────────────────────────────────────────────── */
+
+.ms-tree-select-box {
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  border-radius: 3px;
+  border: 1.5px solid var(--ms-text-faded, rgba(255, 255, 255, 0.45));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: transparent;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.ms-tree-select-box--checked {
+  background-color: var(--ms-accent);
+  border-color: var(--ms-accent);
+}
+
+.ms-tree-item--selected {
+  background-color: color-mix(in srgb, var(--ms-accent) 20%, transparent) !important;
+}
+
+/* ── Drag & Drop Move / Copy Highlights ───────────────────────────────────── */
+
+.ms-tree-drop-target {
+  background-color: color-mix(in srgb, var(--ms-accent) 22%, transparent) !important;
+  outline: 1.5px solid var(--ms-accent);
+  outline-offset: -1.5px;
+  border-radius: 2px;
+}
+
+.ms-tree-drop-target--copy {
+  background-color: rgba(76, 175, 80, 0.2) !important;
+  outline: 1.5px dashed #4caf50;
+  outline-offset: -1.5px;
+}
+
+.ms-tree-root-drop {
+  box-shadow: inset 0 0 0 1.5px var(--ms-accent);
+}
+
+.ms-tree-root-drop--copy {
+  box-shadow: inset 0 0 0 1.5px #4caf50;
+}
+
+.ms-tree-drag-banner {
+  position: sticky;
+  bottom: 6px;
+  left: 6px;
+  margin: auto 6px 6px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--ms-accent);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+  z-index: 60;
+  pointer-events: none;
+  white-space: nowrap;
+  width: fit-content;
+}
+
+.ms-tree-drag-banner--copy {
+  background: #2e7d32;
+}

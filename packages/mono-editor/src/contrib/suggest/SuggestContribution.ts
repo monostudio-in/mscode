@@ -103,6 +103,7 @@ export class SuggestContribution implements IEditorContribution {
         clearGhostTexts: (owner) => host.clearGhostTexts(owner),
         getGhostTexts: (owner) => host.getGhostTexts(owner),
         onTabFallback: () => this.insertStandardTab(),
+        beforeApply: () => { host.input.flushComposition(); },
       },
     );
     this.suggest.setSnippetSession(this.snippetSession);

@@ -1,5 +1,6 @@
 // src/ui/components/FilePicker/FilePickerList.tsx
 import React, { useRef, useEffect } from 'react';
+import { haptic } from '@mono/editor';
 import { Icon, type IconName } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '../FileIcon/DefaultIconTheme';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
@@ -87,7 +88,7 @@ export const FilePickerList: React.FC<FileListProps> = ({
     clearLongPress();
     longPressTimer.current = setTimeout(() => {
       longPressFired.current = true;
-      window.navigator.vibrate?.(12);
+      haptic('selection');
       onContextMenu(
         {
           clientX: x,

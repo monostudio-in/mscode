@@ -7,12 +7,14 @@ import type { ColorMatch } from '../../common/color/colorTypes';
 import { hexToRgba, hslToRgba, rgbaToHsl } from '../../common/color/colorParse';
 import { rgbaToHex } from '../../common/color/colorFormat';
 import type {
+  BracketPairGuidesMode,
   CursorStyleMode,
   MonoErrorLensOptions,
   MonoLineNumbers,
   RenderLineHighlightMode,
   RenderMetrics,
   RenderWhitespaceMode,
+  ShowFoldingControlsMode,
 } from '../../common/config/editorOptions';
 import type { MonoEditorTheme } from '../../common/config/themeTypes';
 import type { SelectionState, VirtualSide } from '../../common/core/SelectionState';
@@ -182,12 +184,15 @@ export interface PaintOptions {
   hoverRange?: IRange | null;
   documentHighlights?: readonly { range: IRange; kind?: number }[];
   ghostTextItalic?: boolean;
-  /** Track C: optional lift progress (0..1) per inlay hint key when bubble mode is active. */
   getInlayLiftProgress?: (hint: ResolvedInlayHint) => number;
-  /** Track C: whether bubble mode is active for lifted inlay hints. */
   inlayBubbleEnabled?: boolean;
-  /** Track C: lifted bubble hits populated by inlayBubblePass for tap handling. */
   stickyStackBottom?: number;
+  renderControlCharacters?: boolean;
+  showUnused?: boolean;
+  foldingHighlight?: boolean;
+  showFoldingControls?: ShowFoldingControlsMode;
+  gutterHovered?: boolean;
+  bracketPairGuides?: { vertical: BracketPairGuidesMode; horizontal: BracketPairGuidesMode };
 }
 
 export interface FrameContext {

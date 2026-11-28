@@ -95,6 +95,7 @@ export class SuggestController {
   private getModelLike?: (effectiveLang?: string) => ModelLike;
   private onVisibilityChange?: (visible: boolean, rect: WidgetBoxRect | null) => void;
   private onTabFallback?: () => void;
+  private beforeApply?: () => void;
   private anchorPos: { lineNumber: number; column: number } | null = null;
   private wordStartCol = 1;
   private itemProviders = new WeakMap<CompletionItem, CompletionProvider>();
@@ -193,6 +194,7 @@ export class SuggestController {
     if (opts.getModelLike !== undefined) this.getModelLike = opts.getModelLike;
     if (opts.onVisibilityChange !== undefined) this.onVisibilityChange = opts.onVisibilityChange;
     if (opts.onTabFallback !== undefined) this.onTabFallback = opts.onTabFallback;
+    if (opts.beforeApply !== undefined) this.beforeApply = opts.beforeApply;
     this.ghost.setCallbacks({
       setGhostTexts: opts.setGhostTexts,
       clearGhostTexts: opts.clearGhostTexts,
@@ -555,6 +557,7 @@ export class SuggestController {
   }
 
   private apply(item: CompletionItem): void {
+    this.beforeApply?.();
     const prefix = this.currentPrefix();
     this.mru.record(item, prefix || this.currentPrefixText);
     applyCompletionToModel(this.model, this.selection, this.snippetSession, item, {

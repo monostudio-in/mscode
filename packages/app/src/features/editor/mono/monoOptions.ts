@@ -63,6 +63,23 @@ export function buildMonoEditorOptions(
     "'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji'";
   const lineHeight = resolveLineHeight(settings['editor.lineHeight'], fontSize);
 
+  const fontWeight = (() => {
+    const raw = settings['editor.fontWeight'];
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    if (typeof raw === 'string' && raw.trim().length > 0) return raw.trim();
+    return 'normal';
+  })();
+  const fontLigatures = (() => {
+    const raw = settings['editor.fontLigatures'];
+    if (typeof raw === 'boolean') return raw;
+    if (typeof raw === 'string') {
+      if (raw === 'true') return true;
+      if (raw === 'false') return false;
+      if (raw.trim().length > 0) return raw.trim();
+    }
+    return true;
+  })();
+
   // Line numbers
   const rawLN = String(settings['editor.lineNumbers'] ?? 'on');
   const lineNumbers: MonoLineNumbers =
@@ -70,7 +87,10 @@ export function buildMonoEditorOptions(
 
   // Word wrap & wrapping indent
   const rawWrap = String(settings['editor.wordWrap'] ?? 'off');
-  const wordWrap: WordWrapMode = rawWrap === 'off' ? 'off' : 'on';
+  const wordWrap: WordWrapMode = (
+    ['off', 'on', 'wordWrapColumn', 'bounded'].includes(rawWrap) ? rawWrap : 'off'
+  ) as WordWrapMode;
+  const wordWrapColumn = Math.max(1, Math.min(10000, Math.round(num(settings['editor.wordWrapColumn'], 80))));
 
   const rawWrapIndent = String(settings['editor.wrappingIndent'] ?? 'same');
   const wrappingIndent: WrappingIndentMode =
@@ -106,6 +126,12 @@ export function buildMonoEditorOptions(
       ? rawCursorBlink
       : 'blink'
   ) as CursorBlinkingMode;
+
+  const cursorWidth = Math.max(1, Math.min(10, Math.round(num(settings['editor.cursorWidth'], 2))));
+  const rawSmoothCaret = String(settings['editor.cursorSmoothCaretAnimation'] ?? 'off');
+  const cursorSmoothCaretAnimation: 'off' | 'explicit' | 'on' = (
+    ['off', 'explicit', 'on'].includes(rawSmoothCaret) ? rawSmoothCaret : 'off'
+  ) as 'off' | 'explicit' | 'on';
 
   // Quick suggestions & suggest widget
   const rawQS = settings['editor.quickSuggestions'];
@@ -187,6 +213,21 @@ export function buildMonoEditorOptions(
   const rawActiveIndent = settings['editor.guides.highlightActiveIndentation'];
   const highlightActiveIndentation =
     typeof rawActiveIndent === 'boolean' ? rawActiveIndent : rawActiveIndent !== 'false';
+
+  const parseBracketGuideMode = (
+    raw: unknown,
+    fallback: boolean | 'active',
+  ): boolean | 'active' => {
+    if (raw === true || raw === 'true') return true;
+    if (raw === false || raw === 'false') return false;
+    if (raw === 'active') return 'active';
+    return fallback;
+  };
+  const bracketPairsGuides = parseBracketGuideMode(settings['editor.guides.bracketPairs'], false);
+  const bracketPairsHorizontalGuides = parseBracketGuideMode(
+    settings['editor.guides.bracketPairsHorizontal'],
+    'active',
+  );
 
   // Semantic highlighting
   const rawSemantic = settings['editor.semanticHighlighting.enabled'];
@@ -295,12 +336,42 @@ export function buildMonoEditorOptions(
       : 'always'
   ) as 'always' | 'near' | 'never';
 
-  // Folding strategy
+  const autoClosingDelete = (
+    ['always', 'auto', 'never'].includes(String(settings['editor.autoClosingDelete']))
+      ? String(settings['editor.autoClosingDelete'])
+      : 'auto'
+  ) as 'always' | 'auto' | 'never';
+
+  const indentSize: 'tabSize' | number = (() => {
+    const raw = settings['editor.indentSize'];
+    if (raw === undefined || raw === null || raw === '' || raw === 'tabSize') return 'tabSize';
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 1 ? Math.min(32, Math.round(n)) : 'tabSize';
+  })();
+
+  const readOnlyMessage =
+    typeof settings['editor.readOnlyMessage'] === 'string'
+      ? settings['editor.readOnlyMessage']
+      : '';
+
+  const defaultFormatter =
+    typeof settings['editor.defaultFormatter'] === 'string'
+      ? settings['editor.defaultFormatter'].trim()
+      : '';
+
+  // Folding strategy & controls
   const rawFoldingStrategy = String(settings['editor.foldingStrategy'] ?? 'auto');
   const foldingStrategy: FoldingStrategy =
     rawFoldingStrategy === 'syntax' || rawFoldingStrategy === 'indentation'
       ? rawFoldingStrategy
       : 'auto';
+
+  const rawShowFoldingControls = String(settings['editor.showFoldingControls'] ?? 'mouseover');
+  const showFoldingControls: 'always' | 'mouseover' | 'never' = (
+    ['always', 'mouseover', 'never'].includes(rawShowFoldingControls)
+      ? rawShowFoldingControls
+      : 'mouseover'
+  ) as 'always' | 'mouseover' | 'never';
 
   // Breadcrumbs (VS Code full option set)
   const rawBcFilePath = String(settings['breadcrumbs.filePath'] ?? 'on');
@@ -320,20 +391,30 @@ export function buildMonoEditorOptions(
     // Font
     fontSize,
     fontFamily,
+    fontWeight,
+    fontLigatures,
     ...(lineHeight ? { lineHeight } : {}),
 
     // Editing & Indentation
     readOnly: bool(settings['editor.readOnly'], false),
+    readOnlyMessage,
     tabSize: Math.max(1, Math.min(32, num(settings['editor.tabSize'], 4))),
+    indentSize,
     insertSpaces: bool(settings['editor.insertSpaces'], true),
     detectIndentation: bool(settings['editor.detectIndentation'], true),
     trimAutoWhitespace: bool(settings['editor.trimAutoWhitespace'], true),
-    stickyTabStops: bool(settings['editor.stickyTabStops'], false),
+    stickyTabStops: bool(
+      settings['editor.stickyTabStops'] ?? settings['editor.useTabStops'],
+      false,
+    ),
     emptySelectionClipboard: bool(settings['editor.emptySelectionClipboard'], true),
     formatOnPaste: bool(settings['editor.formatOnPaste'], false),
+    formatOnType: bool(settings['editor.formatOnType'], false),
+    defaultFormatter,
     linkedEditing: bool(settings['editor.linkedEditing'], false),
     autoClosingBrackets,
     autoClosingQuotes,
+    autoClosingDelete,
     autoSurround,
     autoIndent,
     bracketEnterIndent: bool(settings['editor.bracketEnterIndent'], true),
@@ -344,12 +425,18 @@ export function buildMonoEditorOptions(
     lineNumbersMinChars: Math.max(1, Math.min(10, num(settings['editor.lineNumbersMinChars'], 3))),
     glyphMargin: bool(settings['editor.glyphMargin'], false),
     renderWhitespace,
+    renderControlCharacters: bool(settings['editor.renderControlCharacters'], true),
+    showUnused: bool(settings['editor.showUnused'], true),
     rulers: parseRulers(settings['editor.rulers']),
     renderLineHighlight,
     wordWrap,
+    wordWrapColumn,
     wrappingIndent,
     folding: bool(settings['editor.folding'], true),
     foldingStrategy,
+    foldingHighlight: bool(settings['editor.foldingHighlight'], true),
+    foldingImportsByDefault: bool(settings['editor.foldingImportsByDefault'], false),
+    showFoldingControls,
     quickNav: {
       gotoLine: 'external',
       gotoSymbol: 'external',
@@ -393,10 +480,13 @@ export function buildMonoEditorOptions(
     occurrencesHighlight,
     scrollBeyondLastLine: bool(settings['editor.scrollBeyondLastLine'], true),
     links: bool(settings['editor.links'], true),
+    selectWholeUrl: bool(settings['editor.selectWholeUrl'], true),
 
     // Cursor
     cursorStyle,
     cursorBlinking,
+    cursorWidth,
+    cursorSmoothCaretAnimation,
     cursorSurroundingLines: Math.max(0, num(settings['editor.cursorSurroundingLines'], 0)),
     dynamicCaretColor: bool(settings['editor.dynamicCaretColor'], false),
 
@@ -404,6 +494,8 @@ export function buildMonoEditorOptions(
     guides: {
       indentation: bool(settings['editor.guides.indentation'], true),
       highlightActiveIndentation,
+      bracketPairs: bracketPairsGuides,
+      bracketPairsHorizontal: bracketPairsHorizontalGuides,
     },
 
     // Bracket Pair Colorization

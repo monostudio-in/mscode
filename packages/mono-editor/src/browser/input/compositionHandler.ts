@@ -110,6 +110,16 @@ export class CompositionHandler {
     return off < c.startOffset || off > c.endOffset;
   }
 
+  /**
+   * Synchronously commits any active uncommitted IME composition into the undo stack
+   * (e.g. before accepting a completion item or running Undo/Redo on mobile Gboard).
+   */
+  flush(model: TextModel, selection: SelectionState): boolean {
+    if (!this.composing) return false;
+    const res = this.handleEnd(model, selection, this.composing.text, () => {});
+    return res.committed;
+  }
+
   /** Record the live composition as one undo step without touching the user's current caret. */
   private commitDetached(model: TextModel, selection: SelectionState): void {
     const c = this.composing;
@@ -126,7 +136,7 @@ export class CompositionHandler {
       c.startOffset + c.replacedText.length,
       c.text,
       undefined,
-      c.text.includes('\n') ? 'other' : 'typing',
+      c.replacedText.length > 0 ? 'other' : 'typing',
     );
     const pos = model.getPositionAt(keep);
     selection.setCaret(pos.lineNumber, pos.column);
@@ -164,7 +174,7 @@ export class CompositionHandler {
 
     if (finalText.length > 0 || c.replacedText.length > 0) {
       const endOff = c.startOffset + c.replacedText.length;
-      const undoKind: UndoKind = finalText.includes('\n') ? 'other' : 'typing';
+      const undoKind: UndoKind = c.replacedText.length > 0 ? 'other' : 'typing';
       model.replaceRange(c.startOffset, endOff, finalText, undefined, undoKind);
       const pos = model.getPositionAt(c.startOffset + finalText.length);
       selection.setCaret(pos.lineNumber, pos.column);

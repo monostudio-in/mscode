@@ -1,5 +1,6 @@
 // src/ui/layouts/MainLayout/components/TopBar/Tabs.tsx
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { haptic } from '@mono/editor';
 import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
@@ -202,9 +203,7 @@ export const Tabs: React.FC = () => {
     }
 
     didDragRef.current = true;
-    try {
-      if (navigator.vibrate) navigator.vibrate(12);
-    } catch { /* ignore */ }
+    haptic('selection');
   }, [tabs, decorations, viewStates]);
 
   const finishDrag = useCallback(() => {

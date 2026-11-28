@@ -5,6 +5,7 @@ import {
   consumeArmedModifiers,
   createInitialModifierSnapshot,
   getActiveModifiers,
+  lockModifier,
   tapModifier,
   type ModifierKey,
   type ModifierSnapshot,
@@ -39,6 +40,7 @@ interface QuickKeyboardState {
   toggleVisibility: () => void;
   setKeys: (keys: QuickKey[]) => void;
   toggleModifier: (mod: ModifierKey, nowMs?: number) => void;
+  lockModifier: (mod: ModifierKey, nowMs?: number) => void;
   /** Consumes one-shot (`armed`) modifiers while preserving `locked` modifiers. */
   consumeArmedModifiers: () => void;
   /** Hard-resets all modifiers (including locked) to `off`. */
@@ -61,6 +63,17 @@ export const useQuickKeyboardStore = create<QuickKeyboardState>((set) => ({
   toggleModifier: (mod, nowMs = Date.now()) =>
     set((s) => {
       const next = tapModifier(s._modSnapshot, mod, nowMs);
+      return {
+        _modSnapshot: next,
+        modifierStates: next.states,
+        modifiers: getActiveModifiers(next.states),
+      };
+    }),
+
+  lockModifier: (mod, nowMs = Date.now()) =>
+    set((s) => {
+      const next = lockModifier(s._modSnapshot, mod, nowMs);
+      if (next === s._modSnapshot) return s;
       return {
         _modSnapshot: next,
         modifierStates: next.states,

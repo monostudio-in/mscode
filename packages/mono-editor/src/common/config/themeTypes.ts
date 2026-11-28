@@ -32,6 +32,8 @@ export interface MonoEditorTheme {
   hoverRangeBackground?: string;
   /** Underline/accent color for clickable document links. */
   linkForeground?: string;
+  /** Subtle highlight background for collapsed fold header lines. */
+  foldBackground?: string;
 }
 
 export const DEFAULT_THEME: MonoEditorTheme = {

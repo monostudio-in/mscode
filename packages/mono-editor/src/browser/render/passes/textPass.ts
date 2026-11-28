@@ -1,4 +1,4 @@
-import { withEmojiFontFallback } from '../../../common/config/editorOptions';
+import { buildCanvasFont, withEmojiFontFallback } from '../../../common/config/editorOptions';
 import { rgbaToCss } from '../../../common/color/colorFormat';
 import { MarkerSeverity, MarkerTag, type IMarker } from '../../../common/decorations/types';
 import type { SemanticTokenSpan } from '../../../common/languages/semanticTokens';
@@ -8,6 +8,7 @@ import {
   type FrameContext,
   type RenderPass,
 } from '../frameContext';
+import { paintControlCharacters } from './controlChars';
 import { paintInlayChip } from './inlayBubblePass';
 
 export interface StyledSpan {
@@ -21,9 +22,8 @@ export interface StyledSpan {
   dimmed?: boolean;
 }
 
-function buildFontString(size: number, family: string, italic?: boolean, bold?: boolean): string {
-  const prefix = `${italic ? 'italic ' : ''}${bold ? '600 ' : ''}`;
-  return `${prefix}${size}px ${withEmojiFontFallback(family)}`;
+function buildFontString(size: number, family: string, weight?: string, italic?: boolean, bold?: boolean): string {
+  return buildCanvasFont(size, family, weight, italic, bold);
 }
 
 /**
@@ -115,12 +115,13 @@ function applyMarkerTags(
   line: number,
   contentLen: number,
   markers: readonly IMarker[],
+  showUnused: boolean,
 ): StyledSpan[] {
   let out = spans;
   for (const mk of markers) {
     if (!mk.tags?.length) continue;
     if (line < mk.startLineNumber || line > mk.endLineNumber) continue;
-    const isUnnecessary = mk.tags.includes(MarkerTag.Unnecessary);
+    const isUnnecessary = showUnused && mk.tags.includes(MarkerTag.Unnecessary);
     const isDeprecated = mk.tags.includes(MarkerTag.Deprecated);
     if (!isUnnecessary && !isDeprecated) continue;
     const sCol = line === mk.startLineNumber ? mk.startColumn : 1;
@@ -234,10 +235,12 @@ export const textPass: RenderPass = {
       ghostTextItalic,
       markers = [],
       errorLens,
+      showUnused = true,
+      renderControlCharacters = false,
     } = f.opts;
-    const { lineHeight, fontSize, fontFamily } = metrics;
+    const { lineHeight, fontSize, fontFamily, fontWeight } = metrics;
     const resolvedFontFamily = withEmojiFontFallback(fontFamily);
-    const baseFont = `${fontSize}px ${resolvedFontFamily}`;
+    const baseFont = buildFontString(fontSize, fontFamily, fontWeight);
     const ghostFg =
       theme.ghostTextForeground ??
       (f.dark ? 'rgba(156, 163, 175, 0.56)' : 'rgba(100, 116, 139, 0.62)');
@@ -271,7 +274,7 @@ export const textPass: RenderPass = {
         const gText = seg.ghostText ?? '';
         if (gText) {
           const useItalic = seg.ghostItalic ?? ghostTextItalic ?? false;
-          ctx.font = buildFontString(fontSize, fontFamily, useItalic, false);
+          ctx.font = buildFontString(fontSize, fontFamily, fontWeight, useItalic, false);
           ctx.fillStyle = ghostFg;
           ctx.fillText(gText, f.textX0 + seg.wrapIndentPx, textY);
           if (useItalic) ctx.font = baseFont;
@@ -320,7 +323,7 @@ export const textPass: RenderPass = {
       ) => {
         if (b0 <= a0) return;
         const customFont = styleFlags?.italic || styleFlags?.bold;
-        if (customFont) ctx.font = buildFontString(fontSize, fontFamily, styleFlags?.italic, styleFlags?.bold);
+        if (customFont) ctx.font = buildFontString(fontSize, fontFamily, fontWeight, styleFlags?.italic, styleFlags?.bold);
         if (styleFlags?.dimmed) ctx.globalAlpha = 0.5;
 
         const drawRun = (fromCol: number, toCol: number) => {
@@ -396,12 +399,13 @@ export const textPass: RenderPass = {
       };
 
       let spans = resolveLineSpans(content.length, tokens, semantics, f.tokenColors, theme.foreground);
-      if (markers.length) spans = applyMarkerTags(spans, line, content.length, markers);
+      if (markers.length) spans = applyMarkerTags(spans, line, content.length, markers, showUnused);
       spans = coalesceStyledSpans(spans);
       for (const sp of spans) emitSpan(sp);
 
-      // Whitespace rendering (dots & tab arrows)
+      // Whitespace rendering (dots & tab arrows) & control character badges
       paintWhitespaceChars(ctx, f, content, seg, y, lineHeight);
+      if (renderControlCharacters) paintControlCharacters(ctx, f, content, seg, y, lineHeight);
 
       // Inline Color Swatches (scaled dynamically with editor fontSize)
       if (segColors.length) {
@@ -475,7 +479,7 @@ export const textPass: RenderPass = {
           sameColCount.set(g.column, idx + 1);
           const gx = f.segVirtualX(content, seg, g.column, 2, idx);
           const useItalic = g.italic ?? ghostTextItalic ?? false;
-          if (useItalic) ctx.font = buildFontString(fontSize, fontFamily, true, false);
+          if (useItalic) ctx.font = buildFontString(fontSize, fontFamily, fontWeight, true, false);
           ctx.fillStyle = ghostFg;
           ctx.fillText(g.text, gx, textY);
           if (useItalic) ctx.font = baseFont;

@@ -6,6 +6,9 @@ import { useEditorViewStateStore } from '@/features/editor/store/editorViewState
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useFilePickerStore } from '@/store/filePickerStore';
 import { useTermisStore } from '@/features/termis/store/termisStore';
+import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { runFormatOnSave } from '@/features/editor/mono/formatOnSave';
 import { fs } from '@/core/fileSystem';
 
 export function registerFileActions(): void {
@@ -96,12 +99,32 @@ export function registerFileActions(): void {
       }
 
       const editor = commands.getActiveEditor();
-      if (editor) {
+      if (editor && typeof editor.getAction === 'function') {
         const saveAction = editor.getAction('editor.action.save');
         if (saveAction) {
           await saveAction.run();
           return;
         }
+      }
+
+      const monoEditor = useActiveEditorStore.getState().getEditorForTab(activeTabId);
+      if (monoEditor) {
+        const settings = useSettingsStore.getState().settings as Record<string, unknown>;
+        await runFormatOnSave(monoEditor, activeTab.filePath, settings, async (p) => {
+          try {
+            return await fs.readFile(p);
+          } catch {
+            return null;
+          }
+        });
+        const latestContent = monoEditor.getValue();
+        useEditorViewStateStore.getState().updateViewState(activeTabId, {
+          content: latestContent,
+          isDirty: false,
+        });
+        await fs.writeFile(activeTab.filePath, latestContent);
+        setTabDirty(activeTabId, false);
+        return;
       }
 
       const content = viewStates[activeTabId]?.content;

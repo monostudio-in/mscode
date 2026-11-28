@@ -5,6 +5,7 @@ import {
   DOUBLE_TAP_LOCK_MS,
   getActiveModifiers,
   hasAnyActiveModifier,
+  lockModifier,
   mergeNativeAndStickyModifiers,
   normalizeNativeKey,
   shouldInterceptNativeKeyDown,
@@ -120,6 +121,27 @@ test('Soft-keyboard ArrowUp/ArrowDown is intercepted and merged when Quick Tool 
     ),
     { ctrl: false, alt: true, shift: true },
   );
+});
+
+test('Explicit lockModifier (dblclick) keeps modifier locked until a single tap unlocks it', () => {
+  let snap = createInitialModifierSnapshot();
+  snap = lockModifier(snap, 'alt', 1000);
+  assert.equal(snap.states.alt, 'locked');
+  assert.equal(getActiveModifiers(snap.states).alt, true);
+
+  // Calling lockModifier again while already locked is a no-op
+  const same = lockModifier(snap, 'alt', 1020);
+  assert.equal(same, snap);
+  assert.equal(same.states.alt, 'locked');
+
+  // Survives key dispatch
+  snap = consumeArmedModifiers(snap);
+  assert.equal(snap.states.alt, 'locked');
+
+  // Single tap unlocks
+  snap = tapModifier(snap, 'alt', 1500);
+  assert.equal(snap.states.alt, 'off');
+  assert.equal(getActiveModifiers(snap.states).alt, false);
 });
 
 console.log('All Quick Keyboard Sticky Modifiers tests passed!');

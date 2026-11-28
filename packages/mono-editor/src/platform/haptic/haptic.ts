@@ -5,58 +5,66 @@
  */
 export type HapticStyle = 'light' | 'medium' | 'selection';
 
-let capacitoHaptics: {
-  impact: (opts: { style: string }) => Promise<void>;
-  selectionStart?: () => Promise<void>;
-} | null = null;
-let triedCap = false;
+type NativeHapticBridge = (style: HapticStyle) => boolean | void | Promise<boolean | void>;
 
-async function loadCapacitorHaptics(): Promise<void> {
-  if (triedCap) return;
-  triedCap = true;
+interface CapacitorHapticsPlugin {
+  impact?: (opts: { style: 'LIGHT' | 'MEDIUM' | 'HEAVY' }) => Promise<void>;
+  vibrate?: (opts?: { duration?: number }) => Promise<void>;
+}
+
+function durationForStyle(style: HapticStyle): number {
+  return style === 'medium' ? 18 : style === 'selection' ? 12 : 8;
+}
+
+function vibrateWeb(style: HapticStyle): void {
   try {
-    const cap = (globalThis as unknown as {
-      Capacitor?: { Plugins?: { Haptics?: typeof capacitoHaptics } };
-    }).Capacitor;
-    if (cap?.Plugins?.Haptics) {
-      capacitoHaptics = cap.Plugins.Haptics;
-      return;
-    }
-    if (!cap) {
-      capacitoHaptics = null;
-      return;
-    }
-    // Optional peer dependency — construct specifier dynamically so Vite does not fail when absent
-    const pkg = '@capacitor/' + 'haptics';
-    const mod = await import(/* @vite-ignore */ pkg);
-    capacitoHaptics = mod.Haptics ?? null;
+    navigator.vibrate?.(durationForStyle(style));
   } catch {
-    capacitoHaptics = null;
+    /* WebView or browser may block vibrate without user activation */
   }
 }
 
 export function haptic(style: HapticStyle = 'light'): void {
-  void loadCapacitorHaptics().then(() => {
-    if (capacitoHaptics) {
-      const map = { light: 'Light', medium: 'Medium', selection: 'Light' } as const;
-      void capacitoHaptics.impact({ style: map[style] });
+  const g = globalThis as unknown as {
+    __monoNativeHaptics?: NativeHapticBridge;
+    Capacitor?: {
+      isNativePlatform?: () => boolean;
+      Plugins?: { Haptics?: CapacitorHapticsPlugin };
+    };
+  };
+
+  // 1. Host-registered native bridge (e.g. MSCode's statically bundled @capacitor/haptics)
+  if (typeof g.__monoNativeHaptics === 'function') {
+    try {
+      const handled = g.__monoNativeHaptics(style);
+      if (handled !== false) return;
+    } catch {
+      /* fall through */
+    }
+  }
+
+  // 2. Direct Capacitor global plugin bridge (uses uppercase ImpactStyle enum values)
+  const capHaptics = g.Capacitor?.Plugins?.Haptics;
+  if (capHaptics) {
+    const impactMap = { light: 'LIGHT', medium: 'MEDIUM', selection: 'LIGHT' } as const;
+    if (typeof capHaptics.impact === 'function') {
+      void Promise.resolve(capHaptics.impact({ style: impactMap[style] })).catch(() => {
+        if (typeof capHaptics.vibrate === 'function') {
+          void Promise.resolve(capHaptics.vibrate({ duration: durationForStyle(style) })).catch(() => vibrateWeb(style));
+        } else {
+          vibrateWeb(style);
+        }
+      });
       return;
     }
-    try {
-      const ms = style === 'medium' ? 16 : style === 'selection' ? 10 : 8;
-      navigator.vibrate?.(ms);
-    } catch {
-      /* WebView may block */
+    if (typeof capHaptics.vibrate === 'function') {
+      void Promise.resolve(capHaptics.vibrate({ duration: durationForStyle(style) })).catch(() => vibrateWeb(style));
+      return;
     }
-  });
-
-  // Sync fallback immediately (Android WebView often supports vibrate without Capacitor)
-  try {
-    const ms = style === 'medium' ? 16 : style === 'selection' ? 10 : 8;
-    navigator.vibrate?.(ms);
-  } catch {
-    /* */
   }
+
+  // 3. Browser / PWA fallback
+  vibrateWeb(style);
 }
 
 /** Press scale animation — Android-like “zoom drop” */

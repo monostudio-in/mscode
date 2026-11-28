@@ -5,6 +5,7 @@ import {
 } from '../../common/brackets';
 import {
   DEFAULT_MONO_FONT_FAMILY,
+  normalizeFontWeight,
   type MonoEditorOptions,
   type RenderMetrics,
 } from '../../common/config/editorOptions';
@@ -41,6 +42,7 @@ import {
   type WidgetBoxRect,
 } from './editorTypes';
 import type { ModelController } from './modelController';
+import { ReadOnlyFeedbackWidget } from './readOnlyFeedback';
 
 export function createInitialOptionState(options: MonoEditorOptions): EditorOptionState {
   const fontSize = options.fontSize ?? 14;
@@ -48,22 +50,38 @@ export function createInitialOptionState(options: MonoEditorOptions): EditorOpti
   return {
     fontFamily: options.fontFamily ?? DEFAULT_MONO_FONT_FAMILY,
     fontSize,
+    fontWeight: normalizeFontWeight(options.fontWeight),
+    fontLigatures: options.fontLigatures ?? true,
     lineHeight: options.lineHeight ?? Math.round(fontSize * 1.45),
     lineNumbers: lineNumbersMode !== 'off',
     lineNumbersMode,
     lineNumbersMinChars: options.lineNumbersMinChars != null ? Math.max(1, Math.floor(options.lineNumbersMinChars)) : 2,
     tabSize: options.tabSize ?? 2,
+    indentSize: options.indentSize ?? 'tabSize',
     insertSpaces: options.insertSpaces ?? true,
     detectIndentation: options.detectIndentation ?? false,
     trimAutoWhitespace: options.trimAutoWhitespace ?? true,
-    stickyTabStops: options.stickyTabStops ?? false,
+    stickyTabStops: options.stickyTabStops ?? options.useTabStops ?? false,
     emptySelectionClipboard: options.emptySelectionClipboard ?? true,
     formatOnPaste: options.formatOnPaste ?? false,
+    formatOnType: options.formatOnType ?? false,
+    defaultFormatter: options.defaultFormatter ?? '',
     readOnly: !!options.readOnly,
+    readOnlyMessage: options.readOnlyMessage ?? '',
+    autoClosingDelete: options.autoClosingDelete ?? 'auto',
+    wordWrapColumn: Math.max(10, Math.round(options.wordWrapColumn ?? 80)),
     foldingEnabled: typeof options.folding === 'boolean' ? options.folding : options.folding?.enabled !== false,
     foldingStrategy: options.foldingStrategy ?? (typeof options.folding === 'object' ? options.folding?.strategy : undefined) ?? 'auto',
+    foldingHighlight: options.foldingHighlight !== false,
+    foldingImportsByDefault: options.foldingImportsByDefault === true,
+    showFoldingControls: options.showFoldingControls ?? 'mouseover',
+    showUnused: options.showUnused !== false,
+    selectWholeUrl: options.selectWholeUrl !== false,
+    bracketPairGuides: options.guides?.bracketPairs ?? false,
+    bracketPairGuidesHorizontal: options.guides?.bracketPairsHorizontal ?? 'active',
     glyphMargin: !!options.glyphMargin,
     renderWhitespace: options.renderWhitespace ?? 'none',
+    renderControlCharacters: options.renderControlCharacters !== false,
     rulers: options.rulers ? [...options.rulers] : [],
     renderLineHighlight: options.renderLineHighlight ?? 'line',
     cursorStyle: options.cursorStyle ?? 'line',
@@ -131,6 +149,7 @@ export function createEditorSubsystems(params: {
   onTextBlur?: () => void;
 }) {
   const renderer = new CanvasRenderer(params.canvas);
+  renderer.setFontLigatures(params.opts.fontLigatures);
   const view = new ViewController(
     params.modelCtrl.model, params.selection, renderer, () => params.getMetrics(renderer), () => params.opts.theme,
     () => params.opts.lineNumbers, params.overscan, params.tokenization,
@@ -146,6 +165,7 @@ export function createEditorSubsystems(params: {
     lineNumbersMode: params.opts.lineNumbersMode,
     glyphMargin: params.opts.glyphMargin,
     renderWhitespace: params.opts.renderWhitespace,
+    renderControlCharacters: params.opts.renderControlCharacters,
     rulers: params.opts.rulers,
     renderLineHighlight: params.opts.renderLineHighlight,
     cursorStyle: params.opts.cursorStyle,
@@ -155,12 +175,21 @@ export function createEditorSubsystems(params: {
     cursorSurroundingLinesStyle: params.opts.cursorSurroundingLinesStyle,
     cursorSmoothCaretAnimation: params.opts.cursorSmoothCaretAnimation,
     errorLens: params.opts.errorLens,
+    foldingHighlight: params.opts.foldingHighlight,
+    showFoldingControls: params.opts.showFoldingControls,
+    showUnused: params.opts.showUnused,
+    wordWrapColumn: params.opts.wordWrapColumn,
   });
   view.setMarkersProvider(() => params.markers.getModelMarkers());
-  if (params.options.wordWrap || params.options.wrappingIndent) {
-    view.setWordWrap(params.options.wordWrap ?? 'off', params.options.wrappingIndent ?? 'same');
+  if (params.options.wordWrap || params.options.wrappingIndent || params.options.wordWrapColumn != null) {
+    view.setWordWrap(params.options.wordWrap ?? 'off', params.options.wrappingIndent ?? 'same', params.opts.wordWrapColumn);
   }
-  if (params.options.guides) view.setIndentGuides(params.options.guides);
+  view.setIndentGuides({
+    indentation: params.options.guides?.indentation,
+    highlightActiveIndentation: params.options.guides?.highlightActiveIndentation,
+    bracketPairs: params.opts.bracketPairGuides,
+    bracketPairsHorizontal: params.opts.bracketPairGuidesHorizontal,
+  });
   if (params.options.matchBrackets) view.setMatchBrackets(params.options.matchBrackets);
   if (params.options.occurrencesHighlight !== undefined) {
     view.setOccurrencesHighlight(params.options.occurrencesHighlight);
@@ -232,6 +261,17 @@ export function createEditorSubsystems(params: {
     view.schedulePaint();
   });
 
+  const readOnlyFeedback = new ReadOnlyFeedbackWidget(params.root);
+  const showReadOnlyHint = () => {
+    const caret = view.caretScreenPos();
+    const t = params.opts.theme;
+    readOnlyFeedback.show(params.opts.readOnlyMessage, caret ? { x: caret.x, y: caret.y } : null, {
+      background: t.gutterBackground || t.background,
+      foreground: t.foreground,
+      border: t.gutterForeground || 'rgba(148,163,184,0.4)',
+    });
+  };
+
   const input = new InputController(
     params.root, params.modelCtrl.model, params.selection,
     (ev) => {
@@ -243,6 +283,7 @@ export function createEditorSubsystems(params: {
     },
     {
       tabSize: params.opts.tabSize,
+      indentSize: params.opts.indentSize,
       insertSpaces: params.opts.insertSpaces,
       stickyTabStops: params.opts.stickyTabStops,
       trimAutoWhitespace: params.opts.trimAutoWhitespace,
@@ -253,6 +294,7 @@ export function createEditorSubsystems(params: {
       bracketEnterIndent: params.options.bracketEnterIndent !== false,
       autoClosingBrackets: params.options.autoClosingBrackets,
       autoClosingQuotes: params.options.autoClosingQuotes,
+      autoClosingDelete: params.opts.autoClosingDelete,
       autoSurround: params.options.autoSurround,
       autoIndent: params.options.autoIndent,
       getTokenTypeAt: (ln, col) => params.modelCtrl.getTokenTypeAt(params.tokenization, ln, col),
@@ -262,6 +304,7 @@ export function createEditorSubsystems(params: {
       onDidPaste: params.onDidPaste,
       onKeyDownEvent: params.onKeyDownEvent,
       onKeyUpEvent: params.onKeyUpEvent,
+      onReadOnlyEdit: showReadOnlyHint,
       onFocus: () => {
         view.setCursorFocused(true);
         params.onTextFocus?.();
@@ -285,7 +328,7 @@ export function createEditorSubsystems(params: {
     },
   );
 
-  return { renderer, view, widgets, scrollbar, minimap, handleVis, input, bracketColorizer };
+  return { renderer, view, widgets, scrollbar, minimap, handleVis, input, bracketColorizer, readOnlyFeedback };
 }
 
 export function buildContributionHost(params: {
@@ -321,7 +364,13 @@ export function buildContributionHost(params: {
     commands: params.commands, keybindings: params.keybindings, folding: params.folding,
     tokenization: params.tokenization, isPeekEditor: params.isPeekEditor, initialOptions: params.initialOptions,
     isDisposed: params.isDisposed, isReadOnly: () => params.opts.readOnly,
-    isFoldingEnabled: () => params.opts.foldingEnabled, getTabSize: () => params.opts.tabSize,
+    isFoldingEnabled: () => params.opts.foldingEnabled,
+    isFoldingImportsByDefault: () => params.opts.foldingImportsByDefault,
+    getTabSize: () => params.opts.tabSize,
+    getIndentSize: () => (typeof params.opts.indentSize === 'number' && params.opts.indentSize > 0 ? params.opts.indentSize : params.opts.tabSize),
+    getInsertSpaces: () => params.opts.insertSpaces,
+    isFormatOnTypeEnabled: () => params.opts.formatOnType,
+    getDefaultFormatter: () => params.opts.defaultFormatter || undefined,
     getMultiCursorLimit: () => params.opts.multiCursorLimit,
     getFontFamily: () => params.opts.fontFamily, getFontSize: () => params.opts.fontSize,
     getLineHeight: () => params.opts.lineHeight, showLineNumbers: () => params.opts.lineNumbers,
@@ -447,6 +496,7 @@ export function createEditorPointer(params: {
         if (n !== params.opts.fontSize) params.updateFontSize(n);
       },
       getMultiCursorModifier: () => params.opts.multiCursorModifier,
+      getSelectWholeUrl: () => params.opts.selectWholeUrl,
     },
   );
 }

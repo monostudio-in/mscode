@@ -1,6 +1,11 @@
 // src/store/clipboardStore.ts
 import { create } from 'zustand';
 
+export interface ExplorerClipboardEntry {
+  path: string;
+  action: 'copy' | 'cut';
+}
+
 /**
  * Interface representing the global clipboard state.
  * Manages both text copy history and file system operations (Copy/Cut/Paste).
@@ -27,17 +32,25 @@ interface ClipboardState {
   // EXPLORER (FILE) CLIPBOARD
   // ────────────────────────────────────────────────────────
   
-  /** Stores metadata for the file currently staged for a copy or cut operation. */
-  clipboardFile: { path: string; action: 'copy' | 'cut' } | null;
+  /** Stores metadata for the first file currently staged (legacy single-item compatibility). */
+  clipboardFile: ExplorerClipboardEntry | null;
+
+  /** Stores one or more files/folders staged for a copy or cut operation. */
+  clipboardItems: ExplorerClipboardEntry[];
 
   /**
-   * Sets a file path to the clipboard for explorer operations.
+   * Sets a single file path to the clipboard for explorer operations.
    * @param path The absolute path of the file/folder.
    * @param action Whether the file is being 'copied' or 'cut' (moved).
    */
   setClipboardFile: (path: string, action: 'copy' | 'cut') => void;
 
-  /** Resets the file clipboard to null. */
+  /**
+   * Sets one or more file/folder paths to the clipboard for explorer operations.
+   */
+  setClipboardItems: (paths: string[], action: 'copy' | 'cut') => void;
+
+  /** Resets the file clipboard to empty. */
   clearClipboard: () => void;
 }
 
@@ -67,13 +80,25 @@ export const useClipboardStore = create<ClipboardState>((set) => ({
   
   // Explorer State
   clipboardFile: null,
+  clipboardItems: [],
 
   setClipboardFile: (path, action) => set({ 
-    clipboardFile: { path, action } 
+    clipboardFile: { path, action },
+    clipboardItems: [{ path, action }],
   }),
 
+  setClipboardItems: (paths, action) => {
+    const unique = Array.from(new Set(paths.filter(Boolean)));
+    const items = unique.map((path) => ({ path, action }));
+    set({
+      clipboardItems: items,
+      clipboardFile: items[0] ?? null,
+    });
+  },
+
   clearClipboard: () => set({ 
-    clipboardFile: null 
+    clipboardFile: null,
+    clipboardItems: [],
   })
   
 }));

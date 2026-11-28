@@ -32,8 +32,9 @@ export class CodeActionLightbulbWidget {
 
   getBulbSize(): number {
     const fs = Math.max(8, this.fontSize || 14);
-    const ideal = Math.max(14, Math.round(20 * (fs / 14)));
-    const maxH = Math.max(14, Math.round(this.lineHeight || fs * 1.45));
+    const ideal = Math.max(14, Math.round(fs * 1.42));
+    const minFromFont = Math.max(14, Math.round(fs * 1.25));
+    const maxH = Math.max(minFromFont, Math.round(this.lineHeight || fs * 1.45));
     return Math.min(maxH, ideal);
   }
 
@@ -66,7 +67,8 @@ export class CodeActionLightbulbWidget {
     this.actions = actions;
 
     const bulbSize = this.getBulbSize();
-    const iconSize = Math.max(11, Math.round(bulbSize * 0.75));
+    const fs = Math.max(8, this.fontSize || 14);
+    const iconSize = Math.max(12, Math.min(bulbSize, Math.round(fs * 1.12)));
     const bulb = document.createElement('button');
     bulb.type = 'button';
     bulb.className = 'mono-code-action-bulb';
@@ -79,6 +81,8 @@ export class CodeActionLightbulbWidget {
       zIndex: '44',
       width: `${bulbSize}px`,
       height: `${bulbSize}px`,
+      fontSize: `${iconSize}px`,
+      lineHeight: '1',
       padding: '0',
       border: 'none',
       borderRadius: '3px',

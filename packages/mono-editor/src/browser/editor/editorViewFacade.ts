@@ -1,4 +1,4 @@
-import { computeGutterLayout, type MonoEditorOptions, type RenderMetrics } from '../../common/config/editorOptions';
+import { buildCanvasFont, computeGutterLayout, type MonoEditorOptions, type RenderMetrics } from '../../common/config/editorOptions';
 import type { BracketColorizer } from '../../common/brackets';
 import type { SelectionState } from '../../common/core/SelectionState';
 import type {
@@ -246,21 +246,41 @@ export function getResolvedEditorOptions(opts: EditorOptionState): Readonly<Mono
     ...opts.rawOptions,
     fontFamily: opts.fontFamily,
     fontSize: opts.fontSize,
+    fontWeight: opts.fontWeight,
+    fontLigatures: opts.fontLigatures,
     lineHeight: opts.lineHeight,
     lineNumbers: opts.lineNumbersMode,
     lineNumbersMinChars: opts.lineNumbersMinChars,
     tabSize: opts.tabSize,
+    indentSize: opts.indentSize,
     insertSpaces: opts.insertSpaces,
     detectIndentation: opts.detectIndentation,
     trimAutoWhitespace: opts.trimAutoWhitespace,
     stickyTabStops: opts.stickyTabStops,
+    useTabStops: opts.stickyTabStops,
     emptySelectionClipboard: opts.emptySelectionClipboard,
     formatOnPaste: opts.formatOnPaste,
+    formatOnType: opts.formatOnType,
+    defaultFormatter: opts.defaultFormatter,
     readOnly: opts.readOnly,
+    readOnlyMessage: opts.readOnlyMessage,
+    autoClosingDelete: opts.autoClosingDelete,
+    wordWrapColumn: opts.wordWrapColumn,
     folding: opts.foldingEnabled,
     foldingStrategy: opts.foldingStrategy,
+    foldingHighlight: opts.foldingHighlight,
+    foldingImportsByDefault: opts.foldingImportsByDefault,
+    showFoldingControls: opts.showFoldingControls,
+    showUnused: opts.showUnused,
+    selectWholeUrl: opts.selectWholeUrl,
+    guides: {
+      ...opts.rawOptions.guides,
+      bracketPairs: opts.bracketPairGuides,
+      bracketPairsHorizontal: opts.bracketPairGuidesHorizontal,
+    },
     glyphMargin: opts.glyphMargin,
     renderWhitespace: opts.renderWhitespace,
+    renderControlCharacters: opts.renderControlCharacters,
     rulers: [...opts.rulers],
     renderLineHighlight: opts.renderLineHighlight,
     cursorStyle: opts.cursorStyle,
@@ -292,7 +312,7 @@ export function computeEditorMetrics(
   opts: EditorOptionState,
   lineCount: number,
 ): RenderMetrics {
-  const charWidth = renderer.measureCharWidth(`${opts.fontSize}px ${opts.fontFamily}`);
+  const charWidth = renderer.measureCharWidth(buildCanvasFont(opts.fontSize, opts.fontFamily, opts.fontWeight));
   const { gutterWidth, glyphMarginWidth, foldGutterWidth, gutterNumberPad } = computeGutterLayout({
     lineNumbers: opts.lineNumbers,
     glyphMargin: opts.glyphMargin,
@@ -304,6 +324,7 @@ export function computeEditorMetrics(
   return {
     fontFamily: opts.fontFamily,
     fontSize: opts.fontSize,
+    fontWeight: opts.fontWeight,
     lineHeight: opts.lineHeight,
     gutterWidth,
     glyphMarginWidth,

@@ -1,6 +1,7 @@
-import type { MultiCursorPasteMode } from '../../common/config/editorOptions';
+import type { AutoClosingDeleteMode, IndentSizeMode, MultiCursorPasteMode } from '../../common/config/editorOptions';
 import type { SelectionState } from '../../common/core/SelectionState';
 import type { IRange } from '../../common/core/types';
+import { applyEnterKey } from '../../common/editOperations/indentOperations';
 import {
   replaceSelectionText,
   tryAutoSurroundSelection,
@@ -24,6 +25,7 @@ export type InputChangeEvent = KeyboardChangeEvent;
 
 export interface InputControllerOptions {
   tabSize?: number;
+  indentSize?: IndentSizeMode;
   insertSpaces?: boolean;
   stickyTabStops?: boolean;
   trimAutoWhitespace?: boolean;
@@ -34,6 +36,7 @@ export interface InputControllerOptions {
   bracketEnterIndent?: boolean;
   autoClosingBrackets?: AutoClosingBehavior;
   autoClosingQuotes?: AutoClosingBehavior;
+  autoClosingDelete?: AutoClosingDeleteMode;
   autoSurround?: AutoSurroundBehavior;
   autoIndent?: AutoIndentBehavior;
   getTokenTypeAt?: (lineNumber: number, column: number) => string | null;
@@ -45,6 +48,7 @@ export interface InputControllerOptions {
   onKeyUpEvent?: (e: KeyboardEvent) => void;
   onFocus?: () => void;
   onBlur?: () => void;
+  onReadOnlyEdit?: () => void;
 }
 
 export class InputController {
@@ -57,6 +61,7 @@ export class InputController {
   private keybindings: KeybindingService | null = null;
   private disposed = false;
   private tabSize = 2;
+  private indentSize: IndentSizeMode = 'tabSize';
   private insertSpaces = true;
   private stickyTabStops = false;
   private trimAutoWhitespace = true;
@@ -66,6 +71,7 @@ export class InputController {
   private bracketEnterIndent = true;
   private autoClosingBrackets: AutoClosingBehavior = 'languageDefined';
   private autoClosingQuotes: AutoClosingBehavior = 'languageDefined';
+  private autoClosingDelete: AutoClosingDeleteMode = 'auto';
   private autoSurround: AutoSurroundBehavior = 'languageDefined';
   private autoIndent: AutoIndentBehavior = 'full';
   private getTokenTypeAt?: (lineNumber: number, column: number) => string | null;
@@ -76,7 +82,9 @@ export class InputController {
   private onKeyUpCb?: (e: KeyboardEvent) => void;
   private onFocusCb?: () => void;
   private onBlurCb?: () => void;
+  private onReadOnlyEditCb?: () => void;
   private goalColumn: number | null = null;
+  private lastAutoClosed: { offset: number; open: string; close: string; version: number } | null = null;
   private nativePasteSeq = 0;
   private preKeyHandler: ((e: KeyboardEvent) => boolean) | null = null;
   private pasteInterceptor: ((text: string) => Promise<boolean> | boolean) | null = null;
@@ -92,6 +100,7 @@ export class InputController {
     this.selection = selection;
     this.onChange = onChange;
     if (options?.tabSize != null) this.tabSize = Math.max(1, options.tabSize);
+    if (options?.indentSize != null) this.indentSize = options.indentSize;
     if (options?.insertSpaces != null) this.insertSpaces = options.insertSpaces;
     if (options?.stickyTabStops != null) this.stickyTabStops = options.stickyTabStops;
     if (options?.trimAutoWhitespace != null) this.trimAutoWhitespace = options.trimAutoWhitespace;
@@ -101,6 +110,7 @@ export class InputController {
     if (options?.bracketEnterIndent != null) this.bracketEnterIndent = options.bracketEnterIndent;
     if (options?.autoClosingBrackets != null) this.autoClosingBrackets = options.autoClosingBrackets;
     if (options?.autoClosingQuotes != null) this.autoClosingQuotes = options.autoClosingQuotes;
+    if (options?.autoClosingDelete != null) this.autoClosingDelete = options.autoClosingDelete;
     if (options?.autoSurround != null) this.autoSurround = options.autoSurround;
     if (options?.autoIndent != null) this.autoIndent = options.autoIndent;
     this.getTokenTypeAt = options?.getTokenTypeAt;
@@ -111,6 +121,7 @@ export class InputController {
     this.onKeyUpCb = options?.onKeyUpEvent;
     this.onFocusCb = options?.onFocus;
     this.onBlurCb = options?.onBlur;
+    this.onReadOnlyEditCb = options?.onReadOnlyEdit;
 
     this.bridge = new TextAreaBridge(host, this.readOnly, options?.ariaLabel);
     this.textarea = this.bridge.textarea;
@@ -129,6 +140,12 @@ export class InputController {
   }
 
   setTabSize(n: number): void { this.tabSize = Math.max(1, n | 0); }
+  setIndentSize(v: IndentSizeMode): void { this.indentSize = v; }
+  getEffectiveIndentSize(): number {
+    return typeof this.indentSize === 'number' && this.indentSize > 0
+      ? Math.max(1, this.indentSize | 0)
+      : this.tabSize;
+  }
   setInsertSpaces(v: boolean): void { this.insertSpaces = v; }
   setStickyTabStops(v: boolean): void { this.stickyTabStops = v; }
   setTrimAutoWhitespace(v: boolean): void { this.trimAutoWhitespace = v; }
@@ -140,9 +157,15 @@ export class InputController {
   setBracketEnterIndent(v: boolean): void { this.bracketEnterIndent = v; }
   setAutoClosingBrackets(v: AutoClosingBehavior): void { this.autoClosingBrackets = v; }
   setAutoClosingQuotes(v: AutoClosingBehavior): void { this.autoClosingQuotes = v; }
+  setAutoClosingDelete(v: AutoClosingDeleteMode): void { this.autoClosingDelete = v; }
   setAutoSurround(v: AutoSurroundBehavior): void { this.autoSurround = v; }
   setAutoIndent(v: AutoIndentBehavior): void { this.autoIndent = v; }
   isComposing(): boolean { return this.composition.isComposing(); }
+  flushComposition(): boolean {
+    const flushed = this.composition.flush(this.model, this.selection);
+    if (flushed) this.textarea.value = '';
+    return flushed;
+  }
   getNativePasteSeq(): number { return this.nativePasteSeq; }
   moveTo(x: number, y: number, h: number): void { this.bridge.moveTo(x, y, h); }
   focus(): void { this.bridge.focus(); }
@@ -155,6 +178,7 @@ export class InputController {
     this.model = model;
     this.composition.reset();
     this.goalColumn = null;
+    this.lastAutoClosed = null;
   }
 
   dispose(): void {
@@ -186,13 +210,25 @@ export class InputController {
     return {
       autoClosingBrackets: this.autoClosingBrackets,
       autoClosingQuotes: this.autoClosingQuotes,
+      autoClosingDelete: this.autoClosingDelete,
       autoSurround: this.autoSurround,
       getTokenTypeAt: this.getTokenTypeAt,
+      wasAutoClosedAt: (offset, open, close) => {
+        const rec = this.lastAutoClosed;
+        return Boolean(
+          rec &&
+          rec.offset === offset &&
+          rec.open === open &&
+          rec.close === close &&
+          rec.version === this.model.getVersionId(),
+        );
+      },
     };
   }
 
   private onCompositionStart = (): void => {
-    if (this.readOnly || this.disposed) return;
+    if (this.disposed) return;
+    if (this.readOnly) { this.onReadOnlyEditCb?.(); return; }
     this.composition.handleStart(this.model, this.selection);
     this.onCompStartCb?.();
   };
@@ -220,7 +256,12 @@ export class InputController {
   };
 
   private onPaste = (e: ClipboardEvent): void => {
-    if (this.readOnly || this.disposed) return;
+    if (this.disposed) return;
+    if (this.readOnly) {
+      e.preventDefault();
+      this.onReadOnlyEditCb?.();
+      return;
+    }
     const text = e.clipboardData?.getData('text/plain') ?? '';
     if (!text) return;
     this.nativePasteSeq++;
@@ -267,7 +308,9 @@ export class InputController {
             this.model.getOffsetAt(this.selection.active.lineNumber, this.selection.active.column),
           );
       const startPos = this.model.getPositionAt(startOff);
-      replaceSelectionText(this.model, this.selection, text);
+      this.model.pushStackElement();
+      replaceSelectionText(this.model, this.selection, text, 'other');
+      this.model.pushStackElement();
       const endPos = { ...this.selection.active };
       this.goalColumn = null;
       this.onPasteCb?.({
@@ -290,6 +333,7 @@ export class InputController {
   private onInput = (e?: Event): void => {
     if (this.readOnly) {
       this.textarea.value = '';
+      this.onReadOnlyEditCb?.();
       return;
     }
     if (this.composition.isComposing() || (e && (e as InputEvent).isComposing)) return;
@@ -300,6 +344,7 @@ export class InputController {
     if (!this.selection.hasMultipleCursors && data.length === 1) {
       const policy = this.getTypingPolicy();
       if (!this.selection.isEmpty && tryAutoSurroundSelection(this.model, this.selection, data, policy)) {
+        this.lastAutoClosed = null;
         this.goalColumn = null;
         this.onChange({ kind: 'type', text: data });
         return;
@@ -307,11 +352,20 @@ export class InputController {
       if (this.selection.isEmpty) {
         const res = tryOvertypeOrAutoCloseChar(this.model, this.selection, data, policy);
         if (res === 'overtype') {
+          this.lastAutoClosed = null;
           this.goalColumn = null;
           this.onChange({ kind: 'move' });
           return;
         }
         if (res === 'autoclose') {
+          const { lineNumber, column } = this.selection.active;
+          const line = this.model.getLineContent(lineNumber);
+          this.lastAutoClosed = {
+            offset: this.model.getOffsetAt(lineNumber, column),
+            open: line[column - 2] ?? data,
+            close: line[column - 1] ?? '',
+            version: this.model.getVersionId(),
+          };
           this.goalColumn = null;
           this.onChange({ kind: 'type', text: data });
           return;
@@ -319,7 +373,23 @@ export class InputController {
       }
     }
 
-    replaceSelectionText(this.model, this.selection, data);
+    this.lastAutoClosed = null;
+    if (data === '\n' || data === '\r\n') {
+      const inserted = applyEnterKey(
+        this.model,
+        this.selection,
+        this.getEffectiveIndentSize(),
+        this.bracketEnterIndent,
+        this.autoIndent,
+        this.trimAutoWhitespace,
+        this.insertSpaces,
+      );
+      this.goalColumn = null;
+      this.onChange({ kind: 'enter', text: inserted });
+      return;
+    }
+
+    replaceSelectionText(this.model, this.selection, data, 'typing');
     this.goalColumn = null;
     this.onChange({ kind: 'type', text: data });
   };
@@ -332,15 +402,18 @@ export class InputController {
   private onKeyDown = (e: KeyboardEvent): void => {
     if (this.disposed) return;
     this.onKeyDownCb?.(e);
+    if (e.defaultPrevented) return;
     if (this.composition.isComposing() || e.isComposing || e.keyCode === 229) return;
     if (this.preKeyHandler?.(e)) {
       e.preventDefault();
+      e.stopImmediatePropagation();
       e.stopPropagation();
       return;
     }
     const kbRes = this.keybindings?.dispatchDetailed(e);
     if (kbRes?.matched) {
       if (kbRes.preventDefault) e.preventDefault();
+      e.stopImmediatePropagation();
       e.stopPropagation();
       return;
     }
@@ -349,6 +422,7 @@ export class InputController {
       selection: this.selection,
       readOnly: this.readOnly,
       tabSize: this.tabSize,
+      indentSize: this.getEffectiveIndentSize(),
       insertSpaces: this.insertSpaces,
       stickyTabStops: this.stickyTabStops,
       trimAutoWhitespace: this.trimAutoWhitespace,
@@ -358,7 +432,12 @@ export class InputController {
       typingPolicy: this.getTypingPolicy(),
       goalColumn: this.goalColumn,
       setGoalColumn: (c) => { this.goalColumn = c; },
-      onChange: this.onChange,
+      onChange: (ev) => {
+        if (ev.kind !== 'backspace') this.lastAutoClosed = null;
+        else this.lastAutoClosed = null;
+        this.onChange(ev);
+      },
+      onReadOnlyEdit: this.onReadOnlyEditCb,
     });
   };
 }

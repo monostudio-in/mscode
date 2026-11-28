@@ -60,6 +60,7 @@ export class MonoEditor implements IMonoEditor {
   private readonly markers = new MarkerService(); private readonly folding: FoldingModel; private readonly structure: DocumentStructureService;
   private readonly scrollbar: OverlayScrollbar; private readonly minimap: MinimapController;
   private readonly bracketColorizer: BracketColorizer; private readonly handleVis: HandleVisibility;
+  private readonly readOnlyFeedback: { dispose(): void };
   private readonly events = new EditorEventBus(); private readonly contributions = new Map<string, IEditorContribution>();
   private readonly opts: EditorOptionState; private readonly isPeekEditor: boolean;
   private readonly ro: ResizeObserver; private readonly detachDomListeners: () => void;
@@ -111,7 +112,7 @@ export class MonoEditor implements IMonoEditor {
     });
     this.renderer = sub.renderer; this.view = sub.view; this.widgets = sub.widgets;
     this.scrollbar = sub.scrollbar; this.minimap = sub.minimap; this.handleVis = sub.handleVis;
-    this.input = sub.input; this.bracketColorizer = sub.bracketColorizer;
+    this.input = sub.input; this.bracketColorizer = sub.bracketColorizer; this.readOnlyFeedback = sub.readOnlyFeedback; this.readOnlyFeedback = sub.readOnlyFeedback;
     this.input.setKeybindingService(this.keybindings);
     const tryPaste = async (text: string) => (await this.getContribution<IPasteEditContribution>(ContributionIds.PasteEdit)?.tryHandlePaste(text)) ?? false;
     this.input.setPasteInterceptor(tryPaste);
@@ -122,7 +123,7 @@ export class MonoEditor implements IMonoEditor {
       getEmptySelectionClipboard: () => this.opts.emptySelectionClipboard, getMultiCursorPaste: () => this.opts.multiCursorPaste, getNativePasteSeq: () => this.input.getNativePasteSeq(), onBeforePaste: tryPaste, onAfterPaste: onPasteDone,
       onSyncIndentOptions: (sp, ts) => { this.opts.insertSpaces = sp; this.opts.tabSize = ts; this.input.setInsertSpaces(sp); this.input.setTabSize(ts); this.view.setTabSize(ts); },
       getLanguageIdAtPosition: (ln, col) => this.tokenization.getLanguageIdAtPosition(this.modelCtrl.model, ln, col),
-      syncTextarea: () => this.syncTextarea(), emitContent: () => this.emitContent(), emitCursorEvents: (src) => this.emitCursorEvents(src),
+      syncTextarea: () => this.syncTextarea(), flushComposition: () => { this.input.flushComposition(); }, emitContent: () => this.emitContent(), emitCursorEvents: (src) => this.emitCursorEvents(src),
       applyStackSelection: (e, m) => this.modelCtrl.applyStackSelection(this.selection, e, m),
     });
     const contribHost = buildContributionHost({
@@ -269,7 +270,7 @@ export class MonoEditor implements IMonoEditor {
   }
   updateOptions(options: Partial<MonoEditorOptions>) {
     applyEditorOptionsPatch(this.opts, options, {
-      root: this.root, modelCtrl: this.modelCtrl, selection: this.selection, view: this.view, input: this.input, commands: this.commands,
+      root: this.root, modelCtrl: this.modelCtrl, selection: this.selection, renderer: this.renderer, view: this.view, input: this.input, commands: this.commands,
       scrollbar: this.scrollbar, minimap: this.minimap, tokenization: this.tokenization, bracketColorizer: this.bracketColorizer, folding: this.folding, isPeekEditor: this.isPeekEditor,
       applyAllWidgetThemes: () => this.applyAllWidgetThemes(), setLanguageId: (id) => this.setLanguageId(id),
       setValue: (v) => this.setValue(v), notifyContributions: (p) => { for (const c of this.contributions.values()) c.onOptionsChange?.(p); },
@@ -366,7 +367,7 @@ export class MonoEditor implements IMonoEditor {
     this.unsubModel(); this.ro.disconnect(); this.detachDomListeners(); this.pointer.dispose();
     for (const c of this.contributions.values()) c.dispose();
     this.contributions.clear(); this.commands.dispose(); this.minimap.dispose(); this.scrollbar.dispose();
-    this.widgets.dispose(); this.view.setViewZone(null); this.view.dispose(); this.input.dispose();
+    this.widgets.dispose(); this.view.setViewZone(null); this.view.dispose(); this.input.dispose(); this.readOnlyFeedback.dispose();
     this.themeUnsub?.dispose(); this.themeUnsub = null; this.handleVis.dispose(); this.events.dispose(); this.modelCtrl.dispose(); this.root.remove();
   }
   private metrics(r: CanvasRenderer = this.renderer): RenderMetrics { return computeEditorMetrics(r, this.opts, this.modelCtrl.model.getLineCount()); }

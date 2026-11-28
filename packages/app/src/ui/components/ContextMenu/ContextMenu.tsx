@@ -1,6 +1,7 @@
 // src/ui/components/ContextMenu/ContextMenu.tsx
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { haptic } from '@mono/editor';
 import './ContextMenu.css';
 import { Icon } from '../Icon/IconRegistry';
 import { useMenuStore, type MenuItem, type MenuOrigin } from '@/store/menuStore'; 
@@ -310,7 +311,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   // ─── 2. MAIN MENU BACK BUTTON HANDLE ───────────────────────────────────────
   useEffect(() => {
     if (!isNested && items.length > 0) {
-      window.navigator.vibrate?.(10);
+      haptic('selection');
       const handlerId = 'global-context-menu-handler';
 
       useBackButtonStore.getState().push(handlerId, () => {

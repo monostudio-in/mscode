@@ -108,21 +108,100 @@ test('one word typed fast = ONE undo step', () => {
   assert.deepEqual([e.sel.active.lineNumber, e.sel.active.column], [1, 6], 'redo puts the caret after the text');
 });
 
-test('word boundary: "hello world foo" undoes as foo → world → hello', () => {
+test('word/space boundary: "hello world foo" undoes as foo → space → world → space → hello', () => {
   const e = makeEditor();
   e.type('hello world foo');
-  assert.equal(e.depth(), 3);
+  assert.equal(e.depth(), 5);
+  e.undo(); assert.equal(e.value(), 'hello world ');
   e.undo(); assert.equal(e.value(), 'hello world');
+  e.undo(); assert.equal(e.value(), 'hello ');
   e.undo(); assert.equal(e.value(), 'hello');
   e.undo(); assert.equal(e.value(), '');
   assert.equal(e.undo(), false);
 });
 
-test('several spaces stay with the word that follows them', () => {
+test('spaces form their own undo step separate from following words', () => {
   const e = makeEditor();
   e.type('a   b');
-  assert.equal(e.depth(), 2);
+  assert.equal(e.depth(), 3);
+  e.undo(); assert.equal(e.value(), 'a   ');
   e.undo(); assert.equal(e.value(), 'a');
+  e.undo(); assert.equal(e.value(), '');
+});
+
+test('4 Enters + fast typing "abc cde efg" undoes cleanly step-by-step', () => {
+  const e = makeEditor();
+  e.type('\n\n\n\nabc cde efg', 20);
+  assert.equal(e.value(), '\n\n\n\nabc cde efg');
+  assert.equal(e.depth(), 9);
+  const expected = [
+    '\n\n\n\nabc cde ',
+    '\n\n\n\nabc cde',
+    '\n\n\n\nabc ',
+    '\n\n\n\nabc',
+    '\n\n\n\n',
+    '\n\n\n',
+    '\n\n',
+    '\n',
+    '',
+  ];
+  for (const exp of expected) {
+    e.undo();
+    assert.equal(e.value(), exp);
+  }
+  assert.equal(e.undo(), false);
+});
+
+test('Gboard / IME chunk commit splits spaces and newlines into atomic undo steps', () => {
+  const e = makeEditor();
+  e.typeChunk('\n\n');
+  T += 30;
+  e.typeChunk('abc cde');
+  assert.equal(e.depth(), 5);
+  e.undo(); assert.equal(e.value(), '\n\nabc ');
+  e.undo(); assert.equal(e.value(), '\n\nabc');
+  e.undo(); assert.equal(e.value(), '\n\n');
+  e.undo(); assert.equal(e.value(), '\n');
+  e.undo(); assert.equal(e.value(), '');
+});
+
+test('typing "div" then accepting completion "<div></div>" undoes back to "div"', async () => {
+  const { applyCompletionToModel } = await import('../src/contrib/suggest/suggestApply');
+  const e = makeEditor();
+  e.type('div', 40);
+  assert.equal(e.value(), 'div');
+  applyCompletionToModel(
+    e.model,
+    e.sel,
+    null,
+    { label: 'div', insertText: '<div>$0</div>', insertTextRules: 4 },
+    { prefix: 'div', insertMode: 'insert' },
+  );
+  assert.equal(e.value(), '<div></div>');
+  e.undo();
+  assert.equal(e.value(), 'div');
+  e.undo();
+  assert.equal(e.value(), '');
+});
+
+test('typing "app" then accepting plain completion "appendChild" undoes back to "app" then ""', async () => {
+  const { applyCompletionToModel } = await import('../src/contrib/suggest/suggestApply');
+  const e = makeEditor();
+  e.type('app', 40);
+  assert.equal(e.value(), 'app');
+  applyCompletionToModel(
+    e.model,
+    e.sel,
+    null,
+    { label: 'appendChild', insertText: 'appendChild' },
+    { prefix: 'app', insertMode: 'insert' },
+  );
+  assert.equal(e.value(), 'appendChild');
+  assert.equal(e.depth(), 2);
+  e.undo();
+  assert.equal(e.value(), 'app');
+  e.undo();
+  assert.equal(e.value(), '');
 });
 
 test('pause longer than the idle limit starts a new step', () => {
@@ -228,12 +307,14 @@ test('Delete (forward) burst = one step', () => {
   e.undo(); assert.equal(e.value(), 'abcdef');
 });
 
-test('Backspace across a newline merges too', () => {
+test('Backspace across a newline breaks at the newline boundary', () => {
   const e = makeEditor('ab\ncd');
   e.caretTo(4);            // line 2, after "c"
   e.backspace(3);          // deletes c, newline, b
   assert.equal(e.value(), 'ad');
-  assert.equal(e.depth(), 1);
+  assert.equal(e.depth(), 3);
+  e.undo(); assert.equal(e.value(), 'abd');
+  e.undo(); assert.equal(e.value(), 'ab\nd');
   e.undo(); assert.equal(e.value(), 'ab\ncd');
 });
 

@@ -100,8 +100,21 @@ export interface CollapsibleProps {
   rightActions?: React.ReactNode;
   
   // ── Events ──
+  /** If false, clicking the header text won't toggle expand/collapse (only clicking the chevron icon toggles). Default: true */
+  toggleOnHeaderClick?: boolean;
+  headerClassName?: string;
+  headerDraggable?: boolean;
   onHeaderClick?: (e: React.MouseEvent) => void;
   onHeaderContextMenu?: (e: React.MouseEvent) => void;
+  onHeaderDragStart?: (e: React.DragEvent) => void;
+  onHeaderDragOver?: (e: React.DragEvent) => void;
+  onHeaderDragLeave?: (e: React.DragEvent) => void;
+  onHeaderDrop?: (e: React.DragEvent) => void;
+  onHeaderDragEnd?: (e: React.DragEvent) => void;
+  onHeaderTouchStart?: (e: React.TouchEvent) => void;
+  onHeaderTouchMove?: (e: React.TouchEvent) => void;
+  onHeaderTouchEnd?: (e: React.TouchEvent) => void;
+  onHeaderTouchCancel?: (e: React.TouchEvent) => void;
 }
 
 export const Collapsible: React.FC<CollapsibleProps> = ({ 
@@ -125,9 +138,21 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
   actionMenuId, 
   maxOverflow,
   menuOrigin,
-  rightActions, 
+  rightActions,
+  toggleOnHeaderClick = true,
+  headerClassName = '',
+  headerDraggable,
   onHeaderClick, 
-  onHeaderContextMenu, 
+  onHeaderContextMenu,
+  onHeaderDragStart,
+  onHeaderDragOver,
+  onHeaderDragLeave,
+  onHeaderDrop,
+  onHeaderDragEnd,
+  onHeaderTouchStart,
+  onHeaderTouchMove,
+  onHeaderTouchEnd,
+  onHeaderTouchCancel,
   titleStyle 
 }) => {
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
@@ -160,12 +185,22 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
   return (
     <div className={`ms-collapsible-container ${fillHeight ? 'fill-height' : ''}`} style={style}>
       <div 
-        className={`ms-collapsible-header ${makeSticky ? 'is-sticky' : ''} ${!isCollapsible ? 'not-collapsible' : ''}`} 
+        className={`ms-collapsible-header ${makeSticky ? 'is-sticky' : ''} ${!isCollapsible ? 'not-collapsible' : ''} ${headerClassName}`} 
+        draggable={headerDraggable}
         onClick={(e) => {
-          handleToggle();
+          if (toggleOnHeaderClick) handleToggle();
           if (onHeaderClick) onHeaderClick(e);
         }}
         onContextMenu={onHeaderContextMenu}
+        onDragStart={onHeaderDragStart}
+        onDragOver={onHeaderDragOver}
+        onDragLeave={onHeaderDragLeave}
+        onDrop={onHeaderDrop}
+        onDragEnd={onHeaderDragEnd}
+        onTouchStart={onHeaderTouchStart}
+        onTouchMove={onHeaderTouchMove}
+        onTouchEnd={onHeaderTouchEnd}
+        onTouchCancel={onHeaderTouchCancel}
         tabIndex={isCollapsible ? 0 : -1} // Only focusable if it's actionable
         style={{
           cursor: isCollapsible ? 'pointer' : 'default', // Change cursor dynamically
@@ -179,7 +214,15 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
       >
         {/* Render Icon only if applicable */}
         {iconContent && (
-          <div className="ms-collapsible-icon">
+          <div
+            className="ms-collapsible-icon"
+            onClick={(e) => {
+              if (!toggleOnHeaderClick && isCollapsible) {
+                e.stopPropagation();
+                handleToggle();
+              }
+            }}
+          >
             {iconContent}
           </div>
         )}

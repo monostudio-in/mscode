@@ -124,6 +124,7 @@ export function applyCompletionToModel(
   const additional = item.additionalTextEdits?.length ? [...item.additionalTextEdits] : [];
 
   let usedSnippet = false;
+  model.pushStackElement();
   model.transact(() => {
     if (additional.length > 0) {
       const normalized = additional
@@ -158,6 +159,7 @@ export function applyCompletionToModel(
       selection.setCaret(pos.lineNumber, pos.column);
     }
   });
+  model.pushStackElement();
 
   if (!usedSnippet && snippetSession?.isActive()) snippetSession.cancel();
 }

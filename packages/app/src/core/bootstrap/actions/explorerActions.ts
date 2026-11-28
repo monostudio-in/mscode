@@ -56,6 +56,12 @@ export function registerExplorerActions(): void {
   );
 
   commands.registerCommand(
+    'explorer.collapseAll',
+    () => useExplorerStore.getState().collapseAllFolders(),
+    { title: 'Explorer: Collapse Folders in Explorer', category: 'File', icon: 'collapse-all' },
+  );
+
+  commands.registerCommand(
     'workbench.action.files.openFolder',
     async () => {
       const selectedPath = await useFilePickerStore.getState().showPicker({

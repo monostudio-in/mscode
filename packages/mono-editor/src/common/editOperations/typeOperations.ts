@@ -1,3 +1,4 @@
+import type { AutoClosingDeleteMode } from '../config/editorOptions';
 import type { SelectionState } from '../core/SelectionState';
 import { getLanguageConfiguration } from '../languages/languageConfigurationRegistry';
 import type {
@@ -12,8 +13,10 @@ import { hasUnmatchedClosingBracket } from './bracketBalance';
 export interface TypingPolicy {
   autoClosingBrackets: AutoClosingBehavior;
   autoClosingQuotes: AutoClosingBehavior;
+  autoClosingDelete?: AutoClosingDeleteMode;
   autoSurround: AutoSurroundBehavior;
   getTokenTypeAt?: (lineNumber: number, column: number) => string | null;
+  wasAutoClosedAt?: (offset: number, open: string, close: string) => boolean;
 }
 
 export function isQuotePair(open: string, close: string): boolean {
@@ -177,6 +180,9 @@ export function tryPairBackspaceDelete(
   policy: TypingPolicy,
 ): boolean {
   if (!selection.isEmpty) return false;
+  const deleteMode = policy.autoClosingDelete ?? 'auto';
+  if (deleteMode === 'never') return false;
+
   const config = getLanguageConfiguration(model.getLanguageId());
   const pairs = config?.autoClosingPairs;
   if (!pairs?.length) return false;
@@ -192,9 +198,15 @@ export function tryPairBackspaceDelete(
 
   const isQuote = isQuotePair(match.open, match.close);
   const mode = isQuote ? policy.autoClosingQuotes : policy.autoClosingBrackets;
-  if (mode === 'never') return false;
+  if (deleteMode !== 'always' && mode === 'never') return false;
 
   const offset = model.getOffsetAt(lineNumber, column);
+  if (deleteMode === 'auto' && policy.wasAutoClosedAt) {
+    if (!policy.wasAutoClosedAt(offset, match.open, match.close)) {
+      return false;
+    }
+  }
+
   model.delete(offset - 1, offset + 1, 'other');
   selection.setCaret(lineNumber, column - 1);
   return true;

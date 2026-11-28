@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none">
+  <rect width="200" height="200" rx="10" fill="#181a1f"/>
+  <!-- Gutter -->
+  <rect x="0" y="0" width="32" height="200" fill="#14161a"/>
+  <line x1="32" y1="0" x2="32" y2="200" stroke="#2a2d35" stroke-width="1"/>
+
+  <!-- Continuous Scrolled Lines (46..54) — No Sticky Scope Pinned -->
+  <g fill="#5c6370" font-family="monospace" font-size="9">
+    <text x="9" y="24">46</text>
+    <text x="9" y="44">47</text>
+    <text x="9" y="64">48</text>
+    <text x="9" y="84">49</text>
+    <text x="9" y="104">50</text>
+    <text x="9" y="124">51</text>
+    <text x="9" y="144">52</text>
+    <text x="9" y="164">53</text>
+    <text x="9" y="184">54</text>
+  </g>
+
+  <rect x="64" y="17" width="48" height="6" rx="2" fill="#abb2bf"/>
+  <rect x="117" y="17" width="36" height="6" rx="2" fill="#98c379"/>
+
+  <rect x="64" y="37" width="66" height="6" rx="2" fill="#5c6370"/>
+
+  <rect x="64" y="57" width="34" height="6" rx="2" fill="#c678dd"/>
+  <rect x="103" y="57" width="58" height="6" rx="2" fill="#98c379"/>
+
+  <rect x="64" y="77" width="50" height="6" rx="2" fill="#61afef"/>
+  <rect x="119" y="77" width="44" height="6" rx="2" fill="#abb2bf"/>
+
+  <!-- Active line -->
+  <rect x="33" y="92" width="167" height="17" fill="#2c313c" fill-opacity="0.7"/>
+  <rect x="64" y="97" width="28" height="6" rx="2" fill="#c678dd"/>
+  <rect x="97" y="97" width="66" height="6" rx="2" fill="#e5c07b"/>
+  <rect x="166" y="95" width="2" height="11" fill="#abb2bf"/>
+
+  <rect x="64" y="117" width="74" height="6" rx="2" fill="#5c6370"/>
+  <rect x="64" y="137" width="46" height="6" rx="2" fill="#98c379"/>
+  <rect x="115" y="137" width="38" height="6" rx="2" fill="#abb2bf"/>
+  <rect x="52" y="157" width="32" height="6" rx="2" fill="#c678dd"/>
+  <rect x="89" y="157" width="48" height="6" rx="2" fill="#61afef"/>
+  <rect x="40" y="177" width="14" height="6" rx="2" fill="#abb2bf"/>
+
+  <!-- Scrollbar thumb -->
+  <rect x="192" y="80" width="4" height="44" rx="2" fill="#5c6370" fill-opacity="0.5"/>
+</svg>

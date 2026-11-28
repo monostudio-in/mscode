@@ -59,6 +59,7 @@ export function evaluateOnEnter(
   previousLineText: string,
   tabSize: number,
   autoIndent: AutoIndentBehavior = 'full',
+  insertSpaces = true,
 ): EvaluatedEnterResult {
   const beforeText = lineText.slice(0, Math.max(0, column - 1));
   const afterText = lineText.slice(Math.max(0, column - 1));
@@ -83,7 +84,7 @@ export function evaluateOnEnter(
     };
   }
 
-  const unit = ' '.repeat(Math.max(1, tabSize));
+  const unit = insertSpaces ? ' '.repeat(Math.max(1, tabSize)) : '\t';
   let matched: EnterAction | null = null;
 
   // 1. Check explicit onEnterRules (in registration order, like Monaco)

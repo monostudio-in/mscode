@@ -1,15 +1,9 @@
 import type { LineBracketColor } from '../../common/brackets/bracketColorizerTypes';
 import type { ColorMatch } from '../../common/color/colorTypes';
 import type {
+  BracketPairGuidesMode,
   CursorBlinkingMode,
-  CursorSmoothCaretAnimationMode,
-  CursorStyleMode,
-  CursorSurroundingLinesStyleMode,
-  MonoErrorLensOptions,
-  MonoLineNumbers,
-  RenderLineHighlightMode,
   RenderMetrics,
-  RenderWhitespaceMode,
 } from '../../common/config/editorOptions';
 import type { MonoEditorTheme } from '../../common/config/themeTypes';
 import type { SelectionState, VirtualSide } from '../../common/core/SelectionState';
@@ -53,6 +47,7 @@ import {
 import { computeCenterReveal, quantizeStickyScrollTop } from './scrollReveal';
 import { StickyScrollController, type StickyComputeArgs } from './stickyScrollController';
 import {
+  computeLineVirtualWidthPx,
   computeMaxContentWidthPx,
   computeScrollHeight,
   createRowGeometry,
@@ -64,22 +59,10 @@ import {
   type ViewZoneSpec,
 } from './viewLayout';
 import { CursorAnimationController, type CaretMotionHint } from './cursorAnimation';
+import { createDefaultViewDisplayState, type ViewDisplayPatch, type ViewDisplayState } from './viewDisplayConfig';
 import { createEmptyViewProviders, type ViewDataProviders } from './viewProviders';
 
-export interface ViewDisplayPatch {
-  lineNumbersMode?: MonoLineNumbers;
-  glyphMargin?: boolean;
-  renderWhitespace?: RenderWhitespaceMode;
-  rulers?: readonly number[];
-  renderLineHighlight?: RenderLineHighlightMode;
-  cursorStyle?: CursorStyleMode;
-  cursorWidth?: number;
-  cursorBlinking?: CursorBlinkingMode;
-  cursorSurroundingLines?: number;
-  cursorSurroundingLinesStyle?: CursorSurroundingLinesStyleMode;
-  cursorSmoothCaretAnimation?: CursorSmoothCaretAnimationMode;
-  errorLens?: boolean | MonoErrorLensOptions;
-}
+export type { ViewDisplayPatch };
 
 export class ViewController {
   scrollTop = 0;
@@ -112,16 +95,7 @@ export class ViewController {
   private matchBrackets: 'always' | 'near' | 'never' = 'always';
   private occurrencesHighlight = true;
   private dynamicCaretColor = true;
-  private lineNumbersMode: MonoLineNumbers = 'on';
-  private glyphMargin = false;
-  private renderWhitespace: RenderWhitespaceMode = 'none';
-  private rulers: readonly number[] = [];
-  private renderLineHighlight: RenderLineHighlightMode = 'line';
-  private cursorStyle: CursorStyleMode = 'line';
-  private cursorWidth = 2;
-  private cursorSurroundingLines = 0;
-  private cursorSurroundingLinesStyle: CursorSurroundingLinesStyleMode = 'default';
-  private errorLens: MonoErrorLensOptions | null = null;
+  private disp: ViewDisplayState = createDefaultViewDisplayState();
   private hiddenAreas: IRange[] = [];
   private hiddenAreasVersion = 0;
   private topInsetPx = 0;
@@ -154,7 +128,7 @@ export class ViewController {
   get lastStickyHeight(): number { return this.sticky.lastStickyHeight; }
   get lastBottomSticky(): { lineNumber: number; caretColumn: number } | null { return this.sticky.lastBottomSticky; }
   set lastBottomSticky(val: { lineNumber: number; caretColumn: number } | null) { this.sticky.lastBottomSticky = val; }
-  get contentLeft(): number { return this.showLineNumbers() || this.glyphMargin ? this.getMetrics().gutterWidth : 0; }
+  get contentLeft(): number { return this.showLineNumbers() || this.disp.glyphMargin ? this.getMetrics().gutterWidth : 0; }
 
   setOnPaint(cb: (() => void) | null): void { this.onPaintCb = cb; }
   setMarkersProvider(fn: (() => readonly IMarker[]) | null): void { this.markersProvider = fn; }
@@ -186,23 +160,34 @@ export class ViewController {
   }
 
   setDisplayOptions(patch: ViewDisplayPatch): void {
-    if (patch.lineNumbersMode !== undefined) this.lineNumbersMode = patch.lineNumbersMode;
-    if (patch.glyphMargin !== undefined) { this.glyphMargin = patch.glyphMargin; this.projection.invalidate(); }
-    if (patch.renderWhitespace !== undefined) this.renderWhitespace = patch.renderWhitespace;
-    if (patch.rulers !== undefined) this.rulers = [...patch.rulers];
-    if (patch.renderLineHighlight !== undefined) this.renderLineHighlight = patch.renderLineHighlight;
-    if (patch.cursorStyle !== undefined) this.cursorStyle = patch.cursorStyle;
-    if (patch.cursorWidth !== undefined) this.cursorWidth = Math.max(1, Math.min(10, Math.round(patch.cursorWidth)));
+    const d = this.disp;
+    if (patch.lineNumbersMode !== undefined) d.lineNumbersMode = patch.lineNumbersMode;
+    if (patch.glyphMargin !== undefined) { d.glyphMargin = patch.glyphMargin; this.projection.invalidate(); }
+    if (patch.renderWhitespace !== undefined) d.renderWhitespace = patch.renderWhitespace;
+    if (patch.renderControlCharacters !== undefined) d.renderControlCharacters = patch.renderControlCharacters;
+    if (patch.rulers !== undefined) d.rulers = [...patch.rulers];
+    if (patch.renderLineHighlight !== undefined) d.renderLineHighlight = patch.renderLineHighlight;
+    if (patch.cursorStyle !== undefined) d.cursorStyle = patch.cursorStyle;
+    if (patch.cursorWidth !== undefined) d.cursorWidth = Math.max(1, Math.min(10, Math.round(patch.cursorWidth)));
     if (patch.cursorBlinking !== undefined) this.cursorAnim.setBlinkingMode(patch.cursorBlinking);
-    if (patch.cursorSurroundingLines !== undefined) this.cursorSurroundingLines = Math.max(0, patch.cursorSurroundingLines);
-    if (patch.cursorSurroundingLinesStyle !== undefined) this.cursorSurroundingLinesStyle = patch.cursorSurroundingLinesStyle;
+    if (patch.cursorSurroundingLines !== undefined) d.cursorSurroundingLines = Math.max(0, patch.cursorSurroundingLines);
+    if (patch.cursorSurroundingLinesStyle !== undefined) d.cursorSurroundingLinesStyle = patch.cursorSurroundingLinesStyle;
     if (patch.cursorSmoothCaretAnimation !== undefined) this.cursorAnim.setSmoothCaretMode(patch.cursorSmoothCaretAnimation);
-    if (patch.errorLens !== undefined) this.errorLens = typeof patch.errorLens === 'boolean' ? { enabled: patch.errorLens } : patch.errorLens;
+    if (patch.errorLens !== undefined) d.errorLens = typeof patch.errorLens === 'boolean' ? { enabled: patch.errorLens } : patch.errorLens;
+    if (patch.foldingHighlight !== undefined) d.foldingHighlight = patch.foldingHighlight;
+    if (patch.showFoldingControls !== undefined) d.showFoldingControls = patch.showFoldingControls;
+    if (patch.showUnused !== undefined) d.showUnused = patch.showUnused;
+    if (patch.wordWrapColumn !== undefined) { d.wordWrapColumn = Math.max(10, Math.round(patch.wordWrapColumn)); this.projection.invalidate(); this.clampScroll(); }
     this.schedulePaint();
   }
 
+  setGutterHovered(hovered: boolean): void {
+    if (this.disp.gutterHovered === hovered) return;
+    this.disp.gutterHovered = hovered;
+    if (this.disp.showFoldingControls === 'mouseover') this.schedulePaint();
+  }
   getCursorBlinking(): CursorBlinkingMode { return this.cursorAnim.getBlinkingMode(); }
-  getCursorSurroundingLines(): number { return this.cursorSurroundingLines; }
+  getCursorSurroundingLines(): number { return this.disp.cursorSurroundingLines; }
   setCursorFocused(focused: boolean): void { this.cursorAnim.setFocused(focused); this.schedulePaint(); }
   setPointerHeld(held: boolean): void { this.cursorAnim.setPointerHeld(held); this.schedulePaint(); }
   notifyCaretActivity(hint: CaretMotionHint = 'explicit'): void { this.cursorAnim.notifyActivity(hint); }
@@ -224,15 +209,25 @@ export class ViewController {
     this.foldingEnabled = enabled; if (!enabled) this.foldingModel?.unfoldAll();
     this.projection.invalidate(); this.clampScroll(); this.schedulePaint();
   }
-  setWordWrap(mode: WordWrapMode, indent?: WrappingIndentMode): void {
-    this.wordWrap = mode; if (indent != null) this.wrappingIndent = indent; if (mode === 'on') this.scrollLeft = 0;
+  setWordWrap(mode: WordWrapMode, indent?: WrappingIndentMode, wordWrapColumn?: number): void {
+    this.wordWrap = mode;
+    if (indent != null) this.wrappingIndent = indent;
+    if (wordWrapColumn != null) this.disp.wordWrapColumn = Math.max(10, Math.round(wordWrapColumn));
+    if (mode === 'on' || mode === 'bounded') this.scrollLeft = 0;
     this.projection.invalidate(); this.clampScroll(); this.schedulePaint();
   }
   getWordWrap(): WordWrapMode { return this.wordWrap; }
   setTabSize(size: number): void { this.tabSize = Math.max(1, size); this.projection.invalidate(); }
-  setIndentGuides(opts: { indentation?: boolean; highlightActiveIndentation?: boolean }): void {
+  setIndentGuides(opts: {
+    indentation?: boolean;
+    highlightActiveIndentation?: boolean;
+    bracketPairs?: BracketPairGuidesMode;
+    bracketPairsHorizontal?: BracketPairGuidesMode;
+  }): void {
     if (opts.indentation !== undefined) this.showIndentGuides = opts.indentation;
     if (opts.highlightActiveIndentation !== undefined) this.highlightActiveIndentGuide = opts.highlightActiveIndentation;
+    if (opts.bracketPairs !== undefined) this.disp.bracketPairGuides.vertical = opts.bracketPairs;
+    if (opts.bracketPairsHorizontal !== undefined) this.disp.bracketPairGuides.horizontal = opts.bracketPairsHorizontal;
     this.schedulePaint();
   }
   setMatchBrackets(mode: 'always' | 'near' | 'never'): void { this.matchBrackets = mode; this.schedulePaint(); }
@@ -353,7 +348,7 @@ export class ViewController {
       foldVersion: (this.foldingModel?.getVersion() ?? 0) * 31 + this.hiddenAreasVersion,
       hasFolds,
       isLineHidden: (ln) => (this.foldingModel?.isLineHidden(ln) ?? false) || this.isLineInHiddenArea(ln),
-      wordWrap: this.wordWrap, wrappingIndent: this.wrappingIndent, wrapWidthPx, tabSize: this.tabSize,
+      wordWrap: this.wordWrap, wordWrapColumn: this.disp.wordWrapColumn, wrappingIndent: this.wrappingIndent, wrapWidthPx, tabSize: this.tabSize,
       charWidth: m.charWidth, measureColumnX: (text, col) => this.renderer.measureColumnX(text, col, m),
       ghostVersion: this.providers.getGhostVersion?.() ?? 0,
       hasGhostRows: this.providers.hasGhostRows?.() ?? false,
@@ -368,7 +363,7 @@ export class ViewController {
   }
 
   scrollBy(dx: number, dy: number): void {
-    this.scrollLeft = this.wordWrap === 'on' ? 0 : Math.max(0, this.scrollLeft + dx);
+    this.scrollLeft = (this.wordWrap === 'on' || this.wordWrap === 'bounded') ? 0 : Math.max(0, this.scrollLeft + dx);
     this.scrollTop = Math.max(0, this.scrollTop + dy);
     this.clampScroll(); this.schedulePaint();
   }
@@ -422,8 +417,8 @@ export class ViewController {
     const m = this.getMetrics();
     const { lineNumber: line, column: col } = this.selection.active;
     const topY = this.getRowGeometry(m).topOfRow(this.projection.modelToVisual(line, col).visualRow);
-    const applyPad = this.cursorSurroundingLinesStyle === 'all' || fromCommandOrEdit;
-    const padPx = applyPad ? this.cursorSurroundingLines * m.lineHeight : 0;
+    const applyPad = this.disp.cursorSurroundingLinesStyle === 'all' || fromCommandOrEdit;
+    const padPx = applyPad ? this.disp.cursorSurroundingLines * m.lineHeight : 0;
     const effectiveH = Math.max(m.lineHeight, this.cssHeight - this.bottomInsetPx);
     if (topY < this.scrollTop + this.topInsetPx + m.paddingTop + padPx) {
       this.scrollTop = Math.max(0, topY - this.topInsetPx - m.paddingTop - padPx);
@@ -436,7 +431,7 @@ export class ViewController {
   }
 
   private revealCaretHorizontally(line: number, col: number): void {
-    if (this.wordWrap === 'on') { this.scrollLeft = 0; return; }
+    if (this.wordWrap === 'on' || this.wordWrap === 'bounded') { this.scrollLeft = 0; return; }
     const m = this.getMetrics();
     const caretXDoc = this.contentLeft + m.paddingLeft + this.measureColumnX(line, col);
     const margin = Math.max(m.charWidth * 2, 24);
@@ -512,15 +507,19 @@ export class ViewController {
       virtualSide: act.virtualSide, modelVersion: this.model.getVersionId(),
       targetDocX: screen.x + this.scrollLeft, targetDocY: screen.y + this.scrollTop, renderLeft, renderTop,
     });
+    const d = this.disp;
     this.renderer.paint({
       model: this.model, selection: this.selection, scrollTop: renderTop, scrollLeft: renderLeft,
       cssWidth: this.cssWidth, cssHeight: this.cssHeight, metrics, theme: this.getTheme(),
-      showLineNumbers: this.showLineNumbers(), lineNumbersMode: this.lineNumbersMode,
-      glyphMargin: this.glyphMargin, renderWhitespace: this.renderWhitespace,
-      rulers: this.rulers, renderLineHighlight: this.renderLineHighlight,
-      cursorStyle: this.cursorStyle, cursorWidth: this.cursorWidth,
+      showLineNumbers: this.showLineNumbers(), lineNumbersMode: d.lineNumbersMode,
+      glyphMargin: d.glyphMargin, renderWhitespace: d.renderWhitespace,
+      renderControlCharacters: d.renderControlCharacters,
+      rulers: d.rulers, renderLineHighlight: d.renderLineHighlight,
+      cursorStyle: d.cursorStyle, cursorWidth: d.cursorWidth,
       cursorOpacity: cursor.opacity, cursorScaleY: cursor.scaleY, cursorAnimPos: cursor.animPos,
-      errorLens: this.errorLens,
+      errorLens: d.errorLens, showUnused: d.showUnused,
+      foldingHighlight: d.foldingHighlight, showFoldingControls: d.showFoldingControls,
+      gutterHovered: d.gutterHovered, bracketPairGuides: d.bracketPairGuides,
       markers: this.markersProvider?.() ?? [], overscan: this.overscan, projection: this.projection,
       folding: this.foldingModel ? { enabled: this.foldingEnabled, isFoldable: (ln) => this.foldingModel!.isFoldable(ln), isCollapsed: (ln) => this.foldingModel!.isCollapsed(ln) } : undefined,
       bracketMatch, occurrences, indentGuides,
@@ -568,13 +567,20 @@ export class ViewController {
       model: this.model, renderer: this.renderer, projection: this.projection, metrics: this.getMetrics(),
       contentLeft: this.contentLeft, scrollTop: this.scrollTop, scrollLeft: this.scrollLeft,
       topInsetPx: this.topInsetPx, viewZone: this.viewZone, resolvedZones: this.getResolvedZones(),
-      glyphMargin: this.glyphMargin, showLineNumbers: this.showLineNumbers(),
+      glyphMargin: this.disp.glyphMargin, showLineNumbers: this.showLineNumbers(),
       getLineColors: this.providers.getLineColors, getLineInlayHints: this.providers.getLineInlayHints,
       getLineGhostInline: this.providers.getLineGhostInline,
     };
   }
   private maxContentWidthPx(): number {
-    const res = computeMaxContentWidthPx(this.wordWrap, this.cssWidth, this.contentLeft, this.getMetrics(), this.model, this.renderer, this.maxCharsCache);
+    const m = this.getMetrics();
+    const hasVirtual = Boolean(this.providers.getLineInlayHints || this.providers.getLineColors || this.providers.getLineGhostInline);
+    const vis = hasVirtual && this.model.getLineCount() > 2000 ? this.getVisibleLineRange() : undefined;
+    const res = computeMaxContentWidthPx(
+      this.wordWrap, this.cssWidth, this.contentLeft, m, this.model, this.renderer, this.maxCharsCache,
+      hasVirtual ? { getLineVirtualWidthPx: (ln) => computeLineVirtualWidthPx(ln, m, this.renderer, this.providers), visibleLineRange: vis } : undefined,
+      this.disp.wordWrapColumn,
+    );
     this.maxCharsCache = res.cache; return res.widthPx;
   }
   private clampScroll(): void {

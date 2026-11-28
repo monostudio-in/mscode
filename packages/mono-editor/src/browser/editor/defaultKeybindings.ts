@@ -47,6 +47,7 @@ export interface CoreKeybindingHost {
   onAfterPaste?: (range: IRange) => void;
   onSyncIndentOptions?: (insertSpaces: boolean, tabSize: number) => void;
   syncTextarea(): void;
+  flushComposition?(): void;
   emitContent(): void;
   emitCursorEvents(source: string): void;
   applyStackSelection(entry: StackEntrySelectionInfo | null, mode: 'undo' | 'redo'): void;
@@ -187,8 +188,10 @@ export function registerCoreKeybindingsAndActions(host: CoreKeybindingHost): voi
     const text = await readClipboardText();
     if (!text) return;
     if (host.onBeforePaste && (await host.onBeforePaste(text))) return;
+    host.flushComposition?.();
     const model = host.getModel();
     const sel = host.selection;
+    model.pushStackElement();
     if (sel.hasMultipleCursors) {
       const items = sel.selections.map((s, idx) => {
         const aOff = model.getOffsetAt(s.anchor.lineNumber, s.anchor.column);
@@ -227,7 +230,8 @@ export function registerCoreKeybindingsAndActions(host: CoreKeybindingHost): voi
       ? startOff
       : Math.max(model.getOffsetAt(sel.anchor.lineNumber, sel.anchor.column), model.getOffsetAt(sel.active.lineNumber, sel.active.column));
     const startPos = model.getPositionAt(startOff);
-    model.replaceRange(startOff, endOff, text);
+    model.replaceRange(startOff, endOff, text, undefined, 'other');
+    model.pushStackElement();
     const endPos = model.getPositionAt(startOff + model.normalizeEol(text).length);
     sel.setCaret(endPos.lineNumber, endPos.column);
     runAfter();
@@ -238,9 +242,9 @@ export function registerCoreKeybindingsAndActions(host: CoreKeybindingHost): voi
   };
 
   host.keybindings.addMany([
-    { id: MonoCommands.Undo, primary: 'ctrl+z', weight: 5, handler: () => { const e = host.getModel().undoEntry(); if (e) { host.applyStackSelection(e, 'undo'); runAfter(); host.emitCursorEvents('undo'); } } },
-    { id: MonoCommands.Redo, primary: 'ctrl+shift+z', weight: 5, handler: () => { const e = host.getModel().redoEntry(); if (e) { host.applyStackSelection(e, 'redo'); runAfter(); host.emitCursorEvents('redo'); } } },
-    { id: MonoCommands.Redo + '.y', primary: 'ctrl+y', weight: 5, handler: () => { const e = host.getModel().redoEntry(); if (e) { host.applyStackSelection(e, 'redo'); runAfter(); host.emitCursorEvents('redo'); } } },
+    { id: MonoCommands.Undo, primary: 'ctrl+z', weight: 5, handler: () => { host.flushComposition?.(); const e = host.getModel().undoEntry(); if (e) { host.applyStackSelection(e, 'undo'); runAfter(); host.emitCursorEvents('undo'); } } },
+    { id: MonoCommands.Redo, primary: 'ctrl+shift+z', weight: 5, handler: () => { host.flushComposition?.(); const e = host.getModel().redoEntry(); if (e) { host.applyStackSelection(e, 'redo'); runAfter(); host.emitCursorEvents('redo'); } } },
+    { id: MonoCommands.Redo + '.y', primary: 'ctrl+y', weight: 5, handler: () => { host.flushComposition?.(); const e = host.getModel().redoEntry(); if (e) { host.applyStackSelection(e, 'redo'); runAfter(); host.emitCursorEvents('redo'); } } },
     { id: MonoCommands.Copy, primary: 'ctrl+c', weight: 5, handler: () => { void doCopy(); } },
     { id: MonoCommands.Cut, primary: 'ctrl+x', weight: 5, handler: () => doCut() },
     {

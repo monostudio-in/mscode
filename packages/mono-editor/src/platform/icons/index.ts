@@ -57,7 +57,13 @@ export function createIcon(id: string, size = 16): HTMLElement {
   ensureCodicons();
   const span = document.createElement('span');
   span.className = `codicon codicon-${id}`;
-  span.style.fontSize = `${size}px`;
+  if (typeof span.style.setProperty === 'function') {
+    span.style.setProperty('font-size', `${size}px`, 'important');
+    span.style.setProperty('line-height', '1', 'important');
+  } else {
+    span.style.fontSize = `${size}px`;
+    span.style.lineHeight = '1';
+  }
   span.style.width = `${size}px`;
   span.style.height = `${size}px`;
   span.style.display = 'inline-flex';

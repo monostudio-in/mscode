@@ -5,15 +5,12 @@ import {
   isMatchingActiveSymbol,
   findDeepestSymbolAtLine,
 } from '../src/features/editor/components/BreadCrumb/treeHelpers';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { SymbolKind } from '../src/core/symbols/types';
-import {
-  TS_CHECK_CMD,
-  TS_POST_INSTALL,
-  buildServerConfig,
-  resolveTsOptions,
-} from '../../extensions/ts/serverConfig.js';
+
+const tsServerConfigPath = resolve(__dirname, '../../extensions/ts/serverConfig.js');
+const hasOptionalTsExt = existsSync(tsServerConfigPath);
 
 describe('Breadcrumb & Outline tree helpers', () => {
   const sampleTree = [
@@ -98,8 +95,9 @@ describe('Breadcrumb & Outline tree helpers', () => {
   });
 });
 
-describe('TypeScript extension serverConfig (Web Worker + Alpine terminal)', () => {
-  it('defaults to web-worker mode and supports switching to terminal mode', () => {
+describe.skipIf(!hasOptionalTsExt)('TypeScript extension serverConfig (Web Worker + Alpine terminal)', () => {
+  it('defaults to web-worker mode and supports switching to terminal mode', async () => {
+    const { buildServerConfig, resolveTsOptions } = await import(tsServerConfigPath);
     const cfg = buildServerConfig();
     expect(cfg.defaultMode).toBe('web-worker');
     expect(cfg.serverModeSetting).toBe('typescript.server.mode');
@@ -113,10 +111,11 @@ describe('TypeScript extension serverConfig (Web Worker + Alpine terminal)', () 
     expect(termOpts.mode).toBe('terminal');
   });
 
-  it('does not depend on Termux $PREFIX being set in Alpine proot checkCmd/postInstall', () => {
+  it('does not depend on Termux $PREFIX being set in Alpine proot checkCmd/postInstall', async () => {
+    const { TS_CHECK_CMD, TS_POST_INSTALL } = await import(tsServerConfigPath);
     expect(TS_CHECK_CMD).toContain('${PREFIX:-/usr}');
     expect(TS_CHECK_CMD).toContain('typescript-language-server');
-    expect(TS_POST_INSTALL.every((cmd) => !cmd.includes('--prefix "$PREFIX"'))).toBe(true);
+    expect(TS_POST_INSTALL.every((cmd: string) => !cmd.includes('--prefix "$PREFIX"'))).toBe(true);
   });
 
   it('packages/extensions/ts/dist/main.js runs cleanly inside CJS sandbox for .msxt installs', () => {

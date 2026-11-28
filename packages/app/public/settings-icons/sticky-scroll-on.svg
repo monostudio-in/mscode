@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none">
+  <rect width="200" height="200" rx="10" fill="#181a1f"/>
+  <!-- Gutter -->
+  <rect x="0" y="0" width="32" height="200" fill="#14161a"/>
+  <line x1="32" y1="0" x2="32" y2="200" stroke="#2a2d35" stroke-width="1"/>
+
+  <!-- Pinned Sticky Scope Header Block (Top 2 lines) -->
+  <rect x="0" y="0" width="200" height="44" rx="8" fill="#21252e"/>
+  <rect x="0" y="34" width="200" height="10" fill="#21252e"/>
+  <rect x="0" y="0" width="32" height="44" fill="#1b1f27"/>
+  <line x1="32" y1="0" x2="32" y2="44" stroke="#313643" stroke-width="1"/>
+  <!-- Accent pin bar on left + crisp bottom divider shadow -->
+  <rect x="0" y="0" width="3" height="44" fill="#4fc1ff"/>
+  <line x1="0" y1="44" x2="200" y2="44" stroke="#4fc1ff" stroke-opacity="0.55" stroke-width="1.2"/>
+  <rect x="0" y="45" width="200" height="7" fill="url(#stickyShadow)"/>
+
+  <!-- Sticky Line Numbers (1, 14) -->
+  <g fill="#8ab4f8" font-family="monospace" font-size="9" font-weight="600">
+    <text x="12" y="17">1</text>
+    <text x="9" y="35">14</text>
+  </g>
+  <!-- Sticky Scope Line 1: class Editor { -->
+  <rect x="40" y="10" width="28" height="6" rx="2" fill="#c678dd"/>
+  <rect x="73" y="10" width="44" height="6" rx="2" fill="#e5c07b"/>
+  <rect x="122" y="10" width="8" height="6" rx="2" fill="#abb2bf"/>
+  <!-- Sticky Scope Line 2:   render() { -->
+  <rect x="52" y="28" width="42" height="6" rx="2" fill="#61afef"/>
+  <rect x="99" y="28" width="16" height="6" rx="2" fill="#abb2bf"/>
+
+  <!-- Scrolled Body Lines (48..54) -->
+  <g fill="#5c6370" font-family="monospace" font-size="9">
+    <text x="9" y="68">48</text>
+    <text x="9" y="88">49</text>
+    <text x="9" y="108">50</text>
+    <text x="9" y="128">51</text>
+    <text x="9" y="148">52</text>
+    <text x="9" y="168">53</text>
+    <text x="9" y="188">54</text>
+  </g>
+
+  <rect x="64" y="61" width="34" height="6" rx="2" fill="#c678dd"/>
+  <rect x="103" y="61" width="58" height="6" rx="2" fill="#98c379"/>
+
+  <rect x="64" y="81" width="50" height="6" rx="2" fill="#61afef"/>
+  <rect x="119" y="81" width="44" height="6" rx="2" fill="#abb2bf"/>
+
+  <!-- Active line -->
+  <rect x="33" y="96" width="167" height="17" fill="#2c313c" fill-opacity="0.7"/>
+  <rect x="64" y="101" width="28" height="6" rx="2" fill="#c678dd"/>
+  <rect x="97" y="101" width="66" height="6" rx="2" fill="#e5c07b"/>
+  <rect x="166" y="99" width="2" height="11" fill="#4fc1ff"/>
+
+  <rect x="64" y="121" width="74" height="6" rx="2" fill="#5c6370"/>
+  <rect x="64" y="141" width="46" height="6" rx="2" fill="#98c379"/>
+  <rect x="115" y="141" width="38" height="6" rx="2" fill="#abb2bf"/>
+  <rect x="52" y="161" width="32" height="6" rx="2" fill="#c678dd"/>
+  <rect x="89" y="161" width="48" height="6" rx="2" fill="#61afef"/>
+  <rect x="40" y="181" width="14" height="6" rx="2" fill="#abb2bf"/>
+
+  <!-- Scrollbar thumb -->
+  <rect x="192" y="86" width="4" height="44" rx="2" fill="#4fc1ff" fill-opacity="0.5"/>
+
+  <defs>
+    <linearGradient id="stickyShadow" x1="0" y1="45" x2="0" y2="52" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#000000" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+</svg>

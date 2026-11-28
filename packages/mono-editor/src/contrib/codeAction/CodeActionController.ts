@@ -18,6 +18,7 @@ export class CodeActionController implements IEditorContribution {
   private readonly host: IEditorContributionHost;
   private readonly widget: CodeActionLightbulbWidget;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private repositionRaf = 0;
   private lightbulbMode: LightbulbEnabledMode;
   private featuresSub: { dispose(): void } | null = null;
   private lastActions: CodeAction[] = [];
@@ -58,6 +59,12 @@ export class CodeActionController implements IEditorContribution {
 
   onScroll(): void { this.widget.hideAll(); }
 
+  onScrollEnd(): void {
+    if (this.lightbulbMode !== 'off' && this.lastActions.length && !this.widget.isLightbulbVisible()) {
+      this.scheduleLightbulb();
+    }
+  }
+
   onPointerInteract(kind: PointerInteractKind): void {
     if (kind === 'tap' || kind === 'handle' || kind === 'handleTap' || kind === 'select') {
       this.widget.hideMenu();
@@ -84,8 +91,19 @@ export class CodeActionController implements IEditorContribution {
       patch.folding !== undefined;
     if (typographyChanged) {
       this.syncWidgetFontOptions();
-      if (this.lightbulbMode !== 'off' && this.widget.isLightbulbVisible() && this.lastActions.length) {
-        this.presentLightbulb(this.lastActions);
+      if (this.lightbulbMode !== 'off' && this.lastActions.length) {
+        if (this.widget.isLightbulbVisible()) {
+          this.presentLightbulb(this.lastActions);
+          if (this.repositionRaf) cancelAnimationFrame(this.repositionRaf);
+          this.repositionRaf = requestAnimationFrame(() => {
+            this.repositionRaf = 0;
+            if (!this.host.isDisposed() && this.lightbulbMode !== 'off' && this.widget.isLightbulbVisible() && this.lastActions.length) {
+              this.presentLightbulb(this.lastActions);
+            }
+          });
+        } else {
+          this.scheduleLightbulb();
+        }
       }
       if (this.widget.isMenuOpen()) {
         const scr = this.host.view.caretScreenPos();
@@ -116,6 +134,7 @@ export class CodeActionController implements IEditorContribution {
   dispose(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.repositionRaf) { cancelAnimationFrame(this.repositionRaf); this.repositionRaf = 0; }
     this.featuresSub?.dispose();
     this.featuresSub = null;
     this.widget.dispose();

@@ -4,8 +4,46 @@ import {
   type IEditorContributionHost,
 } from '../../browser/editor/editorTypes';
 import type { InputChangeEvent } from '../../browser/input/InputController';
+import type { IRange } from '../../common/core/types';
 import { languageFeatures } from '../../common/languages/languageFeaturesService';
+import type { FormattingOptions, TextEdit } from '../../common/languages/providers/types';
 import { MonoCommands } from '../../platform/keybindings/KeybindingService';
+
+interface NamedFormatter {
+  id?: string;
+  extensionId?: string;
+  displayName?: string;
+}
+
+function orderByDefaultFormatter<T extends NamedFormatter>(
+  providers: readonly T[],
+  defaultFormatter: string | undefined,
+): T[] {
+  const pref = defaultFormatter?.trim().toLowerCase();
+  if (!pref || providers.length <= 1) return [...providers];
+  const matched: T[] = [];
+  const rest: T[] = [];
+  for (const p of providers) {
+    const id = p.id?.toLowerCase();
+    const extId = p.extensionId?.toLowerCase();
+    const name = p.displayName?.toLowerCase();
+    if (id === pref || extId === pref || name === pref) {
+      matched.push(p);
+    } else {
+      rest.push(p);
+    }
+  }
+  return matched.length ? [...matched, ...rest] : [...providers];
+}
+
+function isRangeLike(v: unknown): v is IRange {
+  return Boolean(
+    v &&
+    typeof v === 'object' &&
+    typeof (v as IRange).startLineNumber === 'number' &&
+    typeof (v as IRange).endLineNumber === 'number',
+  );
+}
 
 export class FormatController implements IEditorContribution {
   readonly id = ContributionIds.Format;
@@ -29,13 +67,21 @@ export class FormatController implements IEditorContribution {
     );
     host.commands.registerCommand(
       MonoCommands.FormatSelection,
-      () => this.runFormatSelection(),
+      (rangesArg?: unknown) => this.runFormatSelection(rangesArg),
       { title: 'Format Selection', category: 'Format' },
     );
   }
 
+  private buildFormattingOptions(): FormattingOptions {
+    const tabSize = this.host.getTabSize();
+    const indentSize = this.host.getIndentSize?.() ?? tabSize;
+    const insertSpaces = this.host.getInsertSpaces?.() ?? true;
+    return { tabSize, insertSpaces, indentSize };
+  }
+
   onInputChange(ev: InputChangeEvent): void {
     if (this.host.isReadOnly() || this.onTypeInFlight) return;
+    if (!this.host.isFormatOnTypeEnabled?.()) return;
     let triggerCh = '';
     if (ev.kind === 'enter') triggerCh = '\n';
     else if (ev.kind === 'type' && ev.text && ev.text.length === 1) triggerCh = ev.text;
@@ -47,22 +93,23 @@ export class FormatController implements IEditorContribution {
     if (this.host.isReadOnly() || this.host.isDisposed()) return false;
     const pos = this.host.getPosition();
     const langId = this.host.getLanguageIdAtPosition(pos.lineNumber, pos.column);
-    const providers = languageFeatures.getOnTypeFormattingProviders(langId);
+    const providers = orderByDefaultFormatter(
+      languageFeatures.getOnTypeFormattingProviders(langId),
+      this.host.getDefaultFormatter?.(),
+    );
     if (!providers.length) return false;
 
     const matching = providers.filter((p) => p.autoFormatTriggerCharacters.includes(ch));
     if (!matching.length) return false;
 
     this.onTypeInFlight = true;
-    // Edits are computed for the document as it is now; if the user types on before they arrive
-    // (or the model is swapped) they would land at the wrong offsets, so they are dropped.
     const model = this.host.getModel();
     const versionAtRequest = model.getVersionId();
     const stale = (): boolean =>
       this.host.isDisposed() || this.host.getModel() !== model || model.getVersionId() !== versionAtRequest;
     try {
       const modelLike = this.host.modelAsFeatureLike();
-      const opts = { tabSize: this.host.getTabSize(), insertSpaces: true };
+      const opts = this.buildFormattingOptions();
       const token = { isCancellationRequested: false };
       for (const p of matching) {
         try {
@@ -85,10 +132,13 @@ export class FormatController implements IEditorContribution {
 
   async runFormatDocument(): Promise<boolean> {
     if (this.host.isReadOnly()) return false;
-    const providers = languageFeatures.getDocumentFormattingProviders(this.host.getModel().getLanguageId());
+    const providers = orderByDefaultFormatter(
+      languageFeatures.getDocumentFormattingProviders(this.host.getModel().getLanguageId()),
+      this.host.getDefaultFormatter?.(),
+    );
     if (!providers.length) return false;
     const modelLike = this.host.modelAsFeatureLike();
-    const opts = { tabSize: this.host.getTabSize(), insertSpaces: true };
+    const opts = this.buildFormattingOptions();
     const token = { isCancellationRequested: false };
     for (const p of providers) {
       try {
@@ -101,25 +151,45 @@ export class FormatController implements IEditorContribution {
     return false;
   }
 
-  async runFormatSelection(): Promise<boolean> {
+  async runFormatSelection(rangesArg?: unknown): Promise<boolean> {
     if (this.host.isReadOnly()) return false;
-    const sel = this.host.getSelection();
-    const langId = this.host.getLanguageIdAtPosition(sel.startLineNumber, sel.startColumn);
-    const providers = languageFeatures.getDocumentRangeFormattingProviders(langId);
+    let ranges: IRange[];
+    if (Array.isArray(rangesArg)) {
+      ranges = rangesArg.filter(isRangeLike);
+    } else if (isRangeLike(rangesArg)) {
+      ranges = [rangesArg];
+    } else {
+      const sel = this.host.getSelection();
+      ranges = [{
+        startLineNumber: sel.startLineNumber,
+        startColumn: sel.startColumn,
+        endLineNumber: sel.endLineNumber,
+        endColumn: sel.endColumn,
+      }];
+    }
+    if (!ranges.length) return false;
+
+    const first = ranges[0]!;
+    const langId = this.host.getLanguageIdAtPosition(first.startLineNumber, first.startColumn);
+    const providers = orderByDefaultFormatter(
+      languageFeatures.getDocumentRangeFormattingProviders(langId),
+      this.host.getDefaultFormatter?.(),
+    );
     if (!providers.length) return false;
-    const range = {
-      startLineNumber: sel.startLineNumber,
-      startColumn: sel.startColumn,
-      endLineNumber: sel.endLineNumber,
-      endColumn: sel.endColumn,
-    };
+
     const modelLike = this.host.modelAsFeatureLike();
-    const opts = { tabSize: this.host.getTabSize(), insertSpaces: true };
+    const opts = this.buildFormattingOptions();
     const token = { isCancellationRequested: false };
     for (const p of providers) {
       try {
-        const edits = await Promise.resolve(p.provideDocumentRangeFormattingEdits(modelLike, range, opts, token));
-        if (edits?.length) return this.host.applyTextEditsAtomic(edits, 'formatSelection');
+        const allEdits: TextEdit[] = [];
+        for (const range of ranges) {
+          const edits = await Promise.resolve(
+            p.provideDocumentRangeFormattingEdits(modelLike, range, opts, token),
+          );
+          if (edits?.length) allEdits.push(...edits);
+        }
+        if (allEdits.length) return this.host.applyTextEditsAtomic(allEdits, 'formatSelection');
       } catch (e) {
         console.warn('[mono range format]', e);
       }

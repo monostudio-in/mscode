@@ -42,9 +42,7 @@ export const fontProperties: IConfigurationSection['properties'] = {
     subCategory: 'Font',
     defaultValue: 'normal',
     order: 3,
-    tags: ['font'],
-    supportStatus: 'not-available',
-    supportNote: 'Planned for Mono Editor canvas renderer.',
+    tags: ['font', 'mono'],
     markdownDescription: 'Controls the font weight. This setting will only take effect if the chosen `#editor.fontFamily#` supports it.',
     enum: ['normal', 'bold', '100', '200', '300', '400', '500', '600', '700', '800', '900'],
     enumItemLabels: [
@@ -60,9 +58,7 @@ export const fontProperties: IConfigurationSection['properties'] = {
     subCategory: 'Font',
     defaultValue: true,
     order: 4,
-    tags: ['font'],
-    supportStatus: 'not-available',
-    supportNote: 'Planned for Mono Editor canvas text shaping.',
+    tags: ['font', 'mono'],
     markdownDescription:
       'Enables/disables font ligatures. \n\n' +
       '| Characters | Becomes |\n' +

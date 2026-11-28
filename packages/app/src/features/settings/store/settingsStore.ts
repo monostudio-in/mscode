@@ -51,6 +51,8 @@ interface SettingsState {
  * Manages atomic runtime variables, parses JSONC file streams, and triggers delta system disk flushes.
  * * @internal Third-party extensions should not interact with this store layer directly. Use the public `workspace.getConfiguration()` API proxy instead.
  */
+let saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   // INITIAL STATE & CONFIGURATION DEFAULTS
   settings: getDefaultSettings(),
@@ -58,7 +60,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set((state) => ({
       settings: { ...state.settings, [id]: value }
     }));
-    get().saveSettingsToDisk();
+    if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
+    saveDebounceTimer = setTimeout(() => {
+      saveDebounceTimer = null;
+      void get().saveSettingsToDisk();
+    }, 250);
   },
 
   mergeDefaults: (newDefaults) => {

@@ -48,4 +48,5 @@ export interface SuggestControllerOptions {
   clearGhostTexts?: (owner?: string) => void;
   getGhostTexts?: (owner?: string) => readonly GhostTextItem[];
   onTabFallback?: () => void;
+  beforeApply?: () => void;
 }

@@ -1,7 +1,8 @@
 import type { RenderMetrics } from '../../common/config/editorOptions';
 import type { TextModel } from '../../common/model/TextModel';
 import type { ViewLineProjection, WordWrapMode } from '../../common/viewModel/ViewLineProjection';
-import type { CanvasRenderer } from '../render/CanvasRenderer';
+import { getColorSwatchMetrics, type CanvasRenderer } from '../render/CanvasRenderer';
+import type { ViewDataProviders } from './viewProviders';
 
 export interface ViewZoneSpec {
   id: string;
@@ -220,6 +221,41 @@ export function computeScrollHeight(
   return contentH + extra;
 }
 
+export interface VirtualLineWidthHooks {
+  getLineVirtualWidthPx?: (lineNumber: number) => number;
+  visibleLineRange?: { startLineNumber: number; endLineNumber: number };
+}
+
+/**
+ * Total extra horizontal pixel width contributed by inline virtual elements
+ * (inlay hints, color swatches, and inline ghost text runs) on a single line.
+ */
+export function computeLineVirtualWidthPx(
+  lineNumber: number,
+  metrics: RenderMetrics,
+  renderer: CanvasRenderer,
+  providers: Pick<ViewDataProviders, 'getLineInlayHints' | 'getLineColors' | 'getLineGhostInline'>,
+): number {
+  let extra = 0;
+  const hints = providers.getLineInlayHints?.(lineNumber);
+  if (hints?.length) {
+    for (const h of hints) {
+      if (h.totalAdvancePx > 0) extra += h.totalAdvancePx;
+    }
+  }
+  const colors = providers.getLineColors?.(lineNumber);
+  if (colors?.length) {
+    extra += colors.length * getColorSwatchMetrics(metrics.fontSize).advance;
+  }
+  const ghosts = providers.getLineGhostInline?.(lineNumber);
+  if (ghosts?.length) {
+    for (const g of ghosts) {
+      if (g.text) extra += Math.max(0, renderer.measureTextWidth(g.text, metrics));
+    }
+  }
+  return extra;
+}
+
 export function computeMaxContentWidthPx(
   wordWrap: WordWrapMode,
   cssWidth: number,
@@ -228,14 +264,20 @@ export function computeMaxContentWidthPx(
   model: TextModel,
   renderer: CanvasRenderer,
   cache: MaxCharsCache | null,
+  hooks?: VirtualLineWidthHooks,
+  wordWrapColumn = 80,
 ): { widthPx: number; cache: MaxCharsCache | null } {
-  if (wordWrap === 'on') return { widthPx: cssWidth, cache };
+  if (wordWrap === 'on' || wordWrap === 'bounded') return { widthPx: cssWidth, cache };
+  if (wordWrap === 'wordWrapColumn') {
+    const colPx = contentLeft + metrics.paddingLeft + Math.max(10, wordWrapColumn | 0) * metrics.charWidth + metrics.charWidth * 4;
+    return { widthPx: Math.max(cssWidth, colPx), cache };
+  }
   const version = model.getVersionId();
+  const n = model.getLineCount();
   let c = cache;
   if (!c || c.version !== version) {
     let maxChars = 0;
     let longestLine = 1;
-    const n = model.getLineCount();
     for (let i = 1; i <= n; i++) {
       const len = model.getLineContent(i).length;
       if (len > maxChars) {
@@ -246,8 +288,32 @@ export function computeMaxContentWidthPx(
     c = { version, lines: n, chars: maxChars, longestLine };
   }
   const longestText = model.getLineContent(c.longestLine);
-  const measuredLongest = renderer.measureColumnX(longestText, longestText.length + 1, metrics);
-  const lineWidthPx = Math.max(c.chars * metrics.charWidth, measuredLongest);
+  const longestExtra = hooks?.getLineVirtualWidthPx?.(c.longestLine) ?? 0;
+  const measuredLongest =
+    renderer.measureColumnX(longestText, longestText.length + 1, metrics) + longestExtra;
+  let lineWidthPx = Math.max(c.chars * metrics.charWidth + longestExtra, measuredLongest);
+
+  const getVirtual = hooks?.getLineVirtualWidthPx;
+  if (getVirtual) {
+    const startScan = n <= 2000
+      ? 1
+      : Math.max(1, (hooks?.visibleLineRange?.startLineNumber ?? 1) - 15);
+    const endScan = n <= 2000
+      ? n
+      : Math.min(n, (hooks?.visibleLineRange?.endLineNumber ?? Math.min(n, 200)) + 15);
+    for (let i = startScan; i <= endScan; i++) {
+      if (i === c.longestLine) continue;
+      const extra = getVirtual(i);
+      if (extra <= 0) continue;
+      const text = model.getLineContent(i);
+      const upperEst = text.length * metrics.charWidth * 1.35 + extra;
+      if (upperEst > lineWidthPx - metrics.charWidth * 2) {
+        const measured = renderer.measureColumnX(text, text.length + 1, metrics) + extra;
+        if (measured > lineWidthPx) lineWidthPx = measured;
+      }
+    }
+  }
+
   return {
     widthPx: contentLeft + metrics.paddingLeft + lineWidthPx + metrics.charWidth * 4,
     cache: c,
