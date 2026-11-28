@@ -34,6 +34,12 @@ interface SidebarActionsProps {
    * Default: `'top-left'`.
    */
   menuOrigin?: MenuOrigin;
+  /** Icon size in px for inline and overflow icons. Default 16. */
+  iconSize?: number;
+  /** CSS gap between inline action icons. Default '6px'. */
+  iconGap?: string;
+  /** CSS padding on each action icon button. Default '2px 3px'. */
+  buttonPadding?: string;
 }
 
 // ─── Inline separator ─────────────────────────────────────────────────────────
@@ -58,6 +64,8 @@ const ActionButton: React.FC<{
   item:    MenuItem;
   menuId:  string;
   menuOrigin?: MenuOrigin;
+  iconSize: number;
+  buttonPadding: string;
   openMenu: (
     menuId: string,
     x: number,
@@ -65,7 +73,7 @@ const ActionButton: React.FC<{
     defaultItems?: any[],
     origin?: MenuOrigin,
   ) => void;
-}> = ({ item, menuId, menuOrigin = 'top-left', openMenu }) => {
+}> = ({ item, menuId, menuOrigin = 'top-left', iconSize, buttonPadding, openMenu }) => {
   const btnRef = useRef<HTMLSpanElement>(null);
 
   const handleClick = (e: React.MouseEvent) => {
@@ -96,16 +104,17 @@ const ActionButton: React.FC<{
       style={{
         display:      'flex',
         alignItems:   'center',
-        padding:      '2px 3px',
+        justifyContent: 'center',
+        padding:      buttonPadding,
         cursor:       item.disabled ? 'not-allowed' : 'pointer',
         color:        item.disabled ? 'var(--ms-text-faded)' : 'var(--ms-text-faded)',
-        borderRadius: '2px',
+        borderRadius: '3px',
         opacity:      item.disabled ? 0.4 : 1,
         position:     'relative',
       }}
     >
       {item.icon
-        ? <Icon name={item.icon as any} size={16} />
+        ? <Icon name={item.icon as any} size={iconSize} />
         : <span style={{ fontSize: '12px', whiteSpace: 'nowrap' }}>{item.label}</span>
       }
 
@@ -122,15 +131,18 @@ const ActionButton: React.FC<{
 export const SidebarActions: React.FC<SidebarActionsProps> = ({
   actions,
   menuId,
-  maxOverflow = 3,
+  maxOverflow = 4,
   menuOrigin = 'top-left',
+  iconSize = 16,
+  iconGap,
+  buttonPadding = '2px 3px',
 }) => {
   const { openMenu, openMenuDirect } = useMenuStore();
   const anchorRef    = useRef<HTMLDivElement>(null);
 
   // Merge external contributions registered via menuStore.registerMenuItem(menuId, …)
   const resolved = getResolvedMenu(menuId, actions);
-  const actionIconGap: string = maxOverflow > 4 ? '2px' : '6px';
+  const actionIconGap: string = iconGap ?? (maxOverflow > 4 ? '4px' : '6px');
 
   if (!resolved.length) return null;
 
@@ -195,6 +207,8 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
             item={item}
             menuId={menuId}
             menuOrigin={menuOrigin}
+            iconSize={iconSize}
+            buttonPadding={buttonPadding}
             openMenu={openMenu}
           />
         )
@@ -212,13 +226,14 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
             style={{
               display:     'flex',
               alignItems:  'center',
-              padding:     '2px 3px',
+              justifyContent: 'center',
+              padding:     buttonPadding,
               cursor:      'pointer',
               color:       'var(--ms-text-faded)',
-              borderRadius:'2px',
+              borderRadius:'3px',
             }}
           >
-            <Icon name="more" size={16} />
+            <Icon name="more" size={iconSize} />
           </span>
         </>
       )}

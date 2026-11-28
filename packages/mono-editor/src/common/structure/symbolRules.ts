@@ -185,7 +185,7 @@ function matchCss(raw: string): MatchedHeader | null {
 }
 
 function matchHtml(raw: string): MatchedHeader | null {
-  const m = raw.match(/<([A-Za-z][\w:-]*)([^>]*)>/);
+  const m = raw.match(/<([A-Za-z][\w:-]*)([^>]*)(?:>|$)/);
   if (!m) return null;
   const tag = m[1]!.toLowerCase();
   const attrs = m[2] ?? '';

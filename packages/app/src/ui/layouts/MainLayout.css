@@ -48,7 +48,7 @@
 
 /* Sidebar Panel */
 .sidebar-panel {
-  width: 270px;
+  width: 300px;
   background: var(--ms-bg-side);
   border-right: 1px solid var(--ms-border-light);
   display: flex;

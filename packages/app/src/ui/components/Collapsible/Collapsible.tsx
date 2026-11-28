@@ -94,6 +94,12 @@ export interface CollapsibleProps {
   actionMenuId?: string;
   /** Max inline actions before grouping into a dropdown */
   maxOverflow?: number;
+  /** Icon size for action buttons in header */
+  actionIconSize?: number;
+  /** Gap between header action icons */
+  actionIconGap?: string;
+  /** Tap padding on header action icons */
+  actionButtonPadding?: string;
   /** Context-menu scale origin for overflow / submenu (e.g. `'top-right'`). */
   menuOrigin?: import('@/store/menuStore').MenuOrigin;
   /** Legacy support for arbitrary ReactNode actions */
@@ -104,6 +110,7 @@ export interface CollapsibleProps {
   toggleOnHeaderClick?: boolean;
   headerClassName?: string;
   headerDraggable?: boolean;
+  headerDataAttrs?: Record<string, string>;
   onHeaderClick?: (e: React.MouseEvent) => void;
   onHeaderContextMenu?: (e: React.MouseEvent) => void;
   onHeaderDragStart?: (e: React.DragEvent) => void;
@@ -137,11 +144,15 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
   actions, 
   actionMenuId, 
   maxOverflow,
+  actionIconSize,
+  actionIconGap,
+  actionButtonPadding,
   menuOrigin,
   rightActions,
   toggleOnHeaderClick = true,
   headerClassName = '',
   headerDraggable,
+  headerDataAttrs,
   onHeaderClick, 
   onHeaderContextMenu,
   onHeaderDragStart,
@@ -187,6 +198,7 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
       <div 
         className={`ms-collapsible-header ${makeSticky ? 'is-sticky' : ''} ${!isCollapsible ? 'not-collapsible' : ''} ${headerClassName}`} 
         draggable={headerDraggable}
+        {...headerDataAttrs}
         onClick={(e) => {
           if (toggleOnHeaderClick) handleToggle();
           if (onHeaderClick) onHeaderClick(e);
@@ -248,6 +260,9 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
                 menuId={actionMenuId || `collapsible-${title?.toString().replace(/\s+/g, '-').toLowerCase() || 'actions'}`}
                 maxOverflow={maxOverflow}
                 menuOrigin={menuOrigin}
+                iconSize={actionIconSize}
+                iconGap={actionIconGap}
+                buttonPadding={actionButtonPadding}
               />
             ) : null}
             {rightActions}

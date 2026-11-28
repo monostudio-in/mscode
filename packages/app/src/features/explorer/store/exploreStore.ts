@@ -29,6 +29,7 @@ interface ExplorerState {
   draggingPaths: string[];
   dragOverPath: string | null;
   dragMode: 'move' | 'copy';
+  touchDragPos: { x: number; y: number } | null;
   
   setSelectedItem: (item: { path: string; isDirectory: boolean } | null) => void;
   setInlineAction: (action: InlineAction | null) => void;
@@ -47,7 +48,12 @@ interface ExplorerState {
   registerLoadedDir: (parentPath: string, entries: Array<{ path: string; isDirectory: boolean }>) => void;
 
   // ── Drag & Drop Actions ──
-  setDragState: (patch: { draggingPaths?: string[]; dragOverPath?: string | null; dragMode?: 'move' | 'copy' }) => void;
+  setDragState: (patch: {
+    draggingPaths?: string[];
+    dragOverPath?: string | null;
+    dragMode?: 'move' | 'copy';
+    touchDragPos?: { x: number; y: number } | null;
+  }) => void;
   clearDragState: () => void;
 }
 
@@ -70,6 +76,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   draggingPaths: [],
   dragOverPath: null,
   dragMode: 'move',
+  touchDragPos: null,
   
   setSelectedItem: (item) => set({ selectedItem: item }),
   setInlineAction: (action) => set({ inlineAction: action }),
@@ -119,12 +126,14 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
     draggingPaths: patch.draggingPaths !== undefined ? patch.draggingPaths : state.draggingPaths,
     dragOverPath: patch.dragOverPath !== undefined ? patch.dragOverPath : state.dragOverPath,
     dragMode: patch.dragMode !== undefined ? patch.dragMode : state.dragMode,
+    touchDragPos: patch.touchDragPos !== undefined ? patch.touchDragPos : state.touchDragPos,
   })),
 
   clearDragState: () => set({
     draggingPaths: [],
     dragOverPath: null,
     dragMode: 'move',
+    touchDragPos: null,
   }),
   
   toggleFolder: async (path, isOpen) => {
@@ -188,6 +197,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
       loadedDirEntries: {},
       draggingPaths: [],
       dragOverPath: null,
+      touchDragPos: null,
     });
     
     const currentGlobalState = await loadGlobalState() || {};

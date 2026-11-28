@@ -72,7 +72,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   
   // Framer Motion drag controllers
   const dragControls = useDragControls();
-  const SIDEBAR_WIDTH = 44 + (panelWidth || 260); // Dynamic calculation based on current state variables
+  const SIDEBAR_WIDTH = 44 + (panelWidth || 300); // Dynamic calculation based on current state variables
 
   const handleEditorClick = () => {
     if (sidebarState === 'expanded') {

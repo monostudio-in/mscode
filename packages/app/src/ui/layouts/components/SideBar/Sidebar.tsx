@@ -64,7 +64,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
 
   const controls    = useAnimation();
   const COLLAPSED_W = 44;
-  const SIDEBAR_W   = 44 + (panelWidth || 270);
+  const resolvedPanelW = !isLargeScreen
+    ? Math.min(panelWidth || 300, Math.max(240, window.innerWidth - 52))
+    : (panelWidth || 300);
+  const SIDEBAR_W   = 44 + resolvedPanelW;
 
   // ── Active item from ActivityBar ───────────────────────────────────────────
   const allItems   = [...topItems, ...bottomItems];
@@ -106,7 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
   const handleResizeDown = (e: React.PointerEvent) => {
     e.preventDefault();
     const startX     = e.clientX;
-    const startWidth = panelWidth || 270;
+    const startWidth = panelWidth || 300;
     const onMove = (ev: PointerEvent) =>
       setPanelWidth(Math.max(180, Math.min(600, startWidth + ev.clientX - startX)));
     const onUp = () => {
@@ -167,7 +170,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
 
       {/* Panel */}
       <div className="sidebar-panel" style={{
-        width: `${panelWidth || 270}px`, minWidth: `${panelWidth || 270}px`,
+        width: `${resolvedPanelW}px`, minWidth: `${resolvedPanelW}px`,
         flexShrink: 0, height: '100%', position: 'relative',
         display: 'flex', flexDirection: 'column',
       }}>

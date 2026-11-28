@@ -65,7 +65,7 @@ export const FileTree: React.FC = () => {
     workspacePath, workspaceName,
     selectionMode, exitSelectionMode,
     registerLoadedDir,
-    draggingPaths, dragOverPath, dragMode,
+    draggingPaths, dragOverPath, dragMode, touchDragPos,
     setDragState, clearDragState,
   } = useExplorerStore();
 
@@ -151,6 +151,8 @@ export const FileTree: React.FC = () => {
   return (
     <div
       className={isRootDropTarget ? `ms-tree-root-drop${dragMode === 'copy' ? ' ms-tree-root-drop--copy' : ''}` : undefined}
+      data-drop-dir={workspacePath || undefined}
+      data-drop-is-dir="true"
       style={{ 
         padding: 0, 
         position: 'relative', 
@@ -185,6 +187,10 @@ export const FileTree: React.FC = () => {
               ? `ms-tree-drop-target${dragMode === 'copy' ? ' ms-tree-drop-target--copy' : ''}`
               : ''
           }
+          headerDataAttrs={{
+            'data-drop-dir': workspacePath,
+            'data-drop-is-dir': 'true',
+          }}
           title={
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
               {showFolderIcon && (
@@ -229,11 +235,22 @@ export const FileTree: React.FC = () => {
         </Collapsible>
       )}
 
-      {draggingPaths.length > 0 && (
+      {draggingPaths.length > 0 && !touchDragPos && (
         <div className={`ms-tree-drag-banner${dragMode === 'copy' ? ' ms-tree-drag-banner--copy' : ''}`}>
           {dragMode === 'copy'
             ? `Copy ${draggingPaths.length} item${draggingPaths.length === 1 ? '' : 's'}`
             : `Move ${draggingPaths.length} item${draggingPaths.length === 1 ? '' : 's'} (hold Alt/Ctrl to copy)`}
+        </div>
+      )}
+
+      {draggingPaths.length > 0 && touchDragPos && (
+        <div
+          className="ms-tree-touch-drag-ghost"
+          style={{ left: `${touchDragPos.x}px`, top: `${touchDragPos.y}px` }}
+        >
+          {draggingPaths.length === 1
+            ? `Move ${draggingPaths[0]!.split('/').filter(Boolean).pop() || 'item'}`
+            : `Move ${draggingPaths.length} items`}
         </div>
       )}
     </div>

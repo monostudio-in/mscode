@@ -1,5 +1,5 @@
 import { leadingWs, moveAllCursors, wordBoundary } from '../../common/cursor/cursorMotion';
-import type { SelectionState } from '../../common/core/SelectionState';
+import { orderedRange, type SelectionState } from '../../common/core/SelectionState';
 import {
   applyEnterKey,
   indentSelectionLines,
@@ -194,13 +194,34 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
       e.preventDefault();
       st.setGoalColumn(null);
       if (selection.hasMultipleCursors) {
-        moveAllCursors(model, selection, (p) => {
-          const lt = model.getLineContent(p.lineNumber);
-          if (p.column > 1) return { lineNumber: p.lineNumber, column: prevGraphemeOffset(lt, p.column - 1) + 1 };
-          if (p.lineNumber > 1) return { lineNumber: p.lineNumber - 1, column: model.getLineContent(p.lineNumber - 1).length + 1 };
-          return p;
-        }, extend);
+        if (!extend) {
+          const next = selection.selections.map((s) => {
+            if (s.anchor.lineNumber !== s.active.lineNumber || s.anchor.column !== s.active.column) {
+              const { start } = orderedRange(s);
+              return { anchor: { ...start }, active: { ...start } };
+            }
+            const lt = model.getLineContent(s.active.lineNumber);
+            let p = s.active;
+            if (p.column > 1) p = { lineNumber: p.lineNumber, column: prevGraphemeOffset(lt, p.column - 1) + 1 };
+            else if (p.lineNumber > 1) p = { lineNumber: p.lineNumber - 1, column: model.getLineContent(p.lineNumber - 1).length + 1 };
+            return { anchor: { ...p }, active: { ...p } };
+          });
+          selection.setSelections(next);
+          model.pushStackElement();
+        } else {
+          moveAllCursors(model, selection, (p) => {
+            const lt = model.getLineContent(p.lineNumber);
+            if (p.column > 1) return { lineNumber: p.lineNumber, column: prevGraphemeOffset(lt, p.column - 1) + 1 };
+            if (p.lineNumber > 1) return { lineNumber: p.lineNumber - 1, column: model.getLineContent(p.lineNumber - 1).length + 1 };
+            return p;
+          }, true);
+        }
         st.onChange({ kind: 'move' });
+        break;
+      }
+      if (!extend && !selection.isEmpty) {
+        const { start } = orderedRange(selection.selections[0]!);
+        move(start.lineNumber, start.column);
         break;
       }
       if (column > 1) move(lineNumber, prevGraphemeOffset(lineText, column - 1) + 1);
@@ -211,13 +232,34 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
       e.preventDefault();
       st.setGoalColumn(null);
       if (selection.hasMultipleCursors) {
-        moveAllCursors(model, selection, (p) => {
-          const lt = model.getLineContent(p.lineNumber);
-          if (p.column <= lt.length) return { lineNumber: p.lineNumber, column: nextGraphemeOffset(lt, p.column - 1) + 1 };
-          if (p.lineNumber < lineCount) return { lineNumber: p.lineNumber + 1, column: 1 };
-          return p;
-        }, extend);
+        if (!extend) {
+          const next = selection.selections.map((s) => {
+            if (s.anchor.lineNumber !== s.active.lineNumber || s.anchor.column !== s.active.column) {
+              const { end } = orderedRange(s);
+              return { anchor: { ...end }, active: { ...end } };
+            }
+            const lt = model.getLineContent(s.active.lineNumber);
+            let p = s.active;
+            if (p.column <= lt.length) p = { lineNumber: p.lineNumber, column: nextGraphemeOffset(lt, p.column - 1) + 1 };
+            else if (p.lineNumber < lineCount) p = { lineNumber: p.lineNumber + 1, column: 1 };
+            return { anchor: { ...p }, active: { ...p } };
+          });
+          selection.setSelections(next);
+          model.pushStackElement();
+        } else {
+          moveAllCursors(model, selection, (p) => {
+            const lt = model.getLineContent(p.lineNumber);
+            if (p.column <= lt.length) return { lineNumber: p.lineNumber, column: nextGraphemeOffset(lt, p.column - 1) + 1 };
+            if (p.lineNumber < lineCount) return { lineNumber: p.lineNumber + 1, column: 1 };
+            return p;
+          }, true);
+        }
         st.onChange({ kind: 'move' });
+        break;
+      }
+      if (!extend && !selection.isEmpty) {
+        const { end } = orderedRange(selection.selections[0]!);
+        move(end.lineNumber, end.column);
         break;
       }
       if (column <= lineText.length) move(lineNumber, nextGraphemeOffset(lineText, column - 1) + 1);

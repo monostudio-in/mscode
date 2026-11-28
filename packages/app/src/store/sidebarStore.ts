@@ -80,7 +80,7 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
   state: 'expanded',
   lastActiveState: 'expanded',
   activePanel: 'files',
-  width: 270,
+  width: 300,
 
   // ────────────────────────────────────────────────────────
   // ACTIONS
@@ -154,11 +154,12 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
   initSidebar: async () => {
     const globalState = await loadGlobalState();
     if (globalState && globalState.sidebarState) {
+      const savedWidth = globalState.sidebarState.width;
       set({
         state: globalState.sidebarState.state || 'expanded',
         lastActiveState: globalState.sidebarState.lastActiveState || 'expanded',
-        activePanel: globalState.sidebarState.activePanel || 'files',  
-        width: globalState.sidebarState.width || 270 
+        activePanel: globalState.sidebarState.activePanel || 'files',
+        width: !savedWidth || savedWidth === 270 ? 300 : savedWidth,
       });
     }
   },

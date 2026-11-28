@@ -93,6 +93,13 @@ function buildSelectionFilesActions(selectedCount: number): MenuItem[] {
       onClick: () => void toggleSelectAllExplorerItems(),
     },
     {
+      id:       'explorer-selection-delete',
+      label:    'Delete',
+      icon:     'trash',
+      disabled: noneSelected,
+      onClick:  () => deletePathsWithConfirmation(useExplorerStore.getState().selectedPaths),
+    },
+    {
       id:       'explorer-selection-copy-paths',
       label:    'Copy Path(s)',
       icon:     'link',
@@ -105,13 +112,6 @@ function buildSelectionFilesActions(selectedCount: number): MenuItem[] {
       icon:     'list-tree',
       disabled: noneSelected,
       onClick:  () => void copySelectedTree(),
-    },
-    {
-      id:       'explorer-selection-delete',
-      label:    'Delete',
-      icon:     'trash',
-      disabled: noneSelected,
-      onClick:  () => deletePathsWithConfirmation(useExplorerStore.getState().selectedPaths),
     },
   ];
 }
@@ -235,7 +235,7 @@ export function bootstrapExplorer() {
       sidebarRegistry.updateSection('explorer', 'files', {
         title: selectedPaths.length > 0 ? `${selectedPaths.length} Selected` : 'Select',
         actions: buildSelectionFilesActions(selectedPaths.length),
-        maxOverflow: 7,
+        maxOverflow: 4,
       });
     } else {
       sidebarRegistry.updateSection('explorer', 'files', {

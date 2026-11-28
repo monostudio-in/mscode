@@ -216,12 +216,15 @@ export function useExplorerActions() {
     setTimeout(() => notif.dismissToast(notifId), 4000);
   };
 
-  // ─── 2. LONG-PRESS QUICK SELECTION MENU ───
+  // ─── 2. SELECTION QUICK MENU (ONLY WHEN SELECTION MODE IS ACTIVE) ───
 
-  const handleLongPress = (x: number, y: number, file: FileStat) => {
+  const openSelectionQuickMenu = (x: number, y: number, file: FileStat) => {
     if (!workspacePath || file.path === workspacePath) return;
 
-    enterSelectionMode(file.path);
+    const { selectedPaths, selectPath } = useExplorerStore.getState();
+    if (selectedPaths.length === 0) {
+      selectPath(file.path);
+    }
 
     const selectionItems: MenuItem[] = [
       {
@@ -275,20 +278,13 @@ export function useExplorerActions() {
 
   // ─── 3. THE ADVANCED CONTEXT MENU HANDLER ───
 
-  const handleContextMenu = (e: React.MouseEvent, clickedFile?: FileStat, clickedParentPath: string = workspacePath || '/') => {
-    e.preventDefault(); e.stopPropagation();
+  const openNormalContextMenu = (
+    x: number,
+    y: number,
+    clickedFile?: FileStat,
+    clickedParentPath: string = workspacePath || '/',
+  ) => {
     if (!workspacePath) return;
-
-    const { selectionMode, selectedPaths } = useExplorerStore.getState();
-
-    // If selection mode is active and user right-clicks a non-root item, offer batch selection actions
-    if (selectionMode && clickedFile && clickedFile.path !== workspacePath) {
-      if (!selectedPaths.includes(clickedFile.path)) {
-        enterSelectionMode(clickedFile.path);
-      }
-      handleLongPress(e.clientX, e.clientY, clickedFile);
-      return;
-    }
 
     const targetParentPath = clickedFile ? (clickedFile.isDirectory ? clickedFile.path : clickedParentPath) : workspacePath;
 
@@ -315,7 +311,7 @@ export function useExplorerActions() {
        }
     }
 
-    openMenu('sidebar/files/tree', e.clientX, e.clientY, [
+    openMenu('sidebar/files/tree', x, y, [
       {
         options: hasCustomPreviewer && clickedFile ? [
           { id: 'open-preview', label: `Open in ${previewerName}`, icon: '', onClick: () => handleFileClick(clickedFile) },
@@ -402,6 +398,32 @@ export function useExplorerActions() {
         ] : [])
       }
     ]);
+  };
+
+  const handleLongPress = (x: number, y: number, file: FileStat, parentPath: string) => {
+    if (!workspacePath || file.path === workspacePath) return;
+    const { selectionMode } = useExplorerStore.getState();
+    if (selectionMode) {
+      openSelectionQuickMenu(x, y, file);
+    } else {
+      // Never enable selection mode on long press — open the standard file context menu
+      openNormalContextMenu(x, y, file, parentPath);
+    }
+  };
+
+  const handleContextMenu = (e: React.MouseEvent, clickedFile?: FileStat, clickedParentPath: string = workspacePath || '/') => {
+    e.preventDefault(); e.stopPropagation();
+    if (!workspacePath) return;
+
+    const { selectionMode } = useExplorerStore.getState();
+
+    // If selection mode is active and user right-clicks a non-root item, offer batch selection actions
+    if (selectionMode && clickedFile && clickedFile.path !== workspacePath) {
+      openSelectionQuickMenu(e.clientX, e.clientY, clickedFile);
+      return;
+    }
+
+    openNormalContextMenu(e.clientX, e.clientY, clickedFile, clickedParentPath);
   };
 
   return {

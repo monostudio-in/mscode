@@ -1,18 +1,19 @@
 // src/features/explorer/components/FileTree/components/TreeNode.tsx
 
 import React, { useEffect, useRef, useState } from 'react';
+import { haptic }                      from '@mono/editor';
 import { fs }                          from '@/core/fileSystem';
 import type { FileStat }               from '@/core/fileSystem/IFileSystem';
 import { useExplorerStore }            from '@/features/explorer/store/exploreStore';
 import { useDecorationStore }          from '@/features/explorer/store/decorationStore';
 import { FileIcon }                    from '@/ui/components/FileIcon/DefaultIconTheme';
-import { Icon }                        from '@/ui/components/Icon/IconRegistry';
 import { Collapsible }                 from '@/ui/components/Collapsible/Collapsible';
 import { InlineInput }                 from './InlineInput';
 import { ROW_HEIGHT }                  from '../constant/constants';
 import { useSettingsStore }            from '@/features/settings/store/settingsStore';
 import { useTabStore }                 from '@/store/tabStore';
 import { useClipboardStore }           from '@/store/clipboardStore';
+import { useMenuStore }                from '@/store/menuStore';
 import { Filesystem, Directory }       from '@capacitor/filesystem';
 import {
   getParentDirPath,
@@ -29,7 +30,7 @@ interface TreeNodeProps {
   onFileClick:      (file: FileStat) => void;
   onContextMenu:    (e: React.MouseEvent, file: FileStat, parentPath: string) => void;
   onInlineSubmit:   (val: string) => void;
-  onLongPress:      (x: number, y: number, file: FileStat) => void;
+  onLongPress:      (x: number, y: number, file: FileStat, parentPath: string) => void;
   onDropMoveOrCopy: (sourcePaths: string[], targetDirPath: string, mode: 'move' | 'copy') => void;
 }
 
@@ -66,17 +67,6 @@ const FolderDot: React.FC<{ color: string }> = ({ color }) => (
       marginRight:   '10px',
     }}
   />
-);
-
-// ─── Selection Checkbox Indicator ─────────────────────────────────────────────
-
-const SelectionBox: React.FC<{ checked: boolean }> = ({ checked }) => (
-  <span
-    className={`ms-tree-select-box${checked ? ' ms-tree-select-box--checked' : ''}`}
-    aria-hidden="true"
-  >
-    {checked && <Icon name="check" size={11} color="#ffffff" />}
-  </span>
 );
 
 function readDraggedPaths(e: React.DragEvent, storePaths: string[]): string[] {
@@ -141,16 +131,19 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   // GIT ILLUSION STATE
   const [magicDir, setMagicDir] = useState<string | null>(null);
 
-  // Touch long-press & drag auto-expand refs
-  const longPressTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const touchStartRef      = useRef<{ x: number; y: number } | null>(null);
-  const suppressClickRef   = useRef<boolean>(false);
-  const dragExpandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Touch long-press + seamless drag-after-long-press refs
+  const longPressTimerRef      = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragExpandTimerRef     = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressClickUntilRef  = useRef<number>(0);
+  const suppressCtxUntilRef    = useRef<number>(0);
+  const touchCleanupRef        = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     return () => {
       if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
       if (dragExpandTimerRef.current) clearTimeout(dragExpandTimerRef.current);
+      touchCleanupRef.current?.();
+      touchCleanupRef.current = null;
     };
   }, []);
 
@@ -234,51 +227,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     return () => { alive = false; };
   }, [isOpen, refreshId, targetPath, isDir, registerLoadedDir]);
 
-  // ── Long-Press Touch Helpers ────────────────────────────────────────────────
-
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-    touchStartRef.current = null;
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length !== 1) {
-      cancelLongPress();
-      return;
-    }
-    const t = e.touches[0]!;
-    touchStartRef.current = { x: t.clientX, y: t.clientY };
-    const x = t.clientX;
-    const y = t.clientY;
-    cancelLongPress();
-    touchStartRef.current = { x, y };
-
-    longPressTimerRef.current = setTimeout(() => {
-      longPressTimerRef.current = null;
-      suppressClickRef.current = true;
-      setTimeout(() => { suppressClickRef.current = false; }, 350);
-      try { navigator.vibrate?.(15); } catch { /* ignore */ }
-      onLongPress(x, y, { ...file, path: targetPath, isDirectory: isDir });
-    }, 460);
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (!touchStartRef.current || e.touches.length !== 1) {
-      cancelLongPress();
-      return;
-    }
-    const t = e.touches[0]!;
-    const dx = Math.abs(t.clientX - touchStartRef.current.x);
-    const dy = Math.abs(t.clientY - touchStartRef.current.y);
-    if (dx > 8 || dy > 8) {
-      cancelLongPress();
-    }
-  };
-
-  // ── Drag & Drop Handlers ────────────────────────────────────────────────────
+  // ── Drag Expand Timer Helper ────────────────────────────────────────────────
 
   const clearDragExpandTimer = () => {
     if (dragExpandTimerRef.current) {
@@ -287,8 +236,169 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     }
   };
 
+  // ── Touch Long-Press & Seamless Drag-After-Long-Press ───────────────────────
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (inlineAction || e.touches.length !== 1) return;
+    e.stopPropagation();
+
+    // Clean up any stale gesture
+    touchCleanupRef.current?.();
+    touchCleanupRef.current = null;
+
+    const first = e.touches[0]!;
+    const startX = first.clientX;
+    const startY = first.clientY;
+    const startedInSelection = useExplorerStore.getState().selectionMode;
+
+    let longPressed = false;
+    let dragging = false;
+    let pathsToDrag: string[] = [];
+    let hoverExpandPath: string | null = null;
+    let hoverExpandTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearHoverExpand = () => {
+      if (hoverExpandTimer) {
+        clearTimeout(hoverExpandTimer);
+        hoverExpandTimer = null;
+      }
+      hoverExpandPath = null;
+    };
+
+    const cleanup = () => {
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      clearHoverExpand();
+      window.removeEventListener('touchmove', onWindowTouchMove);
+      window.removeEventListener('touchend', onWindowTouchEnd);
+      window.removeEventListener('touchcancel', onWindowTouchCancel);
+      if (touchCleanupRef.current === cleanup) {
+        touchCleanupRef.current = null;
+      }
+    };
+
+    const updateTouchDropTarget = (x: number, y: number) => {
+      const hit = document.elementFromPoint(x, y) as HTMLElement | null;
+      const dropEl = hit?.closest('[data-drop-dir]') as HTMLElement | null;
+      const dropDir = dropEl?.getAttribute('data-drop-dir') || null;
+      const dropIsDir = dropEl?.getAttribute('data-drop-is-dir') === 'true';
+
+      const store = useExplorerStore.getState();
+      if (dropDir && isValidDropTarget(pathsToDrag, dropDir, 'move')) {
+        if (store.dragOverPath !== dropDir) {
+          store.setDragState({ dragOverPath: dropDir, touchDragPos: { x, y } });
+        } else {
+          store.setDragState({ touchDragPos: { x, y } });
+        }
+
+        if (dropIsDir && !store.expandedFolders.includes(dropDir)) {
+          if (hoverExpandPath !== dropDir) {
+            clearHoverExpand();
+            hoverExpandPath = dropDir;
+            hoverExpandTimer = setTimeout(() => {
+              hoverExpandTimer = null;
+              useExplorerStore.getState().toggleFolder(dropDir, true);
+            }, 550);
+          }
+        } else {
+          clearHoverExpand();
+        }
+      } else {
+        clearHoverExpand();
+        store.setDragState({ dragOverPath: null, touchDragPos: { x, y } });
+      }
+    };
+
+    const onWindowTouchMove = (ev: TouchEvent) => {
+      if (ev.touches.length !== 1) {
+        if (dragging) useExplorerStore.getState().clearDragState();
+        cleanup();
+        return;
+      }
+      const t = ev.touches[0]!;
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+      const dist = Math.hypot(dx, dy);
+
+      if (!longPressed) {
+        // Finger moved before long-press threshold -> allow normal list scrolling
+        if (dist > 8) {
+          cleanup();
+        }
+        return;
+      }
+
+      if (!dragging) {
+        if (dist > 10) {
+          // Immediately dismiss any open menu the instant the user starts dragging
+          useMenuStore.getState().forceCloseMenu();
+          dragging = true;
+          suppressClickUntilRef.current = Date.now() + 500;
+          suppressCtxUntilRef.current = Date.now() + 800;
+
+          const st = useExplorerStore.getState();
+          pathsToDrag =
+            st.selectionMode && st.selectedPaths.includes(targetPath)
+              ? [...st.selectedPaths]
+              : [targetPath];
+
+          st.setDragState({
+            draggingPaths: pathsToDrag,
+            dragOverPath: null,
+            dragMode: 'move',
+            touchDragPos: { x: t.clientX, y: t.clientY },
+          });
+          haptic('light');
+          if (ev.cancelable) ev.preventDefault();
+          updateTouchDropTarget(t.clientX, t.clientY);
+        }
+        return;
+      }
+
+      // Actively touch-dragging
+      if (ev.cancelable) ev.preventDefault();
+      updateTouchDropTarget(t.clientX, t.clientY);
+    };
+
+    const finishDrag = (commit: boolean) => {
+      if (dragging) {
+        const dropDir = useExplorerStore.getState().dragOverPath;
+        useExplorerStore.getState().clearDragState();
+        suppressClickUntilRef.current = Date.now() + 450;
+        if (commit && dropDir && isValidDropTarget(pathsToDrag, dropDir, 'move')) {
+          onDropMoveOrCopy(pathsToDrag, dropDir, 'move');
+        }
+      }
+      cleanup();
+    };
+
+    const onWindowTouchEnd = () => finishDrag(true);
+    const onWindowTouchCancel = () => finishDrag(false);
+
+    touchCleanupRef.current = cleanup;
+    window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
+    window.addEventListener('touchend', onWindowTouchEnd);
+    window.addEventListener('touchcancel', onWindowTouchCancel);
+
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTimerRef.current = null;
+      longPressed = true;
+      suppressClickUntilRef.current = Date.now() + 500;
+      suppressCtxUntilRef.current = Date.now() + 900;
+      haptic('medium');
+      onLongPress(startX, startY, { ...file, path: targetPath, isDirectory: isDir }, parentPath);
+    }, startedInSelection ? 320 : 420);
+  };
+
+  // ── HTML5 Mouse Drag & Drop Handlers ────────────────────────────────────────
+
   const handleDragStart = (e: React.DragEvent) => {
     e.stopPropagation();
+    // Dismiss any open context/selection menu immediately when dragging begins
+    useMenuStore.getState().forceCloseMenu();
+
     const pathsToDrag =
       selectionMode && selectedPaths.includes(targetPath)
         ? selectedPaths
@@ -302,7 +412,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     } catch {
       // ignore dataTransfer restrictions
     }
-    setDragState({ draggingPaths: pathsToDrag, dragOverPath: null, dragMode: mode });
+    setDragState({ draggingPaths: pathsToDrag, dragOverPath: null, dragMode: mode, touchDragPos: null });
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -397,9 +507,12 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         titleStyle={{ fontWeight: 'normal' }}
         headerClassName={dirHeaderClasses}
         headerDraggable={!inlineAction}
+        headerDataAttrs={{
+          'data-drop-dir': targetPath,
+          'data-drop-is-dir': 'true',
+        }}
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', width: '100%' }}>
-            {selectionMode && <SelectionBox checked={isMultiSelected} />}
             {showFolderIcon && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
                 <FileIcon name={file.name} isDir={true} isOpen={isOpen} />
@@ -426,7 +539,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         }
         onHeaderClick={e => {
           e.stopPropagation();
-          if (suppressClickRef.current) return;
+          if (Date.now() < suppressClickUntilRef.current) return;
           if (selectionMode) {
             toggleSelectPath(targetPath);
             return;
@@ -434,7 +547,9 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
           setSelectedItem({ path: targetPath, isDirectory: true });
         }}
         onHeaderContextMenu={e => {
+          e.preventDefault();
           e.stopPropagation();
+          if (Date.now() < suppressCtxUntilRef.current) return;
           setSelectedItem({ path: targetPath, isDirectory: true });
           onContextMenu(e, { ...file, path: targetPath, isDirectory: true }, parentPath);
         }}
@@ -444,9 +559,6 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         onHeaderDrop={handleDrop}
         onHeaderDragEnd={handleDragEnd}
         onHeaderTouchStart={handleTouchStart}
-        onHeaderTouchMove={handleTouchMove}
-        onHeaderTouchEnd={cancelLongPress}
-        onHeaderTouchCancel={cancelLongPress}
       >
         {/* New file / folder inline input inside this folder */}
         {inlineAction?.parentPath === targetPath && inlineAction.type !== 'rename' && (
@@ -479,9 +591,11 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     <div
       className={`ms-file-item${isMultiSelected ? ' ms-tree-item--selected' : ''}`}
       draggable={!inlineAction}
+      data-drop-dir={parentPath}
+      data-drop-is-dir="false"
       onClick={e => {
         e.stopPropagation();
-        if (suppressClickRef.current) return;
+        if (Date.now() < suppressClickUntilRef.current) return;
         if (selectionMode) {
           toggleSelectPath(targetPath);
           return;
@@ -490,7 +604,9 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         onFileClick({ ...file, path: targetPath });
       }}
       onContextMenu={e => {
+        e.preventDefault();
         e.stopPropagation();
+        if (Date.now() < suppressCtxUntilRef.current) return;
         setSelectedItem({ path: targetPath, isDirectory: false });
         onContextMenu(e, { ...file, path: targetPath }, parentPath);
       }}
@@ -500,9 +616,6 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
       onDrop={handleDrop}
       onDragEnd={handleDragEnd}
       onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={cancelLongPress}
-      onTouchCancel={cancelLongPress}
       style={{
         backgroundColor: isMultiSelected
           ? undefined
@@ -519,8 +632,6 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         opacity:     itemOpacity,
       }}
     >
-      {selectionMode && <SelectionBox checked={isMultiSelected} />}
-
       {showFileIcon && (
         <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
           <FileIcon name={file.name} isDir={false} />

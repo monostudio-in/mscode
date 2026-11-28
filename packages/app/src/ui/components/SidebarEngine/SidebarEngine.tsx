@@ -228,14 +228,18 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
                     makeSticky={section.sticky}
                     stickyTop={section.stickyTop ?? 0}
                     stickyZIndex={section.stickyZIndex ?? 10}
+                    headerClassName="ms-sidebar-section-header"
                     title={
                       typeof section.title === 'string'
-                        ? <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>{section.title}</span>
+                        ? <span style={{ fontSize: '11.5px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>{section.title}</span>
                         : section.title
                     }
                     actions={section.actions?.length ? enhanceActionsWithViews(section.actions) : undefined}
                     actionMenuId={sectionMenuId}
-                    maxOverflow={section.maxOverflow}
+                    maxOverflow={section.maxOverflow ?? 4}
+                    actionIconSize={18}
+                    actionIconGap="7px"
+                    actionButtonPadding="4px"
                     menuOrigin={section.menuOrigin ?? 'top-right'}
                   >
                     {contentArea}

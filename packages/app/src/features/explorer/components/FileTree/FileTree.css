@@ -61,29 +61,13 @@
   background-color: var(--ms-text-faded);
 }
 
-/* ── Multi-Selection Mode ─────────────────────────────────────────────────── */
-
-.ms-tree-select-box {
-  width: 15px;
-  height: 15px;
-  min-width: 15px;
-  border-radius: 3px;
-  border: 1.5px solid var(--ms-text-faded, rgba(255, 255, 255, 0.45));
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  background: transparent;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
-}
-
-.ms-tree-select-box--checked {
-  background-color: var(--ms-accent);
-  border-color: var(--ms-accent);
-}
+/* ── Multi-Selection Mode (Highlight + Dotted Border, No Checkbox) ───────── */
 
 .ms-tree-item--selected {
-  background-color: color-mix(in srgb, var(--ms-accent) 20%, transparent) !important;
+  background-color: color-mix(in srgb, var(--ms-accent) 22%, transparent) !important;
+  outline: 1.5px dotted var(--ms-accent);
+  outline-offset: -1.5px;
+  border-radius: 2px;
 }
 
 /* ── Drag & Drop Move / Copy Highlights ───────────────────────────────────── */
@@ -129,4 +113,22 @@
 
 .ms-tree-drag-banner--copy {
   background: #2e7d32;
+}
+
+.ms-tree-touch-drag-ghost {
+  position: fixed;
+  transform: translate(12px, -28px);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--ms-accent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  z-index: 999999;
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

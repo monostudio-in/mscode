@@ -188,10 +188,25 @@ export class MarkdownScopeFinder implements IScopeFinder {
 }
 
 /**
+ * Returns true if a trimmed line is a block/tag closing delimiter line
+ * (e.g. `</div>`, `</body>`, `}`, `});`, `]`, `-->`, or block-comment close).
+ * For sticky scroll, the closing delimiter line itself should push its matching
+ * opening header off rather than sliding underneath it while waiting for the next sibling.
+ */
+function isClosingDelimiterLine(trimmed: string): boolean {
+  if (!trimmed) return false;
+  if (/^<\//.test(trimmed)) return true;
+  if (/<\/[A-Za-z][\w:-]*\s*>$/.test(trimmed)) return true;
+  if (/^(?:-->|\*\/|[}\])]+)/.test(trimmed)) return true;
+  return false;
+}
+
+/**
  * Scope finder backed by `DocumentSymbolProvider` hierarchy (`outlineModel`).
  */
 export class OutlineScopeFinder implements IScopeFinder {
   private model: TextModel;
+  private rawSymbols: readonly DocumentSymbol[] | null = null;
   private flatScopes: Scope[] = [];
 
   constructor(model: TextModel, symbols: readonly DocumentSymbol[] = []) {
@@ -200,23 +215,43 @@ export class OutlineScopeFinder implements IScopeFinder {
   }
 
   sync(model: TextModel, _tabSize?: number): void {
-    this.model = model;
+    if (model !== this.model) {
+      this.model = model;
+      this.rebuildScopes();
+    }
   }
 
   setModel(model: TextModel): void {
-    this.model = model;
+    if (model !== this.model) {
+      this.model = model;
+      this.rebuildScopes();
+    }
   }
 
   setSymbols(symbols: readonly DocumentSymbol[] | null): void {
+    this.rawSymbols = symbols && symbols.length > 0 ? symbols : null;
+    this.rebuildScopes();
+  }
+
+  private rebuildScopes(): void {
+    const symbols = this.rawSymbols;
     if (!symbols || !symbols.length) {
       this.flatScopes = [];
       return;
     }
+    const lineCount = this.model.getLineCount();
     const out: Scope[] = [];
     const visit = (list: readonly DocumentSymbol[]) => {
       for (const sym of list) {
         const start = sym.range.startLineNumber;
-        const end = sym.range.endLineNumber;
+        const rawEnd = Math.min(sym.range.endLineNumber, lineCount);
+        let end = rawEnd;
+        if (end > start && end >= 1 && end <= lineCount) {
+          const endTrim = this.model.getLineContent(end).trim();
+          if (isClosingDelimiterLine(endTrim)) {
+            end = end - 1;
+          }
+        }
         if (end > start) {
           out.push({ header: start, end });
         }

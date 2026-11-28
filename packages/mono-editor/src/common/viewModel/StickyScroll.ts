@@ -89,6 +89,15 @@ function indentWidth(text: string, tabSize: number): number {
   return -1; // blank
 }
 
+function isPureClosingLine(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (/^<\/[A-Za-z][\w:-]*\s*>$/.test(trimmed)) return true;
+  if (/^[}\])]+[,;]*$/.test(trimmed)) return true;
+  if (/^(?:-->|\*\/)$/.test(trimmed)) return true;
+  return false;
+}
+
 /**
  * Indentation scopes for line `n` (1-based), outermost first.
  * Same idea as Acode ScopeFinder.indentChain.
@@ -144,6 +153,10 @@ export class IndentScopeFinder implements IScopeFinder {
         continue;
       }
       if (i < ind) {
+        if (isPureClosingLine(this.model.getLineContent(k))) {
+          k--;
+          continue;
+        }
         found = k;
         break;
       }
