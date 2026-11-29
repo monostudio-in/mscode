@@ -473,7 +473,19 @@ export class SuggestController {
     const context: CompletionContext = { triggerKind: triggerCharacter ? 1 : 0, triggerCharacter };
     const token = { isCancellationRequested: false };
     const modelLike = this.modelAsLike(lang);
-    const memberAccess = isMemberAccessContext(this.model.getLineContent(pos.lineNumber), pos.column, triggerCharacter);
+    const langLower = lang.toLowerCase();
+    const isMarkupOrStyle =
+      langLower === 'html' ||
+      langLower === 'handlebars' ||
+      langLower === 'razor' ||
+      langLower === 'css' ||
+      langLower === 'scss' ||
+      langLower === 'less' ||
+      langLower === 'xml' ||
+      langLower === 'svg';
+    const memberAccess =
+      !isMarkupOrStyle &&
+      isMemberAccessContext(this.model.getLineContent(pos.lineNumber), pos.column, triggerCharacter);
 
     const all: CompletionItem[] = [];
     let gotExternalItems = false;

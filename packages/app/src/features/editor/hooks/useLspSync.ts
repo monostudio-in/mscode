@@ -305,8 +305,28 @@ async function collectWorkspaceWebFiles(
     if (!path) continue;
     if (WORKSPACE_ASSET_EXTS.test(path)) assetPaths.add(path);
     if (!WORKSPACE_WEB_EXTS.test(path) && !path.toLowerCase().endsWith('.json')) continue;
+    const uri = toLspUri(path);
     if (typeof (t as any).content === 'string') {
-      collected.set(toLspUri(path), (t as any).content);
+      collected.set(uri, (t as any).content);
+    } else if (!collected.has(uri)) {
+      try {
+        const diskContent = await fs.readFile(path);
+        if (typeof diskContent === 'string') {
+          addFile(path, diskContent);
+        }
+      } catch {
+        /* ignore unreadable tab */
+      }
+    }
+  }
+
+  for (const m of monaco.editor.getModels?.() ?? []) {
+    if (!m) continue;
+    const lang = m.getLanguageId?.() ?? '';
+    if (!WEB_FAMILY.has(lang)) continue;
+    const uri = activeLspService.getDocUriForModel?.(m) || m.uri?.toString?.();
+    if (uri && !uri.startsWith('inmemory:')) {
+      collected.set(toLspUri(uri), m.getValue());
     }
   }
 

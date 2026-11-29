@@ -133,6 +133,21 @@ export function applyCompletionToModel(
       start = end;
       end = tmp;
     }
+    const a = selection.active;
+    const caretOffset = model.getOffsetAt(a.lineNumber, a.column);
+    if (editRange.endLineNumber === a.lineNumber && start <= caretOffset && caretOffset > end) {
+      end = caretOffset;
+    }
+    if (opts.insertMode === 'replace' && editRange.endLineNumber === a.lineNumber && end === caretOffset) {
+      const line = model.getLineContent(a.lineNumber);
+      const after = line.slice(Math.max(0, a.column - 1));
+      const lang = opts.getLanguageIdAtPosition?.(a.lineNumber, a.column) ?? model.getLanguageId();
+      const wordAfter =
+        lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'html'
+          ? after.match(/^[A-Za-z0-9_$-]+/)?.[0] ?? ''
+          : after.match(/^[A-Za-z0-9_$]+/)?.[0] ?? '';
+      end += wordAfter.length;
+    }
   } else {
     const a = selection.active;
     end = model.getOffsetAt(a.lineNumber, a.column);
@@ -142,7 +157,7 @@ export function applyCompletionToModel(
       const after = line.slice(Math.max(0, a.column - 1));
       const lang = opts.getLanguageIdAtPosition?.(a.lineNumber, a.column) ?? model.getLanguageId();
       const wordAfter =
-        lang === 'css' || lang === 'html'
+        lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'html'
           ? after.match(/^[A-Za-z0-9_$-]+/)?.[0] ?? ''
           : after.match(/^[A-Za-z0-9_$]+/)?.[0] ?? '';
       end += wordAfter.length;

@@ -4,7 +4,7 @@ import * as monaco from '@/core/mono';
 import type { LspState } from './types';
 import { sendNotify, isTransportOpen } from './LspTransport';
 import { toLspUri, getDocUri, getModelKey } from './utils/uriHelpers';
-import { isTsJsFamily } from './providers';
+import { isTsJsFamily, isWebFamily } from './providers';
 
 /** Delay before pushing a full-text didChange after the user stops typing. */
 const DID_CHANGE_DEBOUNCE_MS = 220;
@@ -171,6 +171,7 @@ export function unregisterModelUri(
 function isCompatibleLanguage(state: LspState, modelLang: string): boolean {
   if (modelLang === state.languageId) return true;
   if (isTsJsFamily(state.languageId) && isTsJsFamily(modelLang)) return true;
+  if (isWebFamily(state.languageId) && isWebFamily(modelLang)) return true;
   return false;
 }
 

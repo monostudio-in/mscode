@@ -45,7 +45,7 @@ import {
 } from 'vscode-html-languageservice';
 import { doComplete as doEmmetComplete } from 'vscode-emmet-helper';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { HtmlSelectorIndex } from './htmlSelectorIndex';
+import { detectSelectorContextAt, HtmlSelectorIndex } from './htmlSelectorIndex';
 
 export interface JsonRpcMessage {
   jsonrpc?: '2.0';
@@ -212,13 +212,14 @@ function basename(p: string): string {
 }
 
 function inferLangFromPath(p: string, fallback?: string): WebLang {
-  if (fallback === 'html' || fallback === 'css' || fallback === 'scss' || fallback === 'less') {
-    return fallback;
-  }
   const lower = p.toLowerCase();
+  if (/\.(?:html?|xhtml|shtml)$/.test(lower)) return 'html';
   if (lower.endsWith('.scss')) return 'scss';
   if (lower.endsWith('.less')) return 'less';
   if (lower.endsWith('.css')) return 'css';
+  if (fallback === 'html' || fallback === 'css' || fallback === 'scss' || fallback === 'less') {
+    return fallback;
+  }
   return 'html';
 }
 
@@ -1223,6 +1224,98 @@ export class WebLspEngine {
     const docUri = opts.docUriOverride ?? doc.uri;
     const docCtx = this.createDocumentContext(docUri);
 
+    const text = doc.getText();
+    const offset = doc.offsetAt(position);
+    const ctx = inspectCssOffset(text, offset, languageId);
+
+    const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
+    const lineText = text.slice(lineStart, text.indexOf('\n', offset) === -1 ? text.length : text.indexOf('\n', offset));
+    const beforeCursorOnLine = text.slice(lineStart, offset);
+
+    const htmlSelectorSuggestEnabled = this.getSetting('css.htmlSelectorSuggestions', true) !== false;
+    const selectorCtx = !opts.isInlineStyle ? detectSelectorContextAt(text, offset, languageId) : null;
+
+    // Dedicated `.class` / `#id` selector mode: return ONLY matching classes or IDs
+    // (never pollute `.` / `#` with 370+ invalid pseudo-classes/tags like `:active`, `abbr`).
+    if (selectorCtx && (selectorCtx.kind === 'class' || selectorCtx.kind === 'id')) {
+      const selectorItems: CompletionItem[] = [];
+      const seenNames = new Set<string>();
+      const kindNum = selectorCtx.kind === 'class' ? 7 /* Class */ : 6 /* Variable / ID */;
+
+      if (htmlSelectorSuggestEnabled && this.htmlSelectorIndex.hasHtmlFiles()) {
+        const htmlCandidates = this.htmlSelectorIndex.getSelectorCompletions(
+          docUri,
+          text,
+          offset,
+          {
+            languageId,
+            isEmbeddedInHtml: opts.isEmbeddedInHtml,
+            isInlineStyle: opts.isInlineStyle,
+          },
+        );
+        for (let i = 0; i < htmlCandidates.length; i++) {
+          const cand = htmlCandidates[i];
+          if (seenNames.has(cand.label)) continue;
+          seenNames.add(cand.label);
+          selectorItems.push({
+            label: cand.label,
+            kind: kindNum,
+            detail: cand.detail,
+            documentation: { kind: 'markdown', value: cand.documentation },
+            sortText: `00_html_${String(i).padStart(4, '0')}_${cand.label}`,
+            filterText: cand.label,
+            textEdit: {
+              range: {
+                start: { line: position.line, character: cand.replaceStartChar },
+                end: { line: position.line, character: cand.replaceEndChar },
+              },
+              newText: cand.insertText,
+            },
+          });
+        }
+      }
+
+      // Secondary candidates: classes/IDs already declared in this stylesheet (or workspace CSS)
+      // when there is no compound HTML constraint (e.g. standalone `.css` without linked HTML).
+      const hasCompoundConstraint = Boolean(
+        selectorCtx.tagFilter || selectorCtx.idFilter || selectorCtx.classFilters.length > 0,
+      );
+      if (!hasCompoundConstraint || selectorItems.length === 0) {
+        const cssSelectors = this.collectCssDeclaredSelectors(
+          selectorCtx.kind,
+          selectorCtx.prefix,
+          text,
+          offset,
+          docUri,
+        );
+        for (let i = 0; i < cssSelectors.length; i++) {
+          const entry = cssSelectors[i];
+          if (seenNames.has(entry.name)) continue;
+          seenNames.add(entry.name);
+          const sym = selectorCtx.kind === 'class' ? '.' : '#';
+          selectorItems.push({
+            label: entry.name,
+            kind: kindNum,
+            detail: `${sym}${entry.name} — CSS (${entry.source})`,
+            sortText: `01_css_${String(i).padStart(4, '0')}_${entry.name}`,
+            filterText: entry.name,
+            textEdit: {
+              range: {
+                start: { line: position.line, character: selectorCtx.replaceStartChar },
+                end: { line: position.line, character: selectorCtx.replaceEndChar },
+              },
+              newText: entry.name,
+            },
+          });
+        }
+      }
+
+      return {
+        isIncomplete: false,
+        items: selectorItems,
+      };
+    }
+
     const completionSettings = this.buildCssLanguageSettings(languageId).completion;
     const baseList = await svc.doComplete2(
       doc,
@@ -1235,17 +1328,13 @@ export class WebLspEngine {
     const items: CompletionItem[] = [...(baseList?.items ?? [])];
     const seen = new Set<string>(items.map((i) => `${i.label}::${i.kind ?? ''}`));
 
-    const text = doc.getText();
-    const offset = doc.offsetAt(position);
-    const ctx = inspectCssOffset(text, offset, languageId);
-
-    const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
-    const lineText = text.slice(lineStart, text.indexOf('\n', offset) === -1 ? text.length : text.indexOf('\n', offset));
-    const beforeCursorOnLine = text.slice(lineStart, offset);
-
-    // 1. HTML ↔ CSS Selector Intelligence (linked CSS or <style>, NEVER inline style="...")
-    const htmlSelectorSuggestEnabled = this.getSetting('css.htmlSelectorSuggestions', true) !== false;
-    if (htmlSelectorSuggestEnabled && !opts.isInlineStyle && this.htmlSelectorIndex.hasHtmlFiles()) {
+    // 1. HTML ↔ CSS bare tag selector intelligence (boost tags present in linked/same HTML)
+    if (
+      htmlSelectorSuggestEnabled &&
+      !opts.isInlineStyle &&
+      selectorCtx?.kind === 'tag' &&
+      this.htmlSelectorIndex.hasHtmlFiles()
+    ) {
       const selectorCandidates = this.htmlSelectorIndex.getSelectorCompletions(
         docUri,
         text,
@@ -1259,45 +1348,33 @@ export class WebLspEngine {
 
       for (let i = 0; i < selectorCandidates.length; i++) {
         const cand = selectorCandidates[i];
-        const kind =
-          cand.kind === 'class'
-            ? 7 /* Class */
-            : cand.kind === 'id'
-              ? 6 /* Variable / ID */
-              : 10 /* Property / Tag */;
-        const sortPrefix = cand.kind === 'tag' ? '00_tag_' : '00_html_';
+        const kind = 10 /* Property / Tag */;
         const sortIdx = String(i).padStart(4, '0');
+        const existingIdx = items.findIndex((it) => it.label === cand.label);
 
-        const existingIdx = items.findIndex(
-          (it) => it.label === cand.label || it.label === `.${cand.label}` || it.label === `#${cand.label}`,
-        );
-
-        const completionItem: CompletionItem = {
-          label: cand.label,
-          kind,
-          detail: cand.detail,
-          documentation: { kind: 'markdown', value: cand.documentation },
-          sortText: `${sortPrefix}${sortIdx}_${cand.label}`,
-          filterText: cand.label,
-          textEdit: {
-            range: {
-              start: { line: position.line, character: cand.replaceStartChar },
-              end: { line: position.line, character: cand.replaceEndChar },
-            },
-            newText: cand.insertText,
-          },
-        };
-
-        if (existingIdx >= 0 && cand.kind === 'tag') {
-          // Boost tags present in HTML to the top while keeping MDN docs if present
+        if (existingIdx >= 0) {
           items[existingIdx] = {
             ...items[existingIdx],
             detail: cand.detail,
-            sortText: `${sortPrefix}${sortIdx}_${cand.label}`,
+            sortText: `00_tag_${sortIdx}_${cand.label}`,
           };
         } else if (!seen.has(`${cand.label}::${kind}`)) {
           seen.add(`${cand.label}::${kind}`);
-          items.push(completionItem);
+          items.push({
+            label: cand.label,
+            kind,
+            detail: cand.detail,
+            documentation: { kind: 'markdown', value: cand.documentation },
+            sortText: `00_tag_${sortIdx}_${cand.label}`,
+            filterText: cand.label,
+            textEdit: {
+              range: {
+                start: { line: position.line, character: cand.replaceStartChar },
+                end: { line: position.line, character: cand.replaceEndChar },
+              },
+              newText: cand.insertText,
+            },
+          });
         }
       }
     }
@@ -1380,10 +1457,155 @@ export class WebLspEngine {
       }
     }
 
+    // 4. Clean VS Code–grade ranking for property values (`background:|`, `display:|`, `border:|`, etc.)
+    //    Push vendor-prefixed values (`-webkit-`, `-moz-`, `-ms-`, `-o-`) to the bottom and rank
+    //    property-specific standard values & functions ahead of the 148 generic named colors.
+    if (ctx.afterColonInDecl) {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const lbl = String(it.label ?? '');
+        if (lbl === '!important') {
+          items[i] = { ...it, sortText: '00_!important' };
+          continue;
+        }
+        const isVendor = /^-(?:webkit|moz|ms|o)-/i.test(lbl);
+        const isVar = lbl.startsWith('--') || lbl.startsWith('$') || lbl.startsWith('@') || lbl === 'var()';
+        let tier = '25_';
+        if (isVendor) {
+          tier = '90_';
+        } else if (isVar) {
+          tier = '05_';
+        } else if (it.kind === 12 /* Value */ || it.kind === 14 /* Keyword */) {
+          tier = '10_';
+        } else if (it.kind === 3 /* Function */) {
+          tier = '20_';
+        } else if (it.kind === 16 /* Color */) {
+          tier = '30_';
+        } else if (it.kind === 11 /* Unit */) {
+          tier = '40_';
+        } else if (it.kind === 17 /* File */ || it.kind === 19 /* Folder */) {
+          tier = '02_';
+        }
+        items[i] = { ...it, sortText: `${tier}${lbl.toLowerCase()}` };
+      }
+    }
+
     return {
       isIncomplete: baseList?.isIncomplete ?? false,
       items,
     };
+  }
+
+  private collectCssDeclaredSelectors(
+    kind: 'class' | 'id',
+    prefix: string,
+    currentText: string,
+    cursorOffset: number,
+    docUri: string,
+  ): Array<{ name: string; source: string }> {
+    const prefixLow = prefix.toLowerCase();
+    const results = new Map<string, string>();
+    const targetPrefix = kind === 'class' ? '.' : '#';
+
+    const scanCss = (css: string, source: string, skipOffset: number | null) => {
+      let inBlockComment = false;
+      let quote = '';
+      let braceDepth = 0;
+      let inValue = false;
+      const len = css.length;
+
+      for (let i = 0; i < len; i++) {
+        const ch = css[i];
+        const next = css[i + 1] ?? '';
+
+        if (inBlockComment) {
+          if (ch === '*' && next === '/') {
+            inBlockComment = false;
+            i++;
+          }
+          continue;
+        }
+        if (quote) {
+          if (ch === '\\') { i++; continue; }
+          if (ch === quote) quote = '';
+          continue;
+        }
+        if (ch === '/' && next === '*') {
+          inBlockComment = true;
+          i++;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') {
+          braceDepth++;
+          inValue = false;
+          continue;
+        }
+        if (ch === '}') {
+          braceDepth = Math.max(0, braceDepth - 1);
+          inValue = false;
+          continue;
+        }
+        if (ch === ';') {
+          inValue = false;
+          continue;
+        }
+        if (braceDepth > 0 && ch === ':') {
+          inValue = true;
+          continue;
+        }
+
+        // Only scan selector tokens (outside property values)
+        if (ch === targetPrefix && !inValue) {
+          // Avoid decimals like `0.5em` or hex colors like `#fff` inside values
+          const prev = i > 0 ? css[i - 1] : '';
+          if (kind === 'class' && /\d/.test(prev)) continue;
+
+          let end = i + 1;
+          while (end < len && /[A-Za-z0-9_-]/.test(css[end])) end++;
+          if (end === i + 1) continue;
+
+          // Skip the token currently being typed at the cursor
+          if (skipOffset !== null && skipOffset >= i && skipOffset <= end) {
+            i = end - 1;
+            continue;
+          }
+
+          const name = css.slice(i + 1, end);
+          if (kind === 'id' && /^[0-9a-fA-F]{3,8}$/.test(name) && braceDepth > 0) {
+            i = end - 1;
+            continue;
+          }
+          if (!prefixLow || name.toLowerCase().includes(prefixLow)) {
+            if (!results.has(name)) results.set(name, source);
+          }
+          i = end - 1;
+        }
+      }
+    };
+
+    const currentPath = normalizePath(docUri);
+    scanCss(currentText, basename(currentPath) || 'current', cursorOffset);
+
+    for (const [p, content] of this.workspaceFiles.entries()) {
+      if (p === currentPath) continue;
+      if (!/\.(?:css|scss|less)$/i.test(p)) continue;
+      scanCss(content, basename(p), null);
+    }
+
+    return Array.from(results.entries())
+      .map(([name, source]) => ({ name, source }))
+      .sort((a, b) => {
+        if (prefixLow) {
+          const aStarts = a.name.toLowerCase().startsWith(prefixLow) ? 0 : 1;
+          const bStarts = b.name.toLowerCase().startsWith(prefixLow) ? 0 : 1;
+          if (aStarts !== bStarts) return aStarts - bStarts;
+        }
+        return a.name.localeCompare(b.name);
+      });
   }
 
   private getCssEmmetCompletions(
@@ -1801,7 +2023,7 @@ export class WebLspEngine {
       );
       if (edit?.changes && embedded.region.kind === 'inline-style') {
         const mapped: Record<string, TextEdit[]> = {};
-        for (const [u, edits] of Object.entries(edit.changes)) {
+        for (const [u, edits] of Object.entries(edit.changes) as Array<[string, TextEdit[]]>) {
           mapped[u] = edits.map((e) => ({ ...e, range: embedded.toHtmlRange(e.range) }));
         }
         return { changes: mapped };
@@ -2045,7 +2267,7 @@ export class WebLspEngine {
   ): CodeAction {
     if (!action.edit?.changes) return action;
     const nextChanges: Record<string, TextEdit[]> = {};
-    for (const [u, edits] of Object.entries(action.edit.changes)) {
+    for (const [u, edits] of Object.entries(action.edit.changes) as Array<[string, TextEdit[]]>) {
       nextChanges[u] = edits.map((e) => ({ ...e, range: toHtmlRange(e.range) }));
     }
     return {
