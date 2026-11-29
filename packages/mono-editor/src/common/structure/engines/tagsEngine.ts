@@ -131,6 +131,7 @@ export function buildTagNodes(
     // Scan attributes respecting quoted values until '>'
     let quote: string | null = null;
     let selfClosing = false;
+    let closedTagAngle = false;
     while (i < n) {
       const ch = text[i]!;
       if (quote) {
@@ -143,16 +144,26 @@ export function buildTagNodes(
         i++;
         continue;
       }
+      if (ch === '<') {
+        break;
+      }
       if (ch === '/' && i + 1 < n && text[i + 1] === '>') {
         selfClosing = true;
+        closedTagAngle = true;
         i += 2;
         break;
       }
       if (ch === '>') {
+        closedTagAngle = true;
         i++;
         break;
       }
       i++;
+    }
+    if (!closedTagAngle) {
+      // Unclosed `<tag ...` while typing — don't swallow subsequent elements/closing tags
+      i = lt + 1;
+      continue;
     }
 
     const tagLine = offsetToLine(lt);

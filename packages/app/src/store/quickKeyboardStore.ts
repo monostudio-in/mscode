@@ -30,7 +30,9 @@ export interface QuickKey {
 
 interface QuickKeyboardState {
   isVisible: boolean;
+  isExpanded: boolean;
   keys: QuickKey[];
+  row2Keys: QuickKey[];
   /** Boolean active flags (`armed` or `locked`) for backwards compatibility. */
   modifiers: { ctrl: boolean; alt: boolean; shift: boolean };
   /** 3-state sticky modifier state (`off` | `armed` | `locked`). In-memory only (never persisted). */
@@ -38,7 +40,10 @@ interface QuickKeyboardState {
   _modSnapshot: ModifierSnapshot;
 
   toggleVisibility: () => void;
+  setExpanded: (expanded: boolean) => void;
+  toggleExpanded: () => void;
   setKeys: (keys: QuickKey[]) => void;
+  setRow2Keys: (keys: QuickKey[]) => void;
   toggleModifier: (mod: ModifierKey, nowMs?: number) => void;
   lockModifier: (mod: ModifierKey, nowMs?: number) => void;
   /** Consumes one-shot (`armed`) modifiers while preserving `locked` modifiers. */
@@ -51,14 +56,19 @@ const initialSnap = createInitialModifierSnapshot();
 
 export const useQuickKeyboardStore = create<QuickKeyboardState>((set) => ({
   isVisible: false,
+  isExpanded: false,
   keys: [],
+  row2Keys: [],
   modifiers: getActiveModifiers(initialSnap.states),
   modifierStates: initialSnap.states,
   _modSnapshot: initialSnap,
 
   toggleVisibility: () => set((s) => ({ isVisible: !s.isVisible })),
+  setExpanded: (isExpanded: boolean) => set({ isExpanded }),
+  toggleExpanded: () => set((s) => ({ isExpanded: !s.isExpanded })),
 
   setKeys: (keys: QuickKey[]) => set({ keys }),
+  setRow2Keys: (row2Keys: QuickKey[]) => set({ row2Keys }),
 
   toggleModifier: (mod, nowMs = Date.now()) =>
     set((s) => {

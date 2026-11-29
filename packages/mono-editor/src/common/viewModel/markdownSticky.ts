@@ -206,6 +206,7 @@ function isClosingDelimiterLine(trimmed: string): boolean {
  */
 export class OutlineScopeFinder implements IScopeFinder {
   private model: TextModel;
+  private modelVersion = -1;
   private rawSymbols: readonly DocumentSymbol[] | null = null;
   private flatScopes: Scope[] = [];
 
@@ -215,21 +216,26 @@ export class OutlineScopeFinder implements IScopeFinder {
   }
 
   sync(model: TextModel, _tabSize?: number): void {
-    if (model !== this.model) {
+    const ver = model.getVersionId();
+    if (model !== this.model || ver !== this.modelVersion) {
       this.model = model;
+      this.modelVersion = ver;
       this.rebuildScopes();
     }
   }
 
   setModel(model: TextModel): void {
-    if (model !== this.model) {
+    const ver = model.getVersionId();
+    if (model !== this.model || ver !== this.modelVersion) {
       this.model = model;
+      this.modelVersion = ver;
       this.rebuildScopes();
     }
   }
 
   setSymbols(symbols: readonly DocumentSymbol[] | null): void {
     this.rawSymbols = symbols && symbols.length > 0 ? symbols : null;
+    this.modelVersion = this.model.getVersionId();
     this.rebuildScopes();
   }
 
@@ -243,8 +249,18 @@ export class OutlineScopeFinder implements IScopeFinder {
     const out: Scope[] = [];
     const visit = (list: readonly DocumentSymbol[]) => {
       for (const sym of list) {
-        const start = sym.range.startLineNumber;
+        let start = Math.max(1, sym.range.startLineNumber);
         const rawEnd = Math.min(sym.range.endLineNumber, lineCount);
+        // Never stick a blank line as a header (e.g. during edits before LSP catches up)
+        if (start <= lineCount && !this.model.getLineContent(start).trim()) {
+          while (start < rawEnd && !this.model.getLineContent(start).trim()) {
+            start++;
+          }
+          if (start > lineCount || !this.model.getLineContent(start).trim()) {
+            if (sym.children?.length) visit(sym.children);
+            continue;
+          }
+        }
         let end = rawEnd;
         if (end > start && end >= 1 && end <= lineCount) {
           const endTrim = this.model.getLineContent(end).trim();
@@ -268,7 +284,8 @@ export class OutlineScopeFinder implements IScopeFinder {
   }
 
   invalidate(): void {
-    /* updated asynchronously by DocumentSymbolsController */
+    this.modelVersion = -1;
+    this.rebuildScopes();
   }
 
   chain(n: number): readonly Scope[] {

@@ -21,6 +21,7 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { monoKeybindingBridge } from '@/core/keybindings/monoKeybindingBridge';
 import { Breadcrumbs } from './components/BreadCrumb/Breadcrumbs';
 import { useTermisStore } from '@/features/termis/store/termisStore';
+import { ensureHtmlEmmetRegistered } from '@/core/services/lsp/providers/completion';
 import './CodeEditor.css';
 
 interface CodeEditorProps {
@@ -194,6 +195,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
   // Language
   useEffect(() => {
     editorRef.current?.setLanguageId(language);
+    if (language === 'html' || language === 'handlebars' || language === 'razor') {
+      ensureHtmlEmmetRegistered(language);
+    }
     updateViewState(filePath, { languageId: language });
     updateViewState(tabId, { languageId: language });
   }, [language, filePath, tabId, updateViewState]);

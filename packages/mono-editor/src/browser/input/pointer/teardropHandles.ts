@@ -43,9 +43,9 @@ export class TeardropDragController {
     const rect = root.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    const padX = 18;
-    const padTop = 4;
-    const padBottom = 22;
+    const padX = 4;
+    const padTop = 1;
+    const padBottom = 2;
     let best: TeardropHit | null = null;
     let bestD = Infinity;
     for (const t of teardrops) {

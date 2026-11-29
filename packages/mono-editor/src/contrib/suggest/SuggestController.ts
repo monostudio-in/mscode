@@ -166,19 +166,14 @@ export class SuggestController {
       this.suggestMode = opts.suggestMode;
       this.cancel();
     }
-    if (opts.acceptSuggestionOnCommitCharacter !== undefined) {
-      this.acceptSuggestionOnCommitCharacter = opts.acceptSuggestionOnCommitCharacter;
-    }
+    if (opts.acceptSuggestionOnCommitCharacter !== undefined) this.acceptSuggestionOnCommitCharacter = opts.acceptSuggestionOnCommitCharacter;
     if (opts.acceptSuggestionOnEnter !== undefined) this.acceptSuggestionOnEnter = opts.acceptSuggestionOnEnter;
     if (opts.suggestSelection !== undefined) this.suggestSelection = opts.suggestSelection;
     if (opts.insertMode !== undefined) this.insertMode = opts.insertMode;
     if (opts.filterGraceful !== undefined) this.filterGraceful = opts.filterGraceful;
     if (opts.matchOnWordStartOnly !== undefined) this.matchOnWordStartOnly = opts.matchOnWordStartOnly;
     if (opts.localityBonus !== undefined) this.localityBonus = opts.localityBonus;
-    if (opts.preview !== undefined) {
-      this.preview = opts.preview;
-      if (!this.preview) this.ghost.clear();
-    }
+    if (opts.preview !== undefined) { this.preview = opts.preview; if (!this.preview) this.ghost.clear(); }
     if (opts.previewMode !== undefined) this.previewMode = opts.previewMode;
     if (opts.wordBasedSuggestions !== undefined) this.wordBasedSuggestions = opts.wordBasedSuggestions;
     if (opts.snippetSuggestions !== undefined) this.snippetSuggestions = opts.snippetSuggestions;
@@ -275,18 +270,22 @@ export class SuggestController {
     if (this.disposed || !typedText || typedText.includes('\n')) { this.cancel(); return; }
     const ch = typedText[typedText.length - 1]!;
     if (isSuppressedSuggestOpenBracket(typedText) || isSuppressedSuggestOpenBracket(ch)) { this.cancel(); return; }
-    if (isSuppressedSuggestOperator(ch)) { this.cancel(); return; }
+    const pos = this.selection.active;
+    const lang = (this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId()).toLowerCase();
+    const isMarkupOrStyle = lang === 'html' || lang === 'handlebars' || lang === 'razor' || lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'xml' || lang === 'svg';
     const triggers = this.collectTriggerCharacters();
-    if (this.suggestOnTriggerCharacters && triggers.has(ch)) { await this.trigger(ch, false); return; }
+    const isTrigger = this.suggestOnTriggerCharacters && triggers.has(ch);
+    if (isSuppressedSuggestOperator(ch) && !(isTrigger && isMarkupOrStyle)) { this.cancel(); return; }
+    if (isTrigger) { await this.trigger(ch, false); return; }
 
     if (/[A-Za-z0-9_$]/.test(ch)) {
       const prefix = this.currentPrefix();
-      const validWord = /^[A-Za-z_$]/.test(prefix);
+      const validWord = isMarkupOrStyle ? /^[A-Za-z_$#!]/.test(prefix) : /^[A-Za-z_$]/.test(prefix);
       if (!this.open && !this.ghost.hasCandidates() && (!validWord || !this.shouldQuickSuggestAtCaret())) {
         return;
       }
       if (this.open || this.ghost.hasCandidates()) {
-        this.anchorPos = { lineNumber: this.selection.active.lineNumber, column: this.selection.active.column };
+        this.anchorPos = { lineNumber: pos.lineNumber, column: pos.column };
       }
       if (this.open || this.ghost.hasCandidates() || this.quickSuggestionsDelay <= 0) {
         await this.trigger(undefined, false);

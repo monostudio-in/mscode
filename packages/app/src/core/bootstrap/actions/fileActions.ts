@@ -9,12 +9,18 @@ import { useTermisStore } from '@/features/termis/store/termisStore';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { runFormatOnSave } from '@/features/editor/mono/formatOnSave';
+import { markMonoEditorSaved } from '@/features/editor/hooks/useMonoEditorBridge';
 import { fs } from '@/core/fileSystem';
+
+let isSavingActiveFile = false;
 
 export function registerFileActions(): void {
   commands.registerCommand(
     'workbench.action.files.save',
     async () => {
+      if (isSavingActiveFile) return;
+      isSavingActiveFile = true;
+      try {
       const { activeTabId, tabs, updateTab } = useTabStore.getState();
       const { viewStates, setTabDirty } = useEditorViewStateStore.getState();
       if (!activeTabId) return;
@@ -85,6 +91,11 @@ export function registerFileActions(): void {
             isDirty: false,
           });
           setTabDirty(newPath, false);
+          markMonoEditorSaved(
+            useActiveEditorStore.getState().getEditorForTab(oldId) ??
+              useActiveEditorStore.getState().getEditorForTab(newPath),
+            newPath,
+          );
 
           // Show new file in Explorer immediately
           try {
@@ -98,8 +109,14 @@ export function registerFileActions(): void {
         return;
       }
 
+      const monoEditor = useActiveEditorStore.getState().getEditorForTab(activeTabId);
       const editor = commands.getActiveEditor();
-      if (editor && typeof editor.getAction === 'function') {
+      if (
+        editor &&
+        editor !== monoEditor &&
+        editor.getEditorType?.() !== 'mono' &&
+        typeof editor.getAction === 'function'
+      ) {
         const saveAction = editor.getAction('editor.action.save');
         if (saveAction) {
           await saveAction.run();
@@ -107,7 +124,6 @@ export function registerFileActions(): void {
         }
       }
 
-      const monoEditor = useActiveEditorStore.getState().getEditorForTab(activeTabId);
       if (monoEditor) {
         const settings = useSettingsStore.getState().settings as Record<string, unknown>;
         await runFormatOnSave(monoEditor, activeTab.filePath, settings, async (p) => {
@@ -124,6 +140,7 @@ export function registerFileActions(): void {
         });
         await fs.writeFile(activeTab.filePath, latestContent);
         setTabDirty(activeTabId, false);
+        markMonoEditorSaved(monoEditor, activeTabId);
         return;
       }
 
@@ -131,6 +148,9 @@ export function registerFileActions(): void {
       if (content !== undefined) {
         await fs.writeFile(activeTab.filePath, content);
         setTabDirty(activeTabId, false);
+      }
+      } finally {
+        isSavingActiveFile = false;
       }
     },
     { title: 'Save File', category: 'File', icon: 'save', shortcut: 'Ctrl+S' },

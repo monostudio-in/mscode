@@ -143,11 +143,21 @@ export class DocumentSymbolsController implements IDocumentSymbolsContribution {
     for (const p of providers) {
       try {
         const res = await Promise.resolve(p.provideDocumentSymbols(modelLike, token));
-        if (my !== this.seq || this.host.isDisposed()) return this.cachedSymbols;
+        if (my !== this.seq || this.host.isDisposed() || this.host.getModel() !== model) {
+          return this.cachedSymbols;
+        }
+        if (model.getVersionId() !== ver) {
+          this.scheduleSync(60);
+          return this.cachedSymbols;
+        }
         if (res?.length) collected.push(...res);
       } catch (e) {
         console.warn('[mono document symbols]', e);
       }
+    }
+
+    if (this.host.isDisposed() || this.host.getModel() !== model || model.getVersionId() !== ver) {
+      return this.cachedSymbols;
     }
 
     if (collected.length > 0) {
@@ -182,6 +192,7 @@ export class DocumentSymbolsController implements IDocumentSymbolsContribution {
     if (this.host.isDisposed()) return;
     const builtin = this.host.getStructure().getTree().symbols;
     this.host.view.setStickyOutlineSymbols(builtin.length > 0 ? builtin : null);
+    this.host.view.schedulePaint();
   }
 
   private scheduleSync(delayMs: number): void {

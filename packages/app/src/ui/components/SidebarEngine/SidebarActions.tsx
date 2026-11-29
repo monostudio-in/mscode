@@ -126,6 +126,21 @@ const ActionButton: React.FC<{
   );
 };
 
+/** Strip leading, trailing, and consecutive separators so `| |` never appears. */
+export function normalizeActionSeparators(items: readonly MenuItem[]): MenuItem[] {
+  const out: MenuItem[] = [];
+  for (const item of items) {
+    if (item.type === 'separator') {
+      if (out.length === 0 || out[out.length - 1]!.type === 'separator') continue;
+    }
+    out.push(item);
+  }
+  while (out.length > 0 && out[out.length - 1]!.type === 'separator') {
+    out.pop();
+  }
+  return out;
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export const SidebarActions: React.FC<SidebarActionsProps> = ({
@@ -141,7 +156,7 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
   const anchorRef    = useRef<HTMLDivElement>(null);
 
   // Merge external contributions registered via menuStore.registerMenuItem(menuId, …)
-  const resolved = getResolvedMenu(menuId, actions);
+  const resolved = normalizeActionSeparators(getResolvedMenu(menuId, actions));
   const actionIconGap: string = iconGap ?? (maxOverflow > 4 ? '4px' : '6px');
 
   if (!resolved.length) return null;
@@ -150,32 +165,33 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
   // Separators are always "free" (not counted toward maxOverflow).
   // We fill visible slots with non-separator items up to maxOverflow.
 
-  const visibleItems:  MenuItem[] = [];
-  const overflowItems: MenuItem[] = [];
+  const rawVisible:  MenuItem[] = [];
+  const rawOverflow: MenuItem[] = [];
   let nonSepCount = 0;
 
   for (const item of resolved) {
     const isSep = item.type === 'separator';
     if (isSep) {
-      // Separator goes to whichever bucket was last filled
       if (nonSepCount < maxOverflow) {
-        visibleItems.push(item);
+        rawVisible.push(item);
       } else {
-        overflowItems.push(item);
+        rawOverflow.push(item);
       }
     } else {
       if (nonSepCount < maxOverflow) {
-        visibleItems.push(item);
+        rawVisible.push(item);
         nonSepCount++;
       } else {
-        overflowItems.push(item);
+        rawOverflow.push(item);
       }
     }
   }
 
-  // Strip leading/trailing separators from overflow (they'd look odd at the top of the menu)
-  while (overflowItems.length && overflowItems[0].type  === 'separator') overflowItems.shift();
-  while (overflowItems.length && overflowItems[overflowItems.length - 1].type === 'separator') overflowItems.pop();
+  const visibleItems = normalizeActionSeparators(rawVisible);
+  const overflowItems = normalizeActionSeparators(rawOverflow);
+  const isTopTitle = menuId === 'editor/title';
+  const basePadding = isTopTitle && buttonPadding === '2px 3px' ? '2px 4px' : buttonPadding;
+  const edgeRightPadding = isTopTitle ? '2px 10px 2px 4px' : basePadding;
 
   // ── Overflow handler ──────────────────────────────────────────────────────
   const handleOverflow = (e: React.MouseEvent) => {
@@ -208,7 +224,11 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
             menuId={menuId}
             menuOrigin={menuOrigin}
             iconSize={iconSize}
-            buttonPadding={buttonPadding}
+            buttonPadding={
+              overflowItems.length === 0 && idx === visibleItems.length - 1
+                ? edgeRightPadding
+                : basePadding
+            }
             openMenu={openMenu}
           />
         )
@@ -216,7 +236,7 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
 
       {overflowItems.length > 0 && (
         <>
-          {/* Separator before ⋮ if the last visible item isn't already a separator */}
+          {/* Separator before ⋮ when visible items exist */}
           {visibleItems.length > 0 && visibleItems[visibleItems.length - 1].type !== 'separator' && (
             <InlineSeparator />
           )}
@@ -227,7 +247,7 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
               display:     'flex',
               alignItems:  'center',
               justifyContent: 'center',
-              padding:     buttonPadding,
+              padding:     edgeRightPadding,
               cursor:      'pointer',
               color:       'var(--ms-text-faded)',
               borderRadius:'3px',

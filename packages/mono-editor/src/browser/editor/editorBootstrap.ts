@@ -490,6 +490,9 @@ export function createEditorPointer(params: {
       onTapMeta: (info) => {
         for (const c of params.contributions.values()) c.onPointerTapMeta?.(info);
       },
+      onHandleTapMeta: (handleType) => {
+        for (const c of params.contributions.values()) c.onHandleTapMeta?.(handleType);
+      },
       onPinchZoom: (ratio) => {
         if (!params.opts.pinchZoom) return;
         const n = Math.max(10, Math.min(32, Math.round(params.opts.fontSize * ratio)));

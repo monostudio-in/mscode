@@ -16,7 +16,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  color: white;
+  color: var(--ms-text-main);
   }
 .top-bar .hamburger-menu { width: 44px; background: transparent; }
 .top-bar .hamburger-menu:hover { background: var(--ms-icon-hover-bg); }
@@ -83,6 +83,7 @@
   align-items: center;
   height: 100%;
   flex-shrink: 0;
+  padding-left: 6px;
 }
 .toptitle-actions {
   display: flex;

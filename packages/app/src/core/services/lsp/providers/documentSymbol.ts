@@ -2,6 +2,7 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
+import { flushDocumentSync } from '../LspDocumentManager';
 import { getDocUri } from '../utils/uriHelpers';
 import { toMonacoRange, mapDocumentSymbol, mapSymbolKind } from './helpers';
 
@@ -67,6 +68,7 @@ export function registerDocumentSymbol(state: LspState): void {
       provideDocumentSymbols: async (model) => {
         if (!state.initialized) return [];
         try {
+          flushDocumentSync(state, model);
           const result: any = await sendRequest(state, 'textDocument/documentSymbol', {
             textDocument: { uri: getDocUri(model, state) },
           });

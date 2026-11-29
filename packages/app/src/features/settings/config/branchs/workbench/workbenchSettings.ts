@@ -152,11 +152,11 @@ export const workbenchSection: IConfigurationSection = {
     }, 
     // ── Quick Keyboard (Mobile) ──────────────────────────────────────────────
    'workbench.editor.quickKeyboard.keys': {
-    title: 'Quick Keyboard Keys',
+    title: 'Quick Keyboard: Row 1 Keys',
     type: 'array',
     subCategory: 'Quick Bar',
     tags: ['keyboard', 'mobile'],
-    markdownDescription: 'Customize the action keys shown in the mobile quick keyboard.',
+    markdownDescription: 'Customize the first row of keys shown in the mobile quick keyboard.',
     defaultValue: [
       { id: 'esc', label: 'Esc', action: 'esc' },
       { id: 'ctrl', label: 'Ctrl', action: 'ctrl' },
@@ -176,6 +176,43 @@ export const workbenchSection: IConfigurationSection = {
       { id: 'tag1', label: '<', action: 'type_<' },
       { id: 'tag2', label: '>', action: 'type_>' },
     ]
+  },
+
+  'workbench.editor.quickKeyboard.row2Keys': {
+    title: 'Quick Keyboard: Row 2 Keys',
+    type: 'array',
+    subCategory: 'Quick Bar',
+    tags: ['keyboard', 'mobile'],
+    markdownDescription: 'Customize the second row of keys revealed when sliding up the mobile quick keyboard (also appended after Row 1 when collapsed into a single row).',
+    defaultValue: [
+      { id: 'paren1', label: '(', action: 'type_(' },
+      { id: 'paren2', label: ')', action: 'type_)' },
+      { id: 'sqbracket1', label: '[', action: 'type_[' },
+      { id: 'sqbracket2', label: ']', action: 'type_]' },
+      { id: 'squote', label: "'", action: "type_'" },
+      { id: 'dquote', label: '"', action: 'type_"' },
+      { id: 'semi', label: ';', action: 'type_;' },
+      { id: 'colon', label: ':', action: 'type_:' },
+      { id: 'slash', label: '/', action: 'type_/' },
+      { id: 'bslash', label: '\\', action: 'type_\\' },
+      { id: 'eq', label: '=', action: 'type_=' },
+      { id: 'bang', label: '!', action: 'type_!' },
+      { id: 'hash', label: '#', action: 'type_#' },
+      { id: 'dot', label: '.', action: 'type_.' },
+      { id: 'dollar', label: '$', action: 'type_$' },
+      { id: 'plus', label: '+', action: 'type_+' },
+      { id: 'minus', label: '-', action: 'type_-' },
+      { id: 'star', label: '*', action: 'type_*' },
+    ]
+  },
+
+  'workbench.editor.quickKeyboard.keyMinWidth': {
+    title: 'Quick Keyboard Key Min Width',
+    type: 'number',
+    subCategory: 'Quick Bar',
+    tags: ['keyboard', 'mobile'],
+    defaultValue: 10,
+    markdownDescription: 'Minimum width (in pixels) for each button in the mobile quick keyboard bar.',
   },
   
   'workbench.statusBar.visible': {

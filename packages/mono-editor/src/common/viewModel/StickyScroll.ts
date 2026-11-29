@@ -104,18 +104,22 @@ function isPureClosingLine(text: string): boolean {
  */
 export class IndentScopeFinder implements IScopeFinder {
   private model: TextModel;
+  private version = -1;
   private tabSize: number;
   private parents = new Map<number, number>();
   private chains = new Map<number, readonly Scope[]>();
 
   constructor(model: TextModel, tabSize = 2) {
     this.model = model;
+    this.version = model.getVersionId();
     this.tabSize = tabSize;
   }
 
   sync(model: TextModel, tabSize = 2): void {
-    if (model !== this.model || tabSize !== this.tabSize) {
+    const ver = model.getVersionId();
+    if (model !== this.model || ver !== this.version || tabSize !== this.tabSize) {
       this.model = model;
+      this.version = ver;
       this.tabSize = tabSize;
       this.parents.clear();
       this.chains.clear();
@@ -123,6 +127,7 @@ export class IndentScopeFinder implements IScopeFinder {
   }
 
   invalidate(): void {
+    this.version = -1;
     this.parents.clear();
     this.chains.clear();
   }
@@ -182,6 +187,7 @@ export class IndentScopeFinder implements IScopeFinder {
 
   /** Scopes containing line n, outermost first. */
   chain(n: number): readonly Scope[] {
+    this.sync(this.model, this.tabSize);
     const cached = this.chains.get(n);
     if (cached) return cached;
     const ind = this.indent(n);
@@ -190,9 +196,11 @@ export class IndentScopeFinder implements IScopeFinder {
       ind < 0 ? (next <= 0 ? 0 : this.parentBelow(n, next)) : this.parentOf(n);
     const out: Scope[] = [];
     for (let k = header; k > 0 && out.length < MAX_DEPTH; k = this.parentOf(k)) {
+      const kInd = this.indent(k);
+      if (kInd < 0) continue;
       out.push({
         header: k,
-        end: next <= this.indent(k) ? n : Math.min(this.model.getLineCount(), n + 1),
+        end: next <= kInd ? n : Math.min(this.model.getLineCount(), n + 1),
       });
     }
     out.reverse();

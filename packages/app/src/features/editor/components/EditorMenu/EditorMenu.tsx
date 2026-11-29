@@ -6,7 +6,6 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { ContextMenu, trimSeparators } from '@/ui/components/ContextMenu/ContextMenu';
 import type { MenuItem } from '@/store/menuStore';
 import { useBackButtonStore } from '@/store/backButtonStore';
-import { spawnClickShield } from '@/ui/utils/clickShield';
 import './EditorMenu.css'; 
 
 /**
@@ -139,24 +138,19 @@ export const EditorContextMenu: React.FC = () => {
     if (!isOpen) return;
     
     const handleEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeEditorMenu(); };
-    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+    const handleClickOutside = (e: PointerEvent) => {
       if (!overlayArmedRef.current) return;
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        e.preventDefault();
-        e.stopPropagation();
         closeEditorMenu();
-        spawnClickShield();
       }
     };
 
     window.addEventListener('keydown', handleEsc);
-    document.addEventListener('mousedown', handleClickOutside, true);
-    document.addEventListener('touchstart', handleClickOutside, { capture: true, passive: false });
+    document.addEventListener('pointerdown', handleClickOutside, { capture: true, passive: true });
 
     return () => {
       window.removeEventListener('keydown', handleEsc);
-      document.removeEventListener('mousedown', handleClickOutside, true);
-      document.removeEventListener('touchstart', handleClickOutside, true);
+      document.removeEventListener('pointerdown', handleClickOutside, true);
     };
   }, [isOpen, closeEditorMenu]);
   
@@ -232,25 +226,8 @@ export const EditorContextMenu: React.FC = () => {
     );
   };
 
-  const handleOverlayEvent = (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!overlayArmedRef.current) return;
-    closeEditorMenu();
-    spawnClickShield();
-  };
-
   return (
     <>
-      <div
-        className="ms-editor-context-menu-overlay"
-        aria-hidden="true"
-        onPointerDown={handleOverlayEvent}
-        onMouseDown={handleOverlayEvent}
-        onTouchStart={handleOverlayEvent}
-        onClick={handleOverlayEvent}
-        onContextMenu={handleOverlayEvent}
-      />
       <div
         ref={menuRef}
         className={`ms-editor-context-menu ms-editor-menu-${styleType} ${isScrollable ? 'scrollable-container' : ''}`}

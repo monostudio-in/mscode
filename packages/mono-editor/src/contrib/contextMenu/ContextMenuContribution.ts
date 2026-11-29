@@ -27,6 +27,7 @@ export class ContextMenuContribution implements IContextMenuContribution {
   private readonly menu: ContextMenuController;
   private menuRestore = false;
   private lastSelectMenuAt = 0;
+  private lastTouchedHandle: 'cursor' | 'start' | 'end' | null = null;
 
   constructor(host: IEditorContributionHost) {
     this.host = host;
@@ -126,6 +127,10 @@ export class ContextMenuContribution implements IContextMenuContribution {
     this.menu.hide();
   }
 
+  onHandleTapMeta(handleType: 'cursor' | 'start' | 'end'): void {
+    this.lastTouchedHandle = handleType;
+  }
+
   onPointerInteract(kind: PointerInteractKind): void {
     if (kind === 'scroll') {
       if (this.menu.isOpen()) this.menuRestore = true;
@@ -134,6 +139,7 @@ export class ContextMenuContribution implements IContextMenuContribution {
     }
     if (kind === 'tap' || kind === 'handle') {
       this.menuRestore = false;
+      this.lastTouchedHandle = null;
       this.menu.hide();
       return;
     }
@@ -145,6 +151,7 @@ export class ContextMenuContribution implements IContextMenuContribution {
       return;
     }
     if (kind === 'select') {
+      this.lastTouchedHandle = null;
       if (!this.host.selection.isEmpty && this.menu.isEnabled()) {
         this.lastSelectMenuAt = Date.now();
         requestAnimationFrame(() => this.showEditorMenu());
@@ -168,6 +175,7 @@ export class ContextMenuContribution implements IContextMenuContribution {
 
   onModelChange(model: TextModel): void {
     this.menuRestore = false;
+    this.lastTouchedHandle = null;
     this.menu.setModel(model);
   }
 
@@ -273,20 +281,31 @@ export class ContextMenuContribution implements IContextMenuContribution {
     const ep = this.host.view.screenPosOf(e.lineNumber, e.column);
     const drop = TEARDROP.h;
     const handlesShown = this.host.getHandlesShown();
+    const touched = this.lastTouchedHandle;
 
-    const anchorRects: RectBox[] = [
-      {
-        left: Math.min(sp.x, ep.x) - 4,
-        right: Math.max(sp.x, ep.x) + 4,
-        top: Math.min(sp.y, ep.y),
-        bottom: Math.max(sp.y, ep.y) + lh,
-      },
-    ];
-    if (handlesShown) {
-      const pts = this.host.selection.isEmpty ? [sp] : [sp, ep];
-      for (const p of pts) {
+    let anchorRects: RectBox[];
+    if (touched) {
+      const p = touched === 'end' && !this.host.selection.isEmpty ? ep : sp;
+      anchorRects = [{ left: p.x - 4, right: p.x + 4, top: p.y, bottom: p.y + lh }];
+      if (handlesShown) {
         const tip = p.y + lh - 1;
         anchorRects.push({ left: p.x - 22, right: p.x + 22, top: tip, bottom: tip + drop + 8 });
+      }
+    } else {
+      anchorRects = [
+        {
+          left: Math.min(sp.x, ep.x) - 4,
+          right: Math.max(sp.x, ep.x) + 4,
+          top: Math.min(sp.y, ep.y),
+          bottom: Math.max(sp.y, ep.y) + lh,
+        },
+      ];
+      if (handlesShown) {
+        const pts = this.host.selection.isEmpty ? [sp] : [sp, ep];
+        for (const p of pts) {
+          const tip = p.y + lh - 1;
+          anchorRects.push({ left: p.x - 22, right: p.x + 22, top: tip, bottom: tip + drop + 8 });
+        }
       }
     }
 

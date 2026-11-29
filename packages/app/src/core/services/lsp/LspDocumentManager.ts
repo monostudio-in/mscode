@@ -59,6 +59,34 @@ export function sendFullDocumentChange(
 }
 
 /**
+ * Cancel any pending debounced didChange for this model and immediately push
+ * the latest content (or didOpen if not yet opened) so subsequent requests
+ * like documentSymbol or completion see exact current lines.
+ */
+export function flushDocumentSync(
+  state: LspState,
+  model: monaco.editor.ITextModel,
+): void {
+  if (!state.initialized || !isTransportOpen(state)) return;
+  if (!isCompatibleLanguage(state, model.getLanguageId())) return;
+
+  const key = getModelKey(model);
+  const timer = state.changeDebounceTimers.get(key);
+  if (timer != null) {
+    clearTimeout(timer);
+    state.changeDebounceTimers.delete(key);
+  }
+
+  const uri = getDocUri(model, state);
+  if (!state.openedUris.has(uri)) {
+    notifyDocumentOpen(state, model);
+    return;
+  }
+
+  sendFullDocumentChange(state, model);
+}
+
+/**
  * Subscribe to content changes on either a model directly or its owning MonoEditor.
  */
 function subscribeModelContentChange(

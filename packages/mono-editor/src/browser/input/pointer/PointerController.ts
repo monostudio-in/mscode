@@ -22,6 +22,7 @@ export interface PointerExtraCallbacks {
   onMouseEvent?: (kind: 'down' | 'up' | 'move' | 'leave' | 'contextmenu', e: MouseEvent) => void;
   onPinchZoom?: (scaleRatio: number) => void;
   onTapMeta?: (info: { clientX: number; clientY: number; pointerType: string }) => void;
+  onHandleTapMeta?: (handleType: TeardropHit['type']) => void;
   getMultiCursorModifier?: () => MultiCursorModifierMode;
   getSelectWholeUrl?: () => boolean;
 }
@@ -311,16 +312,6 @@ export class PointerController {
       const localX = e.clientX - rect.left;
       this.view.setGutterHovered(localX >= 0 && localX <= this.view.contentLeft + 4);
     }
-    if (e.pointerType !== 'touch') {
-      const rect = this.root.getBoundingClientRect();
-      const localX = e.clientX - rect.left;
-      this.view.setGutterHovered(localX >= 0 && localX <= this.view.contentLeft + 4);
-    }
-    if (e.pointerType !== 'touch') {
-      const rect = this.root.getBoundingClientRect();
-      const localX = e.clientX - rect.left;
-      this.view.setGutterHovered(localX >= 0 && localX <= this.view.contentLeft + 4);
-    }
     if (e.pointerType === 'touch' && this.touchPointers.has(e.pointerId)) {
       this.touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.pinchActive && this.touchPointers.size >= 2) {
@@ -427,9 +418,10 @@ export class PointerController {
     this.clearLongPress();
     this.teardrops.stopAutoScroll();
 
-    const wasHandleDrag = Boolean(this.teardrops.handleDrag && this.teardrops.handleMoved);
-    const wasHandleTap = Boolean(this.teardrops.handleDrag && !this.teardrops.handleMoved);
-    const wasSelecting = (this.selecting && !this.teardrops.handleDrag) || this.longPressFired;
+    const tappedHandleType = this.teardrops.handleDrag;
+    const wasHandleDrag = Boolean(tappedHandleType && this.teardrops.handleMoved);
+    const wasHandleTap = Boolean(tappedHandleType && !this.teardrops.handleMoved);
+    const wasSelecting = (this.selecting && !tappedHandleType) || this.longPressFired;
     const wasScrolling = this.scrolling;
     const axis = this.scrollAxis;
     const wasTap = !wasScrolling && this.maxDist <= TAP_SLOP;
@@ -453,6 +445,7 @@ export class PointerController {
     if (wasHandleTap) {
       this.view.freeHandle = null;
       this.view.schedulePaint();
+      if (tappedHandleType) this.extra?.onHandleTapMeta?.(tappedHandleType);
       this.onInteract('handleTap');
       return;
     }

@@ -326,6 +326,7 @@ export interface IEditorContribution {
   onLinkClick?(hit: LinkHit, e: PointerEvent): void;
   onFoldToggle?(lineNumber: number): void;
   onPointerTapMeta?(info: { clientX: number; clientY: number; pointerType: string }): void;
+  onHandleTapMeta?(handleType: 'cursor' | 'start' | 'end'): void;
 }
 
 /** Narrow capability interface for contributions interacting with the host editor. */

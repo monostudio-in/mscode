@@ -1,7 +1,8 @@
 // Auto-split from LspProviders.ts
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
-import { sendRequest, sendNotify } from '../LspTransport';
+import { sendRequest } from '../LspTransport';
+import { flushDocumentSync } from '../LspDocumentManager';
 import { getDocUri } from '../utils/uriHelpers';
 import { completionKind } from './helpers';
 import {
@@ -15,6 +16,8 @@ const VOID_TAGS = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
   'param', 'source', 'track', 'wbr',
 ]);
+
+const registeredEmmetLangs = new Set<string>();
 
 function isHtmlLang(id: string): boolean {
   return id === 'html' || id === 'handlebars' || id === 'razor';
@@ -47,9 +50,12 @@ function offsetAt(model: any, text: string, line: number, column: number): numbe
 }
 
 /** Emmet in HTML — independent of the language server, so it works even before/without it. */
-function registerHtmlEmmet(state: LspState): void {
-  state.disposables.push(
-    monaco.languages.registerCompletionItemProvider(state.languageId, {
+export function ensureHtmlEmmetRegistered(langId = 'html'): void {
+  const langs = isHtmlLang(langId) ? [langId] : ['html', 'handlebars', 'razor'];
+  for (const id of langs) {
+    if (registeredEmmetLangs.has(id)) continue;
+    registeredEmmetLangs.add(id);
+    monaco.languages.registerCompletionItemProvider(id, {
       triggerCharacters: [...HTML_EMMET_TRIGGER_CHARACTERS],
       provideCompletionItems: (model, position) => {
         try {
@@ -81,14 +87,14 @@ function registerHtmlEmmet(state: LspState): void {
           return { suggestions: [] };
         }
       },
-    }),
-  );
+    });
+  }
 }
 
 export function registerCompletion(state: LspState): void {
   const langId = state.languageId;
   const html = isHtmlLang(langId);
-  if (html) registerHtmlEmmet(state);
+  if (html) ensureHtmlEmmetRegistered(langId);
 
   state.disposables.push(
     monaco.languages.registerCompletionItemProvider(langId, {
@@ -105,10 +111,7 @@ export function registerCompletion(state: LspState): void {
           const textBefore = line.substring(0, position.column - 1);
 
           // JIT sync
-          sendNotify(state, 'textDocument/didChange', {
-            textDocument:   { uri: getDocUri(model, state), version: model.getVersionId() },
-            contentChanges: [{ text: model.getValue() }],
-          });
+          flushDocumentSync(state, model);
 
           let triggerKind = 1;
           if (context.triggerKind === monaco.languages.CompletionTriggerKind.TriggerCharacter)

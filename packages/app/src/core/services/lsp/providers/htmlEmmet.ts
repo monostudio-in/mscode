@@ -15,7 +15,7 @@ const RAW_TEXT = new Set(['script', 'style']);
 
 /** Characters that start an Emmet expression; same list as VS Code's Emmet extension for HTML. */
 export const HTML_EMMET_TRIGGER_CHARACTERS: readonly string[] = [
-  '!', '.', '}', ':', '*', '$', ']', '/', '>', '+',
+  '!', '.', '#', '}', ':', '*', '$', ']', '/', '>', '+',
 ];
 
 /** Trigger characters advertised by the HTML language server (`vscode-html-languageserver`). */
@@ -134,5 +134,20 @@ export function htmlEmmetSuggestions(
       filterText: it.filterText,
     });
   }
+
+  // `vscode-emmet-helper` treats `!!` as prefix of `!!!` rather than an alias of `<!DOCTYPE html>`.
+  if (/(?:^|[^!])!!$/.test(before) && !out.some((it) => it.label === '!!')) {
+    out.unshift({
+      label: '!!',
+      detail: 'Emmet Abbreviation',
+      documentation: '```html\n<!DOCTYPE html>\n```',
+      insertText: '<!DOCTYPE html>$0',
+      startColumn: before.length - 1,
+      endColumn: before.length + 1,
+      sortText: '0_!!',
+      filterText: '!!',
+    });
+  }
+
   return out;
 }

@@ -145,12 +145,25 @@ export function useMonoEditorBridge({
   // Dirty flag from alternative version id
   useEffect(() => {
     if (!editor || isLoading) return;
-    const sub = editor.onDidChangeModelContent(() => {
+    const syncDirty = () => {
       const alt = editor.getAlternativeVersionId?.() ?? 0;
       const dirty = alt !== savedVersionRef.current;
       updateViewState(tabId, { isDirty: dirty });
-    });
-    return () => sub.dispose();
+    };
+    const sub = editor.onDidChangeModelContent(syncDirty);
+    const onSaved = (e: Event) => {
+      const detail = (e as CustomEvent<{ editor?: IMonoEditor | null; tabId?: string; alt?: number }>).detail;
+      if (!detail) return;
+      if (detail.editor === editor || detail.tabId === tabId) {
+        savedVersionRef.current = detail.alt ?? editor.getAlternativeVersionId?.() ?? 0;
+        updateViewState(tabId, { isDirty: false });
+      }
+    };
+    window.addEventListener('mono:editor-saved', onSaved);
+    return () => {
+      sub.dispose();
+      window.removeEventListener('mono:editor-saved', onSaved);
+    };
   }, [editor, isLoading, tabId, updateViewState]);
 }
 
@@ -159,5 +172,7 @@ export function markMonoEditorSaved(editor: IMonoEditor | null, tabId: string): 
   if (!editor) return;
   const alt = editor.getAlternativeVersionId?.() ?? 0;
   useEditorViewStateStore.getState().updateViewState(tabId, { isDirty: false });
-  void alt;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mono:editor-saved', { detail: { editor, tabId, alt } }));
+  }
 }

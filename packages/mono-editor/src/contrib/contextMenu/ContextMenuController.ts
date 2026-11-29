@@ -18,7 +18,6 @@ import {
   computeMenuPlacement,
   type RectBox,
 } from './menuPlacement';
-import { createMenuBackdrop } from './contextMenuBackdrop';
 import {
   DEFAULT_MENU_STYLE,
   MENU_ICONS,
@@ -105,7 +104,7 @@ export class ContextMenuController {
     horizontal: { showIcons: true, more: { showIcons: false, showShortcuts: false } },
     vertical: { showIcons: false, showShortcuts: true },
   };
-  private backdropEl: HTMLDivElement | null = null;
+  private outsideDownHandler: ((e: PointerEvent) => void) | null = null;
   private el: HTMLDivElement | null = null;
   private open = false;
   private activePage: 'horizontal' | 'moreVertical' | 'vertical' = 'horizontal';
@@ -199,9 +198,9 @@ export class ContextMenuController {
 
   hide(): void {
     this.detachVisualViewport();
-    if (this.backdropEl) {
-      this.backdropEl.remove();
-      this.backdropEl = null;
+    if (this.outsideDownHandler) {
+      document.removeEventListener('pointerdown', this.outsideDownHandler, true);
+      this.outsideDownHandler = null;
     }
     if (this.el) {
       this.el.remove();
@@ -301,10 +300,11 @@ export class ContextMenuController {
   }
 
   private mountRoot(): void {
-    const backdrop = createMenuBackdrop((this.style.zIndex || 50) - 1, () => this.hide());
-    this.host.appendChild(backdrop);
-    this.backdropEl = backdrop;
-
+    const onOutside = (e: PointerEvent) => {
+      if (this.el && !this.el.contains(e.target as Node)) this.hide();
+    };
+    this.outsideDownHandler = onOutside;
+    document.addEventListener('pointerdown', onOutside, { capture: true, passive: true });
     const el = document.createElement('div');
     el.className = `mono-ctx-menu ${this.style.className || ''}`.trim();
     el.setAttribute('role', 'menu');

@@ -9,6 +9,33 @@ import {
 import type { TextModel } from '../../common/model/TextModel';
 import { labelOfCompletion } from './suggestFilter';
 
+function htmlEmmetPrefixAt(before: string): string {
+  let inTag = false;
+  let quote = '';
+  let afterTag = 0;
+  for (let i = 0; i < before.length; i++) {
+    const ch = before[i]!;
+    if (inTag) {
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        inTag = false;
+        afterTag = i + 1;
+      }
+    } else if (ch === '<' && /[A-Za-z/!?]/.test(before[i + 1] ?? '')) {
+      inTag = true;
+      afterTag = i + 1;
+    }
+  }
+  const tail = before.slice(afterTag);
+  if (inTag) {
+    return tail.match(/[A-Za-z0-9_$-]*$/)?.[0] ?? '';
+  }
+  return tail.match(/[A-Za-z0-9_.#:*$>+\[\]()!@-]*$/)?.[0] ?? '';
+}
+
 export function getWordPrefixAtCaret(
   model: TextModel,
   selection: SelectionState,
@@ -18,7 +45,10 @@ export function getWordPrefixAtCaret(
   const line = model.getLineContent(pos.lineNumber);
   const before = line.slice(0, Math.max(0, pos.column - 1));
   const lang = getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? model.getLanguageId();
-  if (lang === 'css' || lang === 'html') {
+  if (lang === 'html' || lang === 'handlebars' || lang === 'razor') {
+    return htmlEmmetPrefixAt(before);
+  }
+  if (lang === 'css' || lang === 'scss' || lang === 'less') {
     return before.match(/[A-Za-z0-9_$-]*$/)?.[0] ?? '';
   }
   return before.match(/[A-Za-z0-9_$]*$/)?.[0] ?? '';

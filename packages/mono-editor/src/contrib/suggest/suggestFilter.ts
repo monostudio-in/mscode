@@ -211,7 +211,13 @@ function isWordBoundary(text: string, idx: number): boolean {
   if (idx <= 0) return true;
   const prev = text[idx - 1]!;
   const cur = text[idx]!;
-  if (prev === '_' || prev === '-' || prev === '.' || prev === '$' || prev === ' ') return true;
+  if (
+    prev === '_' || prev === '-' || prev === '.' || prev === '$' || prev === ' ' ||
+    prev === '#' || prev === '!' || prev === ':' || prev === '>' || prev === '+' ||
+    prev === '*' || prev === '/'
+  ) {
+    return true;
+  }
   return /[a-z]/.test(prev) && /[A-Z]/.test(cur);
 }
 
