@@ -450,6 +450,38 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
     }
   }, []);
 
+  const handleSelectAll = useCallback(() => {
+    const adapter = adapterRef.current;
+    const xterm = adapter?.xtermInstance;
+    if (!xterm || !adapter) return;
+    try {
+      xterm.selectAll();
+      const text = adapter.getSelection() || '';
+      if (!text.trim()) return;
+      const viewportY = xterm.buffer.active.viewportY;
+      anchorRef.current = {
+        startCol: 0,
+        startRow: viewportY,
+        endCol: xterm.cols,
+        endRow: viewportY + xterm.rows - 1,
+      };
+      const ui = metricsToUI(text, 0, viewportY, xterm.cols, viewportY + xterm.rows - 1);
+      if (ui) {
+        setSelection(ui);
+        setMenuReady(true);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [metricsToUI]);
+
+  const dismissSelection = useCallback(() => {
+    adapterRef.current?.clearSelection();
+    anchorRef.current = null;
+    setSelection(null);
+    setMenuReady(false);
+  }, []);
+
   const focus = useCallback(() => adapterRef.current?.focus(), []);
   const clear = useCallback(() => adapterRef.current?.clear(), []);
   const fit   = useCallback(() => adapterRef.current?.fit(),   []);
@@ -467,6 +499,8 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
     menuReady,
     handleCopy,
     handlePaste,
+    handleSelectAll,
+    dismissSelection,
     beginHandleDrag,
     moveHandleDrag,
     endHandleDrag,

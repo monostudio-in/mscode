@@ -1,125 +1,274 @@
 // src/features/settings/store/settingsStore.ts
+// Layered configuration store implementing VS Code precedence:
+//   Workspace (.mscode/settings.json) > User Global Settings > Default Schema
 import { create } from 'zustand';
 import { getDefaultSettings } from '@/features/settings/config/settingsSchema';
 import { saveUserSettingsText, loadUserSettingsText } from '@/core/services/storageService';
 import { generateSettingsJSONC, parseJSONC } from '@/utils/jsoncUtils';
+import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 
-/**
- * Interface schema defining the global application settings store state properties and mutation handlers.
- * Binds localized user overrides seamlessly with native core and third-party extension schemas.
- */
-interface SettingsState {
-  /** * A flat key-value database dictionary containing active running configurations.
-   * Key formats utilize structured namespaces (e.g., `'workbench.sidebar.hamburgerAction'` or `'myLinter.enable'`).
-   */
-  settings: Record<string, any>;
+export type SettingsScope = 'user' | 'workspace';
 
-  /**
-   * Mutates or updates a specific configuration key and immediately commits the payload to the local file system.
-   * @param id Fully qualified target configuration namespace path descriptor.
-   * @param value The active configuration payload value mapping to inject.
-   */
-  updateSetting: (id: string, value: any) => void;
-
-  /**
-   * Safe-injects runtime fallback configurations supplied by newly activated platform extensions.
-   * Consumes schema properties gracefully without modifying existing structural user modifications.
-   * @param newDefaults Map record dictionary container containing target template default values.
-   */
-  mergeDefaults: (newDefaults: Record<string, unknown>) => void;
-
-  /**
-   * Completely flushes localized overrides, forcing all system keys to return immediately to original factory defaults.
-   */
-  resetToDefaults: () => void;
-
-  /**
-   * Boot pipeline controller fetching, parsing, and deserializing saved configuration logs directly from disk boundaries.
-   * Merges user profiles gracefully over native configuration structures during early boot sequences.
-   */
-  initSettings: () => Promise<void>;
-
-  /**
-   * Delta evaluation engine analyzing changes in active values compared against structural framework defaults.
-   * Encodes modifications safely back into clean JSONC blocks before writing directly to the target storage service.
-   */
-  saveSettingsToDisk: () => Promise<void>;
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
+    try {
+      return JSON.stringify(a) === JSON.stringify(b);
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
-/**
- * Internal Platform Store Engine: System Settings Coordinator.
- * Manages atomic runtime variables, parses JSONC file streams, and triggers delta system disk flushes.
- * * @internal Third-party extensions should not interact with this store layer directly. Use the public `workspace.getConfiguration()` API proxy instead.
- */
-let saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+function computeEffectiveSettings(
+  defaults: Record<string, any>,
+  userOverrides: Record<string, any>,
+  workspaceOverrides: Record<string, any>,
+): Record<string, any> {
+  return {
+    ...defaults,
+    ...userOverrides,
+    ...workspaceOverrides,
+  };
+}
+
+interface SettingsState {
+  /** Merged effective settings: Workspace > User > Default. */
+  settings: Record<string, any>;
+  /** User global overrides persisted in app storage. */
+  userOverrides: Record<string, any>;
+  /** Workspace overrides loaded from `<ws>/.mscode/settings.json`. */
+  workspaceOverrides: Record<string, any>;
+  /** Currently active workspace root path (null when no folder is open). */
+  workspacePath: string | null;
+  /** Currently selected scope in the Settings UI. */
+  activeScope: SettingsScope;
+
+  setActiveScope: (scope: SettingsScope) => void;
+
+  /**
+   * Updates a setting in the given scope (or current activeScope if omitted — falling back to 'user'
+   * when no workspace folder is open).
+   * Workspace scope writes lazily to `<ws>/.mscode/settings.json`.
+   */
+  updateSetting: (id: string, value: any, scope?: SettingsScope) => void;
+
+  /** Resets a single setting in the target scope (removes workspace override when in workspace scope). */
+  resetSetting: (id: string, scope?: SettingsScope) => void;
+
+  /** Loads `<workspacePath>/.mscode/settings.json` (silently empty if missing) and recomputes settings. */
+  loadWorkspaceSettings: (workspacePath: string | null) => Promise<void>;
+
+  mergeDefaults: (newDefaults: Record<string, unknown>) => void;
+  resetToDefaults: (scope?: SettingsScope) => Promise<void>;
+  initSettings: () => Promise<void>;
+  saveSettingsToDisk: () => Promise<void>;
+  saveWorkspaceSettingsToDisk: () => Promise<void>;
+}
+
+let userSaveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let workspaceSaveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
-  // INITIAL STATE & CONFIGURATION DEFAULTS
   settings: getDefaultSettings(),
-  updateSetting: (id, value) => {
-    set((state) => ({
-      settings: { ...state.settings, [id]: value }
-    }));
-    if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
-    saveDebounceTimer = setTimeout(() => {
-      saveDebounceTimer = null;
+  userOverrides: {},
+  workspaceOverrides: {},
+  workspacePath: null,
+  activeScope: 'user',
+
+  setActiveScope: (scope) => {
+    const ws = get().workspacePath;
+    set({ activeScope: scope === 'workspace' && !ws ? 'user' : scope });
+  },
+
+  updateSetting: (id, value, explicitScope) => {
+    const state = get();
+    const targetScope: SettingsScope =
+      explicitScope ?? (state.activeScope === 'workspace' && state.workspacePath ? 'workspace' : 'user');
+    const defaults = getDefaultSettings();
+
+    if (targetScope === 'workspace' && state.workspacePath) {
+      const nextWs = { ...state.workspaceOverrides, [id]: value };
+      set({
+        workspaceOverrides: nextWs,
+        settings: computeEffectiveSettings(defaults, state.userOverrides, nextWs),
+      });
+      if (workspaceSaveDebounceTimer) clearTimeout(workspaceSaveDebounceTimer);
+      workspaceSaveDebounceTimer = setTimeout(() => {
+        workspaceSaveDebounceTimer = null;
+        void get().saveWorkspaceSettingsToDisk();
+      }, 250);
+      return;
+    }
+
+    const nextUser = { ...state.userOverrides };
+    if (valuesEqual(value, defaults[id])) {
+      delete nextUser[id];
+    } else {
+      nextUser[id] = value;
+    }
+
+    set({
+      userOverrides: nextUser,
+      settings: computeEffectiveSettings(defaults, nextUser, state.workspaceOverrides),
+    });
+
+    if (userSaveDebounceTimer) clearTimeout(userSaveDebounceTimer);
+    userSaveDebounceTimer = setTimeout(() => {
+      userSaveDebounceTimer = null;
       void get().saveSettingsToDisk();
     }, 250);
   },
 
+  resetSetting: (id, explicitScope) => {
+    const state = get();
+    const targetScope: SettingsScope =
+      explicitScope ?? (state.activeScope === 'workspace' && state.workspacePath ? 'workspace' : 'user');
+    const defaults = getDefaultSettings();
+
+    if (targetScope === 'workspace' && state.workspacePath) {
+      if (!(id in state.workspaceOverrides)) return;
+      const nextWs = { ...state.workspaceOverrides };
+      delete nextWs[id];
+      set({
+        workspaceOverrides: nextWs,
+        settings: computeEffectiveSettings(defaults, state.userOverrides, nextWs),
+      });
+      if (workspaceSaveDebounceTimer) clearTimeout(workspaceSaveDebounceTimer);
+      workspaceSaveDebounceTimer = setTimeout(() => {
+        workspaceSaveDebounceTimer = null;
+        void get().saveWorkspaceSettingsToDisk();
+      }, 250);
+      return;
+    }
+
+    const nextUser = { ...state.userOverrides };
+    delete nextUser[id];
+    set({
+      userOverrides: nextUser,
+      settings: computeEffectiveSettings(defaults, nextUser, state.workspaceOverrides),
+    });
+    if (userSaveDebounceTimer) clearTimeout(userSaveDebounceTimer);
+    userSaveDebounceTimer = setTimeout(() => {
+      userSaveDebounceTimer = null;
+      void get().saveSettingsToDisk();
+    }, 250);
+  },
+
+  loadWorkspaceSettings: async (workspacePath) => {
+    const defaults = getDefaultSettings();
+    const { userOverrides } = get();
+
+    if (!workspacePath) {
+      set({
+        workspacePath: null,
+        workspaceOverrides: {},
+        activeScope: 'user',
+        settings: computeEffectiveSettings(defaults, userOverrides, {}),
+      });
+      return;
+    }
+
+    const effectiveUser = { ...defaults, ...userOverrides };
+    const folderName = workspaceConfigService.getConfigFolderName(effectiveUser);
+    const wsOverrides = await workspaceConfigService.readWorkspaceSettings(workspacePath, folderName);
+
+    set({
+      workspacePath,
+      workspaceOverrides: wsOverrides,
+      settings: computeEffectiveSettings(defaults, userOverrides, wsOverrides),
+    });
+  },
+
   mergeDefaults: (newDefaults) => {
-    set(state => {
+    set((state) => {
       const merged = { ...state.settings };
       let changed = false;
-      
-      // Enforce lookup barriers to shield user custom overrides from collision risks
+
       for (const [key, val] of Object.entries(newDefaults)) {
         if (!(key in merged)) {
           merged[key] = val;
           changed = true;
         }
       }
-      return changed ? { settings: merged } : state; 
+      return changed ? { settings: merged } : state;
     });
-    
-    // Commit adjustments if verification matrices detect missing extension footprints
-    get().saveSettingsToDisk();
   },
 
-  resetToDefaults: async () => {
+  resetToDefaults: async (explicitScope) => {
+    const state = get();
+    const targetScope: SettingsScope = explicitScope ?? state.activeScope;
     const defaults = getDefaultSettings();
-    set({ settings: defaults });
-    await get().saveSettingsToDisk(); 
+
+    if (targetScope === 'workspace' && state.workspacePath) {
+      set({
+        workspaceOverrides: {},
+        settings: computeEffectiveSettings(defaults, state.userOverrides, {}),
+      });
+      await get().saveWorkspaceSettingsToDisk();
+      return;
+    }
+
+    set({
+      userOverrides: {},
+      settings: computeEffectiveSettings(defaults, {}, state.workspaceOverrides),
+    });
+    await get().saveSettingsToDisk();
   },
 
   initSettings: async () => {
     const jsoncText = await loadUserSettingsText();
     const defaults = getDefaultSettings();
+    const { workspaceOverrides } = get();
 
     if (jsoncText) {
-      // Decode commented layout formats securely using the JSONC parsing matrix
-      const userConfig = parseJSONC(jsoncText);
-      set({ settings: { ...defaults, ...userConfig } });
+      const userConfig = parseJSONC(jsoncText) || {};
+      const cleanedUser: Record<string, any> = {};
+      for (const [k, v] of Object.entries(userConfig)) {
+        if (!valuesEqual(v, defaults[k])) {
+          cleanedUser[k] = v;
+        }
+      }
+      set({
+        userOverrides: cleanedUser,
+        settings: computeEffectiveSettings(defaults, cleanedUser, workspaceOverrides),
+      });
     } else {
-      // Initialize an automated clean fallback template file if disk queries return null
-      get().saveSettingsToDisk();
+      set({
+        userOverrides: {},
+        settings: computeEffectiveSettings(defaults, {}, workspaceOverrides),
+      });
+      void get().saveSettingsToDisk();
     }
   },
 
   saveSettingsToDisk: async () => {
-    const { settings } = get();
+    const { userOverrides } = get();
     const defaults = getDefaultSettings();
     const overridesOnly: Record<string, any> = {};
-    
-    // Delta Scan Loop: Only serializes keys changed from system factory profiles
-    Object.keys(settings).forEach(key => {
-      if (settings[key] !== defaults[key]) {
-        overridesOnly[key] = settings[key];
+
+    Object.keys(userOverrides).forEach((key) => {
+      if (!valuesEqual(userOverrides[key], defaults[key])) {
+        overridesOnly[key] = userOverrides[key];
       }
     });
 
-    // Format structural blocks into readable layout structures with internal comments
     const jsoncString = generateSettingsJSONC(overridesOnly);
     await saveUserSettingsText(jsoncString);
-  }
+  },
+
+  saveWorkspaceSettingsToDisk: async () => {
+    const { workspacePath, workspaceOverrides, settings } = get();
+    if (!workspacePath) return;
+    const folderName = workspaceConfigService.getConfigFolderName(settings);
+    const ignoreLocal = settings['workbench.workspace.gitignoreLocal'] !== false;
+    const ignoreConfigFolder = Boolean(settings['workbench.workspace.gitignoreConfigFolder']);
+
+    await workspaceConfigService.writeWorkspaceSettings(workspacePath, workspaceOverrides, {
+      folderName,
+      ignoreLocal,
+      ignoreConfigFolder,
+    });
+  },
 }));

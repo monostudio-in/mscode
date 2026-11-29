@@ -40,6 +40,8 @@ import { setupAuthDeepLinkListener } from '@/core/server/gitLinker';
 import { ToastContainer } from '@/ui/components/Toast';
 import { useRecentStore } from '@/store/recentStore';
 import { initNativeStatusBar, watchThemeStatusBar, notifyThemeChanged } from '@/core/native/statusBarSync';
+import { workspaceConfigService } from '@/core/services/workspaceConfigService';
+import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 
 /**
  * Startup Lifecycle Phase: Preloads user-defined code snippets across all localized languages.
@@ -99,6 +101,13 @@ const App = () => {
       // 2. State Restoral: Loads the last active workspace directory
       await initWorkspace();
       const workspacePath = useExplorerStore.getState().workspacePath;
+      // Load layered `.mscode/settings.json` (Workspace > User > Default) before theme & tabs init
+      await useSettingsStore.getState().loadWorkspaceSettings(workspacePath);
+      const cfgFolder = workspaceConfigService.getConfigFolderName(useSettingsStore.getState().settings);
+      await workspaceConfigService.loadWorkspaceSnippets(workspacePath, cfgFolder);
+      if (workspacePath) {
+        void projectAnalyticsService.scanAndRecordProjectMetrics(workspacePath);
+      }
       loadRecents();
       
       await useExtensionStore.getState().initExtensions();

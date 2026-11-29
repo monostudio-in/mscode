@@ -1,0 +1,264 @@
+// src/core/services/fileSaveService.ts
+// Centralized file saving service for both manual saves (Ctrl+S, Save All, Close-Save)
+// and multi-mode Auto Save (afterDelay, onFocusChange, onWindowChange).
+
+import { useTabStore } from '@/store/tabStore';
+import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
+import { useExplorerStore } from '@/features/explorer/store/exploreStore';
+import { useFilePickerStore } from '@/store/filePickerStore';
+import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { runFormatOnSave } from '@/features/editor/mono/formatOnSave';
+import { markMonoEditorSaved } from '@/features/editor/hooks/useMonoEditorBridge';
+import { recordFileEdited } from '@/core/services/fileMetadataService';
+import { deleteFileBackup } from '@/core/services/storageService';
+import { msEvents } from '@/core/extensionAPI/events/EventManager';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+import { fs } from '@/core/fileSystem';
+import { workspaceConfigService } from '@/core/services/workspaceConfigService';
+import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
+
+async function handlePostSaveSideEffects(
+  savedPath: string,
+  workspacePath: string | null,
+): Promise<void> {
+  void projectAnalyticsService.recordCodingSave(savedPath, workspacePath);
+
+  if (!workspacePath) return;
+  const settings = useSettingsStore.getState().settings;
+  const folderName = workspaceConfigService.getConfigFolderName(settings);
+  if (!workspaceConfigService.isWorkspaceConfigFile(savedPath, workspacePath, folderName)) {
+    return;
+  }
+
+  const lower = savedPath.toLowerCase();
+  if (lower.endsWith('/settings.json')) {
+    await useSettingsStore.getState().loadWorkspaceSettings(workspacePath);
+  } else if (lower.includes('/snippets/')) {
+    await workspaceConfigService.loadWorkspaceSnippets(workspacePath, folderName);
+  }
+}
+
+const savingTabLocks = new Set<string>();
+
+export function isUntitledPath(filePath?: string | null): boolean {
+  if (!filePath) return true;
+  const trimmed = filePath.trim();
+  return trimmed === '' || trimmed.startsWith('untitled');
+}
+
+export function isInternalPath(filePath?: string | null): boolean {
+  if (!filePath) return false;
+  return filePath.startsWith('mscode://');
+}
+
+function trimTrailingWhitespaceText(text: string): string {
+  return text.replace(/[ \t]+(\r?\n|$)/g, '$1');
+}
+
+export interface SaveTabOptions {
+  /** When true, skips untitled/virtual/readOnly files and avoids interactive prompts. */
+  isAutoSave?: boolean;
+  /** Skip formatOnSave (e.g. when saving silently or already formatted). */
+  skipFormat?: boolean;
+}
+
+/**
+ * Saves a specific tab by ID to disk (or prompts Save As for untitled files when manual).
+ * Returns `true` if saved (or nothing needed saving), `false` if cancelled or failed.
+ */
+export async function saveTabById(
+  tabId: string,
+  options: SaveTabOptions = {},
+): Promise<boolean> {
+  if (!tabId) return false;
+  if (savingTabLocks.has(tabId)) return true;
+
+  const { tabs, updateTab, updateTabPaths } = useTabStore.getState();
+  const { viewStates, setTabDirty } = useEditorViewStateStore.getState();
+  const tab = tabs.find((t) => t.id === tabId);
+  if (!tab?.filePath) return false;
+
+  // Never auto-save read-only tabs or virtual internal buffers
+  if (options.isAutoSave) {
+    if (tab.readOnly) return false;
+    if (isUntitledPath(tab.filePath) || isInternalPath(tab.filePath)) return false;
+  }
+
+  savingTabLocks.add(tabId);
+  try {
+    const workspacePath = useExplorerStore.getState().workspacePath;
+    const settings = useSettingsStore.getState().settings as Record<string, unknown>;
+
+    // 1. Untitled file (interactive Save As on manual save)
+    if (isUntitledPath(tab.filePath)) {
+      const defaultFileName = tab.title === tabId ? 'untitled' : tab.title;
+      const newPath = await useFilePickerStore.getState().showPicker({
+        mode: 'saveAs',
+        title: 'Save As...',
+        defaultPath: workspacePath || 'ROOT',
+        defaultName: defaultFileName,
+        fileNamePlaceholder: 'Enter file name...',
+        filters: [
+          { label: 'All Files', extensions: [] },
+          { label: 'Text File', extensions: ['txt'] },
+          { label: 'JavaScript', extensions: ['js', 'jsx'] },
+          { label: 'TypeScript', extensions: ['ts', 'tsx'] },
+          { label: 'JSON', extensions: ['json'] },
+          { label: 'HTML', extensions: ['html'] },
+          { label: 'CSS', extensions: ['css'] },
+        ],
+      } as any);
+
+      if (!newPath || typeof newPath !== 'string') {
+        return false; // User cancelled Save As
+      }
+
+      const monoEditor = useActiveEditorStore.getState().getEditorForTab(tabId);
+      const activeCmdEditor = commands.getActiveEditor();
+      let content = '';
+      if (monoEditor) content = monoEditor.getValue();
+      else if (activeCmdEditor?.getModel()) content = activeCmdEditor.getModel()!.getValue();
+      else content = viewStates[tabId]?.content || '';
+
+      if (settings['files.trimTrailingWhitespace']) {
+        content = trimTrailingWhitespaceText(content);
+      }
+
+      await fs.writeFile(newPath, content);
+      recordFileEdited(newPath, workspacePath);
+
+      const finalFileName = newPath.split('/').pop() || defaultFileName;
+      if (updateTabPaths) {
+        updateTabPaths(tabId, newPath);
+      } else if (updateTab) {
+        updateTab(tabId, {
+          id: newPath,
+          filePath: newPath,
+          title: finalFileName,
+          icon: undefined,
+        } as any);
+      }
+
+      useTabStore.getState().updateTab(newPath, {
+        title: finalFileName,
+        icon: undefined,
+        filePath: newPath,
+      });
+
+      useEditorViewStateStore.getState().migrateViewState(tabId, newPath, {
+        content,
+        isDirty: false,
+      });
+      setTabDirty(newPath, false);
+      markMonoEditorSaved(
+        useActiveEditorStore.getState().getEditorForTab(tabId) ??
+          useActiveEditorStore.getState().getEditorForTab(newPath),
+        newPath,
+      );
+
+      await deleteFileBackup(workspacePath, tab.filePath);
+      void handlePostSaveSideEffects(newPath, workspacePath);
+      msEvents.emit('onDidSaveTextDocument', { filePath: newPath, isAutoSave: false });
+      try {
+        await commands.executeCommand('workbench.files.action.refreshFilesExplorer');
+      } catch {
+        useExplorerStore.getState().triggerRefresh();
+      }
+      return true;
+    }
+
+    // 2. Real file backed by a mounted MonoEditor instance
+    const monoEditor = useActiveEditorStore.getState().getEditorForTab(tabId);
+    if (monoEditor) {
+      if (!options.skipFormat && !tab.readOnly) {
+        await runFormatOnSave(monoEditor, tab.filePath, settings, async (p) => {
+          try {
+            return await fs.readFile(p);
+          } catch {
+            return null;
+          }
+        });
+      }
+
+      let latestContent = monoEditor.getValue();
+      if (settings['files.trimTrailingWhitespace']) {
+        const trimmed = trimTrailingWhitespaceText(latestContent);
+        if (trimmed !== latestContent) {
+          const prevPos = monoEditor.getPosition();
+          const prevScroll = monoEditor.getScrollTop();
+          monoEditor.setValue(trimmed);
+          if (prevPos) monoEditor.setPosition(prevPos);
+          monoEditor.setScrollTop(prevScroll);
+          latestContent = trimmed;
+        }
+      }
+
+      await fs.writeFile(tab.filePath, latestContent);
+      useEditorViewStateStore.getState().updateViewState(tabId, {
+        content: latestContent,
+        isDirty: false,
+      });
+      recordFileEdited(tab.filePath, workspacePath);
+      setTabDirty(tabId, false);
+      markMonoEditorSaved(monoEditor, tabId);
+      await deleteFileBackup(workspacePath, tab.filePath);
+      void handlePostSaveSideEffects(tab.filePath, workspacePath);
+      msEvents.emit('onDidSaveTextDocument', {
+        filePath: tab.filePath,
+        isAutoSave: Boolean(options.isAutoSave),
+      });
+      return true;
+    }
+
+    // 3. Real file not currently mounted (e.g. background tab in viewStates)
+    const cachedContent = viewStates[tabId]?.content;
+    if (cachedContent !== undefined) {
+      const contentToWrite = settings['files.trimTrailingWhitespace']
+        ? trimTrailingWhitespaceText(cachedContent)
+        : cachedContent;
+      await fs.writeFile(tab.filePath, contentToWrite);
+      useEditorViewStateStore.getState().updateViewState(tabId, {
+        content: contentToWrite,
+        isDirty: false,
+      });
+      recordFileEdited(tab.filePath, workspacePath);
+      setTabDirty(tabId, false);
+      await deleteFileBackup(workspacePath, tab.filePath);
+      void handlePostSaveSideEffects(tab.filePath, workspacePath);
+      msEvents.emit('onDidSaveTextDocument', {
+        filePath: tab.filePath,
+        isAutoSave: Boolean(options.isAutoSave),
+      });
+      return true;
+    }
+
+    return true;
+  } catch (err) {
+    console.error(`[fileSaveService] Failed to save ${tab.filePath}:`, err);
+    return false;
+  } finally {
+    savingTabLocks.delete(tabId);
+  }
+}
+
+/**
+ * Saves all dirty tabs (or a subset of tab IDs).
+ * Returns `true` if all targeted dirty tabs saved cleanly, `false` if any failed/cancelled.
+ */
+export async function saveAllDirtyTabs(
+  tabIds?: string[],
+  options: SaveTabOptions = {},
+): Promise<boolean> {
+  const { tabs } = useTabStore.getState();
+  const { viewStates } = useEditorViewStateStore.getState();
+  const targetIds = tabIds ?? tabs.map((t) => t.id);
+
+  let allOk = true;
+  for (const id of targetIds) {
+    if (!viewStates[id]?.isDirty) continue;
+    const ok = await saveTabById(id, options);
+    if (!ok) allOk = false;
+  }
+  return allOk;
+}

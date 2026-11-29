@@ -304,13 +304,61 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       defaultValue: false,
       markdownDescription: 'Controls whether folder icons are shown in the explorer tree.'
     },
+    'workbench.explorer.openFilesOnFolderChange': {
+      title: 'Open Files on Folder Change',
+      subCategory: 'Explorer',
+      type: 'select',
+      defaultValue: 'keepAll',
+      tags: ['explorer', 'tabs', 'workspace', 'folder'],
+      enum: ['keepAll', 'workspaceOnly', 'closeAll'],
+      enumItemLabels: [
+        'Keep All Open Tabs (Default)',
+        'Keep Only Files in New Folder',
+        'Close All & Restore Folder Tabs',
+      ],
+      enumDescriptions: [
+        'Keep every currently open tab intact when opening or closing a folder.',
+        'Keep tabs that belong to the newly opened folder; prompt before closing any unsaved files outside it.',
+        'Close currently open tabs (prompting if any are unsaved) and restore the new folder session.',
+      ],
+      markdownDescription:
+        'Controls what happens to currently open editor tabs when opening a new folder or closing the current workspace folder.',
+    },
     'workbench.explorer.preserveOpenFilesOnWorkspaceChange': {
-      title: 'Preserve Open Files On Folder Change',
+      title: 'Preserve Open Files On Folder Change (Legacy)',
       subCategory: 'Explorer',
       type: 'boolean',
       defaultValue: true,
       tags: ['explorer', 'tabs', 'workspace'],
-      markdownDescription: 'Keep currently open editor tabs intact when opening a different folder in Explorer instead of clearing them.'
+      markdownDescription:
+        'Legacy toggle superseded by `#workbench.explorer.openFilesOnFolderChange#`. Keep enabled to preserve open tabs when switching folders.',
+    },
+    'workbench.workspace.configFolder': {
+      title: 'Workspace Configuration Folder',
+      subCategory: 'Workspace',
+      type: 'string',
+      defaultValue: '.mscode',
+      tags: ['workspace', 'mscode', 'config', 'settings', 'tasks'],
+      markdownDescription:
+        'Folder name inside each project root used to store committable workspace rules (`settings.json`, `extensions.json`, `tasks.json`, `launch.json`, and `snippets/`). Created lazily when workspace rules are saved.',
+    },
+    'workbench.workspace.gitignoreLocal': {
+      title: 'Gitignore Local Workspace State',
+      subCategory: 'Workspace',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['workspace', 'mscode', 'git', 'gitignore'],
+      markdownDescription:
+        'Automatically ensure `.mscode/.local/` is listed in `.gitignore` when workspace config files are written, keeping machine-local state out of version control while allowing team configs to be committed.',
+    },
+    'workbench.workspace.gitignoreConfigFolder': {
+      title: 'Gitignore Entire Config Folder',
+      subCategory: 'Workspace',
+      type: 'boolean',
+      defaultValue: false,
+      tags: ['workspace', 'mscode', 'git', 'gitignore'],
+      markdownDescription:
+        'When enabled, adds the entire `.mscode/` folder to `.gitignore` instead of only `.mscode/.local/`. Leave off to share `settings.json`, `extensions.json`, and `tasks.json` with your team.',
     },
     'workbench.explorer.showLastEdited': {
       title: 'Show Last Edited Time',

@@ -13,6 +13,12 @@ import { useBackButtonStore } from '@/store/backButtonStore';
 import { useMenuStore } from '@/store/menuStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { toast } from '@/store/toastStore';
+import {
+  requestCloseTab,
+  requestCloseOtherTabs,
+  requestCloseAllTabs,
+} from '@/core/services/tabCloseGuard';
 
 const TabActionBtn: React.FC<{ isDirty: boolean; onClose: (e: React.MouseEvent) => void }> = ({ isDirty, onClose }) => (
   <span className="tab-action-btn" onClick={onClose}>
@@ -52,7 +58,7 @@ type GhostTab = {
 };
 
 export const Tabs: React.FC = () => {
-  const { tabs, activeTabId, setActiveTab, closeTab, reorderTabs } = useTabStore();
+  const { tabs, activeTabId, setActiveTab, reorderTabs, updateTab } = useTabStore();
   const { viewStates } = useEditorViewStateStore();
   const { settings } = useSettingsStore();
   const decorations = useDecorationStore(s => s.decorations);
@@ -63,9 +69,19 @@ export const Tabs: React.FC = () => {
   const showTabsIconOnPopup = settings['workbench.editor.showTabsIconOnPopup'] ?? true;
 
   const [showOverview, setShowOverview] = useState(false);
+  /** Peek mode triggered by long-pressing a tab in the Tab Overview popup. */
+  const [peekState, setPeekState] = useState<{ peekTabId: string; returnTabId: string } | null>(null);
   const [isDesktop, setIsDesktop] = useState(window.innerWidth >= 768);
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
   const [dynamicBgStyle, setDynamicBgStyle] = useState<React.CSSProperties>({});
+
+  // Double-tap active tab → toggle read-only mode
+  const lastTapRef = useRef<{ tabId: string; ts: number } | null>(null);
+
+  // Overview tab long-press tracking (for Peek Mode)
+  const overviewLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const overviewLongPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const overviewLongPressTriggeredRef = useRef(false);
 
   // ── Drag-to-reorder ────────────────────────────────────────────────────
   const tabContainerRef = useRef<HTMLDivElement>(null);
@@ -391,6 +407,47 @@ export const Tabs: React.FC = () => {
     }
   }, [showOverview]);
 
+  const exitPeekMode = useCallback(() => {
+    setPeekState((current) => {
+      if (!current) return null;
+      const openTabs = useTabStore.getState().tabs;
+      if (current.returnTabId && openTabs.some((t) => t.id === current.returnTabId)) {
+        setActiveTab(current.returnTabId);
+      }
+      return null;
+    });
+  }, [setActiveTab]);
+
+  // Clear peek mode automatically if the peeked tab is closed
+  useEffect(() => {
+    if (peekState && !tabs.some((t) => t.id === peekState.peekTabId)) {
+      setPeekState(null);
+    }
+  }, [peekState, tabs]);
+
+  // Hardware back button exits peek mode back to origin tab
+  useEffect(() => {
+    if (!peekState) return;
+    const handlerId = 'tab-peek-exit-handler';
+    useBackButtonStore.getState().push(handlerId, () => {
+      exitPeekMode();
+      return true;
+    });
+    return () => {
+      useBackButtonStore.getState().remove(handlerId);
+    };
+  }, [peekState, exitPeekMode]);
+
+  const clearOverviewLongPress = useCallback(() => {
+    if (overviewLongPressTimerRef.current) {
+      clearTimeout(overviewLongPressTimerRef.current);
+      overviewLongPressTimerRef.current = null;
+    }
+    overviewLongPressOriginRef.current = null;
+  }, []);
+
+  useEffect(() => () => clearOverviewLongPress(), [clearOverviewLongPress]);
+
   useEffect(() => {
     const handleResize = () => setIsDesktop(window.innerWidth >= 768);
     window.addEventListener('resize', handleResize);
@@ -484,8 +541,11 @@ export const Tabs: React.FC = () => {
 
   const handleClose = (tabId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    closeTab(tabId);
-    if (tabs.length <= 1) setShowOverview(false);
+    void requestCloseTab(tabId).then((closed) => {
+      if (closed && useTabStore.getState().tabs.length === 0) {
+        setShowOverview(false);
+      }
+    });
   };
 
   const isDirty = (id: string) => viewStates[id]?.isDirty ?? false;
@@ -496,6 +556,27 @@ export const Tabs: React.FC = () => {
       didDragRef.current = false;
       return;
     }
+
+    const now = Date.now();
+    const prev = lastTapRef.current;
+
+    // Double-tap on the already active code editor tab → toggle Read-Only mode
+    if (tabId === activeTabId && prev && prev.tabId === tabId && now - prev.ts <= 340) {
+      lastTapRef.current = null;
+      const targetTab = tabs.find((t) => t.id === tabId);
+      if (targetTab && targetTab.type === 'code') {
+        const nextReadOnly = !targetTab.readOnly;
+        updateTab(tabId, { readOnly: nextReadOnly });
+        haptic('light');
+        toast.info(
+          nextReadOnly ? `Read-only mode enabled (${targetTab.title})` : `Read-only mode disabled (${targetTab.title})`,
+        );
+      }
+      return;
+    }
+
+    lastTapRef.current = { tabId, ts: now };
+
     if (tabId !== activeTabId) {
       triggerTabSwitchFeedback(tabId);
     }
@@ -503,7 +584,7 @@ export const Tabs: React.FC = () => {
   };
 
   const handleTabContextMenu = useCallback(
-    (e: React.MouseEvent, tab: { id: string; title: string; filePath?: string }) => {
+    (e: React.MouseEvent, tab: { id: string; title: string; filePath?: string; type?: string; readOnly?: boolean }) => {
       e.preventDefault();
       e.stopPropagation();
 
@@ -523,23 +604,35 @@ export const Tabs: React.FC = () => {
         {
           id: 'tab-close',
           label: 'Close',
-          onClick: () => closeTab(tab.id),
+          onClick: () => { void requestCloseTab(tab.id); },
         },
         {
           id: 'tab-close-others',
           label: 'Close Others',
-          onClick: () => {
-            useTabStore
-              .getState()
-              .tabs.filter((t) => t.id !== tab.id)
-              .forEach((t) => closeTab(t.id));
-          },
+          onClick: () => { void requestCloseOtherTabs(tab.id); },
         },
         {
           id: 'tab-close-all',
           label: 'Close All',
-          onClick: () => useTabStore.getState().clearTabs(),
+          onClick: () => { void requestCloseAllTabs(); },
         },
+        ...(tab.type === 'code'
+          ? [
+              { id: 'tab-sep-ro', type: 'separator', label: '' },
+              {
+                id: 'tab-toggle-readonly',
+                label: tab.readOnly ? 'Disable Read-Only Mode' : 'Enable Read-Only Mode',
+                icon: tab.readOnly ? 'unlock' : 'lock',
+                onClick: () => {
+                  const nextRo = !tab.readOnly;
+                  updateTab(tab.id, { readOnly: nextRo });
+                  toast.info(
+                    nextRo ? `Read-only mode enabled (${tab.title})` : `Read-only mode disabled (${tab.title})`,
+                  );
+                },
+              },
+            ]
+          : []),
         { id: 'tab-sep-1', type: 'separator', label: '' },
         {
           id: 'tab-copy-path',
@@ -568,14 +661,15 @@ export const Tabs: React.FC = () => {
 
       useMenuStore.getState().openMenu('tab/context', e.clientX, e.clientY, menuItems);
     },
-    [closeTab],
+    [updateTab],
   );
 
   const displayIds = draggingId && liveOrder.length > 0 ? liveOrder : tabs.map(t => t.id);
   const tabById = React.useMemo(() => new Map(tabs.map(t => [t.id, t])), [tabs]);
+  const peekTab = peekState ? tabById.get(peekState.peekTabId) ?? null : null;
 
   const renderTabInner = (
-    tab: { id: string; title: string; icon?: string; filePath?: string },
+    tab: { id: string; title: string; icon?: string; filePath?: string; readOnly?: boolean },
     opts?: { faded?: boolean }
   ) => {
     const dirty = isDirty(tab.id);
@@ -597,6 +691,11 @@ export const Tabs: React.FC = () => {
         >
           {tab.title}
         </span>
+        {tab.readOnly && (
+          <span className="tab-readonly-badge" title="Read-Only (double-tap active tab to unlock)">
+            <Icon name="lock" size={11} />
+          </span>
+        )}
         {decoration && (
           <DecorationBadge badge={decoration.badge} color={decoration.color} tooltip={decoration.tooltip} />
         )}
@@ -610,12 +709,12 @@ export const Tabs: React.FC = () => {
       <motion.div
         ref={tabContainerRef}
         className={`tab-container${draggingId ? ' is-reordering' : ''}`}
-        drag={containerDragEnabled ? 'y' : false}
-        style={{ visibility: showOverview ? 'hidden' : 'visible', position: 'relative' }}
+        drag={containerDragEnabled && !peekTab ? 'y' : false}
+        style={{ visibility: showOverview || peekTab ? 'hidden' : 'visible', position: 'relative' }}
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={0.2}
         onDragEnd={handleDragEndTopBar}
-        title="Pull down to see all tabs · Long-press a tab to reorder"
+        title="Pull down to see all tabs · Double-tap active tab for read-only · Long-press a tab to reorder"
       >
         {displayIds.map((id) => {
           const tab = tabById.get(id);
@@ -720,6 +819,44 @@ export const Tabs: React.FC = () => {
         </div>
       )}
 
+      {!showOverview && peekTab && (
+        <div className="tab-bar-peek-header">
+          <div className="tab-bar-peek-tab" title="Peeked from Open Editors — tap × to return to previous file">
+            {showTabsIcon && (
+              peekTab.icon
+                ? <Icon name={peekTab.icon as any} size={14} style={{ opacity: 0.85 }} />
+                : <FileIcon name={peekTab.title} isDir={false} />
+            )}
+            <span
+              className="tab-title"
+              style={{
+                fontStyle: isDirty(peekTab.id) ? 'italic' : 'normal',
+                color: peekTab.filePath && decorations[peekTab.filePath] ? decorations[peekTab.filePath]!.color : undefined,
+              }}
+            >
+              {peekTab.title}
+            </span>
+            {peekTab.readOnly && (
+              <span className="tab-readonly-badge" title="Read-Only">
+                <Icon name="lock" size={11} />
+              </span>
+            )}
+            {isDirty(peekTab.id) && <span className="tab-dirty-indicator" />}
+            <span
+              className="tab-bar-peek-close-btn"
+              title="Return to previous file"
+              onClick={(e) => {
+                e.stopPropagation();
+                haptic('light');
+                exitPeekMode();
+              }}
+            >
+              <Icon name="close" size={14} />
+            </span>
+          </div>
+        </div>
+      )}
+
       <AnimatePresence>
         {shouldRenderPanel && (
           <motion.div
@@ -756,7 +893,40 @@ export const Tabs: React.FC = () => {
                     <div
                       key={tab.id}
                       className={`tab ${activeTabId === tab.id ? 'active' : ''}${poppingTabId === tab.id ? ' ms-tab-pop' : ''}`}
+                      onPointerDown={(e) => {
+                        if ((e.target as HTMLElement).closest('.tab-action-btn')) return;
+                        clearOverviewLongPress();
+                        overviewLongPressTriggeredRef.current = false;
+                        overviewLongPressOriginRef.current = { x: e.clientX, y: e.clientY };
+                        const originActiveId = activeTabId || tab.id;
+                        overviewLongPressTimerRef.current = setTimeout(() => {
+                          overviewLongPressTriggeredRef.current = true;
+                          overviewLongPressTimerRef.current = null;
+                          haptic('medium');
+                          setPeekState({ peekTabId: tab.id, returnTabId: originActiveId });
+                          setShowOverview(false);
+                          setActiveTab(tab.id);
+                        }, LONG_PRESS_MS);
+                      }}
+                      onPointerMove={(e) => {
+                        const o = overviewLongPressOriginRef.current;
+                        if (!o) return;
+                        if (Math.hypot(e.clientX - o.x, e.clientY - o.y) > 10) {
+                          clearOverviewLongPress();
+                        }
+                      }}
+                      onPointerUp={clearOverviewLongPress}
+                      onPointerCancel={clearOverviewLongPress}
+                      onPointerLeave={clearOverviewLongPress}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                      }}
                       onClick={() => {
+                        if (overviewLongPressTriggeredRef.current) {
+                          overviewLongPressTriggeredRef.current = false;
+                          return;
+                        }
+                        setPeekState(null);
                         if (tab.id !== activeTabId) {
                           triggerTabSwitchFeedback(tab.id);
                         }
@@ -780,6 +950,12 @@ export const Tabs: React.FC = () => {
                       >
                         {tab.title}
                       </span>
+
+                      {tab.readOnly && (
+                        <span className="tab-readonly-badge" title="Read-Only">
+                          <Icon name="lock" size={11} />
+                        </span>
+                      )}
 
                       {decoration && (
                         <DecorationBadge badge={decoration.badge} color={decoration.color} tooltip={decoration.tooltip} />

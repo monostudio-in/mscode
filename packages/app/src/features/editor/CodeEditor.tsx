@@ -51,6 +51,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
   const [paletteHost, setPaletteHost] = useState<IMonoEditor | null>(null);
   const settings = useSettingsStore((s) => s.settings);
   const activeTabId = useTabStore((s) => s.activeTabId);
+  const tabReadOnly = useTabStore(
+    (s) => Boolean(s.tabs.find((t) => t.id === tabId)?.readOnly),
+  );
   const updateViewState = useEditorViewStateStore((s) => s.updateViewState);
   const { initialContent, isLoading, handleEditorChange } = useFileLoader({ tabId, filePath });
 
@@ -62,6 +65,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
     filePath,
     settings: settings as Record<string, unknown>,
     isLoading,
+    tabReadOnly,
   });
   useLspSync(paletteHost, tabId);
 
@@ -89,6 +93,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
 
     const editor = createMonoEditor(host, {
       ...monoOpts,
+      readOnly: Boolean(monoOpts.readOnly) || tabReadOnly,
       value: initialContent,
       language,
       theme: themePartial,

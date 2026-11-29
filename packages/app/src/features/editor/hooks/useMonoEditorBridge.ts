@@ -1,11 +1,21 @@
 /**
- * Mono editor lifecycle / view-state / settings bridge.
+ * Mono editor lifecycle / view-state / settings / multi-mode Auto Save / hot-exit backup bridge.
  */
 import { useEffect, useRef } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import type { IMonoEditor } from '@mono/editor';
 import { monoThemeService, registerBuiltinThemes } from '@mono/editor';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
+import { useTabStore } from '@/store/tabStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+import {
+  deleteFileBackup,
+  getBackupFilesList,
+  getFileSafeName,
+  saveFileBackup,
+} from '@/core/services/storageService';
+import { isInternalPath, isUntitledPath, saveTabById } from '@/core/services/fileSaveService';
+import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 import { buildMonoEditorOptions } from '../mono/monoOptions';
 
 export interface UseMonoEditorBridgeParams {
@@ -14,15 +24,17 @@ export interface UseMonoEditorBridgeParams {
   filePath: string;
   settings: Record<string, unknown>;
   isLoading: boolean;
+  tabReadOnly?: boolean;
 }
 
 /**
  * - Restore cursor / scroll from view state
  * - Persist cursor / scroll on change
- * - Apply ALL editor.* settings via buildMonoEditorOptions -> updateOptions
+ * - Apply ALL editor.* settings via buildMonoEditorOptions -> updateOptions (+ per-tab readOnly)
  * - Sync workbench theme -> monoThemeService
  * - Register active editor for commands
  * - Dirty version tracking (alternativeVersionId)
+ * - Full multi-mode Auto Save (off | afterDelay | onFocusChange | onWindowChange) + hot-exit backup
  */
 export function useMonoEditorBridge({
   editor,
@@ -30,10 +42,13 @@ export function useMonoEditorBridge({
   filePath,
   settings,
   isLoading,
+  tabReadOnly = false,
 }: UseMonoEditorBridgeParams): void {
   const updateViewState = useEditorViewStateStore((s) => s.updateViewState);
+  const activeTabId = useTabStore((s) => s.activeTabId);
   const savedVersionRef = useRef<number>(0);
   const restoredRef = useRef<string | null>(null);
+  const prevActiveTabRef = useRef<string | null>(activeTabId);
 
   // Active editor + focus
   useEffect(() => {
@@ -117,12 +132,15 @@ export function useMonoEditorBridge({
     };
   }, [editor, tabId, filePath, isLoading, updateViewState]);
 
-  // Settings -> full MonoEditorOptions via updateOptions
+  // Settings -> full MonoEditorOptions via updateOptions (+ per-tab readOnly lock)
   useEffect(() => {
     if (!editor || isLoading) return;
     const patch = buildMonoEditorOptions(settings);
-    editor.updateOptions(patch);
-  }, [editor, isLoading, settings]);
+    editor.updateOptions({
+      ...patch,
+      readOnly: Boolean(patch.readOnly) || Boolean(tabReadOnly),
+    });
+  }, [editor, isLoading, settings, tabReadOnly]);
 
   // Workbench theme id -> mono
   useEffect(() => {
@@ -142,29 +160,166 @@ export function useMonoEditorBridge({
     }
   }, [editor, isLoading, settings['workbench.theme'], settings['workbench.colorTheme']]);
 
-  // Dirty flag from alternative version id
+  // Dirty flag + Hot-Exit backup + ALL Auto Save modes (off, afterDelay, onFocusChange, onWindowChange)
+  const autoSaveMode = String(settings['files.autoSave'] ?? 'off');
+  const autoSaveDelay = Math.max(0, Number(settings['files.autoSaveDelay'] ?? 1000) || 0);
+  const maxBackupLimit = Math.max(1, Number(settings['files.maxDirtyBackupLimit'] ?? 20) || 20);
+
   useEffect(() => {
     if (!editor || isLoading) return;
-    const syncDirty = () => {
+
+    let mounted = true;
+    let delayTimer: ReturnType<typeof setTimeout> | null = null;
+    let backupTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const isDirtyNow = (): boolean => {
+      const alt = editor.getAlternativeVersionId?.() ?? 0;
+      return alt !== savedVersionRef.current || Boolean(useEditorViewStateStore.getState().viewStates[tabId]?.isDirty);
+    };
+
+    const triggerAutoSave = () => {
+      if (!mounted || tabReadOnly) return;
+      if (isUntitledPath(filePath) || isInternalPath(filePath)) return;
+      if (!isDirtyNow()) return;
+      void saveTabById(tabId, { isAutoSave: true });
+    };
+
+    const syncDirtyAndSchedule = () => {
       const alt = editor.getAlternativeVersionId?.() ?? 0;
       const dirty = alt !== savedVersionRef.current;
       updateViewState(tabId, { isDirty: dirty });
+
+      const workspacePath = useTabStore.getState().currentWorkspacePath;
+      if (!isInternalPath(filePath)) {
+        projectAnalyticsService.recordCodingEdit(filePath, workspacePath);
+      }
+
+      // Hot-exit backup maintenance
+      if (backupTimer) clearTimeout(backupTimer);
+      if (dirty && !isInternalPath(filePath)) {
+        backupTimer = setTimeout(async () => {
+          if (!mounted) return;
+          try {
+            const activeBackups = await getBackupFilesList(workspacePath);
+            const fName = await getFileSafeName(filePath);
+            const currentSafeName = `${fName}.bak`;
+            if (activeBackups.length >= maxBackupLimit && !activeBackups.includes(currentSafeName)) {
+              return;
+            }
+            await saveFileBackup(workspacePath, filePath, editor.getValue());
+          } catch {
+            /* non-fatal */
+          }
+        }, 800);
+      } else if (!dirty) {
+        void deleteFileBackup(workspacePath, filePath);
+      }
+
+      // Auto Save: afterDelay
+      if (delayTimer) {
+        clearTimeout(delayTimer);
+        delayTimer = null;
+      }
+      if (dirty && autoSaveMode === 'afterDelay' && !tabReadOnly) {
+        delayTimer = setTimeout(() => {
+          delayTimer = null;
+          triggerAutoSave();
+        }, autoSaveDelay);
+      }
     };
-    const sub = editor.onDidChangeModelContent(syncDirty);
+
+    const subContent = editor.onDidChangeModelContent(syncDirtyAndSchedule);
+
+    // Auto Save: onFocusChange (editor text blur)
+    const subBlur = editor.onDidBlurEditorText?.(() => {
+      if (autoSaveMode === 'onFocusChange') {
+        triggerAutoSave();
+      }
+    });
+
+    // Auto Save: onWindowChange (window blur / visibility hidden / mobile app background)
+    const onWindowBlur = () => {
+      if (autoSaveMode === 'onWindowChange') {
+        triggerAutoSave();
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && autoSaveMode === 'onWindowChange') {
+        triggerAutoSave();
+      }
+    };
+    window.addEventListener('blur', onWindowBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    let appStateSub: { remove?: () => Promise<void> | void } | null = null;
+    if (autoSaveMode === 'onWindowChange') {
+      CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (!isActive) triggerAutoSave();
+      })
+        .then((handle) => {
+          if (!mounted) {
+            void handle.remove?.();
+          } else {
+            appStateSub = handle;
+          }
+        })
+        .catch(() => {});
+    }
+
     const onSaved = (e: Event) => {
       const detail = (e as CustomEvent<{ editor?: IMonoEditor | null; tabId?: string; alt?: number }>).detail;
       if (!detail) return;
       if (detail.editor === editor || detail.tabId === tabId) {
+        if (delayTimer) {
+          clearTimeout(delayTimer);
+          delayTimer = null;
+        }
         savedVersionRef.current = detail.alt ?? editor.getAlternativeVersionId?.() ?? 0;
         updateViewState(tabId, { isDirty: false });
       }
     };
     window.addEventListener('mono:editor-saved', onSaved);
+
     return () => {
-      sub.dispose();
+      mounted = false;
+      subContent.dispose();
+      subBlur?.dispose();
+      window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('mono:editor-saved', onSaved);
+      void appStateSub?.remove?.();
+      if (delayTimer) clearTimeout(delayTimer);
+      if (backupTimer) clearTimeout(backupTimer);
     };
-  }, [editor, isLoading, tabId, updateViewState]);
+  }, [
+    editor,
+    isLoading,
+    tabId,
+    filePath,
+    tabReadOnly,
+    autoSaveMode,
+    autoSaveDelay,
+    maxBackupLimit,
+    updateViewState,
+  ]);
+
+  // Auto Save: onFocusChange when switching away from this tab
+  useEffect(() => {
+    const prev = prevActiveTabRef.current;
+    prevActiveTabRef.current = activeTabId;
+    if (
+      prev === tabId &&
+      activeTabId !== tabId &&
+      autoSaveMode === 'onFocusChange' &&
+      !tabReadOnly &&
+      !isUntitledPath(filePath) &&
+      !isInternalPath(filePath)
+    ) {
+      if (useEditorViewStateStore.getState().viewStates[tabId]?.isDirty) {
+        void saveTabById(tabId, { isAutoSave: true });
+      }
+    }
+  }, [activeTabId, tabId, filePath, autoSaveMode, tabReadOnly]);
 }
 
 /** Call after successful save to reset dirty baseline */

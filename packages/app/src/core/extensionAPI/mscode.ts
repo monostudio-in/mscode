@@ -18,6 +18,7 @@ import { createFilesystemModule } from './modules/filesystemModule';
 import { createAppModule } from './modules/appModule';
 import { createMediaPlayerModule } from './modules/mediaPlayerModule';
 import { createTerminalSwitchModule } from './modules/terminalSwitch';
+import { createAnalyticsModule } from './modules/analyticsModule';
 
 
 export interface Disposable {
@@ -168,7 +169,14 @@ export const createMSCodeAPI = (extId: string) => ({
    */
   extensions: createExtensionsModule(extId),
   
-  fs: createFilesystemModule(extId)
+  fs: createFilesystemModule(extId),
+
+  /**
+   * Per-project IndexedDB analytics & reporting API (opt-in, off by default).
+   * Provides time-series activity, LOC/language breakdown, diagnostics trends,
+   * Git velocity, terminal stats, and storage management for visual reports.
+   */
+  analytics: createAnalyticsModule(extId),
   
 });
 

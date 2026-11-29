@@ -2,6 +2,7 @@
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { MockTerminalBackend } from './MockTerminalBackend';
+import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 
 /**
  * Declares the contract for the low-level Capacitor plugin architecture interface layer.
@@ -143,6 +144,9 @@ export class TerminalProcess {
   /** System settings configuration references matching this execution space. */
   private options: ProcessOptions;
 
+  /** Lightweight input line buffer for opt-in sanitized command analytics. */
+  private inputLineBuffer = '';
+
   /**
    * Instantiates an atomic terminal routing entity tracking specific structural layouts.
    * 
@@ -209,10 +213,38 @@ export class TerminalProcess {
    * @param data Content sequences bound for active execution shells.
    */
   public async write(data: string): Promise<void> {
+    this.trackInputAnalytics(data);
     if (this.isNative) {
       await NativeTerminal.write({ id: this.id, data });
     } else {
       this.mockBackend?.write(data);
+    }
+  }
+
+  private trackInputAnalytics(data: string): void {
+    if (!data || !projectAnalyticsService.isSignalEnabled('terminal')) return;
+    // Ignore pure ANSI escape sequences (arrows, home/end, etc.)
+    if (data.startsWith('\x1b')) return;
+
+    for (let i = 0; i < data.length; i++) {
+      const ch = data[i]!;
+      if (ch === '\x03' || ch === '\x15') {
+        // Ctrl+C / Ctrl+U clears pending line
+        this.inputLineBuffer = '';
+      } else if (ch === '\x7f' || ch === '\b') {
+        this.inputLineBuffer = this.inputLineBuffer.slice(0, -1);
+      } else if (ch === '\r' || ch === '\n') {
+        const cmdLine = this.inputLineBuffer.trim();
+        this.inputLineBuffer = '';
+        if (cmdLine) {
+          const execType = this.options.execType === 'native' ? 'native' : 'proot';
+          void projectAnalyticsService.recordTerminalCommand(cmdLine, execType, this.options.cwd);
+        }
+      } else if (ch >= ' ') {
+        if (this.inputLineBuffer.length < 512) {
+          this.inputLineBuffer += ch;
+        }
+      }
     }
   }
 

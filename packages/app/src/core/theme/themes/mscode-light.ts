@@ -62,7 +62,7 @@ export const mscodeLightTheme: ThemeDefinition = {
     'ms-menu-border':  '#d4d4d4',
     'ms-separator':    '#d4d4d4',
     'ms-topbar-border-bottom': 'transparent',
-    'ms-breadcrumb-border-bottom': 'transparent',
+    'ms-breadcrumb-border-bottom': '#e4e4e4',
     'ms-tab-active-border-top': '1px solid #007acc',
 
     // Interactive

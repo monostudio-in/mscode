@@ -15,6 +15,7 @@ export interface Tab {
   title: string;
   filePath?: string;
   icon?: string;
+  readOnly?: boolean;
   showQuickBar?: boolean; 
   showStatusBar?: boolean;
   showBreadcrumb?: boolean;

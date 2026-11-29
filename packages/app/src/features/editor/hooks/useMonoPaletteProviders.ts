@@ -56,8 +56,8 @@ async function runCommand(id: string, editor?: MonoEditorPaletteHost | null) {
 
   // Direct handlers for known IDE commands
   if (id === 'workbench.action.closeAllEditors') {
-    const m = await import('@/store/tabStore');
-    m.useTabStore.getState().clearTabs();
+    const { requestCloseAllTabs } = await import('@/core/services/tabCloseGuard');
+    await requestCloseAllTabs();
     return;
   }
   if (id === 'workbench.action.openSettings') {
@@ -70,16 +70,15 @@ async function runCommand(id: string, editor?: MonoEditorPaletteHost | null) {
     });
     return;
   }
-  if (id === 'workbench.action.closeFolder') {
-    const exp = await import('@/features/explorer/store/exploreStore');
-    const tab = await import('@/store/tabStore');
-    exp.useExplorerStore.getState().setWorkspace(null, null);
-    await tab.useTabStore.getState().initTabs(null);
-    return;
-  }
-  if (id === 'workbench.action.files.save' || id === 'workbench.action.files.saveAll') {
-    console.warn('[palette] save not wired yet');
-    return;
+  if (
+    id === 'workbench.action.closeFolder' ||
+    id === 'workbench.action.files.save' ||
+    id === 'workbench.action.files.saveAll'
+  ) {
+    if (commands.hasCommand?.(id)) {
+      await commands.executeCommand(id);
+      return;
+    }
   }
 
   // Fallback to registry or Mono

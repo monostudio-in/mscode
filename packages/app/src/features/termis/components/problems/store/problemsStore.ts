@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import * as monaco from '@/core/mono';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
+import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 
 interface ProblemsState {
   markers: monaco.editor.IMarker[];
@@ -44,6 +45,7 @@ export const useProblemsStore = create<ProblemsState>((set, get) => ({
   setMarkers: (markers) => {
     set({ markers });
     msEvents.emit('onDidChangeDiagnostics', markers);
+    void projectAnalyticsService.recordDiagnosticsSnapshot(markers);
   },
   
   clearMarkers: () => {

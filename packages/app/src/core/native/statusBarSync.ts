@@ -85,6 +85,17 @@ function resolveCssVarValue(raw: string, depth = 0): string {
   return '';
 }
 
+function updateMetaThemeColor(hex: string): void {
+  if (typeof document === 'undefined') return;
+  let meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head?.appendChild(meta);
+  }
+  meta.content = hex;
+}
+
 export function resolveStatusBarThemeColors(): {
   bg: string;
   text: string;
@@ -101,8 +112,8 @@ export function resolveStatusBarThemeColors(): {
 
   const bg = toHexColor(bgRaw, FALLBACK_BG);
   const text = toHexColor(textRaw, FALLBACK_FG);
-  // Light text / dark bg → white system icons (lightIcons=false)
-  const darkChrome = luminance(text) > 0.45 || luminance(bg) < 0.55;
+  // Base icon contrast strictly on actual status bar background luminance (< 0.55 → dark bar → white icons)
+  const darkChrome = luminance(bg) < 0.55;
 
   return { bg, text, darkChrome };
 }
@@ -111,11 +122,13 @@ export async function syncNativeStatusBar(
   backgroundHex: string = FALLBACK_BG,
   darkChrome: boolean = true,
 ): Promise<void> {
+  const color = toHexColor(backgroundHex, FALLBACK_BG);
+  updateMetaThemeColor(color);
+
   if (!isNativeAndroid()) {
     return;
   }
 
-  const color = toHexColor(backgroundHex, FALLBACK_BG);
   const lightIcons = !darkChrome;
 
   // 1) Our native plugin → MainActivity
@@ -143,10 +156,19 @@ export async function syncNativeStatusBar(
   }
 }
 
-export function syncStatusBarFromCss(): void {
+let _lastExplicitTheme: { bg: string; darkChrome: boolean } | null = null;
+
+export function syncStatusBarFromCss(override?: { bg?: string; darkChrome?: boolean }): void {
   if (typeof document === 'undefined') return;
-  const { bg, darkChrome } = resolveStatusBarThemeColors();
-  void syncNativeStatusBar(bg, darkChrome);
+  if (override?.bg) {
+    const bg = toHexColor(override.bg, FALLBACK_BG);
+    const darkChrome = override.darkChrome ?? luminance(bg) < 0.55;
+    _lastExplicitTheme = { bg, darkChrome };
+    void syncNativeStatusBar(bg, darkChrome);
+    return;
+  }
+  const resolved = resolveStatusBarThemeColors();
+  void syncNativeStatusBar(resolved.bg, resolved.darkChrome);
 }
 
 let _timer: ReturnType<typeof setTimeout> | null = null;
@@ -154,7 +176,11 @@ export function scheduleStatusBarSync(delayMs = 50): void {
   if (_timer) clearTimeout(_timer);
   _timer = setTimeout(() => {
     _timer = null;
-    syncStatusBarFromCss();
+    if (_lastExplicitTheme) {
+      void syncNativeStatusBar(_lastExplicitTheme.bg, _lastExplicitTheme.darkChrome);
+    } else {
+      syncStatusBarFromCss();
+    }
   }, delayMs);
 }
 
@@ -172,7 +198,10 @@ export function watchThemeStatusBar(): () => void {
 
   const observe = (el: Element | null) => {
     if (!el) return null;
-    const mo = new MutationObserver(() => syncStatusBarFromCss());
+    const mo = new MutationObserver(() => {
+      _lastExplicitTheme = null;
+      syncStatusBarFromCss();
+    });
     mo.observe(el, {
       attributes: true,
       attributeFilter: ['data-theme', 'class', 'style'],
@@ -183,7 +212,10 @@ export function watchThemeStatusBar(): () => void {
   const moRoot = observe(document.documentElement);
   const moBody = observe(document.body);
 
-  const onThemeEvent = () => syncStatusBarFromCss();
+  const onThemeEvent = (ev: Event) => {
+    const detail = (ev as CustomEvent<{ bg?: string; darkChrome?: boolean }>).detail;
+    syncStatusBarFromCss(detail);
+  };
   document.addEventListener('ms-theme-changed', onThemeEvent);
   window.addEventListener('ms-theme-changed', onThemeEvent);
 
@@ -205,10 +237,13 @@ export function watchThemeStatusBar(): () => void {
 }
 
 /** Call when workbench.theme / themeService.applyTheme completes. */
-export function notifyThemeChanged(): void {
-  syncStatusBarFromCss();
+export function notifyThemeChanged(explicitBg?: string, explicitDarkChrome?: boolean): void {
+  const override = explicitBg
+    ? { bg: explicitBg, darkChrome: explicitDarkChrome }
+    : undefined;
+  syncStatusBarFromCss(override);
   try {
-    document.dispatchEvent(new CustomEvent('ms-theme-changed'));
+    document.dispatchEvent(new CustomEvent('ms-theme-changed', { detail: override }));
   } catch {
     /* ignore */
   }

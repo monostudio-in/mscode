@@ -20,6 +20,9 @@ import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useMenuStore } from '@/store/menuStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { useExplorerStore } from '@/features/explorer/store/exploreStore';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import './SettingView.css';
 
 interface SettingGroup {
@@ -60,6 +63,9 @@ function estimateSettingHeight(s: SettingDefinition): number {
   const desc = s.markdownDescription || s.description || '';
   const extraLines = Math.min(8, Math.ceil(desc.length / 72));
   const hasNote = s.supportNote ? 18 : 0;
+  if (s.id === 'analytics.storageManagement') {
+    return 330 + extraLines * 19;
+  }
   if (s.type === 'boolean') {
     return 72 + Math.max(0, extraLines - 1) * 19 + hasNote;
   }
@@ -170,6 +176,13 @@ export const SettingsView: React.FC = memo(() => {
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const { openMenu } = useMenuStore();
   const extRecords = useExtensionStore((state) => state.records);
+  const activeScope = useSettingsStore((state) => state.activeScope);
+  const setActiveScope = useSettingsStore((state) => state.setActiveScope);
+  const workspaceOverridesCount = useSettingsStore(
+    (state) => Object.keys(state.workspaceOverrides).length,
+  );
+  const workspacePath = useExplorerStore((state) => state.workspacePath);
+  const workspaceName = useExplorerStore((state) => state.workspaceName);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -448,6 +461,45 @@ export const SettingsView: React.FC = memo(() => {
               </>
             }
           />
+        </div>
+
+        <div className="ms-settings-scope-bar">
+          <div className="ms-settings-scope-tabs" role="tablist" aria-label="Settings Scope">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeScope === 'user'}
+              className={`ms-settings-scope-tab${activeScope === 'user' ? ' active' : ''}`}
+              onClick={() => setActiveScope('user')}
+            >
+              User
+            </button>
+            {workspacePath && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeScope === 'workspace'}
+                className={`ms-settings-scope-tab${activeScope === 'workspace' ? ' active' : ''}`}
+                onClick={() => setActiveScope('workspace')}
+                title={`Workspace overrides stored in ${workspaceName || 'project'}/.mscode/settings.json`}
+              >
+                Workspace{workspaceOverridesCount > 0 ? ` (${workspaceOverridesCount})` : ''}
+              </button>
+            )}
+          </div>
+          {workspacePath && (
+            <button
+              type="button"
+              className="ms-settings-scope-json-btn"
+              onClick={() => {
+                void commands.executeCommand('workbench.action.openWorkspaceSettingsFile');
+              }}
+              title="Open .mscode/settings.json"
+            >
+              <Icon name="json" size={13} />
+              <span>.mscode/settings.json</span>
+            </button>
+          )}
         </div>
 
         <div className="ms-settings-meta-row">

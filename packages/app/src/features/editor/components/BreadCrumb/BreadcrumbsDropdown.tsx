@@ -625,10 +625,10 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
     }
   };
 
-  // Compute safe popup geometry respecting POPUP_MAX_WIDTH_RATIO = 0.7 & placePopupHorizontal
+  // Compute safe popup geometry respecting POPUP_MAX_WIDTH_RATIO = 0.7 & placePopupHorizontal (-45px compact width)
   const hostW = hostRect.width > 0 ? hostRect.width : window.innerWidth;
-  const maxW = capPopupMaxWidth(300, hostW, POPUP_MAX_WIDTH_RATIO);
-  const naturalW = Math.min(maxW, Math.max(180, maxW));
+  const maxW = Math.max(135, capPopupMaxWidth(300, hostW, POPUP_MAX_WIDTH_RATIO) - 45);
+  const naturalW = maxW;
   const placed = placePopupHorizontal({
     anchorX: anchorRect.left - hostRect.left,
     naturalWidth: naturalW,

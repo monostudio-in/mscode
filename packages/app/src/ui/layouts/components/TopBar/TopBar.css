@@ -36,6 +36,7 @@
 .tab {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   padding: 7px 10px;
   box-sizing: border-box;
   min-width: 100px;
@@ -50,6 +51,15 @@
   position: relative;
   user-select: none;
   transform-origin: center bottom;
+}
+
+.tab-readonly-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ms-accent, #007acc);
+  opacity: 0.9;
+  flex-shrink: 0;
 }
 
 
@@ -191,6 +201,55 @@
 }
 .tab-bar-overview-close-btn:hover { opacity: 1; background: var(--ms-icon-hover-bg); }
 
+/* PEEK MODE HEADER (Replaces OPEN EDITORS header when long-pressing a tab in overview) */
+.tab-bar-peek-header {
+  position: absolute;
+  left: 44px;
+  right: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  background: var(--ms-bg-side);
+  z-index: 6;
+  padding-right: 8px;
+}
+
+.tab-bar-peek-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  max-width: 240px;
+  padding: 0 10px;
+  background: var(--ms-tab-active-bg);
+  border-right: 1px solid var(--ms-border-dark);
+  border-top: var(--ms-tab-active-border-top, 1px solid var(--ms-accent));
+  font-size: 13px;
+  color: var(--ms-text-main);
+  box-sizing: border-box;
+  user-select: none;
+}
+
+.tab-bar-peek-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--ms-text-main);
+  opacity: 0.78;
+  flex-shrink: 0;
+  margin-left: 2px;
+}
+
+.tab-bar-peek-close-btn:hover,
+.tab-bar-peek-close-btn:active {
+  opacity: 1;
+  background: var(--ms-icon-hover-bg);
+}
+
 
 /* OVERVIEW MODAL STYLES */
 .tab-overview-overlay {
@@ -261,7 +320,7 @@
 
 /* Overriding specific tab styles ONLY for inside the overview modal */
 .tab-overview-list .tab {
-  height: 28px; 
+  height: 35px; 
   border: 1px solid var(--ms-border-dark); 
   border-radius: 1px; 
 }
@@ -430,7 +489,7 @@
 }
 
 .tab-overview-list .tab {
-    height: 28px;
+    height: 35px;
     border: 1px solid var(--ms-border-dark);
     border-radius: 1px;
     width: auto;

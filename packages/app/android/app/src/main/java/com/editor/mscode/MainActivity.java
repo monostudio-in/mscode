@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,6 +13,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,12 +24,16 @@ import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import androidx.core.splashscreen.SplashScreen;
@@ -42,6 +48,9 @@ public class MainActivity extends BridgeActivity {
     private static final int REQ_POST_NOTIFICATIONS = 4201;
     private int lastStatusBarColor = IDE_BG;
     private boolean lastLightIcons = false;
+    private View statusBarScrimView;
+    private View navBarScrimView;
+    private boolean systemBarInsetsHooked = false;
     private Dialog splashDialog;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean splashDismissed = false;
@@ -196,7 +205,85 @@ public class MainActivity extends BridgeActivity {
     // ─── Status bar ──────────────────────────────────────────────────────────
 
     /**
-     * Sync system status bar with IDE theme.
+     * Ensures Android 15/16 (API 35+, enforced edge-to-edge where setStatusBarColor is a no-op)
+     * paints a real inset-sized status bar and navigation bar scrim behind the system icons.
+     */
+    private void ensureSystemBarScrims(Window window, int opaqueColor) {
+        if (window == null) return;
+        View decor = window.getDecorView();
+        if (!(decor instanceof ViewGroup)) return;
+        ViewGroup decorGroup = (ViewGroup) decor;
+
+        if (statusBarScrimView == null) {
+            statusBarScrimView = new View(this);
+            statusBarScrimView.setClickable(false);
+            statusBarScrimView.setFocusable(false);
+            FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                Gravity.TOP
+            );
+            statusBarScrimView.setLayoutParams(topLp);
+            decorGroup.addView(statusBarScrimView);
+        }
+        statusBarScrimView.setBackgroundColor(opaqueColor);
+
+        if (navBarScrimView == null) {
+            navBarScrimView = new View(this);
+            navBarScrimView.setClickable(false);
+            navBarScrimView.setFocusable(false);
+            FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                Gravity.BOTTOM
+            );
+            navBarScrimView.setLayoutParams(botLp);
+            decorGroup.addView(navBarScrimView);
+        }
+        navBarScrimView.setBackgroundColor(opaqueColor);
+
+        if (!systemBarInsetsHooked) {
+            systemBarInsetsHooked = true;
+            View content = findViewById(android.R.id.content);
+            View target = content != null ? content : decor;
+            ViewCompat.setOnApplyWindowInsetsListener(target, (v, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+                if (statusBarScrimView != null) {
+                    ViewGroup.LayoutParams lp = statusBarScrimView.getLayoutParams();
+                    if (lp != null && lp.height != bars.top) {
+                        lp.height = bars.top;
+                        statusBarScrimView.setLayoutParams(lp);
+                    }
+                    statusBarScrimView.setVisibility(bars.top > 0 ? View.VISIBLE : View.GONE);
+                    statusBarScrimView.bringToFront();
+                }
+                if (navBarScrimView != null) {
+                    ViewGroup.LayoutParams lp = navBarScrimView.getLayoutParams();
+                    if (lp != null && lp.height != bars.bottom) {
+                        lp.height = bars.bottom;
+                        navBarScrimView.setLayoutParams(lp);
+                    }
+                    navBarScrimView.setVisibility(bars.bottom > 0 ? View.VISIBLE : View.GONE);
+                    navBarScrimView.bringToFront();
+                }
+                if (Build.VERSION.SDK_INT >= 35 && content != null) {
+                    // Edge-to-edge on Android 15+: pad content cleanly beneath the scrims
+                    Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                    int bottomPad = Math.max(bars.bottom, ime.bottom);
+                    content.setPadding(bars.left, bars.top, bars.right, bottomPad);
+                    return WindowInsetsCompat.CONSUMED;
+                }
+                return windowInsets;
+            });
+            ViewCompat.requestApplyInsets(target);
+        } else {
+            if (statusBarScrimView != null) statusBarScrimView.bringToFront();
+            if (navBarScrimView != null) navBarScrimView.bringToFront();
+        }
+    }
+
+    /**
+     * Sync system status bar with IDE theme (Android 8–16 / API 26–36).
      * @param colorArgb background color
      * @param lightIcons true → dark icons (light bar); false → light/white icons (dark bar)
      */
@@ -208,23 +295,32 @@ public class MainActivity extends BridgeActivity {
             Window window = getWindow();
             if (window == null) return;
 
-            // Critical: Capacitor / Android 15 edge-to-edge makes setStatusBarColor a no-op
-            WindowCompat.setDecorFitsSystemWindows(window, true);
+            int opaque = colorArgb | 0xFF000000;
+
+            if (Build.VERSION.SDK_INT < 35) {
+                WindowCompat.setDecorFitsSystemWindows(window, true);
+            } else {
+                WindowCompat.setDecorFitsSystemWindows(window, false);
+            }
 
             window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setStatusBarContrastEnforced(false);
+                window.setNavigationBarContrastEnforced(false);
+            }
 
-            // Must not be transparent — some OEMs ignore non-opaque values oddly
-            int opaque = colorArgb | 0xFF000000;
+            window.setBackgroundDrawable(new ColorDrawable(opaque));
             window.setStatusBarColor(opaque);
             window.setNavigationBarColor(opaque);
+            ensureSystemBarScrims(window, opaque);
 
             View decor = window.getDecorView();
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Build.VERSION.SDK_INT < 35) {
                 int flags = decor.getSystemUiVisibility();
                 if (lightIcons) {
                     flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -257,16 +353,18 @@ public class MainActivity extends BridgeActivity {
             android.util.Log.i("MsStatusBar",
                 "apply color=#" + Integer.toHexString(opaque)
                     + " lightIcons=" + lightIcons
-                    + " windowColor=#" + Integer.toHexString(window.getStatusBarColor()));
+                    + " sdk=" + Build.VERSION.SDK_INT);
         });
     }
 
     private void forceStatusBar(int opaque, boolean lightIcons) {
         Window window = getWindow();
         if (window == null) return;
-        WindowCompat.setDecorFitsSystemWindows(window, true);
+        window.setBackgroundDrawable(new ColorDrawable(opaque));
         window.setStatusBarColor(opaque);
         window.setNavigationBarColor(opaque);
+        ensureSystemBarScrims(window, opaque);
+
         View decor = window.getDecorView();
         WindowInsetsControllerCompat insets =
             WindowCompat.getInsetsController(window, decor);
@@ -274,14 +372,12 @@ public class MainActivity extends BridgeActivity {
             insets.setAppearanceLightStatusBars(lightIcons);
             insets.setAppearanceLightNavigationBars(lightIcons);
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Build.VERSION.SDK_INT < 35) {
             int flags = decor.getSystemUiVisibility();
             if (lightIcons) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             decor.setSystemUiVisibility(flags);
         }
-        android.util.Log.i("MsStatusBar",
-            "force windowColor=#" + Integer.toHexString(window.getStatusBarColor()));
     }
 
     @Override

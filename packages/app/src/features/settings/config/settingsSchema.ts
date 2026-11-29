@@ -3,7 +3,8 @@ import { editorSection } from './branchs/editor/editorSettings';
 import { workbenchSection } from './branchs/workbench/workbenchSettings';
 import { terminalSection } from './branchs/terminal/terminalSettings';
 import { lspSection } from './branchs/lsp/lspSettings'; 
- import { gitSection }       from './branchs/git/gitSettings';   // ← NEW
+import { gitSection } from './branchs/git/gitSettings';
+import { analyticsSection } from './branchs/analytics/analyticsSettings';
  
 export type { SettingDefinition, SettingType, SettingOption } from '@/core/extensionAPI/registry/configurationRegistry';
 
@@ -11,7 +12,8 @@ configRegistry.registerConfiguration(editorSection);
 configRegistry.registerConfiguration(workbenchSection);
 configRegistry.registerConfiguration(terminalSection);
 configRegistry.registerConfiguration(lspSection); 
-configRegistry.registerConfiguration(gitSection);      
+configRegistry.registerConfiguration(gitSection);
+configRegistry.registerConfiguration(analyticsSection);
 
 /**
  * Cached map layout representing total registered configuration properties compiled down across namespaces.

@@ -2,6 +2,7 @@
 // IndexedDB-backed file metadata & analytics store with fast synchronous memory cache.
 
 import { create } from 'zustand';
+import { ANALYTICS_STORES, openAnalyticsDb } from '@/core/services/analyticsDb';
 
 export interface FileMetadataRecord {
   path: string;
@@ -23,9 +24,7 @@ export interface FileAnalyticsSummary {
   mostEdited: FileMetadataRecord[];
 }
 
-const DB_NAME = 'mscode_analytics_db';
-const DB_VERSION = 1;
-const STORE_NAME = 'file_metadata';
+const STORE_NAME = ANALYTICS_STORES.FILE_METADATA;
 
 export function normalizeMetadataPath(rawPath: string): string {
   if (!rawPath) return '';
@@ -84,39 +83,10 @@ function removeStorePrefix(normPrefix: string): void {
   });
 }
 
-let dbPromise: Promise<IDBDatabase | null> | null = null;
 let hydrationPromise: Promise<void> | null = null;
 
 function openMetadataDb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === 'undefined') {
-    return Promise.resolve(null);
-  }
-  if (dbPromise) return dbPromise;
-
-  dbPromise = new Promise((resolve) => {
-    try {
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          const store = db.createObjectStore(STORE_NAME, { keyPath: 'path' });
-          store.createIndex('lastEdited', 'lastEdited', { unique: false });
-          store.createIndex('lastOpened', 'lastOpened', { unique: false });
-          store.createIndex('workspacePath', 'workspacePath', { unique: false });
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => {
-        console.warn('[FileMetadataService] IndexedDB unavailable:', req.error);
-        resolve(null);
-      };
-    } catch (err) {
-      console.warn('[FileMetadataService] Failed to open IndexedDB:', err);
-      resolve(null);
-    }
-  });
-
-  return dbPromise;
+  return openAnalyticsDb();
 }
 
 export async function initFileMetadataService(): Promise<void> {

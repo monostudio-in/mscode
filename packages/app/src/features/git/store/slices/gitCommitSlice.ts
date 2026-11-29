@@ -9,6 +9,7 @@ import { GitBackend }           from '../../core/GitBackend';
 import { handleGitAuthErrors }  from '../../utils/gitErrorHandler';
 import { getCwd, notifyError, assertNative } from '../_helpers';
 import type { GitState, CommitSlice } from '../../types';
+import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 
 export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (set, get) => ({
   recentCommits: [],
@@ -76,6 +77,10 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
 
     set({ isLoading: true });
     try {
+      const committedFilesCount = opts?.all
+        ? stagedFiles.length + unstagedFiles.length
+        : stagedFiles.length;
+      const committedMessage = commitMessage;
       await GitBackend.commit(cwd, commitMessage, { signoff: opts?.signoff });
       set({ commitMessage: '' });
       useNotificationStore.getState().addNotification({
@@ -83,6 +88,15 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
         message: 'Committed successfully.',
       });
       await get().refresh();
+      const latestCommit = get().recentCommits[0];
+      void projectAnalyticsService.recordGitCommit({
+        workspacePath: cwd,
+        hash: latestCommit?.hash,
+        branch: (get() as any).currentBranch,
+        filesChanged: committedFilesCount,
+        message: committedMessage,
+        authorEmail: (latestCommit as any)?.email,
+      });
       await get()._executePostCommit(); // Auto Post-Commit Execution
     } catch (e: any) {
       set({ isLoading: false });
@@ -114,6 +128,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
 
     set({ isLoading: true });
     try {
+      const amendedMessage = commitMessage;
       await GitBackend.commitAmend(cwd, commitMessage, { signoff: opts?.signoff });
       set({ commitMessage: '' });
       useNotificationStore.getState().addNotification({
@@ -121,6 +136,16 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
         message: 'Commit amended successfully.',
       });
       await get().refresh();
+      const latestCommit = get().recentCommits[0];
+      void projectAnalyticsService.recordGitCommit({
+        workspacePath: cwd,
+        hash: latestCommit?.hash,
+        branch: (get() as any).currentBranch,
+        filesChanged: Math.max(1, stagedFiles.length),
+        isAmend: true,
+        message: amendedMessage,
+        authorEmail: (latestCommit as any)?.email,
+      });
       await get()._executePostCommit();
     } catch (e: any) {
       set({ isLoading: false });

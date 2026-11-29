@@ -23,6 +23,7 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
     menuReady,
     handleCopy,
     handlePaste,
+    handleSelectAll,
     beginHandleDrag,
     moveHandleDrag,
     endHandleDrag,
@@ -141,19 +142,33 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
     [endHandleDrag],
   );
 
-  const winW = typeof window !== 'undefined' ? window.innerWidth : 400;
+  const viewW =
+    containerRef.current?.clientWidth ||
+    (typeof window !== 'undefined' ? window.innerWidth : 400);
   const viewH = containerRef.current?.clientHeight ?? 400;
-  const menuW = 140;
+  const menuW = 216;
+  const menuH = 36;
+  const TEARDROP_CLEARANCE = 38;
 
-  // Menu anchors to the END (right) teardrop — can sit above OR below that line
+  // Smart positioning: prefer above the selection top; if near top edge, place cleanly below
+  // the end teardrop with full clearance so the teardrop handle never overlaps menu buttons.
+  const anchorCenterX = selection ? (selection.startX + selection.endX) / 2 : 0;
   const menuX = selection
-    ? Math.max(8, Math.min(selection.endX - menuW / 2, winW - menuW - 8))
+    ? Math.max(8, Math.min(anchorCenterX - menuW / 2, Math.max(8, viewW - menuW - 8)))
     : 0;
-  let menuY = selection ? selection.endY - 52 : 0;
+
+  let menuY = 8;
   if (selection) {
-    // Prefer above end handle; if not enough room, place below
-    if (menuY < 8) menuY = Math.min(selection.endY + 12, viewH - 44);
-    menuY = Math.max(8, Math.min(menuY, viewH - 44));
+    const aboveTopY = selection.startY - menuH - 28;
+    const belowEndY = selection.endY + TEARDROP_CLEARANCE;
+    if (aboveTopY >= 8) {
+      menuY = aboveTopY;
+    } else if (belowEndY + menuH <= viewH - 8) {
+      menuY = belowEndY;
+    } else {
+      // Fallback: place in the vertical space with the most room away from end teardrop
+      menuY = Math.max(8, Math.min(selection.endY - menuH - 18, viewH - menuH - 8));
+    }
   }
 
   // Extra outward placement (metricsToUI already offsets; add DROP half alignment)
@@ -312,33 +327,39 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
             </div>
           )}
 
-          {/* Copy / Paste — only after selection is released */}
+          {/* Theme-aware Copy / Paste / Select All menu */}
           {showMenu && (
             <div
+              onPointerDown={(e) => e.stopPropagation()}
               style={{
                 position: 'absolute',
                 left: 0,
                 top: 0,
                 transform: `translate3d(${menuX}px, ${menuY}px, 0)`,
-                background: 'var(--ms-bg-main)',
-                border: '1px solid var(--ms-border-light)',
+                background: 'var(--ms-menu-bg, var(--ms-bg-side))',
+                border: '1px solid var(--ms-menu-border, var(--ms-border-light))',
                 display: 'flex',
+                alignItems: 'center',
                 borderRadius: 6,
-                boxShadow: '0 4px 15px rgba(0,0,0,0.4)',
+                boxShadow: '0 6px 18px rgba(0,0,0,0.32)',
                 pointerEvents: 'auto',
-                zIndex: 3,
+                zIndex: 4,
+                overflow: 'hidden',
               }}
             >
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={handleCopy}
                 style={{
-                  padding: '8px 16px',
+                  padding: '8px 13px',
                   border: 'none',
                   background: 'transparent',
-                  color: 'white',
-                  fontSize: 13,
+                  color: 'var(--ms-text-main)',
+                  fontSize: 12.5,
+                  fontWeight: 500,
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 Copy
@@ -346,23 +367,50 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
               <div
                 style={{
                   width: 1,
+                  height: 18,
                   background: 'var(--ms-border-light)',
-                  margin: '4px 0',
                 }}
               />
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={handlePaste}
                 style={{
-                  padding: '8px 16px',
+                  padding: '8px 13px',
                   border: 'none',
                   background: 'transparent',
-                  color: 'white',
-                  fontSize: 13,
+                  color: 'var(--ms-text-main)',
+                  fontSize: 12.5,
+                  fontWeight: 500,
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 Paste
+              </button>
+              <div
+                style={{
+                  width: 1,
+                  height: 18,
+                  background: 'var(--ms-border-light)',
+                }}
+              />
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={handleSelectAll}
+                style={{
+                  padding: '8px 13px',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--ms-text-main)',
+                  fontSize: 12.5,
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Select All
               </button>
             </div>
           )}

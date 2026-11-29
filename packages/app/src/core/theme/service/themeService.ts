@@ -174,9 +174,12 @@ class ThemeService {
     
     msEvents.emit('onDidChangeColorTheme', id);
 
-    // Push Android status bar immediately (do not wait for settings round-trip)
+    // Push Android status bar immediately with resolved theme color (no CSS timing race)
     try {
-      notifyThemeChanged();
+      const def = entry.definition;
+      const sbBg = def.uiColors['ms-statusbar-bg'] || def.uiColors['ms-bg-side'];
+      const darkChrome = def.type !== 'light';
+      notifyThemeChanged(sbBg, darkChrome);
     } catch (e) {
       console.warn('[ThemeService] status bar notify failed', e);
     }

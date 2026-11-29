@@ -20,6 +20,7 @@ import {
   ThemeWorkbenchPreviewControl,
   TopBarActionsVisualControl,
 } from './SettingVisualPreviews';
+import { AnalyticsStorageControl } from './AnalyticsStorageControl';
 import './SettingItem.css';
 
 interface ArrayEditorProps {
@@ -135,10 +136,25 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
   ({ setting, highlighted = false, onLinkClick }) => {
     const defaultValue = setting.defaultValue ?? (setting as any).default;
 
-    // Subscribe ONLY to this setting's own value
+    const activeScope = useSettingsStore((state) => state.activeScope);
+    const hasWorkspaceOverride = useSettingsStore(
+      useCallback(
+        (state) => Object.prototype.hasOwnProperty.call(state.workspaceOverrides, setting.id),
+        [setting.id],
+      ),
+    );
+
+    // Subscribe ONLY to this setting's own scoped value
     const value = useSettingsStore(
       useCallback(
-        (state) => state.settings[setting.id] ?? defaultValue,
+        (state) => {
+          if (state.activeScope === 'user') {
+            return Object.prototype.hasOwnProperty.call(state.userOverrides, setting.id)
+              ? state.userOverrides[setting.id]
+              : defaultValue;
+          }
+          return state.settings[setting.id] ?? defaultValue;
+        },
         [setting.id, defaultValue],
       ),
     );
@@ -162,6 +178,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
     );
 
     const updateSetting = useSettingsStore((state) => state.updateSetting);
+    const resetSetting = useSettingsStore((state) => state.resetSetting);
     const openMenu = useMenuStore((s) => s.openMenu);
     const openMenuDirect = useMenuStore((s) => s.openMenuDirect);
 
@@ -171,8 +188,8 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
     const rootRef = useRef<HTMLDivElement>(null);
 
     const handleChange = useCallback(
-      (val: unknown) => updateSetting(setting.id, val),
-      [setting.id, updateSetting],
+      (val: unknown) => updateSetting(setting.id, val, activeScope),
+      [setting.id, updateSetting, activeScope],
     );
 
     const handleLinkClick = useCallback(
@@ -212,10 +229,10 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         const menuItems: MenuItem[] = [
           {
             id: 'settings.item.reset',
-            label: 'Reset Setting',
+            label: activeScope === 'workspace' ? 'Reset Workspace Override' : 'Reset Setting',
             icon: 'refresh',
             onClick: () => {
-              updateSetting(setting.id, defaultValue);
+              resetSetting(setting.id, activeScope);
             },
           },
           { id: 'settings.item.sep', type: 'separator' },
@@ -283,6 +300,10 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
     );
 
     const renderControl = () => {
+      if (setting.id === 'analytics.storageManagement') {
+        return <AnalyticsStorageControl />;
+      }
+
       if (setting.id === 'workbench.theme') {
         return <ThemeWorkbenchPreviewControl value={value} onChange={handleChange} />;
       }
@@ -595,6 +616,19 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
               title={setting.supportNote || 'Legacy Monaco setting — not needed in Mono Editor'}
             >
               Removed
+            </span>
+          )}
+          {hasWorkspaceOverride && (
+            <span
+              className="ms-settings-badge"
+              style={{
+                background: 'rgba(0, 122, 204, 0.16)',
+                color: 'var(--ms-accent)',
+                border: '1px solid rgba(0, 122, 204, 0.35)',
+              }}
+              title="Overridden in .mscode/settings.json"
+            >
+              Workspace
             </span>
           )}
           {(setting as any).experimental && (
