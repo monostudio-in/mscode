@@ -85,7 +85,11 @@ export interface ILspService {
   /**
    * Pushes multi-file workspace snapshots to the Web Worker LSP virtual filesystem.
    */
-  syncWorkspaceFiles?(files: Array<{ uri: string; text: string }>, removeUris?: string[]): void;
+  syncWorkspaceFiles?(
+    files: Array<{ uri: string; text: string }>,
+    removeUris?: string[],
+    assetPaths?: string[],
+  ): void;
 
   /**
    * Resolves the canonical LSP URI mapped to a given editor model.

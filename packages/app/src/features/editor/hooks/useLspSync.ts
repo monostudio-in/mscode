@@ -49,17 +49,21 @@ const MONACO_FALLBACK_LANGS = new Set([
   'json', 'html', 'css', 'scss', 'less',
 ]);
 
-const MONACO_ONLY_LANGS = new Set(['json', 'css', 'scss', 'less']);
+const MONACO_ONLY_LANGS = new Set(['json']);
 
 const TS_FAMILY = new Set(['typescript', 'typescriptreact', 'javascript', 'javascriptreact']);
+const WEB_FAMILY = new Set(['html', 'css', 'scss', 'less']);
 
-const WORKSPACE_SCAN_EXTS = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|d\.ts)$/i;
+const WORKSPACE_TS_EXTS = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|d\.ts)$/i;
+const WORKSPACE_WEB_EXTS = /\.(html?|xhtml|shtml|css|scss|less)$/i;
+const WORKSPACE_ASSET_EXTS = /\.(png|jpe?g|gif|svg|webp|ico|avif|woff2?|ttf|otf|eot|mp4|webm|pdf|json|css|scss|less|js|mjs|html?)$/i;
 const WORKSPACE_CONFIG_NAMES = new Set(['tsconfig.json', 'jsconfig.json', 'package.json']);
 const WORKSPACE_SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', '.next', '.nuxt', '.vite',
   'coverage', '.cache', '.turbo', 'out', 'target', 'vendor',
 ]);
 const MAX_WORKSPACE_FILES = 150;
+const MAX_WORKSPACE_ASSETS = 400;
 const MAX_WORKSPACE_FILE_BYTES = 256 * 1024;
 const MAX_WORKSPACE_DEPTH = 6;
 
@@ -69,6 +73,7 @@ function refractorLangId(langId: string): string {
   const map: Record<string, string> = {
     javascript: 'Js', typescript: 'Ts',
     javascriptreact: 'Jsx', typescriptreact: 'Tsx',
+    html: 'HTML', css: 'CSS', scss: 'SCSS', less: 'Less',
     python: 'Py', markdown: 'Md', cpp: 'C++', c: 'C',
   };
   return map[langId] ?? (langId.charAt(0).toUpperCase() + langId.slice(1));
@@ -77,7 +82,9 @@ function refractorLangId(langId: string): string {
 function sameFamily(a: string | null | undefined, b: string): boolean {
   if (!a) return false;
   if (a === b) return true;
-  return TS_FAMILY.has(a) && TS_FAMILY.has(b);
+  if (TS_FAMILY.has(a) && TS_FAMILY.has(b)) return true;
+  if (WEB_FAMILY.has(a) && WEB_FAMILY.has(b)) return true;
+  return false;
 }
 
 function getDynamicConfig(langId: string): any | undefined {
@@ -89,6 +96,9 @@ function getDynamicConfig(langId: string): any | undefined {
     if (langId === 'typescriptreact' && configs['typescript']) return configs['typescript'];
     if (langId === 'javascriptreact' && configs['javascript']) return configs['javascript'];
     if (langId === 'javascript' && configs['typescript']) return configs['typescript'];
+    if (WEB_FAMILY.has(langId)) {
+      return configs['css'] ?? configs['html'];
+    }
     return undefined;
   };
   return lookup(realConfigs) ?? lookup(mockConfigs);
@@ -150,7 +160,7 @@ function computeRootPath(fileUri: string, workspacePath: string | null): string 
 
 /**
  * Recursively scan the active workspace (bounded) for TS/JS/tsconfig/package.json files
- * to populate the Web Worker LanguageService virtual filesystem for cross-file intelligence.
+ * to populate the TypeScript Web Worker virtual filesystem for cross-file intelligence.
  */
 async function collectWorkspaceTsFiles(
   rootDir: string,
@@ -179,7 +189,7 @@ async function collectWorkspaceTsFiles(
         if (WORKSPACE_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
         await walk(entry.path, depth + 1);
       } else if (
-        WORKSPACE_SCAN_EXTS.test(entry.name) ||
+        WORKSPACE_TS_EXTS.test(entry.name) ||
         WORKSPACE_CONFIG_NAMES.has(entry.name)
       ) {
         try {
@@ -202,7 +212,7 @@ async function collectWorkspaceTsFiles(
   for (const t of openTabs) {
     const path = t.filePath || (t.id?.startsWith('file://') ? t.id : undefined);
     if (!path) continue;
-    if (!WORKSPACE_SCAN_EXTS.test(path) && !WORKSPACE_CONFIG_NAMES.has(t.title ?? '')) continue;
+    if (!WORKSPACE_TS_EXTS.test(path) && !WORKSPACE_CONFIG_NAMES.has(t.title ?? '')) continue;
     if (typeof (t as any).content === 'string') {
       collected.set(toLspUri(path), (t as any).content);
     }
@@ -220,6 +230,101 @@ async function collectWorkspaceTsFiles(
   }
 
   return Array.from(collected.entries()).map(([uri, text]) => ({ uri, text }));
+}
+
+/**
+ * Scan workspace for HTML, CSS, SCSS, Less, and customData JSON files (plus asset paths
+ * for `url()`, `@import`, `src`, `href` path completion) for the HTML/CSS Web Worker.
+ */
+async function collectWorkspaceWebFiles(
+  rootDir: string,
+  openTabs: Array<{ id: string; filePath?: string; title?: string; content?: string }>,
+  settings: Record<string, any>,
+): Promise<{ files: Array<{ uri: string; text: string }>; assetPaths: string[] }> {
+  const collected = new Map<string, string>();
+  const assetPaths = new Set<string>();
+
+  // Track any json customData paths configured by the user so we read their contents
+  const customDataEntries = [
+    ...(Array.isArray(settings?.['css.customData']) ? settings['css.customData'] : []),
+    ...(Array.isArray(settings?.['scss.customData']) ? settings['scss.customData'] : []),
+    ...(Array.isArray(settings?.['less.customData']) ? settings['less.customData'] : []),
+  ].filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+  const customDataNames = new Set(
+    customDataEntries.map((p) => p.split('/').pop()?.toLowerCase() ?? ''),
+  );
+
+  const addFile = (pathOrUri: string, text: string) => {
+    if (collected.size >= MAX_WORKSPACE_FILES) return;
+    if (text.length > MAX_WORKSPACE_FILE_BYTES) return;
+    collected.set(toLspUri(pathOrUri), text);
+  };
+
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (depth > MAX_WORKSPACE_DEPTH || assetPaths.size >= MAX_WORKSPACE_ASSETS) return;
+    let entries: Array<{ name: string; path: string; isDirectory: boolean }>;
+    try {
+      entries = await fs.readDir(dir);
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory) {
+        if (WORKSPACE_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
+        await walk(entry.path, depth + 1);
+      } else {
+        if (WORKSPACE_ASSET_EXTS.test(entry.name) && assetPaths.size < MAX_WORKSPACE_ASSETS) {
+          assetPaths.add(entry.path);
+        }
+        const isCustomData =
+          entry.name.toLowerCase().endsWith('.css-data.json') ||
+          customDataNames.has(entry.name.toLowerCase());
+        if (
+          (WORKSPACE_WEB_EXTS.test(entry.name) || isCustomData) &&
+          collected.size < MAX_WORKSPACE_FILES
+        ) {
+          try {
+            const content = await fs.readFile(entry.path);
+            if (typeof content === 'string') {
+              addFile(entry.path, content);
+            }
+          } catch {
+            /* skip unreadable file */
+          }
+        }
+      }
+    }
+  };
+
+  if (rootDir && rootDir !== '/') {
+    await walk(rootDir, 0);
+  }
+
+  for (const t of openTabs) {
+    const path = t.filePath || (t.id?.startsWith('file://') ? t.id : undefined);
+    if (!path) continue;
+    if (WORKSPACE_ASSET_EXTS.test(path)) assetPaths.add(path);
+    if (!WORKSPACE_WEB_EXTS.test(path) && !path.toLowerCase().endsWith('.json')) continue;
+    if (typeof (t as any).content === 'string') {
+      collected.set(toLspUri(path), (t as any).content);
+    }
+  }
+
+  for (const ed of monaco.editor.getEditors()) {
+    const m = ed?.getModel?.();
+    if (!m) continue;
+    const lang = m.getLanguageId?.() ?? '';
+    if (!WEB_FAMILY.has(lang)) continue;
+    const uri = activeLspService.getDocUriForModel?.(m) || m.uri?.toString?.();
+    if (uri && !uri.startsWith('inmemory:')) {
+      collected.set(toLspUri(uri), m.getValue());
+    }
+  }
+
+  return {
+    files: Array.from(collected.entries()).map(([uri, text]) => ({ uri, text })),
+    assetPaths: Array.from(assetPaths),
+  };
 }
 
 function disableMonacoTsDiagnostics(langId: string) {
@@ -246,6 +351,22 @@ function disableMonacoHtmlService() {
       format: { enable: false },
       suggest: { html5: false },
     });
+  } catch {
+    /* ignore */
+  }
+}
+
+function disableMonacoCssService(langId: string) {
+  const monacoLangs = monaco.languages as any;
+  const defaults =
+    langId === 'scss'
+      ? monacoLangs?.css?.scssDefaults
+      : langId === 'less'
+        ? monacoLangs?.css?.lessDefaults
+        : monacoLangs?.css?.cssDefaults;
+  if (!defaults?.setOptions) return;
+  try {
+    defaults.setOptions({ validate: false });
   } catch {
     /* ignore */
   }
@@ -407,6 +528,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
     if (langId === 'html') {
       disableMonacoHtmlService();
     }
+    if (langId === 'css' || langId === 'scss' || langId === 'less') {
+      disableMonacoCssService(langId);
+    }
 
     const currentLang = activeLspService.languageId || activeProcessManager.getActiveLanguage?.() || null;
     const currentMode = activeLspService.mode;
@@ -433,6 +557,77 @@ export function useLspSync(editorInstance: any, tabId: string) {
       activeProcessManager.stopServer(currentLang ?? undefined);
     }
 
+    const buildLspOptions = (rootUri: string) => {
+      let lspOptions: Record<string, any> = {
+        mode: desiredMode,
+        hover: settings[`lsp.${baseLang}.hover`] ?? true,
+        completion: settings[`lsp.${baseLang}.completion`] ?? true,
+        linting: settings[`lsp.${baseLang}.linting`] ?? true,
+        references: settings[`lsp.${baseLang}.references`] ?? true,
+        documentHighlight: settings[`lsp.${baseLang}.documentHighlight`] ?? true,
+        documentSymbol: settings[`lsp.${baseLang}.documentSymbol`] ?? true,
+        codeActions: settings[`lsp.${baseLang}.codeActions`] ?? true,
+        codeLens: settings[`lsp.${baseLang}.codeLens`] ?? false,
+        foldingRange: settings[`lsp.${baseLang}.foldingRange`] ?? true,
+        inlayHints:
+          settings[`lsp.${baseLang}.inlayHints`] ??
+          settings['typescript.inlayHints.enabled'] ??
+          true,
+        semanticTokens: settings[`lsp.${baseLang}.semanticHighlighting`] ?? true,
+        onTypeFormatting: settings[`lsp.${baseLang}.formatOnType`] ?? true,
+        colorProvider: true,
+        rootUri,
+      };
+
+      if (typeof dynamicConfig.resolveOptions === 'function') {
+        lspOptions = { ...lspOptions, ...dynamicConfig.resolveOptions(settings) };
+      }
+
+      for (const key of Object.keys(settings || {})) {
+        if (
+          key.startsWith('typescript.') ||
+          key.startsWith('javascript.') ||
+          key.startsWith('html.') ||
+          key.startsWith('css.') ||
+          key.startsWith('scss.') ||
+          key.startsWith('less.') ||
+          key.startsWith('lsp.typescript') ||
+          key.startsWith('lsp.javascript') ||
+          key.startsWith('lsp.html') ||
+          key.startsWith('lsp.css') ||
+          key.startsWith('lsp.scss') ||
+          key.startsWith('lsp.less') ||
+          key.startsWith('editor.inlayHints') ||
+          key === 'editor.tabSize' ||
+          key === 'editor.insertSpaces'
+        ) {
+          if (lspOptions[key] === undefined) {
+            lspOptions[key] = (settings as any)[key];
+          }
+        }
+      }
+      return lspOptions;
+    };
+
+    const syncWorkspaceForLang = async (rootDir: string): Promise<number> => {
+      if (WEB_FAMILY.has(langId)) {
+        const { files, assetPaths } = await collectWorkspaceWebFiles(
+          rootDir,
+          tabs as any,
+          settings,
+        );
+        if (files.length > 0 || assetPaths.length > 0) {
+          activeLspService.syncWorkspaceFiles?.(files, undefined, assetPaths);
+        }
+        return files.length;
+      }
+      const files = await collectWorkspaceTsFiles(rootDir, tabs as any);
+      if (files.length > 0) {
+        activeLspService.syncWorkspaceFiles?.(files);
+      }
+      return files.length;
+    };
+
     // Same language/family, same mode, already connected → fast path (no restart)
     if (
       !modeChanged &&
@@ -452,11 +647,16 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
       const syncTab = () => {
         activeLspService.notifyDocumentOpen(model);
-        if (desiredMode === 'web-worker') {
-          const rootDir = computeRootPath(fileUri, currentWorkspacePath);
-          void collectWorkspaceTsFiles(rootDir, tabs as any).then((files) => {
-            if (files.length > 0) activeLspService.syncWorkspaceFiles?.(files);
+        const rootDir = computeRootPath(fileUri, currentWorkspacePath);
+        if (WEB_FAMILY.has(langId)) {
+          // Push live settings (css.validate, css.lint.*, css.customData, css.format.*, etc.)
+          const opts = buildLspOptions(toLspUri(rootDir));
+          activeLspService._notify('workspace/didChangeConfiguration', {
+            settings: opts,
           });
+        }
+        if (desiredMode === 'web-worker') {
+          void syncWorkspaceForLang(rootDir);
         }
       };
 
@@ -500,48 +700,6 @@ export function useLspSync(editorInstance: any, tabId: string) {
     const bootGeneration = ((bootingRef as any)._gen = ((bootingRef as any)._gen | 0) + 1);
     bootingRef.current = true;
 
-    const buildLspOptions = (rootUri: string) => {
-      let lspOptions: Record<string, any> = {
-        mode: desiredMode,
-        hover: settings[`lsp.${baseLang}.hover`] ?? true,
-        completion: settings[`lsp.${baseLang}.completion`] ?? true,
-        linting: settings[`lsp.${baseLang}.linting`] ?? true,
-        references: settings[`lsp.${baseLang}.references`] ?? true,
-        documentHighlight: settings[`lsp.${baseLang}.documentHighlight`] ?? true,
-        documentSymbol: settings[`lsp.${baseLang}.documentSymbol`] ?? true,
-        codeActions: settings[`lsp.${baseLang}.codeActions`] ?? true,
-        codeLens: settings[`lsp.${baseLang}.codeLens`] ?? false,
-        foldingRange: settings[`lsp.${baseLang}.foldingRange`] ?? true,
-        inlayHints:
-          settings[`lsp.${baseLang}.inlayHints`] ??
-          settings['typescript.inlayHints.enabled'] ??
-          true,
-        semanticTokens: settings[`lsp.${baseLang}.semanticHighlighting`] ?? true,
-        onTypeFormatting: settings[`lsp.${baseLang}.formatOnType`] ?? true,
-        colorProvider: true,
-        rootUri,
-      };
-
-      if (typeof dynamicConfig.resolveOptions === 'function') {
-        lspOptions = { ...lspOptions, ...dynamicConfig.resolveOptions(settings) };
-      }
-
-      for (const key of Object.keys(settings || {})) {
-        if (
-          key.startsWith('typescript.') ||
-          key.startsWith('javascript.') ||
-          key.startsWith('lsp.typescript') ||
-          key.startsWith('lsp.javascript') ||
-          key.startsWith('editor.inlayHints')
-        ) {
-          if (lspOptions[key] === undefined) {
-            lspOptions[key] = (settings as any)[key];
-          }
-        }
-      }
-      return lspOptions;
-    };
-
     const boot = async () => {
       const isStale = () => (bootingRef as any)._gen !== bootGeneration;
       try {
@@ -551,7 +709,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
         const rootUri = toLspUri(rootDir);
         const lspOptions = buildLspOptions(rootUri);
 
-        // ── PATH A: BUILT-IN WEB WORKER LSP (DEFAULT FOR TS/JS) ────────────
+        // ── PATH A: BUILT-IN WEB WORKER LSP (TS/JS + HTML/CSS/SCSS/LESS) ──
         if (desiredMode === 'web-worker') {
           const workerFactory = dynamicConfig.workerId
             ? getBuiltinWorkerFactory(dynamicConfig.workerId)
@@ -579,17 +737,14 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
           if (isStale()) return;
 
-          // Multi-file workspace sync before opening active document so imports resolve immediately
-          const workspaceFiles = await collectWorkspaceTsFiles(rootDir, tabs as any);
-          if (workspaceFiles.length > 0) {
-            activeLspService.syncWorkspaceFiles?.(workspaceFiles);
-          }
+          // Multi-file workspace sync before opening active document so imports / HTML links resolve immediately
+          const syncedCount = await syncWorkspaceForLang(rootDir);
 
           activeLspService.registerModelUri(model, fileUri);
           activeLspService.notifyDocumentOpen(model);
 
           outputChannel.appendLine(
-            `[INFO] ${refractorLangId(langId)} Web Worker LSP ready (${workspaceFiles.length} workspace file(s) synced).`,
+            `[INFO] ${refractorLangId(langId)} Web Worker LSP ready (${syncedCount} workspace file(s) synced).`,
           );
 
           useStatusBarStore.getState().updateItem('lsp-status', {
@@ -601,12 +756,15 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
           if (lastNotifiedLang !== `${langId}:worker`) {
             lastNotifiedLang = `${langId}:worker`;
+            const isWebFamily = WEB_FAMILY.has(langId);
             useNotificationStore.getState().addNotification({
               id: notifId,
               type: 'info',
               title: `${refractorLangId(langId)} LSP Ready`,
-              source: 'TS Web Worker',
-              message: `TypeScript LanguageService running in Web Worker (${workspaceFiles.length} file(s) synced).`,
+              source: isWebFamily ? 'HTML & CSS Web Worker' : 'TS Web Worker',
+              message: isWebFamily
+                ? `HTML & CSS/SCSS/Less Language Service running in Web Worker (${syncedCount} file(s) synced).`
+                : `TypeScript LanguageService running in Web Worker (${syncedCount} file(s) synced).`,
             });
             setTimeout(() => useNotificationStore.getState().dismissToast(notifId), 2500);
           }

@@ -173,8 +173,13 @@ export async function initializeLsp(state: LspState): Promise<void> {
       Object.keys(caps).join(', ') || '(none)',
     );
 
-    // Push settings so TLS / worker applies inlay & format prefs even if workspace/configuration
-    // was answered before preferences were ready.
+    // Push settings so TLS / worker / HTML+CSS LS applies prefs immediately
+    const cfgObj = (state.configuration || {}) as Record<string, any>;
+    const hasWebCfg = Boolean(
+      cfgObj.css || cfgObj.scss || cfgObj.less || cfgObj.html ||
+      (initializationOptions as any)?.css || (initializationOptions as any)?.html,
+    );
+
     if (prefs && typeof prefs === 'object') {
       try {
         sendNotify(state, 'workspace/didChangeConfiguration', {
@@ -222,6 +227,17 @@ export async function initializeLsp(state: LspState): Promise<void> {
         });
       } catch (e) {
         console.warn('[LSP] didChangeConfiguration failed:', e);
+      }
+    } else if (hasWebCfg) {
+      try {
+        sendNotify(state, 'workspace/didChangeConfiguration', {
+          settings: {
+            ...cfgObj,
+            ...(initializationOptions as Record<string, any>),
+          },
+        });
+      } catch (e) {
+        console.warn('[LSP] web didChangeConfiguration failed:', e);
       }
     }
   } catch (e: any) {

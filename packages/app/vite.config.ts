@@ -7,6 +7,7 @@ const vscodeShim = path.resolve(__dirname, './src/shims/vscode.ts');
 const utilShim = path.resolve(__dirname, './src/shims/util.ts');
 const tsLibDir = path.resolve(__dirname, './node_modules/typescript/lib');
 const optionalTsExtDir = path.resolve(__dirname, '../extensions/ts');
+const optionalHtmlCssExtDir = path.resolve(__dirname, '../extensions/external/html-mscode');
 
 const TS_STDLIB_FILES = [
   'lib.es5.d.ts',
@@ -55,10 +56,9 @@ function tsLspLibsPlugin(): Plugin {
 }
 
 /**
- * Optionally bundles `packages/extensions/ts` as a built-in extension ONLY if present on disk.
- * When `packages/extensions/ts` is removed or omitted before building mscode, this exports
- * `null` so `vite dev`, `vite build`, and `tsc -b` succeed with zero errors and the user can
- * install the extension later via `.msxt`.
+ * Optionally bundles `packages/extensions/ts` and `packages/extensions/external/html-mscode`
+ * as built-in extensions ONLY if present on disk. When removed or omitted before building mscode,
+ * they gracefully export `null` so `vite dev`, `vite build`, and `tsc -b` succeed with zero errors.
  */
 function optionalBuiltinExtensionsPlugin(): Plugin {
   const virtualId = 'virtual:optional-builtin-extensions';
@@ -71,52 +71,78 @@ function optionalBuiltinExtensionsPlugin(): Plugin {
     },
     load(id) {
       if (id !== resolvedId) return null;
-      const manifestPath = path.join(optionalTsExtDir, 'manifest.json');
-      const serverConfigPath = path.join(optionalTsExtDir, 'serverConfig.js');
-      if (!fs.existsSync(manifestPath) || !fs.existsSync(serverConfigPath)) {
-        return 'export const OPTIONAL_TS_BUILTIN = null;';
-      }
-      const toImport = (rel: string) =>
-        JSON.stringify(path.join(optionalTsExtDir, rel).replace(/\\/g, '/'));
-      const hasFile = (rel: string) => fs.existsSync(path.join(optionalTsExtDir, rel));
+      const lines: string[] = [];
 
-      const lines: string[] = [
-        `import manifest from ${toImport('manifest.json')};`,
-        `import { TS_JS_LANGS, buildServerConfig } from ${toImport('serverConfig.js')};`,
-      ];
-      lines.push(
-        hasFile('settings.json')
-          ? `import settings from ${toImport('settings.json')};`
-          : 'const settings = {};',
-      );
-      lines.push(
-        hasFile('snippets/typescript.json')
-          ? `import tsSnippets from ${toImport('snippets/typescript.json')};`
-          : 'const tsSnippets = {};',
-      );
-      lines.push(
-        hasFile('snippets/javascript.json')
-          ? `import jsSnippets from ${toImport('snippets/javascript.json')};`
-          : 'const jsSnippets = {};',
-      );
-      lines.push(
-        hasFile('README.md')
-          ? `import readme from ${JSON.stringify(path.join(optionalTsExtDir, 'README.md').replace(/\\/g, '/') + '?raw')};`
-          : 'const readme = "";',
-      );
-      lines.push(
-        hasFile('CHANGELOG.md')
-          ? `import changelog from ${JSON.stringify(path.join(optionalTsExtDir, 'CHANGELOG.md').replace(/\\/g, '/') + '?raw')};`
-          : 'const changelog = "";',
-      );
-      lines.push(
-        hasFile('image/icon.png')
-          ? `import iconUrl from ${toImport('image/icon.png')};`
-          : 'const iconUrl = "";',
-      );
-      lines.push(
-        'export const OPTIONAL_TS_BUILTIN = { manifest, settings, tsSnippets, jsSnippets, readme, changelog, iconUrl, TS_JS_LANGS, buildServerConfig };',
-      );
+      // 1. Optional TypeScript built-in extension
+      const tsManifestPath = path.join(optionalTsExtDir, 'manifest.json');
+      const tsServerConfigPath = path.join(optionalTsExtDir, 'serverConfig.js');
+      if (!fs.existsSync(tsManifestPath) || !fs.existsSync(tsServerConfigPath)) {
+        lines.push('export const OPTIONAL_TS_BUILTIN = null;');
+      } else {
+        const toTsImport = (rel: string) =>
+          JSON.stringify(path.join(optionalTsExtDir, rel).replace(/\\/g, '/'));
+        const hasTsFile = (rel: string) => fs.existsSync(path.join(optionalTsExtDir, rel));
+
+        lines.push(
+          `import tsManifest from ${toTsImport('manifest.json')};`,
+          `import { TS_JS_LANGS, buildServerConfig as buildTsServerConfig } from ${toTsImport('serverConfig.js')};`,
+          hasTsFile('settings.json')
+            ? `import tsSettings from ${toTsImport('settings.json')};`
+            : 'const tsSettings = {};',
+          hasTsFile('snippets/typescript.json')
+            ? `import tsSnippets from ${toTsImport('snippets/typescript.json')};`
+            : 'const tsSnippets = {};',
+          hasTsFile('snippets/javascript.json')
+            ? `import jsSnippets from ${toTsImport('snippets/javascript.json')};`
+            : 'const jsSnippets = {};',
+          hasTsFile('README.md')
+            ? `import tsReadme from ${JSON.stringify(path.join(optionalTsExtDir, 'README.md').replace(/\\/g, '/') + '?raw')};`
+            : 'const tsReadme = "";',
+          hasTsFile('CHANGELOG.md')
+            ? `import tsChangelog from ${JSON.stringify(path.join(optionalTsExtDir, 'CHANGELOG.md').replace(/\\/g, '/') + '?raw')};`
+            : 'const tsChangelog = "";',
+          hasTsFile('image/icon.png')
+            ? `import tsIconUrl from ${toTsImport('image/icon.png')};`
+            : 'const tsIconUrl = "";',
+          'export const OPTIONAL_TS_BUILTIN = { manifest: tsManifest, settings: tsSettings, tsSnippets, jsSnippets, readme: tsReadme, changelog: tsChangelog, iconUrl: tsIconUrl, TS_JS_LANGS, buildServerConfig: buildTsServerConfig };',
+        );
+      }
+
+      // 2. Optional HTML & CSS / SCSS / Less extension (packages/extensions/external/html-mscode)
+      const htmlManifestPath = path.join(optionalHtmlCssExtDir, 'manifest.json');
+      const htmlServerConfigPath = path.join(optionalHtmlCssExtDir, 'serverConfig.js');
+      if (!fs.existsSync(htmlManifestPath) || !fs.existsSync(htmlServerConfigPath)) {
+        lines.push('export const OPTIONAL_HTML_CSS_BUILTIN = null;');
+      } else {
+        const toHtmlImport = (rel: string) =>
+          JSON.stringify(path.join(optionalHtmlCssExtDir, rel).replace(/\\/g, '/'));
+        const hasHtmlFile = (rel: string) => fs.existsSync(path.join(optionalHtmlCssExtDir, rel));
+
+        lines.push(
+          `import htmlManifest from ${toHtmlImport('manifest.json')};`,
+          `import { WEB_LANGS, buildServerConfig as buildWebServerConfig } from ${toHtmlImport('serverConfig.js')};`,
+          hasHtmlFile('config/settings.json')
+            ? `import htmlSettings from ${toHtmlImport('config/settings.json')};`
+            : 'const htmlSettings = {};',
+          hasHtmlFile('snippets.json')
+            ? `import htmlSnippets from ${toHtmlImport('snippets.json')};`
+            : 'const htmlSnippets = {};',
+          hasHtmlFile('css-snippets.json')
+            ? `import cssSnippets from ${toHtmlImport('css-snippets.json')};`
+            : 'const cssSnippets = {};',
+          hasHtmlFile('README.md')
+            ? `import htmlReadme from ${JSON.stringify(path.join(optionalHtmlCssExtDir, 'README.md').replace(/\\/g, '/') + '?raw')};`
+            : 'const htmlReadme = "";',
+          hasHtmlFile('CHANGELOG.md')
+            ? `import htmlChangelog from ${JSON.stringify(path.join(optionalHtmlCssExtDir, 'CHANGELOG.md').replace(/\\/g, '/') + '?raw')};`
+            : 'const htmlChangelog = "";',
+          hasHtmlFile('image/icon.png')
+            ? `import htmlIconUrl from ${toHtmlImport('image/icon.png')};`
+            : 'const htmlIconUrl = "";',
+          'export const OPTIONAL_HTML_CSS_BUILTIN = { manifest: htmlManifest, settings: htmlSettings, htmlSnippets, cssSnippets, readme: htmlReadme, changelog: htmlChangelog, iconUrl: htmlIconUrl, WEB_LANGS, buildServerConfig: buildWebServerConfig };',
+        );
+      }
+
       return lines.join('\n');
     },
   };

@@ -7,9 +7,12 @@
 
 import type { Extension } from '../types';
 import TsLspWorker from '@/features/lsp/workers/tsLsp.worker.ts?worker';
+import WebLspWorker from '@/features/lsp/workers/webLsp.worker.ts?worker';
 import {
   OPTIONAL_TS_BUILTIN,
+  OPTIONAL_HTML_CSS_BUILTIN,
   type OptionalTsBuiltinBundle,
+  type OptionalHtmlCssBuiltinBundle,
 } from 'virtual:optional-builtin-extensions';
 
 export const BUILTIN_STORE_PREFIX = 'builtin://';
@@ -40,10 +43,11 @@ export interface BuiltinExtensionEntry {
 /**
  * Factory registry for built-in Web Worker LSP servers keyed by `config.workerId`.
  * Always present in MS Code so extensions installed via `.msxt` can declare
- * `{ workerId: 'typescript' }` even if `packages/extensions/ts` was omitted at build time.
+ * `{ workerId: 'typescript' }` or `{ workerId: 'html-css' }`.
  */
 const WORKER_FACTORIES: Record<string, () => Worker> = {
   typescript: () => new TsLspWorker({ name: 'ms-ts-lsp-worker' }),
+  'html-css': () => new WebLspWorker({ name: 'ms-web-lsp-worker' }),
 };
 
 export function createBuiltinLspWorker(workerId: string): Worker | null {
@@ -195,9 +199,105 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
   };
 }
 
-export const BUILTIN_EXTENSIONS: BuiltinExtensionEntry[] = OPTIONAL_TS_BUILTIN
-  ? [createTsBuiltinEntry(OPTIONAL_TS_BUILTIN)]
-  : [];
+function createHtmlCssBuiltinEntry(bundle: OptionalHtmlCssBuiltinBundle): BuiltinExtensionEntry {
+  const {
+    manifest: htmlManifest,
+    settings: htmlSettings,
+    htmlSnippets,
+    cssSnippets,
+    readme: htmlReadme,
+    changelog: htmlChangelog,
+    iconUrl: htmlIconUrl,
+    WEB_LANGS,
+    buildServerConfig,
+  } = bundle;
+
+  return {
+    id: htmlManifest.id,
+    storeDir: `${BUILTIN_STORE_PREFIX}${htmlManifest.id}`,
+    manifest: htmlManifest,
+    iconUrl: htmlIconUrl,
+    jsonFiles: {
+      'manifest.json': htmlManifest,
+      'config/settings.json': htmlSettings,
+      'snippets.json': htmlSnippets,
+      'css-snippets.json': cssSnippets,
+    },
+    textFiles: {
+      'README.md': htmlReadme,
+      'CHANGELOG.md': htmlChangelog,
+      'LICENSE.txt': 'MIT License — MS Code HTML & CSS Language Support.',
+    },
+    activate(context, api) {
+      const { window: win, lsp, commands, workspace } = api;
+
+      const registerServers = () => {
+        const htmlReg = lsp.registerServer(['html'], buildServerConfig('html'));
+        const cssReg = lsp.registerServer(['css', 'scss', 'less'], buildServerConfig('css'));
+        for (const reg of [htmlReg, cssReg]) {
+          if (reg && typeof reg.dispose === 'function') {
+            context.subscriptions.push(reg);
+          }
+        }
+        if (!htmlReg?.dispose && !cssReg?.dispose) {
+          context.subscriptions.push({
+            dispose: () => {
+              try { lsp.unregisterServer(WEB_LANGS); } catch { /* ignore */ }
+            },
+          });
+        }
+      };
+
+      registerServers();
+
+      const restartHandler = () => {
+        try {
+          lsp.stopServer?.();
+          lsp.unregisterServer(WEB_LANGS);
+        } catch { /* ignore */ }
+        registerServers();
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ms-lsp-restart', { detail: { langs: WEB_LANGS } }),
+          );
+        } catch { /* ignore */ }
+        win.showInformationMessage('HTML & CSS language server restarting…');
+      };
+
+      const restartHtmlCmd = commands.registerCommand('html.restartLanguageServer', restartHandler);
+      const restartCssCmd = commands.registerCommand('css.restartLanguageServer', restartHandler);
+
+      const selectModeCmd = commands.registerCommand('html.selectServerMode', () => {
+        const cfg = workspace.getConfiguration?.('html');
+        const current = cfg?.get?.('server.mode', 'web-worker') || 'web-worker';
+        const next = current === 'terminal' ? 'web-worker' : 'terminal';
+        if (typeof cfg?.update === 'function') {
+          cfg.update('server.mode', next);
+        }
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ms-lsp-restart', { detail: { langs: WEB_LANGS, mode: next } }),
+          );
+        } catch { /* ignore */ }
+        win.showInformationMessage(
+          next === 'terminal'
+            ? 'HTML & CSS LSP switched to Terminal mode (vscode-langservers-extracted).'
+            : 'HTML & CSS LSP switched to Built-in Web Worker mode.',
+        );
+      });
+
+      context.subscriptions.push(restartHtmlCmd, restartCssCmd, selectModeCmd);
+    },
+    deactivate() {
+      // Disposables pushed to context.subscriptions handle unregistering the LSP server
+    },
+  };
+}
+
+export const BUILTIN_EXTENSIONS: BuiltinExtensionEntry[] = [
+  ...(OPTIONAL_TS_BUILTIN ? [createTsBuiltinEntry(OPTIONAL_TS_BUILTIN)] : []),
+  ...(OPTIONAL_HTML_CSS_BUILTIN ? [createHtmlCssBuiltinEntry(OPTIONAL_HTML_CSS_BUILTIN)] : []),
+];
 
 const BUILTIN_BY_ID = new Map<string, BuiltinExtensionEntry>(
   BUILTIN_EXTENSIONS.map((e) => [e.id, e]),

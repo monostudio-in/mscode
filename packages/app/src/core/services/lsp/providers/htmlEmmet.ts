@@ -21,6 +21,11 @@ export const HTML_EMMET_TRIGGER_CHARACTERS: readonly string[] = [
 /** Trigger characters advertised by the HTML language server (`vscode-html-languageserver`). */
 export const HTML_LS_TRIGGER_CHARACTERS: readonly string[] = ['.', ':', '<', '"', '=', '/'];
 
+/** Trigger characters for CSS / SCSS / Less completions. */
+export const CSS_LS_TRIGGER_CHARACTERS: readonly string[] = [
+  ':', ';', '(', '.', '#', '-', '@', '/', '!', '"', "'",
+];
+
 /**
  * Classify the position `offset` of an HTML document with a single forward scan.
  * Tolerant of broken markup: a lone `<` followed by a non-name character stays text.
@@ -149,5 +154,47 @@ export function htmlEmmetSuggestions(
     });
   }
 
+  return out;
+}
+
+/**
+ * Emmet stylesheet suggestions (e.g. `m10` → `margin: 10px;`, `df` → `display: flex;`)
+ * for CSS, SCSS, and Less declarations.
+ */
+export function cssEmmetSuggestions(
+  lineText: string,
+  column: number,
+  syntax: 'css' | 'scss' | 'less' = 'css',
+): EmmetSuggestion[] {
+  const before = lineText.slice(0, Math.max(0, column - 1));
+  const tok = /([A-Za-z][A-Za-z0-9#%-]*)$/.exec(before);
+  if (!tok) return [];
+  const charBefore = before[before.length - tok[1].length - 1] ?? '';
+  if (charBefore && /[.#$@:\-]/.test(charBefore)) return [];
+
+  let list;
+  try {
+    const doc = TextDocument.create(`file:///emmet.${syntax}`, syntax, 1, lineText);
+    list = doComplete(doc, { line: 0, character: before.length }, syntax, CONFIG);
+  } catch {
+    return [];
+  }
+
+  const out: EmmetSuggestion[] = [];
+  for (const it of list?.items ?? []) {
+    const te = it.textEdit as { range?: { start: { character: number }; end: { character: number } }; newText?: string } | undefined;
+    const insertText = te?.newText ?? it.insertText;
+    if (!insertText) continue;
+    out.push({
+      label: typeof it.label === 'string' ? it.label : String(it.label),
+      detail: it.detail ?? 'Emmet CSS Abbreviation',
+      documentation: docText(it.documentation),
+      insertText,
+      startColumn: (te?.range?.start.character ?? (before.length - tok[1].length)) + 1,
+      endColumn: (te?.range?.end.character ?? before.length) + 1,
+      sortText: it.sortText,
+      filterText: it.filterText ?? tok[1],
+    });
+  }
   return out;
 }

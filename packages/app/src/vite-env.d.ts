@@ -18,4 +18,17 @@ declare module 'virtual:optional-builtin-extensions' {
     buildServerConfig: () => Record<string, any>;
   }
   export const OPTIONAL_TS_BUILTIN: OptionalTsBuiltinBundle | null;
+
+  export interface OptionalHtmlCssBuiltinBundle {
+    manifest: Record<string, any>;
+    settings: Record<string, any>;
+    htmlSnippets: Record<string, any>;
+    cssSnippets: Record<string, any>;
+    readme: string;
+    changelog: string;
+    iconUrl: string;
+    WEB_LANGS: string[];
+    buildServerConfig: (langOverride?: string) => Record<string, any>;
+  }
+  export const OPTIONAL_HTML_CSS_BUILTIN: OptionalHtmlCssBuiltinBundle | null;
 }

@@ -95,11 +95,13 @@ export class LspService implements ILspService {
   syncWorkspaceFiles(
     files: Array<{ uri: string; text: string }>,
     removeUris?: string[],
+    assetPaths?: string[],
   ): void {
     if (!this.isConnected) return;
     sendNotify(this.state, 'mscode/syncFiles', {
       files: files.map((f) => ({ uri: toLspUri(f.uri), text: f.text })),
       ...(removeUris?.length ? { removeUris: removeUris.map((u) => toLspUri(u)) } : {}),
+      ...(assetPaths?.length ? { assetPaths } : {}),
     });
   }
 
@@ -157,12 +159,19 @@ export class LspService implements ILspService {
       registerProviders(s, options);
       syncOpenEditors(s);
 
-      // Trigger post-didOpen documentSymbol sync so HTML/LSP breadcrumbs populate immediately
+      // Trigger post-didOpen documentSymbol sync so HTML/CSS/LSP breadcrumbs populate immediately
+      const webSet = new Set(['html', 'css', 'scss', 'less']);
+      const tsSet = new Set(['typescript', 'typescriptreact', 'javascript', 'javascriptreact']);
       const triggerDocumentSymbolsSync = () => {
         try {
           for (const ed of monaco.editor.getEditors()) {
             const lang = ed.getModel?.()?.getLanguageId?.();
-            if (!lang || lang === languageId) {
+            const match =
+              !lang ||
+              lang === languageId ||
+              (webSet.has(lang) && webSet.has(languageId)) ||
+              (tsSet.has(lang) && tsSet.has(languageId));
+            if (match) {
               void (ed as any).getDocumentSymbols?.();
             }
           }

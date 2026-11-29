@@ -6,8 +6,10 @@ import { flushDocumentSync } from '../LspDocumentManager';
 import { getDocUri } from '../utils/uriHelpers';
 import { completionKind } from './helpers';
 import {
+  CSS_LS_TRIGGER_CHARACTERS,
   HTML_EMMET_TRIGGER_CHARACTERS,
   HTML_LS_TRIGGER_CHARACTERS,
+  cssEmmetSuggestions,
   htmlEmmetSuggestions,
   htmlLocationAt,
 } from './htmlEmmet';
@@ -23,6 +25,10 @@ function isHtmlLang(id: string): boolean {
   return id === 'html' || id === 'handlebars' || id === 'razor';
 }
 
+function isCssLang(id: string): boolean {
+  return id === 'css' || id === 'scss' || id === 'less';
+}
+
 /** After `<div` / `<p` — turn bare tag name insert into `<tag>$0</tag>` snippet */
 function closeTagSnippet(tagName: string): string {
   const t = tagName.replace(/^<\/?/, '').replace(/>$/, '').trim();
@@ -34,11 +40,13 @@ function closeTagSnippet(tagName: string): string {
   return `${base}>$0</${base}>`;
 }
 
-function serverTriggerCharacters(state: LspState, html: boolean): string[] {
+function serverTriggerCharacters(state: LspState, html: boolean, css: boolean): string[] {
   const caps = state.serverCapabilities as { completionProvider?: { triggerCharacters?: string[] } };
   const fromServer = caps?.completionProvider?.triggerCharacters;
   if (Array.isArray(fromServer) && fromServer.length) return fromServer;
-  return html ? [...HTML_LS_TRIGGER_CHARACTERS] : ['.', ':', '/', '<', '"', "'"];
+  if (html) return [...HTML_LS_TRIGGER_CHARACTERS];
+  if (css) return [...CSS_LS_TRIGGER_CHARACTERS];
+  return ['.', ':', '/', '<', '"', "'"];
 }
 
 /** Offset of (line, column) — `ModelLike.getOffsetAt` is optional, so fall back to counting lines. */
@@ -94,14 +102,13 @@ export function ensureHtmlEmmetRegistered(langId = 'html'): void {
 export function registerCompletion(state: LspState): void {
   const langId = state.languageId;
   const html = isHtmlLang(langId);
+  const css = isCssLang(langId);
   if (html) ensureHtmlEmmetRegistered(langId);
 
   state.disposables.push(
     monaco.languages.registerCompletionItemProvider(langId, {
-      // Server-advertised trigger characters (initialize result). HTML falls back to the characters of
-      // vscode-html-languageserver. Emmet has its own provider below, so operator characters such as
-      // `>` `!` `*` `+` never open the list from here (typing `=>` must not pop a palette).
-      triggerCharacters: serverTriggerCharacters(state, html),
+      // Server-advertised trigger characters (initialize result). HTML/CSS fall back to official LS chars.
+      triggerCharacters: serverTriggerCharacters(state, html, css),
 
       provideCompletionItems: async (model, position, context) => {
         if (!state.initialized) return { suggestions: [] };
@@ -216,7 +223,37 @@ export function registerCompletion(state: LspState): void {
             return suggestion;
           });
 
-          const suggestions = lspSuggestions;
+          const suggestions = [...lspSuggestions];
+
+          // In external terminal mode (vscode-css-language-server), append local CSS Emmet
+          // abbreviations (m10 -> margin: 10px;, df -> display: flex;). In web-worker mode
+          // WebLspEngine already provides AST-aware CSS Emmet so we skip to avoid duplicates.
+          if (css && state.mode === 'terminal') {
+            const emmetItems = cssEmmetSuggestions(
+              line,
+              position.column,
+              langId as 'css' | 'scss' | 'less',
+            );
+            for (const e of emmetItems) {
+              suggestions.push({
+                label: e.label,
+                kind: monaco.languages.CompletionItemKind.Snippet,
+                detail: e.detail,
+                documentation: e.documentation ? { value: e.documentation } : undefined,
+                insertText: e.insertText,
+                insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+                range: {
+                  startLineNumber: position.lineNumber,
+                  endLineNumber: position.lineNumber,
+                  startColumn: e.startColumn,
+                  endColumn: e.endColumn,
+                },
+                sortText: e.sortText ?? '02_emmet_' + e.label,
+                filterText: e.filterText ?? e.label,
+              });
+            }
+          }
+
           if (!suggestions.length) return { suggestions: [], incomplete: false };
 
           return {

@@ -39,8 +39,20 @@ export const TS_JS_FAMILY = [
   'javascriptreact',
 ] as const;
 
+/** Languages that share the unified HTML + CSS/SCSS/Less Web Worker LSP. */
+export const WEB_FAMILY = [
+  'html',
+  'css',
+  'scss',
+  'less',
+] as const;
+
 export function isTsJsFamily(langId: string): boolean {
   return (TS_JS_FAMILY as readonly string[]).includes(langId);
+}
+
+export function isWebFamily(langId: string): boolean {
+  return (WEB_FAMILY as readonly string[]).includes(langId);
 }
 
 function serverHas(caps: Record<string, unknown>, key: string): boolean {
@@ -50,9 +62,9 @@ function serverHas(caps: Record<string, unknown>, key: string): boolean {
 
 /**
  * Register all Mono language providers backed by the active LSP connection.
- * When the connected language is any member of the TS/JS family, providers are
- * registered for every family member so switching tabs (js ↔ ts ↔ tsx) keeps
- * completions, symbols, hover, etc. working without a reconnect.
+ * When the connected language is any member of the TS/JS or HTML/CSS Web family,
+ * providers are registered for every family member so switching tabs keeps
+ * completions, symbols, hover, colors, etc. working without a reconnect.
  *
  * Providers the server did not advertise (e.g. documentLink on TLS) are skipped
  * to avoid noisy -32601 "Unhandled method" errors in the console.
@@ -61,7 +73,9 @@ export function registerProviders(state: LspState, options: LspOptions = {}): vo
   const primary = state.languageId;
   const langs = isTsJsFamily(primary)
     ? [...TS_JS_FAMILY]
-    : [primary];
+    : isWebFamily(primary)
+      ? [...WEB_FAMILY]
+      : [primary];
 
   const caps = state.serverCapabilities || {};
 

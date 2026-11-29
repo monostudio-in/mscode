@@ -244,13 +244,21 @@ export class ColorDecoratorController implements IEditorContribution {
               if (ln < 1 || ln > activeModel.getLineCount()) continue;
               const line = activeModel.getLineContent(ln);
               const rawText = line.slice(info.range.startColumn - 1, info.range.endColumn - 1);
+              const trimmedRaw = rawText.trim().toLowerCase();
+              const detectedFormat: ColorMatch['format'] = trimmedRaw.startsWith('rgb')
+                ? 'rgb'
+                : trimmedRaw.startsWith('hsl')
+                  ? 'hsl'
+                  : trimmedRaw.startsWith('#')
+                    ? 'hex'
+                    : 'named';
               const list = nextMap.get(ln) ?? [];
               list.push({
                 lineNumber: ln,
                 startColumn: info.range.startColumn,
                 endColumn: info.range.endColumn,
                 rawText,
-                format: 'hex',
+                format: detectedFormat,
                 rgba: {
                   r: Math.round(info.color.red * 255),
                   g: Math.round(info.color.green * 255),
