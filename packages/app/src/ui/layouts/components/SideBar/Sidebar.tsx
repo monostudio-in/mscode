@@ -6,7 +6,7 @@
 //   3. ActivityBarItem exists but no component       → DefaultPanelFallback
 //   4. Nothing matches                               → null
 
-import React, { useEffect, useCallback , useSyncExternalStore } from 'react';
+import React, { useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import { motion, useAnimation }   from 'framer-motion';
 import { useBackButtonStore }     from '@/store/backButtonStore';
 import { useSidebarStore }        from "@/store/sidebarStore";
@@ -105,6 +105,41 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
     }
   };
 
+  // ── Edge pull (hidden → open) ─────────────────────────────────────────────
+  // Android-drawer feel: the sidebar follows the finger from the left edge. Release past ~40 % of
+  // its width (or with a quick flick) opens it fully, otherwise it slides back. A plain tap on the
+  // edge/gutter does nothing, so it can never open the sidebar by accident.
+  const pull = useRef<{ id: number; x0: number; lastX: number; lastT: number; v: number; dx: number } | null>(null);
+  const PULL_W = SIDEBAR_W;
+  const hiddenW = lastActiveState === 'expanded' ? SIDEBAR_W : COLLAPSED_W;
+
+  const onEdgeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pull.current = { id: e.pointerId, x0: e.clientX, lastX: e.clientX, lastT: e.timeStamp, v: 0, dx: 0 };
+  };
+  const onEdgeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = pull.current;
+    if (!p || p.id !== e.pointerId) return;
+    const dt = Math.max(1, e.timeStamp - p.lastT);
+    p.v = (e.clientX - p.lastX) / dt; // px/ms
+    p.lastX = e.clientX; p.lastT = e.timeStamp;
+    p.dx = Math.max(0, Math.min(PULL_W, e.clientX - p.x0));
+    if (p.dx > 4) controls.set({ x: -PULL_W + p.dx, width: PULL_W });
+  };
+  const onEdgeUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = pull.current;
+    pull.current = null;
+    if (!p || p.id !== e.pointerId) return;
+    if (p.dx <= 4) return; // tap → nothing
+    if (p.dx > PULL_W * 0.4 || p.v > 0.5) setSidebarState('expanded');
+    else snapTo(-hiddenW, hiddenW);
+  };
+  const onEdgeCancel = () => {
+    if (pull.current && pull.current.dx > 4) snapTo(-hiddenW, hiddenW);
+    pull.current = null;
+  };
+
   // ── Resize handle ─────────────────────────────────────────────────────────
   const handleResizeDown = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -144,6 +179,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
   };
 
   return (
+    <>
+    {sidebarState === 'hidden' && (
+      <div
+        onPointerDown={onEdgeDown}
+        onPointerMove={onEdgeMove}
+        onPointerUp={onEdgeUp}
+        onPointerCancel={onEdgeCancel}
+        style={{
+          position: 'fixed', left: 0, top: 0, bottom: 0, width: '14px',
+          zIndex: 100000, background: 'transparent', touchAction: 'none',
+        }}
+      />
+    )}
     <motion.aside
       animate={controls}
       initial={{ x: 0, width: COLLAPSED_W }}
@@ -196,5 +244,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
         </div>
       </div>
     </motion.aside>
+    </>
   );
 };

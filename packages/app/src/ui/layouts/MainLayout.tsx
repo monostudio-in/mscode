@@ -125,13 +125,6 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   return (
     <div className="ms-master-container" style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100dvh', width: '100vw', overflow: 'hidden' }}>
       
-      {sidebarState === 'hidden' && (
-        <div 
-          style={{ position: 'fixed', left: 0, top: 0, bottom: 0, width: '15px', zIndex: 100000, background: 'transparent' }}
-          onTouchStart={() => setSidebarState('expanded')} 
-        />
-      )}
-
       {/* OVERLAY DRAGGER: Sliding sidebar interactions via pointer events forwarded over the content overlay */}
       <AnimatePresence>
         {sidebarState === 'expanded' && !isLargeScreen && (

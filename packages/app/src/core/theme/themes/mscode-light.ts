@@ -84,6 +84,16 @@ export const mscodeLightTheme: ThemeDefinition = {
     // Android system status bar
     'ms-statusbar-bg':   '#f3f3f3',
     'ms-statusbar-text': '#333333',
+
+    // Product icons on light surfaces (activity bar / status bar reset this locally)
+    'ms-product-icon-fg': '#3b3b3b',
+
+    // In-app status bar
+    'ms-statusbar-bar-bg':        '#007acc',
+    'ms-statusbar-bar-fg':        '#ffffff',
+    'ms-statusbar-item-hover-bg': 'rgba(255, 255, 255, 0.16)',
+    'ms-statusbar-error-fg':      '#ffc9c0',
+    'ms-statusbar-warning-fg':    '#ffeaa7',
   },
 
   // ══════════════════════════════════════════════════════════════════════════

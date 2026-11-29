@@ -4,8 +4,8 @@
   display: flex;
   align-items: center;
   height: 24px;
-  background-color: var(--ms-accent, #007acc);
-  color: var(--ms-text-bright, #ffffff);
+  background-color: var(--ms-statusbar-bar-bg, var(--ms-accent, #007acc));
+  color: var(--ms-statusbar-bar-fg, #ffffff);
   font-family: var(--sans);
   font-size: 11px;
   user-select: none;
@@ -60,7 +60,8 @@
 .ms-statusbar-partition {
   width: 1px;
   height: 14px;
-  background-color: rgba(255, 255, 255, 0.2);
+  background-color: currentColor;
+  opacity: 0.25;
   margin: 0 4px;
   flex-shrink: 0;
 }
@@ -69,8 +70,37 @@
   cursor: pointer; 
 }
 
-.clickable:hover { 
-  background-color: var(--ms-icon-hover-bg); 
+/* Press feedback: quick, small scale-down + highlight (touch-friendly, no hover needed) */
+.ms-statusbar-item.clickable {
+  transition: transform 0.12s ease, background-color 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.ms-statusbar-item.clickable:active {
+  transform: scale(0.9);
+  background-color: var(--ms-statusbar-item-hover-bg, rgba(255, 255, 255, 0.16));
+}
+@media (hover: hover) {
+  .ms-statusbar-item.clickable:hover {
+    background-color: var(--ms-statusbar-item-hover-bg, rgba(255, 255, 255, 0.16));
+  }
+}
+
+/* Problems counters: themeable colours (default = same as every other item) and a softer icon */
+.ms-statusbar-item.ms-statusbar-error {
+  color: var(--ms-statusbar-error-fg, inherit);
+}
+.ms-statusbar-item.ms-statusbar-warning {
+  color: var(--ms-statusbar-warning-fg, inherit);
+}
+.ms-statusbar-item.ms-statusbar-error .ms-statusbar-icon,
+.ms-statusbar-item.ms-statusbar-warning .ms-statusbar-icon {
+  opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-statusbar-item.clickable { transition: none; }
+  .ms-statusbar-item.clickable:active { transform: none; }
 }
 
 .spin-animation { 

@@ -55,7 +55,23 @@ const CSS_VAR_MAP: Record<keyof MSCodeUIColors, string> = {
   'ms-code-fg':                 '--ms-code-fg',
   'ms-statusbar-bg':            '--ms-statusbar-bg',
   'ms-statusbar-text':          '--ms-statusbar-text',
+  'ms-product-icon-fg':         '--ms-product-icon-fg',
+  'ms-statusbar-bar-bg':        '--ms-statusbar-bar-bg',
+  'ms-statusbar-bar-fg':        '--ms-statusbar-bar-fg',
+  'ms-statusbar-item-hover-bg': '--ms-statusbar-item-hover-bg',
+  'ms-statusbar-error-fg':      '--ms-statusbar-error-fg',
+  'ms-statusbar-warning-fg':    '--ms-statusbar-warning-fg',
 };
+
+/** Optional tokens — removed (falling back to theme.css defaults) when the active theme omits them. */
+const OPTIONAL_UI_KEYS = new Set<string>([
+  'ms-product-icon-fg',
+  'ms-statusbar-bar-bg',
+  'ms-statusbar-bar-fg',
+  'ms-statusbar-item-hover-bg',
+  'ms-statusbar-error-fg',
+  'ms-statusbar-warning-fg',
+]);
 
 /**
  * Application Theme Orchestrator.
@@ -185,6 +201,9 @@ class ThemeService {
       const value = uiColors[key as keyof MSCodeUIColors];
       if (value !== undefined) {
         root.style.setProperty(cssVar, value);
+      } else if (OPTIONAL_UI_KEYS.has(key)) {
+        // Optional tokens: a theme that omits them must not inherit the previous theme's value
+        root.style.removeProperty(cssVar);
       }
     }
 

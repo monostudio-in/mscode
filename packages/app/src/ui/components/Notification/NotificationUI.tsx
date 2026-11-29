@@ -270,6 +270,18 @@ export const NotificationUI: React.FC = () => {
     }
   }, [isCenterOpen, toggleCenter]);
 
+  // Tap/click anywhere outside the panel closes it (the status-bar bell toggles by itself)
+  useEffect(() => {
+    if (!isCenterOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (!t || t.closest('.ms-notif-center') || t.closest('.ms-statusbar-container') || t.closest('.ms-toast-container')) return;
+      toggleCenter();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [isCenterOpen, toggleCenter]);
+
   return (
     <>
       <div className="ms-toast-container">

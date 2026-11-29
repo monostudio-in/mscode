@@ -171,6 +171,8 @@ export interface MonoContextMenuOptions {
     more?: {
       showIcons?: boolean;
       showShortcuts?: boolean;
+      /** Back button inside the "More" overflow list: hidden (default), or pinned top / bottom. */
+      backButton?: 'off' | 'top' | 'bottom';
     };
   };
   vertical?: {

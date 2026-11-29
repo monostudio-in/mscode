@@ -91,6 +91,13 @@ export const mscodeAmoledTheme: ThemeDefinition = {
     // Android system status bar
     'ms-statusbar-bg':   '#0a0a0a',
     'ms-statusbar-text': '#d4d4d4',
+
+    // In-app status bar
+    'ms-statusbar-bar-bg':        '#007acc',
+    'ms-statusbar-bar-fg':        '#ffffff',
+    'ms-statusbar-item-hover-bg': 'rgba(255, 255, 255, 0.16)',
+    'ms-statusbar-error-fg':      '#ff9d8f',
+    'ms-statusbar-warning-fg':    '#f5d87a',
   },
 
   // ══════════════════════════════════════════════════════════════════════════

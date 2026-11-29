@@ -6,18 +6,16 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.lineNumbers': {
     title: 'Line Numbers',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'on',
     order: 1,
     tags: ['display', 'gutter', 'mono'],
     description: 'Controls the display of line numbers.',
-    enum: ['off', 'on', 'relative', 'interval'],
-    enumItemLabels: ['Off', 'On', 'Relative', 'Interval'],
-    enumDescriptions: [
-      'Line numbers are not rendered.',
-      'Line numbers are rendered as absolute numbers.',
-      'Line numbers are rendered as distance in lines to cursor position.',
-      'Line numbers are rendered every 10 lines.',
+    options: [
+      { value: 'off', label: 'Off', image: '/settings-icons/line-numbers-off.svg', description: 'Line numbers are not rendered.' },
+      { value: 'on', label: 'On', image: '/settings-icons/line-numbers-on.svg', description: 'Line numbers are rendered as absolute numbers.' },
+      { value: 'relative', label: 'Relative', image: '/settings-icons/line-numbers-relative.svg', description: 'Line numbers are rendered as distance in lines to cursor position.' },
+      { value: 'interval', label: 'Interval', image: '/settings-icons/line-numbers-interval.svg', description: 'Line numbers are rendered every 10 lines.' },
     ],
   },
 
@@ -49,23 +47,16 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.wordWrap': {
     title: 'Word Wrap',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'off',
     order: 10,
     tags: ['display', 'wrap', 'mono'],
     description: 'Controls how lines should wrap in Mono Editor.',
-    enum: ['off', 'on', 'wordWrapColumn', 'bounded'],
-    enumItemLabels: [
-      'Off',
-      'On (Viewport)',
-      'Word Wrap Column',
-      'Bounded (Min of Viewport & Column)',
-    ],
-    enumDescriptions: [
-      'Lines will never wrap.',
-      'Lines will wrap at the viewport width.',
-      'Lines will wrap at `#editor.wordWrapColumn#`.',
-      'Lines will wrap at the minimum of viewport width and `#editor.wordWrapColumn#`.',
+    options: [
+      { value: 'off', label: 'Off', image: '/settings-icons/word-wrap-off.svg', description: 'Lines will never wrap.' },
+      { value: 'on', label: 'On (Viewport)', image: '/settings-icons/word-wrap-on.svg', description: 'Lines will wrap at the viewport width.' },
+      { value: 'wordWrapColumn', label: 'Word Wrap Column', image: '/settings-icons/word-wrap-column.svg', description: 'Lines will wrap at `#editor.wordWrapColumn#`.' },
+      { value: 'bounded', label: 'Bounded', image: '/settings-icons/word-wrap-bounded.svg', description: 'Lines will wrap at the minimum of viewport width and `#editor.wordWrapColumn#`.' },
     ],
   },
 

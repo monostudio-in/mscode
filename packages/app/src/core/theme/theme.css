@@ -49,6 +49,16 @@
      Unset → falls back to --ms-bg-side / --ms-text-main in statusBarSync.ts */
   --ms-statusbar-bg: var(--ms-bg-side);
   --ms-statusbar-text: var(--ms-text-main);
+
+  /* In-app status bar — themeable (see MSCodeUIColors). Error/warning default to the normal
+     item colour so only themes that opt in (mscode-*) show them differently. */
+  /* Product icons: optional themeable default colour (--ms-product-icon-fg, unset = inherit).
+     Surfaces with their own fixed palette opt out so their icons keep following their text colour. */
+  --ms-statusbar-bar-bg: var(--ms-accent);
+  --ms-statusbar-bar-fg: #ffffff;
+  --ms-statusbar-item-hover-bg: rgba(255, 255, 255, 0.16);
+  --ms-statusbar-error-fg: var(--ms-statusbar-bar-fg);
+  --ms-statusbar-warning-fg: var(--ms-statusbar-bar-fg);
 }
 
 /* Global App Bold Control (excludes editor, file icons, collapsible chevrons, product icons) */
@@ -310,4 +320,10 @@ i.codicon {
   --ms-input-focus-border: #007fd4;
   --ms-code-bg: rgba(0, 0, 0, 0.05);
   --ms-code-fg: #a31515;
+}
+
+/* Dark-chrome / accent surfaces keep icons in their own text colour (see --ms-product-icon-fg) */
+.activity-bar,
+.ms-statusbar-container {
+  --ms-product-icon-fg: initial;
 }

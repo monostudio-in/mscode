@@ -6,6 +6,7 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useMenuStore } from '@/store/menuStore';
 import { useTabStore } from '@/store/tabStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { haptic } from '@mono/editor';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import { useStatusBarSync } from '@/features/statusbar/hooks/useStatusBarSync';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
@@ -63,6 +64,7 @@ const SideWrapper: React.FC<SideWrapperProps> = ({ items, alignment, overflowMod
             key={item.id} 
             className={`ms-statusbar-item ${item.onClick ? 'clickable' : ''} ${item.className || ''}`} 
             onClick={item.onClick} 
+            onPointerDown={item.onClick ? () => haptic('soft') : undefined}
             title={item.tooltip} 
             style={{ color: item.color, ...item.style }} 
           >
@@ -76,7 +78,7 @@ const SideWrapper: React.FC<SideWrapperProps> = ({ items, alignment, overflowMod
         ))}
       </div>
       {overflowMode === 'more' && hasOverflow && (
-        <div className="ms-statusbar-item clickable" onClick={handleMoreClick}>
+        <div className="ms-statusbar-item clickable" onClick={handleMoreClick} onPointerDown={() => haptic('soft')}>
           <Icon name="more-vertical" size={16} />
         </div>
       )}

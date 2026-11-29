@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none">
+  <rect width="200" height="200" rx="10" fill="#181a1f"/>
+  <rect x="0" y="0" width="34" height="200" fill="#14161a"/>
+  <line x1="34" y1="0" x2="34" y2="200" stroke="#2a2d35"/>
+  <rect x="0" y="0" width="0" height="0"/>
+  <text x="26" y="29" text-anchor="end" fill="#5c6370" font-family="monospace" font-size="10">1</text>
+  <rect x="44" y="22" width="70" height="7" rx="2" fill="#c678dd" fill-opacity="0.85"/>
+  <rect x="118" y="22" width="50" height="7" rx="2" fill="#61afef" fill-opacity="0.85"/>
+  <text x="26" y="53" text-anchor="end" fill="#5c6370" font-family="monospace" font-size="10">2</text>
+  <rect x="44" y="46" width="140" height="7" rx="2" fill="#e5c07b" fill-opacity="0.85"/>
+  <rect x="44" y="70" width="0" height="7" rx="2" fill="#e5c07b" fill-opacity="0.85"/>
+  <path d="M188 44 v11" stroke="#e06c75" stroke-width="2"/>
+  <text x="26" y="77" text-anchor="end" fill="#5c6370" font-family="monospace" font-size="10">3</text>
+  <rect x="44" y="70" width="90" height="7" rx="2" fill="#98c379" fill-opacity="0.85"/>
+  <text x="26" y="101" text-anchor="end" fill="#5c6370" font-family="monospace" font-size="10">4</text>
+  <rect x="44" y="94" width="60" height="7" rx="2" fill="#abb2bf" fill-opacity="0.85"/>
+</svg>

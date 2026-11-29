@@ -2,6 +2,7 @@
 
 import { useMenuStore } from '@/store/menuStore';
 import { commands }     from '@/core/extensionAPI/registry/commandRegistry';
+import { useNotificationStore } from '@/store/notificationStore';
 // import { contextKeyService } from '@/core/keybindings/contextKeyService';
 
 
@@ -85,6 +86,14 @@ export const registerCoreMenus = (): void => {
   
 
   // ── Overflow-only items (no icon needed) ───
+  registerMenuItem('editor/title', {
+    id:       'notifications',
+    label:    'Notifications',
+    icon:     'bell',
+    order:    990,
+    onClick:  () => useNotificationStore.getState().toggleCenter(),
+  });
+
   registerMenuItem('editor/title', {
     id:       'close-all',
     label:    'Close All Tabs',

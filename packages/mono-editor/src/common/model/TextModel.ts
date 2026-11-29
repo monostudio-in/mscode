@@ -513,6 +513,11 @@ export class TextModel {
     return inverses;
   }
 
+  /** Record a caret-only undo step (see EditStack.pushCursorStep). */
+  pushCursorStep(beforeSel: SelSnapshot, afterSel: SelSnapshot): void {
+    this.editStack.pushCursorStep(beforeSel, afterSel);
+  }
+
   pushStackElement(): void {
     this.editStack.seal();
   }

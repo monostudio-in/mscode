@@ -112,7 +112,8 @@ export function createMenuToolbarButton(params: {
 export function renderVerticalMenuList(params: {
   container: HTMLElement;
   groups: ResolvedMenuGroup[];
-  withBackHeader: boolean;
+  /** Where the Back button goes (`'off'` = none). */
+  backButton: 'off' | 'top' | 'bottom';
   showIcons: boolean;
   showShortcuts: boolean;
   style: typeof DEFAULT_MENU_STYLE;
@@ -120,12 +121,13 @@ export function renderVerticalMenuList(params: {
   onBack: () => void;
   onInvoke: (command: string, args?: unknown[]) => Promise<void>;
 }): { header: HTMLElement | null; rows: HTMLElement[] } {
-  const { container, groups, withBackHeader, showIcons, showShortcuts, style, getShortcutLabel, onBack, onInvoke } =
+  const { container, groups, backButton, showIcons, showShortcuts, style, getShortcutLabel, onBack, onInvoke } =
     params;
   ensureContextMenuStyle();
   const rows: HTMLElement[] = [];
   let header: HTMLButtonElement | null = null;
 
+  const withBackHeader = backButton !== 'off';
   if (withBackHeader) {
     header = document.createElement('button');
     header.type = 'button';
@@ -140,7 +142,7 @@ export function renderVerticalMenuList(params: {
       height: '28px',
       padding: '0 10px',
       border: 'none',
-      borderBottom: '1px solid rgba(128,128,128,0.22)',
+      [backButton === 'bottom' ? 'borderTop' : 'borderBottom']: '1px solid rgba(128,128,128,0.22)',
       background: 'transparent',
       color: style.iconColor,
       cursor: 'pointer',
@@ -163,7 +165,7 @@ export function renderVerticalMenuList(params: {
       e.stopPropagation();
       onBack();
     });
-    container.appendChild(header);
+    if (backButton === 'top') container.appendChild(header);
   }
 
   const body = document.createElement('div');
@@ -284,5 +286,6 @@ export function renderVerticalMenuList(params: {
   });
 
   if (rows.length > 0) container.appendChild(body);
+  if (header && backButton === 'bottom') container.appendChild(header);
   return { header, rows };
 }

@@ -44,6 +44,8 @@ export type StackEntry = Step & {
    * above are the first step (only used as a selection fallback).
    */
   steps?: Step[];
+  /** Caret-only step (e.g. typing over an auto-closed `}`): undo/redo restore the selection, no text edit. */
+  cursorOnly?: boolean;
 };
 
 type CharClass = 'newline' | 'space' | 'word' | 'punct';
@@ -184,6 +186,25 @@ export class EditStack {
   }
 
   /**
+   * Record a caret-only step (no text change) so Undo first walks the caret back instead of
+   * discarding the earlier edit — e.g. `{` → `{|}` then typing `}` over the auto-closed brace.
+   */
+  pushCursorStep(beforeSel: Sel, afterSel: Sel): void {
+    if (this.applying || this.groupDepth > 0) return;
+    const noop = { startOffset: 0, endOffset: 0, text: '' };
+    this.commit({
+      inverse: noop,
+      forward: noop,
+      beforeSel,
+      afterSel,
+      kind: 'other',
+      time: this.clock(),
+      sealed: true,
+      cursorOnly: true,
+    });
+  }
+
+  /**
    * Record a user edit. `replaced` is the text that was at [start,end) before.
    */
   push(
@@ -276,7 +297,9 @@ export class EditStack {
     if (!entry) return null;
     this.applying = true;
     try {
-      if (entry.steps) {
+      if (entry.cursorOnly) {
+        // selection only — handled by the caller via beforeSel
+      } else if (entry.steps) {
         for (let i = entry.steps.length - 1; i >= 0; i--) {
           model.applyEdit(entry.steps[i]!.inverse, false);
         }
@@ -297,7 +320,9 @@ export class EditStack {
     if (!entry) return null;
     this.applying = true;
     try {
-      if (entry.steps) {
+      if (entry.cursorOnly) {
+        // selection only — handled by the caller via afterSel
+      } else if (entry.steps) {
         for (const s of entry.steps) model.applyEdit(s.forward, false);
       } else {
         model.applyEdit(entry.forward, false);

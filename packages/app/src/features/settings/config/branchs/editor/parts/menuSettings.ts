@@ -78,6 +78,18 @@ export const menuProperties: IConfigurationSection['properties'] = {
     description: 'Show keyboard shortcuts inside the overflow ("More") menu.',
   },
 
+  'editor.contextMenu.horizontal.more.backButton': {
+    title: 'Horizontal Overflow Menu: Back Button',
+    type: 'select',
+    defaultValue: 'off',
+    order: 145.5,
+    subCategory: 'Context Menu > Editor',
+    tags: ['menu', 'context', 'horizontal', 'mono'],
+    description: 'Show a Back button in the overflow ("More") menu and choose where it sits. Off by default.',
+    enum: ['off', 'top', 'bottom'],
+    enumItemLabels: ['Off', 'Top', 'Bottom'],
+  },
+
   'editor.contextMenu.vertical.showIcons': {
     title: 'Vertical Menu: Show Icons',
     type: 'boolean',

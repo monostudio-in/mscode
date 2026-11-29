@@ -350,8 +350,14 @@ export class InputController {
         return;
       }
       if (this.selection.isEmpty) {
+        const pre = this.selection.active;
         const res = tryOvertypeOrAutoCloseChar(this.model, this.selection, data, policy);
         if (res === 'overtype') {
+          const post = this.selection.active;
+          this.model.pushCursorStep(
+            { aLine: pre.lineNumber, aCol: pre.column, bLine: pre.lineNumber, bCol: pre.column },
+            { aLine: post.lineNumber, aCol: post.column, bLine: post.lineNumber, bCol: post.column },
+          );
           this.lastAutoClosed = null;
           this.goalColumn = null;
           this.onChange({ kind: 'move' });

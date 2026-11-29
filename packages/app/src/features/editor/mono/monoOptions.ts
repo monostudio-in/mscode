@@ -264,6 +264,8 @@ export function buildMonoEditorOptions(
   const rawCtxType = String(settings['editor.contextMenu.type'] ?? 'horizontal');
   const ctxType: 'horizontal' | 'vertical' =
     rawCtxType === 'vertical' ? 'vertical' : 'horizontal';
+  const rawCtxBack = String(settings['editor.contextMenu.horizontal.more.backButton'] ?? 'off');
+  const ctxBack: 'off' | 'top' | 'bottom' = rawCtxBack === 'top' || rawCtxBack === 'bottom' ? rawCtxBack : 'off';
   const rawCtxAnim = String(settings['editor.contextMenu.animation'] ?? 'cascade');
   const ctxAnim: 'cascade' | 'smooth' | 'none' = (
     ['cascade', 'smooth', 'none'].includes(rawCtxAnim) ? rawCtxAnim : 'cascade'
@@ -669,6 +671,7 @@ export function buildMonoEditorOptions(
         more: {
           showIcons: bool(settings['editor.contextMenu.horizontal.more.showIcons'], true),
           showShortcuts: bool(settings['editor.contextMenu.horizontal.more.showShortcuts'], true),
+          backButton: ctxBack,
         },
       },
       vertical: {

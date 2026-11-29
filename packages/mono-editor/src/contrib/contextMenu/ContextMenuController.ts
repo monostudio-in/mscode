@@ -351,7 +351,7 @@ export class ContextMenuController {
       const res = renderVerticalMenuList({
         container: this.el,
         groups,
-        withBackHeader: isMorePage,
+        backButton: isMorePage ? (this.options.horizontal?.more?.backButton ?? 'off') : 'off',
         showIcons,
         showShortcuts,
         style: this.style,
@@ -491,7 +491,7 @@ export class ContextMenuController {
     const h = menuRect.height || this.el.offsetHeight || 40;
     const isVertical = this.activePage !== 'horizontal';
     const effectiveMaxH = this.options.maxHeight ?? (isVertical ? 220 : undefined);
-    const headerH = this.activePage === 'moreVertical' ? 30 : 0;
+    const headerH = this.activePage === 'moreVertical' && (this.options.horizontal?.more?.backButton ?? 'off') !== 'off' ? 30 : 0;
 
     if (this.lastAnchorGeom) {
       const safe = this.lastAnchorGeom.getSafeArea();

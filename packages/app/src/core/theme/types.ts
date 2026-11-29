@@ -62,6 +62,26 @@ export interface MSCodeUIColors {
   // Android system status bar (optional in theme files — filled from side/text if omitted)
   'ms-statusbar-bg':            string;
   'ms-statusbar-text':          string;
+
+  // ── Product icons ──
+  /**
+   * Default colour of product-icon glyphs (codicons / icon-theme fonts) that have no explicit colour.
+   * Optional: when a theme omits it, icons inherit their parent's colour as before.
+   */
+  'ms-product-icon-fg':         string;
+
+  // ── In-app status bar (bottom/top bar inside the IDE) — all optional ──
+  // Defaults live in theme.css; a theme extension may override any of them.
+  /** Bar background. Default: `var(--ms-accent)`. */
+  'ms-statusbar-bar-bg':        string;
+  /** Default text + icon colour of every item. Default: `#ffffff`. */
+  'ms-statusbar-bar-fg':        string;
+  /** Background of a pressed/hovered clickable item. */
+  'ms-statusbar-item-hover-bg': string;
+  /** Error-count item (icon + text). Default: same as `ms-statusbar-bar-fg`. */
+  'ms-statusbar-error-fg':      string;
+  /** Warning-count item (icon + text). Default: same as `ms-statusbar-bar-fg`. */
+  'ms-statusbar-warning-fg':    string;
 }
 
 // Editor typography CSS vars live on :root via editorCssVars.ts
