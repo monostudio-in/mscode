@@ -4,7 +4,7 @@ import type { IConfigurationSection } from '@/core/extensionAPI/registry/configu
 export const cursorProperties: IConfigurationSection['properties'] = {
   'editor.cursorStyle': {
     title: 'Cursor Style',
-    type: 'select',
+    type: 'image_select_option',
     subCategory: 'Cursor',
     defaultValue: 'line',
     order: 1,

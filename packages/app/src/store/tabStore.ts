@@ -4,6 +4,7 @@ import { saveWorkspaceState, loadWorkspaceState } from '@/core/services/storageS
 import { accessLRUItem, removeLRUItem } from '@/utils/lruUtils';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
+import { recordFileOpened } from '@/core/services/fileMetadataService';
 
 /**
  * Defines the schema for a workspace tab.
@@ -120,6 +121,9 @@ export const useTabStore = create<TabState>((set, get) => ({
     }));
     
     const activeTab = get().tabs.find(t => t.id === id);
+    if (activeTab?.filePath) {
+      recordFileOpened(activeTab.filePath, get().currentWorkspacePath);
+    }
     msEvents.emit('onDidChangeActiveTab', activeTab);
     
     get().saveTabsToStorage();

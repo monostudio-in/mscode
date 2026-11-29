@@ -10,6 +10,7 @@ import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore'
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { runFormatOnSave } from '@/features/editor/mono/formatOnSave';
 import { markMonoEditorSaved } from '@/features/editor/hooks/useMonoEditorBridge';
+import { recordFileEdited } from '@/core/services/fileMetadataService';
 import { fs } from '@/core/fileSystem';
 
 let isSavingActiveFile = false;
@@ -60,6 +61,7 @@ export function registerFileActions(): void {
           else content = viewStates[activeTabId]?.content || '';
 
           await fs.writeFile(newPath, content);
+          recordFileEdited(newPath, workspacePath);
 
           const oldId = activeTabId;
           const finalFileName = newPath.split('/').pop() || defaultFileName;
@@ -139,6 +141,7 @@ export function registerFileActions(): void {
           isDirty: false,
         });
         await fs.writeFile(activeTab.filePath, latestContent);
+        recordFileEdited(activeTab.filePath, useExplorerStore.getState().workspacePath);
         setTabDirty(activeTabId, false);
         markMonoEditorSaved(monoEditor, activeTabId);
         return;
@@ -147,6 +150,7 @@ export function registerFileActions(): void {
       const content = viewStates[activeTabId]?.content;
       if (content !== undefined) {
         await fs.writeFile(activeTab.filePath, content);
+        recordFileEdited(activeTab.filePath, useExplorerStore.getState().workspacePath);
         setTabDirty(activeTabId, false);
       }
       } finally {

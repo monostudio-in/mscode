@@ -68,6 +68,9 @@ export const mscodeAmoledTheme: ThemeDefinition = {
     'ms-border-dark':  '#2d2d2d',
     'ms-menu-border':  '#252525',
     'ms-separator':    '#252525',
+    'ms-topbar-border-bottom': 'transparent',
+    'ms-breadcrumb-border-bottom': 'transparent',
+    'ms-tab-active-border-top': '0px solid transparent',
 
     // Interactive
     'ms-accent':        '#007acc',

@@ -1,13 +1,15 @@
 // src/features/explorer/components/FileTree/FileTree.tsx
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fs } from '@/core/fileSystem';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
 import { useTabStore } from '@/store/tabStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
+import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
+import { isTrackableFilePath } from '@/core/services/fileMetadataService';
 
 import { TreeNode }            from './components/TreeNode';
 import { InlineInput }         from './components/InlineInput';
@@ -53,18 +55,25 @@ function canDropIntoTarget(
 
 export const FileTree: React.FC = () => {
   const [rootFiles, setRootFiles] = useState<FileStat[]>([]);
+  const [filterQuery, setFilterQuery] = useState('');
+  const [viewportWidth, setViewportWidth] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const rootRef = useRef<HTMLDivElement>(null);
 
-  const { activeTabId } = useTabStore();
-  
+  const activeTabId = useTabStore(s => s.activeTabId);
+  const tabs = useTabStore(s => s.tabs);
+
   const settings = useSettingsStore(s => s.settings);
   const showFolderIcon = settings['workbench.explorer.showFolderIcons'] ?? false;
+  const showLastEdited = settings['workbench.explorer.showLastEdited'] ?? true;
+  const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
 
   const {
     inlineAction, setInlineAction,
     refreshId, setSelectedItem,
     workspacePath, workspaceName,
     selectionMode, exitSelectionMode,
-    registerLoadedDir,
+    registerLoadedDir, loadedDirEntries,
     draggingPaths, dragOverPath, dragMode, touchDragPos,
     setDragState, clearDragState,
   } = useExplorerStore();
@@ -76,6 +85,61 @@ export const FileTree: React.FC = () => {
     handleLongPress,
     handleDropMoveOrCopy,
   } = useExplorerActions();
+
+  // Compute normalized sets of open files and all of their ancestor folders immediately on tab/workspace changes
+  const { openFilePaths, openDirAncestors } = useMemo(() => {
+    const fileSet = new Set<string>();
+    const dirSet = new Set<string>();
+
+    for (const tab of tabs) {
+      const candidate = tab.filePath || tab.id;
+      if (!isTrackableFilePath(candidate)) continue;
+      const norm = normalizePath(candidate);
+      fileSet.add(norm);
+
+      let parent = getParentDirPath(norm);
+      while (parent && parent !== '/') {
+        dirSet.add(parent);
+        const nextParent = getParentDirPath(parent);
+        if (nextParent === parent) break;
+        parent = nextParent;
+      }
+      if (parent === '/') {
+        dirSet.add('/');
+      }
+    }
+
+    return { openFilePaths: fileSet, openDirAncestors: dirSet };
+  }, [tabs]);
+
+  // Keep relative `ago` labels fresh every 15s while enabled
+  useEffect(() => {
+    if (!showLastEdited || lastEditedFormat !== 'ago') return;
+    const initId = setTimeout(() => setNowMs(Date.now()), 0);
+    const id = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => {
+      clearTimeout(initId);
+      clearInterval(id);
+    };
+  }, [showLastEdited, lastEditedFormat]);
+
+  // Track scrollable parent container's viewport width so the sticky bottom filter bar never overflows horizontally
+  useEffect(() => {
+    const scrollParent = rootRef.current?.parentElement;
+    if (!scrollParent) return;
+
+    const updateWidth = () => {
+      const w = scrollParent.clientWidth;
+      if (w > 0) setViewportWidth(w);
+    };
+    updateWidth();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateWidth);
+      ro.observe(scrollParent);
+      return () => ro.disconnect();
+    }
+  }, [workspacePath]);
 
   useEffect(() => {
     if (activeTabId) setSelectedItem({ path: activeTabId, isDirectory: false });
@@ -112,6 +176,44 @@ export const FileTree: React.FC = () => {
     return () => { alive = false; };
   }, [refreshId, workspacePath, registerLoadedDir]);
 
+  const normalizedQuery = filterQuery.trim().toLowerCase();
+
+  const matchesFilter = useCallback(
+    (item: FileStat): boolean => {
+      if (!normalizedQuery) return true;
+      if (item.name.toLowerCase().includes(normalizedQuery)) return true;
+      if (item.path.toLowerCase().includes(normalizedQuery)) return true;
+      if (!item.isDirectory) return false;
+
+      const visited = new Set<string>();
+      const checkDir = (dirPath: string): boolean => {
+        const norm = normalizePath(dirPath);
+        if (visited.has(norm)) return false;
+        visited.add(norm);
+        const entries = loadedDirEntries[dirPath] || loadedDirEntries[norm] || [];
+        for (const entry of entries) {
+          const entryName = entry.path.split('/').filter(Boolean).pop() || '';
+          if (
+            entryName.toLowerCase().includes(normalizedQuery) ||
+            entry.path.toLowerCase().includes(normalizedQuery)
+          ) {
+            return true;
+          }
+          if (entry.isDirectory && checkDir(entry.path)) return true;
+        }
+        return false;
+      };
+
+      return checkDir(item.path);
+    },
+    [normalizedQuery, loadedDirEntries],
+  );
+
+  const visibleRootFiles = useMemo(
+    () => (normalizedQuery ? rootFiles.filter(matchesFilter) : rootFiles),
+    [normalizedQuery, rootFiles, matchesFilter],
+  );
+
   const handleRootDragOver = (e: React.DragEvent) => {
     if (!workspacePath) return;
     const sources = parseDraggedPaths(e, draggingPaths);
@@ -147,9 +249,11 @@ export const FileTree: React.FC = () => {
   };
 
   const isRootDropTarget = Boolean(workspacePath && dragOverPath === workspacePath);
+  const isRootHasOpenFile = Boolean(workspacePath && openDirAncestors.has(normalizePath(workspacePath)));
 
   return (
     <div
+      ref={rootRef}
       className={isRootDropTarget ? `ms-tree-root-drop${dragMode === 'copy' ? ' ms-tree-root-drop--copy' : ''}` : undefined}
       data-drop-dir={workspacePath || undefined}
       data-drop-is-dir="true"
@@ -159,6 +263,7 @@ export const FileTree: React.FC = () => {
         flex: 1, 
         display: 'flex', 
         flexDirection: 'column',
+        minHeight: '100%',
         width: workspacePath ? 'max-content' : 'auto', 
         minWidth: '100%'
       }}
@@ -174,64 +279,78 @@ export const FileTree: React.FC = () => {
       {!workspacePath && !inlineAction && <EmptyWorkspace />}
 
       {workspacePath && (
-        <Collapsible
-          defaultExpanded={true}
-          showGuideLine={true}
-          makeSticky={true}
-          stickyTop={0}
-          stickyZIndex={40}
-          stickyLeft={0} 
-          headerClassName={
-            isRootDropTarget
-              ? `ms-tree-drop-target${dragMode === 'copy' ? ' ms-tree-drop-target--copy' : ''}`
-              : ''
-          }
-          headerDataAttrs={{
-            'data-drop-dir': workspacePath,
-            'data-drop-is-dir': 'true',
-          }}
-          title={
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-              {showFolderIcon && (
-                <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                  <FileIcon name={workspaceName || 'PROJECT'} isDir={true} isOpen={true} />
-                </div>
-              )}
-              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {workspaceName || 'PROJECT'}
-              </span>
-            </div>
-          }
-          onHeaderClick={e => {
-            e.stopPropagation();
-            setSelectedItem({ path: workspacePath, isDirectory: true });
-          }}
-          onHeaderContextMenu={e => {
-            setSelectedItem({ path: workspacePath, isDirectory: true });
-            handleContextMenu(e, { path: workspacePath, isDirectory: true, name: workspaceName || 'PROJECT' } as FileStat, workspacePath);
-          }}
-          onHeaderDragOver={handleRootDragOver}
-          onHeaderDragLeave={handleRootDragLeave}
-          onHeaderDrop={handleRootDrop}
-        >
-          {inlineAction?.parentPath === workspacePath && inlineAction.type !== 'rename' && (
-            <InlineInput action={inlineAction} onSubmit={handleInlineSubmit} onCancel={() => setInlineAction(null)} />
-          )}
+        <div style={{ flex: 1 }}>
+          <Collapsible
+            defaultExpanded={true}
+            showGuideLine={true}
+            makeSticky={true}
+            stickyTop={0}
+            stickyZIndex={40}
+            stickyLeft={0} 
+            headerClassName={
+              isRootDropTarget
+                ? `ms-tree-drop-target${dragMode === 'copy' ? ' ms-tree-drop-target--copy' : ''}`
+                : ''
+            }
+            headerDataAttrs={{
+              'data-drop-dir': workspacePath,
+              'data-drop-is-dir': 'true',
+            }}
+            title={
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
+                {showFolderIcon && (
+                  <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
+                    <FileIcon name={workspaceName || 'PROJECT'} isDir={true} isOpen={true} />
+                  </div>
+                )}
+                <span
+                  className={isRootHasOpenFile ? 'ms-tree-label--open' : undefined}
+                  style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                >
+                  {workspaceName || 'PROJECT'}
+                </span>
+              </div>
+            }
+            onHeaderClick={e => {
+              e.stopPropagation();
+              setSelectedItem({ path: workspacePath, isDirectory: true });
+            }}
+            onHeaderContextMenu={e => {
+              setSelectedItem({ path: workspacePath, isDirectory: true });
+              handleContextMenu(e, { path: workspacePath, isDirectory: true, name: workspaceName || 'PROJECT' } as FileStat, workspacePath);
+            }}
+            onHeaderDragOver={handleRootDragOver}
+            onHeaderDragLeave={handleRootDragLeave}
+            onHeaderDrop={handleRootDrop}
+          >
+            {inlineAction?.parentPath === workspacePath && inlineAction.type !== 'rename' && (
+              <InlineInput action={inlineAction} onSubmit={handleInlineSubmit} onCancel={() => setInlineAction(null)} />
+            )}
 
-          {rootFiles.map((file) => (
-            <TreeNode
-              key={file.path}
-              file={file}
-              parentPath={workspacePath}
-              depth={1}
-              onFileClick={handleFileClick}
-              onContextMenu={handleContextMenu}
-              onInlineSubmit={handleInlineSubmit}
-              onLongPress={handleLongPress}
-              onDropMoveOrCopy={handleDropMoveOrCopy}
-            />
-          ))}
-        </Collapsible>
+            {visibleRootFiles.map((file) => (
+              <TreeNode
+                key={file.path}
+                file={file}
+                parentPath={workspacePath}
+                depth={1}
+                openFilePaths={openFilePaths}
+                openDirAncestors={openDirAncestors}
+                filterQuery={normalizedQuery}
+                matchesFilter={matchesFilter}
+                nowMs={nowMs}
+                onFileClick={handleFileClick}
+                onContextMenu={handleContextMenu}
+                onInlineSubmit={handleInlineSubmit}
+                onLongPress={handleLongPress}
+                onDropMoveOrCopy={handleDropMoveOrCopy}
+              />
+            ))}
+
+            {normalizedQuery && visibleRootFiles.length === 0 && (
+              <div className="ms-tree-filter-empty">No files matching “{filterQuery.trim()}”</div>
+            )}
+          </Collapsible>
+        </div>
       )}
 
       {draggingPaths.length > 0 && !touchDragPos && (
@@ -250,6 +369,44 @@ export const FileTree: React.FC = () => {
           {draggingPaths.length === 1
             ? `Move ${draggingPaths[0]!.split('/').filter(Boolean).pop() || 'item'}`
             : `Move ${draggingPaths.length} items`}
+        </div>
+      )}
+
+      {workspacePath && (
+        <div
+          className="ms-tree-filter-bar"
+          style={viewportWidth ? { width: `${viewportWidth}px` } : { width: '100%' }}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.stopPropagation()}
+        >
+          <div className="ms-tree-filter-input-wrap">
+            <Icon name="filter" size={13} style={{ color: 'var(--ms-text-faded)', flexShrink: 0 }} />
+            <input
+              type="text"
+              className="ms-tree-filter-input"
+              placeholder="Filter files..."
+              aria-label="Filter explorer files"
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && filterQuery) {
+                  e.stopPropagation();
+                  setFilterQuery('');
+                }
+              }}
+            />
+            {filterQuery && (
+              <button
+                type="button"
+                className="ms-tree-filter-clear"
+                aria-label="Clear file filter"
+                title="Clear filter"
+                onClick={() => setFilterQuery('')}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

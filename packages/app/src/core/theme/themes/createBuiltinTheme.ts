@@ -81,6 +81,9 @@ export function createBuiltinTheme(p: BuiltinThemePaletteSpec): ThemeDefinition 
     'ms-border-dark': p.border,
     'ms-menu-border': p.border,
     'ms-separator': p.borderSubtle,
+    'ms-topbar-border-bottom': 'transparent',
+    'ms-breadcrumb-border-bottom': 'transparent',
+    'ms-tab-active-border-top': '0px solid transparent',
 
     'ms-accent': p.accent,
     'ms-icon-hover-bg': p.bgHover,

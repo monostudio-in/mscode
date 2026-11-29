@@ -21,13 +21,14 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { monoKeybindingBridge } from '@/core/keybindings/monoKeybindingBridge';
 import { Breadcrumbs } from './components/BreadCrumb/Breadcrumbs';
 import { useTermisStore } from '@/features/termis/store/termisStore';
+import { useQuickKeyboardStore } from '@/store/quickKeyboardStore';
 import { ensureHtmlEmmetRegistered } from '@/core/services/lsp/providers/completion';
 import './CodeEditor.css';
 
 interface CodeEditorProps {
   tabId: string;
   filePath: string;
-  tab?: { showBreadcrumb?: boolean; showStatusBar?: boolean };
+  tab?: { showBreadcrumb?: boolean; showStatusBar?: boolean; showQuickBar?: boolean };
 }
 
 function guessLanguage(filePath: string): string {
@@ -202,6 +203,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
     updateViewState(tabId, { languageId: language });
   }, [language, filePath, tabId, updateViewState]);
 
+  const handleEditorInteraction = () => {
+    if (tab?.showQuickBar === false) return;
+    useQuickKeyboardStore.getState().revealIfHiddenBySwipe();
+  };
+
   return (
     <div
       className="ms-code-editor-container"
@@ -226,7 +232,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
           Loading…
         </div>
       )}
-      <div ref={hostRef} style={{ flex: 1, minHeight: 0, width: '100%' }} />
+      <div
+        ref={hostRef}
+        style={{ flex: 1, minHeight: 0, width: '100%' }}
+        onPointerDown={handleEditorInteraction}
+        onTouchStart={handleEditorInteraction}
+        onFocus={handleEditorInteraction}
+      />
     </div>
   );
 };

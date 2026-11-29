@@ -16,6 +16,11 @@ import { useClipboardStore }           from '@/store/clipboardStore';
 import { useMenuStore }                from '@/store/menuStore';
 import { Filesystem, Directory }       from '@capacitor/filesystem';
 import {
+  formatLastEditedLabel,
+  normalizeMetadataPath,
+  useFileMetadataStore,
+} from '@/core/services/fileMetadataService';
+import {
   getParentDirPath,
   isDescendantPath,
   normalizePath,
@@ -27,6 +32,11 @@ interface TreeNodeProps {
   file:             FileStat;
   parentPath:       string;
   depth?:           number;
+  openFilePaths:    Set<string>;
+  openDirAncestors: Set<string>;
+  filterQuery:      string;
+  matchesFilter:    (item: FileStat) => boolean;
+  nowMs:            number;
   onFileClick:      (file: FileStat) => void;
   onContextMenu:    (e: React.MouseEvent, file: FileStat, parentPath: string) => void;
   onInlineSubmit:   (val: string) => void;
@@ -36,14 +46,19 @@ interface TreeNodeProps {
 
 // ─── Decoration Badge ─────────────────────────────────────────────────────────
 
-const DecorationBadge: React.FC<{ badge: string; color: string; tooltip?: string }> = ({ badge, color, tooltip }) => (
+const DecorationBadge: React.FC<{ badge: string; color: string; tooltip?: string; hasLeftSibling?: boolean }> = ({
+  badge,
+  color,
+  tooltip,
+  hasLeftSibling = false,
+}) => (
   <span
     title={tooltip}
     style={{
       fontSize:      '10px',
       fontWeight:    700,
       color,
-      marginLeft:    'auto',
+      marginLeft:    hasLeftSibling ? '4px' : 'auto',
       paddingRight:  '8px',
       flexShrink:    0,
       lineHeight:    1,
@@ -105,6 +120,11 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   file,
   parentPath,
   depth = 0,
+  openFilePaths,
+  openDirAncestors,
+  filterQuery,
+  matchesFilter,
+  nowMs,
   onFileClick,
   onContextMenu,
   onInlineSubmit,
@@ -124,9 +144,12 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   const clipboardItems = useClipboardStore(s => s.clipboardItems);
   const clipboardFile  = useClipboardStore(s => s.clipboardFile);
 
-  const settings       = useSettingsStore(s => s.settings);
-  const showFileIcon   = settings['workbench.explorer.showFileIcons']   ?? true;
-  const showFolderIcon = settings['workbench.explorer.showFolderIcons'] ?? false;
+  const settings         = useSettingsStore(s => s.settings);
+  const showFileIcon     = settings['workbench.explorer.showFileIcons']   ?? true;
+  const showFolderIcon   = settings['workbench.explorer.showFolderIcons'] ?? false;
+  const showLastEdited   = settings['workbench.explorer.showLastEdited']  ?? true;
+  const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
+  const lastEditedClock  = settings['workbench.explorer.lastEditedClock']  === '12h'  ? '12h'  : '24h';
 
   // GIT ILLUSION STATE
   const [magicDir, setMagicDir] = useState<string | null>(null);
@@ -173,6 +196,12 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   // Override properties if magic is active
   const isDir = file.isDirectory || magicDir !== null;
   const targetPath = magicDir !== null ? magicDir : file.path;
+  const normTargetPath = normalizePath(targetPath);
+  const normOrigPath = normalizePath(file.path);
+
+  const fileMetadata = useFileMetadataStore(
+    (s) => s.records[normalizeMetadataPath(targetPath)] ?? s.records[normalizeMetadataPath(file.path)],
+  );
 
   // ── Decoration ──────────────────────────────────────────────────────────────
   const decorations   = useDecorationStore(s => s.decorations);
@@ -190,6 +219,9 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   const isSelected       = selectedItem?.path === targetPath;
   const isMultiSelected  = selectionMode && selectedPaths.includes(targetPath);
   const isActiveTab      = !isDir && activeTabId === targetPath;
+  const isOpenInEditor   = !isDir && (openFilePaths.has(normTargetPath) || openFilePaths.has(normOrigPath));
+  const hasOpenDescendant =
+    isDir && (openDirAncestors.has(normTargetPath) || openDirAncestors.has(normOrigPath));
   const clipboardEntry   =
     clipboardItems.find((i) => i.path === targetPath) ??
     (clipboardFile?.path === targetPath ? clipboardFile : null);
@@ -201,6 +233,11 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
       : 1;
 
   const isDropTarget = isDir && dragOverPath === targetPath;
+
+  const lastEditedLabel =
+    !isDir && showLastEdited && fileMetadata?.lastEdited
+      ? formatLastEditedLabel(fileMetadata.lastEdited, lastEditedFormat, lastEditedClock, nowMs)
+      : '';
 
   // ── Effects ─────────────────────────────────────────────────────────────────
 
@@ -494,6 +531,8 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
       .filter(Boolean)
       .join(' ');
 
+    const visibleChildren = filterQuery ? children.filter(matchesFilter) : children;
+
     return (
       <Collapsible
         expanded={isOpen}
@@ -517,7 +556,10 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
                 <FileIcon name={file.name} isDir={true} isOpen={isOpen} />
               </div>
             )}
-            <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <span
+              className={hasOpenDescendant ? 'ms-tree-label--open' : undefined}
+              style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+            >
               {file.name}
             </span>
 
@@ -568,12 +610,17 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
           />
         )}
 
-        {children.map((child) => (
+        {visibleChildren.map((child) => (
           <TreeNode
             key={child.path}
             file={child}
             parentPath={targetPath}
             depth={depth + 1}
+            openFilePaths={openFilePaths}
+            openDirAncestors={openDirAncestors}
+            filterQuery={filterQuery}
+            matchesFilter={matchesFilter}
+            nowMs={nowMs}
             onFileClick={onFileClick}
             onContextMenu={onContextMenu}
             onInlineSubmit={onInlineSubmit}
@@ -637,16 +684,28 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         </div>
       )}
 
-      <span style={{
-        whiteSpace:   'nowrap',
-        overflow:     'hidden',
-        textOverflow: 'ellipsis',
-        fontSize:     '13px',
-        // Color the filename itself when decorated (e.g. yellow for Modified)
-        color: ownDecoration ? ownDecoration.color : undefined,
-      }}>
+      <span
+        className={isOpenInEditor ? 'ms-tree-label--open' : undefined}
+        style={{
+          whiteSpace:   'nowrap',
+          overflow:     'hidden',
+          textOverflow: 'ellipsis',
+          fontSize:     '13px',
+          // Color the filename itself when decorated (e.g. yellow for Modified)
+          color: ownDecoration ? ownDecoration.color : undefined,
+        }}
+      >
         {file.name}
       </span>
+
+      {lastEditedLabel && (
+        <span
+          className="ms-tree-last-edited"
+          style={{ paddingRight: ownDecoration ? '4px' : '8px' }}
+        >
+          {lastEditedLabel}
+        </span>
+      )}
 
       {/* Badge: 'M', 'U', 'A', 'D' etc. */}
       {ownDecoration && (
@@ -654,6 +713,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
           badge={ownDecoration.badge}
           color={ownDecoration.color}
           tooltip={ownDecoration.tooltip}
+          hasLeftSibling={Boolean(lastEditedLabel)}
         />
       )}
     </div>

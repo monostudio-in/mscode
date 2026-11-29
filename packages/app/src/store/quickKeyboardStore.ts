@@ -31,6 +31,7 @@ export interface QuickKey {
 interface QuickKeyboardState {
   isVisible: boolean;
   isExpanded: boolean;
+  hiddenBySwipe: boolean;
   keys: QuickKey[];
   row2Keys: QuickKey[];
   /** Boolean active flags (`armed` or `locked`) for backwards compatibility. */
@@ -40,6 +41,9 @@ interface QuickKeyboardState {
   _modSnapshot: ModifierSnapshot;
 
   toggleVisibility: () => void;
+  setVisible: (visible: boolean) => void;
+  hideBySwipe: () => void;
+  revealIfHiddenBySwipe: () => void;
   setExpanded: (expanded: boolean) => void;
   toggleExpanded: () => void;
   setKeys: (keys: QuickKey[]) => void;
@@ -57,13 +61,18 @@ const initialSnap = createInitialModifierSnapshot();
 export const useQuickKeyboardStore = create<QuickKeyboardState>((set) => ({
   isVisible: false,
   isExpanded: false,
+  hiddenBySwipe: false,
   keys: [],
   row2Keys: [],
   modifiers: getActiveModifiers(initialSnap.states),
   modifierStates: initialSnap.states,
   _modSnapshot: initialSnap,
 
-  toggleVisibility: () => set((s) => ({ isVisible: !s.isVisible })),
+  toggleVisibility: () => set((s) => ({ isVisible: !s.isVisible, hiddenBySwipe: false })),
+  setVisible: (visible: boolean) => set({ isVisible: visible, hiddenBySwipe: false }),
+  hideBySwipe: () => set({ isVisible: false, hiddenBySwipe: true }),
+  revealIfHiddenBySwipe: () =>
+    set((s) => (s.hiddenBySwipe ? { isVisible: true, hiddenBySwipe: false } : s)),
   setExpanded: (isExpanded: boolean) => set({ isExpanded }),
   toggleExpanded: () => set((s) => ({ isExpanded: !s.isExpanded })),
 

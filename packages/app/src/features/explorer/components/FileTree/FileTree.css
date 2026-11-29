@@ -132,3 +132,103 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ── Open File & Ancestor Folder Underline ───────────────────────────────── */
+
+.ms-tree-label--open {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+/* ── Right-aligned Last Edited Timestamp ─────────────────────────────────── */
+
+.ms-tree-last-edited {
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ms-text-faded);
+  opacity: 0.72;
+  white-space: nowrap;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+/* ── Sticky Bottom Filter Bar ────────────────────────────────────────────── */
+
+.ms-tree-filter-bar {
+  position: sticky;
+  bottom: 0;
+  left: 0;
+  margin-top: auto;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--ms-bg-side);
+  border-top: 1px solid var(--ms-border-light, var(--ms-menu-border));
+  box-sizing: border-box;
+}
+
+.ms-tree-filter-input-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 6px;
+  background: var(--ms-input-bg, var(--ms-bg-main));
+  border: 1px solid var(--ms-input-border, var(--ms-border-light));
+  border-radius: 3px;
+}
+
+.ms-tree-filter-input-wrap:focus-within {
+  border-color: var(--ms-input-focus-border, var(--ms-accent));
+}
+
+.ms-tree-filter-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--ms-input-fg, var(--ms-text-main));
+  font-size: 12px;
+  line-height: 1.2;
+  font-family: inherit;
+}
+
+.ms-tree-filter-input::placeholder {
+  color: var(--ms-text-faded);
+  opacity: 0.75;
+}
+
+.ms-tree-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ms-text-faded);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ms-tree-filter-clear:hover {
+  background: var(--ms-icon-hover-bg);
+  color: var(--ms-text-bright, var(--ms-text-main));
+}
+
+.ms-tree-filter-empty {
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--ms-text-faded);
+  font-style: italic;
+}

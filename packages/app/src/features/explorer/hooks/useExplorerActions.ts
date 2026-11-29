@@ -12,6 +12,7 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
 import { useFilePickerStore } from '@/store/filePickerStore';
 import { detectMediaMode } from '@/core/media/mediaKinds';
+import { migrateFileMetadata, recordFileEdited } from '@/core/services/fileMetadataService';
 import {
   copySelectedRelativePaths,
   copySelectedTree,
@@ -80,11 +81,15 @@ export function useExplorerActions() {
     const targetPath = inlineAction.parentPath === '/' ? `/${value}` : `${inlineAction.parentPath}/${value}`;
 
     try {
-      if (inlineAction.type === 'newFile')  await fs.writeFile(targetPath, '');
-      else if (inlineAction.type === 'newFolder') await fs.mkdir(targetPath);
-      else if (inlineAction.type === 'rename' && inlineAction.targetPath) {
+      if (inlineAction.type === 'newFile') {
+        await fs.writeFile(targetPath, '');
+        recordFileEdited(targetPath, workspacePath);
+      } else if (inlineAction.type === 'newFolder') {
+        await fs.mkdir(targetPath);
+      } else if (inlineAction.type === 'rename' && inlineAction.targetPath) {
         await fs.rename(inlineAction.targetPath, targetPath);
         useTabStore.getState().updateTabPaths(inlineAction.targetPath, targetPath);
+        migrateFileMetadata(inlineAction.targetPath, targetPath);
       }
     } catch (err) {
       console.error(err);
@@ -314,8 +319,8 @@ export function useExplorerActions() {
     openMenu('sidebar/files/tree', x, y, [
       {
         options: hasCustomPreviewer && clickedFile ? [
-          { id: 'open-preview', label: `Open in ${previewerName}`, icon: '', onClick: () => handleFileClick(clickedFile) },
-          { id: 'open-text', label: 'Open as Text', icon: '', onClick: () => handleOpenAsText(clickedFile) }
+          { id: 'open-preview', label: `Open in ${previewerName}`, icon: 'open-preview', onClick: () => handleFileClick(clickedFile) },
+          { id: 'open-text', label: 'Open as Text', icon: 'file-text', onClick: () => handleOpenAsText(clickedFile) }
         ] : []
       },
       {
@@ -336,7 +341,7 @@ export function useExplorerActions() {
             icon: 'new-folder',
             showOnlyWhenSubOptionAvailable: true,
             children: [
-              { id: 'nf-new', label: 'New Folder...', onClick: () => { isRoot ? commands.executeCommand('explorer.newFolder') : setInlineAction({ type: 'newFolder', parentPath: targetParentPath, initialValue: '' }); ensureOpen(); } }
+              { id: 'nf-new', label: 'New Folder...', icon: 'new-folder', onClick: () => { isRoot ? commands.executeCommand('explorer.newFolder') : setInlineAction({ type: 'newFolder', parentPath: targetParentPath, initialValue: '' }); ensureOpen(); } }
             ]
           },
           {
@@ -345,7 +350,7 @@ export function useExplorerActions() {
             icon: 'new-file',
             showOnlyWhenSubOptionAvailable: true,
             children: [ 
-              { id: 'nfile-new', label: 'New File...', onClick: () => { isRoot ? commands.executeCommand('explorer.newFile') : setInlineAction({ type: 'newFile', parentPath: targetParentPath, initialValue: '' }); ensureOpen(); } }
+              { id: 'nfile-new', label: 'New File...', icon: 'new-file', onClick: () => { isRoot ? commands.executeCommand('explorer.newFile') : setInlineAction({ type: 'newFile', parentPath: targetParentPath, initialValue: '' }); ensureOpen(); } }
             ]
           },
           {
@@ -361,8 +366,8 @@ export function useExplorerActions() {
       },
       {
         options: clickedFile && !isRoot ? [
-          { id: 'cut',  label: 'Cut',  onClick: () => setClipboardFile(clickedFile.path, 'cut') },
-          { id: 'copy', label: 'Copy', onClick: () => setClipboardFile(clickedFile.path, 'copy') },
+          { id: 'cut',  label: 'Cut',  icon: 'move', onClick: () => setClipboardFile(clickedFile.path, 'cut') },
+          { id: 'copy', label: 'Copy', icon: 'copy', onClick: () => setClipboardFile(clickedFile.path, 'copy') },
         ] : []
       },
       {
@@ -370,6 +375,7 @@ export function useExplorerActions() {
           {
             id: 'paste',
             label: activeClipboardCount > 1 ? `Paste (${activeClipboardCount} items)` : 'Paste',
+            icon: 'clippy',
             disabled: !hasClipboard,
             onClick: () => { void handlePaste(targetParentPath); ensureOpen(); },
           },
@@ -383,18 +389,18 @@ export function useExplorerActions() {
       },
       {
         options: clickedFile && !isRoot ? [
-          { id: 'copypath', label: 'Copy Path', onClick: () => void handleCopyPath(clickedFile.path) },
-          { id: 'copyrel',  label: 'Copy Relative Path', onClick: () => void handleCopyRelativePath(clickedFile.path) },
-          { id: 'copytree', label: 'Copy Tree', icon: 'list-tree', onClick: () => void copySelectedTree([clickedFile.path]) },
+          { id: 'copypath', label: 'Copy Path',          icon: 'link',      onClick: () => void handleCopyPath(clickedFile.path) },
+          { id: 'copyrel',  label: 'Copy Relative Path', icon: 'link',      onClick: () => void handleCopyRelativePath(clickedFile.path) },
+          { id: 'copytree', label: 'Copy Tree',          icon: 'list-tree', onClick: () => void copySelectedTree([clickedFile.path]) },
         ] : []
       },
       {
         options: isRoot ? [
-          { id: 'of', label: 'Open Folder',  onClick: () => commands.executeCommand('workbench.action.files.openFolder') },
-          { id: 'cf', label: 'Close Folder', onClick: () => commands.executeCommand('workbench.action.closeFolder') },
+          { id: 'of', label: 'Open Folder',  icon: 'folder-opened', onClick: () => commands.executeCommand('workbench.action.files.openFolder') },
+          { id: 'cf', label: 'Close Folder', icon: 'close',         onClick: () => commands.executeCommand('workbench.action.closeFolder') },
         ] : (clickedFile ? [
-          { id: 'ren', label: 'Rename...',           shortcut: 'F2',  onClick: () => setInlineAction({ type: 'rename', targetPath: clickedFile.path, parentPath: clickedParentPath, initialValue: clickedFile.name }) },
-          { id: 'del', label: 'Delete Permanently',  shortcut: 'Del', onClick: () => handleDelete(clickedFile.path) },
+          { id: 'ren', label: 'Rename...',           icon: 'edit',  shortcut: 'F2',  onClick: () => setInlineAction({ type: 'rename', targetPath: clickedFile.path, parentPath: clickedParentPath, initialValue: clickedFile.name }) },
+          { id: 'del', label: 'Delete Permanently',  icon: 'trash', shortcut: 'Del', onClick: () => handleDelete(clickedFile.path) },
         ] : [])
       }
     ]);

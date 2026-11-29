@@ -38,6 +38,9 @@ const CSS_VAR_MAP: Record<keyof MSCodeUIColors, string> = {
   'ms-border-dark':             '--ms-border-dark',
   'ms-menu-border':             '--ms-menu-border',
   'ms-separator':               '--ms-separator',
+  'ms-topbar-border-bottom':    '--ms-topbar-border-bottom',
+  'ms-breadcrumb-border-bottom':'--ms-breadcrumb-border-bottom',
+  'ms-tab-active-border-top':   '--ms-tab-active-border-top',
   'ms-accent':                  '--ms-accent',
   'ms-icon-hover-bg':           '--ms-icon-hover-bg',
   'ms-menu-hover-bg':           '--ms-menu-hover-bg',
@@ -65,6 +68,11 @@ const CSS_VAR_MAP: Record<keyof MSCodeUIColors, string> = {
 
 /** Optional tokens — removed (falling back to theme.css defaults) when the active theme omits them. */
 const OPTIONAL_UI_KEYS = new Set<string>([
+  'ms-topbar-border-bottom',
+  'ms-breadcrumb-border-bottom',
+  'ms-tab-active-border-top',
+  'ms-statusbar-bg',
+  'ms-statusbar-text',
   'ms-product-icon-fg',
   'ms-statusbar-bar-bg',
   'ms-statusbar-bar-fg',

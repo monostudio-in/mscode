@@ -4,12 +4,16 @@ import type { IConfigurationSection } from '@/core/extensionAPI/registry/configu
 export const minimapProperties: IConfigurationSection['properties'] = {
   'editor.minimap.enabled': {
     title: 'Minimap Enabled',
-    type: 'boolean',
+    type: 'image_select_option',
     subCategory: 'Minimap',
     defaultValue: false,
     order: 1,
     tags: ['minimap', 'mono'],
     description: 'Controls whether the minimap is shown.',
+    options: [
+      { value: true, label: 'On', description: 'Render a miniature overview of the file on the side.' },
+      { value: false, label: 'Off', description: 'Hide the minimap to save horizontal space.' },
+    ],
   },
 
   'editor.minimap.side': {

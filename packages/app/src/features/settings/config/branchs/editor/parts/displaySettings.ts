@@ -116,7 +116,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.renderWhitespace': {
     title: 'Render Whitespace',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'selection',
     order: 20,
     tags: ['display', 'whitespace', 'mono'],
@@ -313,7 +313,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.matchBrackets': {
     title: 'Match Brackets',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'always',
     order: 40,
     tags: ['display', 'brackets', 'mono'],
@@ -331,12 +331,16 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.bracketPairColorization.enabled': {
     title: 'Bracket Pair Colorization',
-    type: 'boolean',
+    type: 'image_select_option',
     defaultValue: true,
     order: 45,
     subCategory: 'Bracket Pair Colorization',
     tags: ['display', 'brackets', 'color', 'mono'],
     markdownDescription: 'Controls whether rainbow bracket pair colorization is enabled.',
+    options: [
+      { value: true, label: 'Rainbow On', description: 'Colorize nested bracket pairs with rainbow palette.' },
+      { value: false, label: 'Off', description: 'Use standard foreground color for brackets.' },
+    ],
   },
 
   'editor.bracketPairColorization.independentColorPoolPerBracketType': {
@@ -451,7 +455,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.foldingStrategy': {
     title: 'Folding Strategy',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'auto',
     order: 61,
     tags: ['folding', 'mono'],
@@ -518,11 +522,15 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.glyphMargin': {
     title: 'Glyph Margin',
-    type: 'boolean',
+    type: 'image_select_option',
     defaultValue: false,
     order: 70,
     tags: ['display', 'gutter', 'mono'],
     description: 'Controls whether the editor should render the vertical glyph margin for breakpoints and decorations.',
+    options: [
+      { value: true, label: 'On', description: 'Reserve vertical margin column for breakpoints and gutter icons.' },
+      { value: false, label: 'Off', description: 'Hide glyph margin to maximize editor code width.' },
+    ],
   },
 
   // ── Padding ──────────────────────────────────────────────────────────────
@@ -646,11 +654,15 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.showUnused': {
     title: 'Show Unused',
-    type: 'boolean',
+    type: 'image_select_option',
     defaultValue: true,
     order: 101,
     tags: ['display', 'linting', 'mono'],
     markdownDescription: 'Controls fading/dimming of unused variables.',
+    options: [
+      { value: true, label: 'Fade Unused', description: 'Dim unused variables and imports.' },
+      { value: false, label: 'Normal', description: 'Keep unused symbols at full opacity.' },
+    ],
   },
 
   // ── Sticky Scroll ────────────────────────────────────────────────────────
@@ -735,7 +747,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.scrollbar.vertical': {
     title: 'Vertical Scrollbar',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'auto',
     order: 120,
     subCategory: 'Scrollbar',
@@ -747,7 +759,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.scrollbar.horizontal': {
     title: 'Horizontal Scrollbar',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'auto',
     order: 121,
     subCategory: 'Scrollbar',

@@ -54,7 +54,7 @@ export const fontProperties: IConfigurationSection['properties'] = {
 
   'editor.fontLigatures': {
     title: 'Font Ligatures',
-    type: 'boolean',
+    type: 'image_select_option',
     subCategory: 'Font',
     defaultValue: true,
     order: 4,
@@ -66,6 +66,10 @@ export const fontProperties: IConfigurationSection['properties'] = {
       '| `=>` | ➔ |\n' +
       '| `!==` | ≢ |\n\n' +
       '> **Note:** Requires a font that supports ligatures (e.g., Fira Code).',
+    options: [
+      { value: true, label: 'Enabled (➔ ≢)', description: 'Combine multi-character operators into ligature glyphs.' },
+      { value: false, label: 'Disabled (=> !==)', description: 'Render individual ASCII glyphs separately.' },
+    ],
   },
 
   'editor.lineHeight': {

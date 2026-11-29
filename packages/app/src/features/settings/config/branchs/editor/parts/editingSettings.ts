@@ -84,7 +84,7 @@ export const editingProperties: IConfigurationSection['properties'] = {
 
   'editor.indentSize': {
     title: 'Indent Size',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'tabSize',
     order: 9,
     tags: ['indent', 'editing', 'mono'],

@@ -60,6 +60,9 @@ export const mscodeDarkTheme: ThemeDefinition = {
     'ms-border-dark':  '#595c64',
     'ms-menu-border':  '#454545',
     'ms-separator':    '#454545',
+    'ms-topbar-border-bottom': 'transparent',
+    'ms-breadcrumb-border-bottom': 'transparent',
+    'ms-tab-active-border-top': '0px solid transparent',
 
     // Interactive
     'ms-accent':        '#007acc',

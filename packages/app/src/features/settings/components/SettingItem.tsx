@@ -12,6 +12,14 @@ import { RichText } from '@/ui/components/RichText/RichText';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { ModalEditor } from '@/ui/components/ModalEditor/ModalEditor';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
+import {
+  SettingOptionVisualSvg,
+  LineHeightLivePreview,
+  TabSizeLivePreview,
+  TerminalFontSizePreview,
+  ThemeWorkbenchPreviewControl,
+  TopBarActionsVisualControl,
+} from './SettingVisualPreviews';
 import './SettingItem.css';
 
 interface ArrayEditorProps {
@@ -275,6 +283,32 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
     );
 
     const renderControl = () => {
+      if (setting.id === 'workbench.theme') {
+        return <ThemeWorkbenchPreviewControl value={value} onChange={handleChange} />;
+      }
+
+      if (setting.id === 'workbench.topBar.actions') {
+        return (
+          <>
+            <TopBarActionsVisualControl
+              value={value}
+              onChange={handleChange}
+              onOpenModal={() => setIsModalOpen(true)}
+            />
+            {isModalOpen && (
+              <ModalEditor
+                isOpen={isModalOpen}
+                title={`Edit: ${setting.title || setting.id}`}
+                initialValue={value}
+                type="array"
+                onClose={() => setIsModalOpen(false)}
+                onSave={handleChange}
+              />
+            )}
+          </>
+        );
+      }
+
       switch (setting.type) {
         case 'boolean':
           return (
@@ -308,6 +342,9 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                 value={value as string | number | boolean}
                 onChange={handleChange}
                 ariaLabel={setting.title || setting.id}
+                renderOptionVisual={(opt) => (
+                  <SettingOptionVisualSvg settingId={setting.id} value={opt.value} />
+                )}
               />
               {optionDescription && (
                 <div
@@ -416,13 +453,20 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         case 'number':
         case 'string':
           return (
-            <div style={{ marginTop: '8px', maxWidth: '300px' }}>
-              <InputBox
-                value={String(value ?? '')}
-                onChange={(val) =>
-                  handleChange(setting.type === 'string' ? val : Number(val) || 0)
-                }
-              />
+            <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {setting.id === 'editor.lineHeight' && <LineHeightLivePreview value={value} />}
+              {setting.id === 'editor.tabSize' && <TabSizeLivePreview value={value} />}
+              {setting.id === 'terminal.integrated.fontSize' && (
+                <TerminalFontSizePreview fontSize={value} />
+              )}
+              <div style={{ maxWidth: '300px' }}>
+                <InputBox
+                  value={String(value ?? '')}
+                  onChange={(val) =>
+                    handleChange(setting.type === 'string' ? val : Number(val) || 0)
+                  }
+                />
+              </div>
             </div>
           );
 

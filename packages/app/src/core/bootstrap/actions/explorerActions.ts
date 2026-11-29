@@ -4,6 +4,7 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useFilePickerStore } from '@/store/filePickerStore';
 import { usePaletteStore } from '@/store/paletteStore';
 
@@ -73,9 +74,33 @@ export function registerExplorerActions(): void {
       if (!selectedPath) return;
 
       const folderName = selectedPath.split('/').pop() || 'PROJECT';
+      const preserveOpenFiles =
+        useSettingsStore.getState().settings['workbench.explorer.preserveOpenFilesOnWorkspaceChange'] ?? true;
+
+      if (preserveOpenFiles) {
+        // Persist previous workspace state before switching workspace context
+        await useTabStore.getState().saveTabsToStorage();
+        await useEditorViewStateStore.getState().saveToStorage();
+      }
+
       useExplorerStore.getState().setWorkspace(folderName, selectedPath);
-      await useTabStore.getState().initTabs(selectedPath);
-      await useEditorViewStateStore.getState().initViewStates(selectedPath);
+
+      if (preserveOpenFiles) {
+        const currentTabs = useTabStore.getState().tabs;
+        if (currentTabs.length > 0) {
+          useTabStore.setState({ currentWorkspacePath: selectedPath });
+          await useTabStore.getState().saveTabsToStorage();
+          useEditorViewStateStore.setState({ currentWorkspacePath: selectedPath });
+          await useEditorViewStateStore.getState().saveToStorage();
+        } else {
+          await useTabStore.getState().initTabs(selectedPath);
+          await useEditorViewStateStore.getState().initViewStates(selectedPath);
+        }
+      } else {
+        await useTabStore.getState().initTabs(selectedPath);
+        await useEditorViewStateStore.getState().initViewStates(selectedPath);
+      }
+
       useExplorerStore.getState().triggerRefresh();
     },
     {

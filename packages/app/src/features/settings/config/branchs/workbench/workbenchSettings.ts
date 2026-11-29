@@ -211,18 +211,22 @@ export const workbenchSection: IConfigurationSection = {
     type: 'number',
     subCategory: 'Quick Bar',
     tags: ['keyboard', 'mobile'],
-    defaultValue: 10,
+    defaultValue: 40,
     markdownDescription: 'Minimum width (in pixels) for each button in the mobile quick keyboard bar.',
   },
   
   'workbench.statusBar.visible': {
     title: 'Status Bar Visibility',
     subCategory: 'Status Bar',
-    type: 'boolean',
+    type: 'image_select_option',
     defaultValue: true,
     order: 1,
     tags: ['workbench', 'layout'],
     markdownDescription: 'Controls the visibility of the status bar of the workbench.',
+    options: [
+      { value: true, label: 'Visible', description: 'Display the status bar.' },
+      { value: false, label: 'Hidden', description: 'Hide the status bar.' },
+    ],
   },
 
   'workbench.statusBar.position': {
@@ -299,6 +303,42 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       type: 'boolean',
       defaultValue: false,
       markdownDescription: 'Controls whether folder icons are shown in the explorer tree.'
+    },
+    'workbench.explorer.preserveOpenFilesOnWorkspaceChange': {
+      title: 'Preserve Open Files On Folder Change',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['explorer', 'tabs', 'workspace'],
+      markdownDescription: 'Keep currently open editor tabs intact when opening a different folder in Explorer instead of clearing them.'
+    },
+    'workbench.explorer.showLastEdited': {
+      title: 'Show Last Edited Time',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['explorer', 'metadata', 'time'],
+      markdownDescription: 'Display a compact last-edited timestamp on the right side of files in Explorer.'
+    },
+    'workbench.explorer.lastEditedFormat': {
+      title: 'Last Edited Format',
+      subCategory: 'Explorer',
+      type: 'select',
+      defaultValue: 'ago',
+      enum: ['ago', 'time'],
+      enumItemLabels: ['Relative (e.g. 1h ago, 30s ago)', 'Clock Time (e.g. 13:59, 1:59pm)'],
+      tags: ['explorer', 'metadata', 'time'],
+      markdownDescription: 'Choose whether Explorer file timestamps display as relative durations (`ago`) or clock time.'
+    },
+    'workbench.explorer.lastEditedClock': {
+      title: 'Last Edited Clock Format',
+      subCategory: 'Explorer',
+      type: 'select',
+      defaultValue: '24h',
+      enum: ['24h', '12h'],
+      enumItemLabels: ['24-hour (13:59)', '12-hour (1:59pm)'],
+      tags: ['explorer', 'metadata', 'time'],
+      markdownDescription: 'Controls 24-hour vs 12-hour clock formatting when Last Edited Format is set to Clock Time.'
     },
     
     // --- Search ---

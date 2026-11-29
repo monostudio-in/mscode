@@ -46,12 +46,16 @@ KIND_TOGGLES.forEach(([key, title], idx) => {
 export const breadcrumbsProperties: IConfigurationSection['properties'] = {
   'breadcrumbs.enabled': {
     title: 'Breadcrumbs: Enabled',
-    type: 'boolean',
+    type: 'image_select_option',
     defaultValue: true,
     order: 210,
     subCategory: 'Breadcrumbs',
     tags: ['breadcrumbs', 'navigation', 'mono'],
     description: 'Enable or disable navigation breadcrumbs above the editor.',
+    options: [
+      { value: true, label: 'On', description: 'Show breadcrumb path bar above the code editor.' },
+      { value: false, label: 'Off', description: 'Hide navigation breadcrumbs.' },
+    ],
   },
 
   'breadcrumbs.filePath': {

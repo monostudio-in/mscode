@@ -4,10 +4,12 @@
 // Writes back to view state cache on every editor change.
 // Returns: { initialContent, isLoading, handleEditorChange }
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { fs } from '@/core/fileSystem';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { userKeybindingStore } from '@/core/keybindings/userKeybindingStore';
+import { useExplorerStore } from '@/features/explorer/store/exploreStore';
+import { recordFileEdited, recordFileOpened } from '@/core/services/fileMetadataService';
 
 interface UseFileLoaderOptions {
   tabId:    string;
@@ -17,6 +19,7 @@ interface UseFileLoaderOptions {
 export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
   const [initialContent, setInitialContent] = useState('');
   const [isLoading,      setIsLoading]      = useState(true);
+  const lastEditRecordRef = useRef<number>(0);
 
   const updateViewState = useEditorViewStateStore(state => state.updateViewState);
 
@@ -25,6 +28,10 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
     const isUntitled =
       !filePath ||
       filePath.startsWith('untitled');
+
+    if (!isUntitled) {
+      recordFileOpened(filePath, useExplorerStore.getState().workspacePath);
+    }
 
     // If we already have cached content, do NOT flip isLoading → true (that used to
     // unmount Monaco and race with setModel → InstantiationService disposed).
@@ -69,6 +76,11 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
   const handleEditorChange = (value: string | undefined) => {
     if (value !== undefined) {
       updateViewState(tabId, { content: value, isDirty: true });
+      const now = Date.now();
+      if (now - lastEditRecordRef.current >= 1500) {
+        lastEditRecordRef.current = now;
+        recordFileEdited(filePath, useExplorerStore.getState().workspacePath);
+      }
     }
   };
 

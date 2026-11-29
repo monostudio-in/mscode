@@ -73,18 +73,30 @@ function readCssVar(name: string): string {
   return '';
 }
 
+/** Resolve nested `var(--foo, fallback)` strings so theme.css aliases evaluate to real colors. */
+function resolveCssVarValue(raw: string, depth = 0): string {
+  const s = (raw || '').trim();
+  if (!s || depth > 6) return s;
+  const match = s.match(/^var\(\s*(--[a-zA-Z0-9_-]+)(?:\s*,\s*([^)]+))?\s*\)$/);
+  if (!match) return s;
+  const referenced = readCssVar(match[1]!);
+  if (referenced) return resolveCssVarValue(referenced, depth + 1);
+  if (match[2]) return resolveCssVarValue(match[2], depth + 1);
+  return '';
+}
+
 export function resolveStatusBarThemeColors(): {
   bg: string;
   text: string;
   darkChrome: boolean;
 } {
   const bgRaw =
-    readCssVar('--ms-statusbar-bg') ||
-    readCssVar('--ms-bg-side') ||
+    resolveCssVarValue(readCssVar('--ms-statusbar-bg')) ||
+    resolveCssVarValue(readCssVar('--ms-bg-side')) ||
     FALLBACK_BG;
   const textRaw =
-    readCssVar('--ms-statusbar-text') ||
-    readCssVar('--ms-text-main') ||
+    resolveCssVarValue(readCssVar('--ms-statusbar-text')) ||
+    resolveCssVarValue(readCssVar('--ms-text-main')) ||
     FALLBACK_FG;
 
   const bg = toHexColor(bgRaw, FALLBACK_BG);
@@ -100,26 +112,21 @@ export async function syncNativeStatusBar(
   darkChrome: boolean = true,
 ): Promise<void> {
   if (!isNativeAndroid()) {
-    console.debug('[statusBarSync] skip — not native Android');
     return;
   }
 
   const color = toHexColor(backgroundHex, FALLBACK_BG);
   const lightIcons = !darkChrome;
 
-  console.log('[statusBarSync] apply', { color, lightIcons, darkChrome });
-
-  // 1) Our plugin → MainActivity
-  let pluginOk = false;
+  // 1) Our native plugin → MainActivity
   try {
     await MsStatusBar.setStatusBar({ color, lightIcons });
-    pluginOk = true;
-    console.log('[statusBarSync] MsStatusBar plugin resolved OK');
+    return;
   } catch (e) {
     console.warn('[statusBarSync] MsStatusBar.setStatusBar failed', e);
   }
 
-  // 2) Official plugin — disable overlay so color is visible (Capacitor default often overlays)
+  // 2) Fallback only if MsStatusBar is unavailable
   try {
     const mod = await import('@capacitor/status-bar').catch(() => null);
     if (mod?.StatusBar) {
@@ -130,14 +137,10 @@ export async function syncNativeStatusBar(
       await mod.StatusBar.setStyle({
         style: darkChrome ? mod.Style.Dark : mod.Style.Light,
       });
-      console.log('[statusBarSync] @capacitor/status-bar applied', color);
-      return;
     }
-  } catch (e) {
-    console.warn('[statusBarSync] @capacitor/status-bar failed', e);
+  } catch {
+    /* ignore missing optional @capacitor/status-bar plugin */
   }
-
-  if (pluginOk) return;
 }
 
 export function syncStatusBarFromCss(): void {
@@ -169,7 +172,7 @@ export function watchThemeStatusBar(): () => void {
 
   const observe = (el: Element | null) => {
     if (!el) return null;
-    const mo = new MutationObserver(() => scheduleStatusBarSync(40));
+    const mo = new MutationObserver(() => syncStatusBarFromCss());
     mo.observe(el, {
       attributes: true,
       attributeFilter: ['data-theme', 'class', 'style'],
@@ -180,7 +183,7 @@ export function watchThemeStatusBar(): () => void {
   const moRoot = observe(document.documentElement);
   const moBody = observe(document.body);
 
-  const onThemeEvent = () => scheduleStatusBarSync(40);
+  const onThemeEvent = () => syncStatusBarFromCss();
   document.addEventListener('ms-theme-changed', onThemeEvent);
   window.addEventListener('ms-theme-changed', onThemeEvent);
 
@@ -189,7 +192,7 @@ export function watchThemeStatusBar(): () => void {
   };
   document.addEventListener('visibilitychange', onVis);
 
-  scheduleStatusBarSync(0);
+  syncStatusBarFromCss();
 
   return () => {
     moRoot?.disconnect();
@@ -203,6 +206,7 @@ export function watchThemeStatusBar(): () => void {
 
 /** Call when workbench.theme / themeService.applyTheme completes. */
 export function notifyThemeChanged(): void {
+  syncStatusBarFromCss();
   try {
     document.dispatchEvent(new CustomEvent('ms-theme-changed'));
   } catch {

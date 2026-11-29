@@ -374,7 +374,7 @@ export const suggestionProperties: IConfigurationSection['properties'] = {
 
   'editor.parameterHints.enabled': {
     title: 'Parameter Hints (Signature Help) Enabled',
-    type: 'boolean',
+    type: 'image_select_option',
     defaultValue: true,
     order: 70,
     subCategory: 'Parameter Hints',
@@ -382,6 +382,10 @@ export const suggestionProperties: IConfigurationSection['properties'] = {
     markdownDescription:
       'Enables a pop-up that shows parameter documentation and type information as you type a function call.\n\n' +
       '**Example:** Typing `console.log(` shows the signature `log(message?: any, ...optionalParams: any[]): void`.',
+    options: [
+      { value: true, label: 'On', description: 'Show function parameter signatures while typing calls.' },
+      { value: false, label: 'Off', description: 'Do not automatically pop up parameter hints.' },
+    ],
   },
 
   'editor.signatureHelp.trigger': {
@@ -535,7 +539,7 @@ export const suggestionProperties: IConfigurationSection['properties'] = {
 
   'editor.inlayHints.onClick': {
     title: 'Inlay Hints Click Behavior',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'placeCursor',
     order: 94,
     subCategory: 'Inlay Hints',
@@ -583,7 +587,7 @@ export const suggestionProperties: IConfigurationSection['properties'] = {
 
   'editor.lightbulb.enabled': {
     title: 'Light Bulb Enabled',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'on',
     order: 110,
     tags: ['display', 'quickfix', 'mono'],

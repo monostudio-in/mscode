@@ -39,6 +39,12 @@ export interface MSCodeUIColors {
   'ms-border-dark':  string;
   'ms-menu-border':  string;
   'ms-separator':    string;
+  /** Optional bottom border for topbar. Official themes default to transparent. */
+  'ms-topbar-border-bottom': string;
+  /** Optional bottom border for breadcrumb bar. Official themes default to transparent. */
+  'ms-breadcrumb-border-bottom': string;
+  /** Optional top border for active tabs (CSS border shorthand). Default 0px solid transparent. */
+  'ms-tab-active-border-top': string;
 
   // ── Interactive Controls & Overlays ──
   'ms-accent':        string;

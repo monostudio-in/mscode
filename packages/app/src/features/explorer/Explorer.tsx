@@ -53,11 +53,13 @@ const NORMAL_FILES_ACTIONS: MenuItem[] = [
   {
     id:      'files-open-folder',
     label:   'Open Folder...',
+    icon:    'folder-opened',
     onClick: () => commands.executeCommand('workbench.action.files.openFolder'),
   },
   {
     id:      'files-close-folder',
     label:   'Close Folder',
+    icon:    'close',
     when:    'workspacePath != null',
     onClick: () => commands.executeCommand('workbench.action.closeFolder'),
   },

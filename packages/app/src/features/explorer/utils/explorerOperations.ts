@@ -6,6 +6,11 @@ import { useTabStore } from '@/store/tabStore';
 import { useClipboardStore } from '@/store/clipboardStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import {
+  migrateFileMetadata,
+  recordFileEdited,
+  removeFileMetadata,
+} from '@/core/services/fileMetadataService';
+import {
   buildSelectedTree,
   copyTextToClipboard,
   formatRelativePaths,
@@ -97,6 +102,7 @@ export async function moveOrCopyPaths(
       if (mode === 'move') {
         await fs.rename(src, destPath);
         useTabStore.getState().updateTabPaths(src, destPath);
+        migrateFileMetadata(src, destPath);
       } else {
         if (typeof (fs as any).copy === 'function') {
           await (fs as any).copy(src, destPath);
@@ -104,6 +110,7 @@ export async function moveOrCopyPaths(
           const content = await fs.readFile(src);
           await fs.writeFile(destPath, content);
         }
+        recordFileEdited(destPath, useExplorerStore.getState().workspacePath);
       }
       succeeded++;
     } catch (err) {
@@ -263,6 +270,7 @@ export function deletePathsWithConfirmation(paths: string[]): void {
           for (const target of pruned) {
             try {
               await fs.delete(target);
+              removeFileMetadata(target);
               tabs.forEach((t) => {
                 if (t.id === target || t.id.startsWith(`${target}/`)) {
                   closeTab(t.id);
