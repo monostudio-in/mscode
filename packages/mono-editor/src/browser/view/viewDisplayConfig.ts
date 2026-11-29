@@ -1,0 +1,74 @@
+import type {
+  BracketPairGuidesMode,
+  CursorBlinkingMode,
+  CursorSmoothCaretAnimationMode,
+  CursorStyleMode,
+  CursorSurroundingLinesStyleMode,
+  MonoErrorLensOptions,
+  MonoLineNumbers,
+  RenderLineHighlightMode,
+  RenderWhitespaceMode,
+  ShowFoldingControlsMode,
+} from '../../common/config/editorOptions';
+
+export interface ViewDisplayPatch {
+  lineNumbersMode?: MonoLineNumbers;
+  glyphMargin?: boolean;
+  renderWhitespace?: RenderWhitespaceMode;
+  renderControlCharacters?: boolean;
+  rulers?: readonly number[];
+  renderLineHighlight?: RenderLineHighlightMode;
+  cursorStyle?: CursorStyleMode;
+  cursorWidth?: number;
+  cursorBlinking?: CursorBlinkingMode;
+  cursorSurroundingLines?: number;
+  cursorSurroundingLinesStyle?: CursorSurroundingLinesStyleMode;
+  cursorSmoothCaretAnimation?: CursorSmoothCaretAnimationMode;
+  errorLens?: boolean | MonoErrorLensOptions;
+  foldingHighlight?: boolean;
+  showFoldingControls?: ShowFoldingControlsMode;
+  showUnused?: boolean;
+  wordWrapColumn?: number;
+}
+
+export interface ViewDisplayState {
+  lineNumbersMode: MonoLineNumbers;
+  glyphMargin: boolean;
+  renderWhitespace: RenderWhitespaceMode;
+  renderControlCharacters: boolean;
+  rulers: readonly number[];
+  renderLineHighlight: RenderLineHighlightMode;
+  cursorStyle: CursorStyleMode;
+  cursorWidth: number;
+  cursorSurroundingLines: number;
+  cursorSurroundingLinesStyle: CursorSurroundingLinesStyleMode;
+  errorLens: MonoErrorLensOptions | null;
+  foldingHighlight: boolean;
+  showFoldingControls: ShowFoldingControlsMode;
+  showUnused: boolean;
+  wordWrapColumn: number;
+  bracketPairGuides: { vertical: BracketPairGuidesMode; horizontal: BracketPairGuidesMode };
+  gutterHovered: boolean;
+}
+
+export function createDefaultViewDisplayState(): ViewDisplayState {
+  return {
+    lineNumbersMode: 'on',
+    glyphMargin: false,
+    renderWhitespace: 'none',
+    renderControlCharacters: true,
+    rulers: [],
+    renderLineHighlight: 'line',
+    cursorStyle: 'line',
+    cursorWidth: 2,
+    cursorSurroundingLines: 0,
+    cursorSurroundingLinesStyle: 'default',
+    errorLens: null,
+    foldingHighlight: true,
+    showFoldingControls: 'always',
+    showUnused: true,
+    wordWrapColumn: 80,
+    bracketPairGuides: { vertical: false, horizontal: 'active' },
+    gutterHovered: false,
+  };
+}

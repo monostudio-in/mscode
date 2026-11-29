@@ -1,0 +1,16 @@
+export type {
+  CursorBlinkingMode,
+  CursorSmoothCaretAnimationMode,
+  CursorStyleMode,
+  CursorSurroundingLinesStyleMode,
+  MonoEditorOptions,
+  MonoErrorLensOptions,
+  MonoLineNumbers,
+  MonoMinimapOptions,
+  MonoMobileQuickKeysOptions,
+  MultiCursorModifierMode,
+  MultiCursorPasteMode,
+  OverlayScrollbarOptions,
+  RenderLineHighlightMode,
+  RenderWhitespaceMode,
+} from '../../common/config/editorOptions';
