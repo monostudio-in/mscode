@@ -12,8 +12,8 @@ import { RichText } from '@/ui/components/RichText/RichText';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { ModalEditor } from '@/ui/components/ModalEditor/ModalEditor';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
+import { getSettingOptionSvg } from './settingOptionSvgs';
 import {
-  SettingOptionVisualSvg,
   LineHeightLivePreview,
   TabSizeLivePreview,
   TerminalFontSizePreview,
@@ -342,9 +342,9 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                 value={value as string | number | boolean}
                 onChange={handleChange}
                 ariaLabel={setting.title || setting.id}
-                renderOptionVisual={(opt) => (
-                  <SettingOptionVisualSvg settingId={setting.id} value={opt.value} />
-                )}
+                renderOptionVisual={(opt) =>
+                  opt.image ? null : getSettingOptionSvg(setting.id, opt.value)
+                }
               />
               {optionDescription && (
                 <div
