@@ -28,7 +28,16 @@ export interface CursorPaintState {
 
 const BLINK_PERIOD_MS = 1000;
 const BLINK_IDLE_DELAY_MS = 500;
-const SMOOTH_DURATION_MS = 85;
+/**
+ * Smooth caret = exponential follow (time constant, not a fixed-length tween): every frame the drawn
+ * caret covers `1 - e^(-dt/TAU)` of the remaining distance to the *live* target. Fast typing or
+ * key-repeat just keeps moving the target, so the caret glides instead of restarting an ease on
+ * every keystroke (which looked like stutter/lag).
+ */
+const SMOOTH_TAU_MS = 38;
+const SMOOTH_EPSILON_PX = 0.35;
+/** Beyond this distance the caret jumps (scrolling to a far line should not make it fly across). */
+const SMOOTH_MAX_TRAVEL_PX = 900;
 
 function nowMs(): number {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -51,11 +60,11 @@ export class CursorAnimationController {
   private lastDocY = 0;
   private hasTrackedPos = false;
 
-  private animFromX = 0;
-  private animFromY = 0;
+  private animCurX = 0;
+  private animCurY = 0;
   private animToX = 0;
   private animToY = 0;
-  private animStartAt = 0;
+  private animLastAt = 0;
   private animActive = false;
 
   private blinkTimer: ReturnType<typeof setTimeout> | null = null;
@@ -139,16 +148,22 @@ export class CursorAnimationController {
       const dx = Math.abs(args.targetDocX - this.lastDocX);
       const dy = Math.abs(args.targetDocY - this.lastDocY);
       if (shouldSmooth && (dx > 0.5 || dy > 0.5)) {
-        const curPos = this.sampleAnimDocPos(now);
-        this.animFromX = curPos ? curPos.x : this.lastDocX;
-        this.animFromY = curPos ? curPos.y : this.lastDocY;
-        this.animToX = args.targetDocX;
-        this.animToY = args.targetDocY;
-        this.animStartAt = now;
-        this.animActive = true;
-      } else {
+        if (!this.animActive) {
+          this.animCurX = this.lastDocX;
+          this.animCurY = this.lastDocY;
+          this.animLastAt = now;
+          this.animActive = true;
+        }
+        if (
+          Math.abs(args.targetDocX - this.animCurX) > SMOOTH_MAX_TRAVEL_PX ||
+          Math.abs(args.targetDocY - this.animCurY) > SMOOTH_MAX_TRAVEL_PX
+        ) {
+          this.animActive = false;
+        }
+      } else if (!shouldSmooth) {
         this.animActive = false;
       }
+      // (same doc position after an edit/layout pass: keep any glide in progress — never snap)
     }
 
     this.lastKey = key;
@@ -160,14 +175,21 @@ export class CursorAnimationController {
 
     let animPos: { x: number; y: number } | null = null;
     if (this.animActive) {
-      const elapsed = now - this.animStartAt;
-      if (elapsed >= SMOOTH_DURATION_MS) {
+      // follow the live target (layout / scroll can move it mid-glide)
+      this.animToX = args.targetDocX;
+      this.animToY = args.targetDocY;
+      const dt = Math.max(1, Math.min(48, now - this.animLastAt));
+      this.animLastAt = now;
+      const k = 1 - Math.exp(-dt / SMOOTH_TAU_MS);
+      this.animCurX += (this.animToX - this.animCurX) * k;
+      this.animCurY += (this.animToY - this.animCurY) * k;
+      if (
+        Math.abs(this.animToX - this.animCurX) < SMOOTH_EPSILON_PX &&
+        Math.abs(this.animToY - this.animCurY) < SMOOTH_EPSILON_PX
+      ) {
         this.animActive = false;
       } else {
-        const pos = this.sampleAnimDocPos(now);
-        if (pos) {
-          animPos = { x: pos.x - args.renderLeft, y: pos.y - args.renderTop };
-        }
+        animPos = { x: this.animCurX - args.renderLeft, y: this.animCurY - args.renderTop };
         this.scheduleRaf();
       }
     }
@@ -185,17 +207,6 @@ export class CursorAnimationController {
   dispose(): void {
     this.disposed = true;
     this.clearTimers();
-  }
-
-  private sampleAnimDocPos(now: number): { x: number; y: number } | null {
-    if (!this.animActive) return null;
-    const t = Math.max(0, Math.min(1, (now - this.animStartAt) / SMOOTH_DURATION_MS));
-    // Cubic ease-out
-    const ease = 1 - Math.pow(1 - t, 3);
-    return {
-      x: this.animFromX + (this.animToX - this.animFromX) * ease,
-      y: this.animFromY + (this.animToY - this.animFromY) * ease,
-    };
   }
 
   private computeBlink(now: number): { opacity: number; scaleY: number; needsContinuousRaf: boolean } {

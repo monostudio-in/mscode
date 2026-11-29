@@ -108,7 +108,12 @@ export class ViewController {
   private onPaintCb: (() => void) | null = null;
   private paintRaf = 0;
   private maxCharsCache: MaxCharsCache | null = null;
-  private readonly cursorAnim = new CursorAnimationController(() => this.schedulePaint());
+  // The controller already waits for a rAF before calling this, so paint right away: going through
+  // schedulePaint() would add a second rAF per glide frame (≈30 fps → visibly choppy caret).
+  private readonly cursorAnim = new CursorAnimationController(() => {
+    if (this.paintRaf) { cancelAnimationFrame(this.paintRaf); this.paintRaf = 0; }
+    this.paint();
+  });
 
   constructor(
     model: TextModel, selection: SelectionState, renderer: CanvasRenderer,
