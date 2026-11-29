@@ -8,6 +8,7 @@
   background-color: var(--ms-editor-background, var(--ms-bg-main, #1e1e1e));
   border-bottom: 1px solid var(--ms-border-light, rgba(255, 255, 255, 0.08));
   padding: 0 8px;
+  font-family: var(--ms-editor-font-family, monospace);
   font-size: 12px;
   color: var(--ms-text-faded, #a6adc8);
   overflow-x: auto;
@@ -48,13 +49,11 @@
   border-radius: 3px;
   max-width: 180px;
   flex-shrink: 0;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: transform 0.08s cubic-bezier(0.2, 0.9, 0.3, 1.4), color 0.12s ease;
 }
 
-.ms-breadcrumb-item:hover,
-.ms-breadcrumb-item.is-focused {
-  background-color: var(--ms-icon-hover-bg, rgba(255, 255, 255, 0.09));
-  color: var(--ms-text-main, #e5e7eb);
+.ms-breadcrumb-item:active {
+  transform: scale(0.9);
 }
 
 .ms-breadcrumb-item:focus-visible {
@@ -83,10 +82,20 @@
    Colours come from the active colour theme through the --bc-* variables set by
    BreadcrumbsDropdown (same palette as the completion list). */
 
+.ms-bc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: transparent;
+  pointer-events: auto;
+  touch-action: none;
+}
+
 .ms-bc-dropdown {
   position: absolute;
   z-index: 60;
   color: var(--bc-fg, #cccccc);
+  font-family: var(--ms-editor-font-family, monospace);
   font-size: 13px;
   outline: none;
   user-select: none;
@@ -164,6 +173,7 @@
   border: none;
   outline: none;
   color: var(--bc-fg, #cccccc);
+  font-family: var(--ms-editor-font-family, monospace);
   font-size: 13px;
   line-height: 20px;
 }
@@ -215,8 +225,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 10px 0 8px;
+  gap: 4px;
+  padding: 0 10px 0 6px;
+  font-family: var(--ms-editor-font-family, monospace);
   font-size: 13px;
   line-height: var(--bc-row-h, 24px);
   height: var(--bc-row-h, 24px);
@@ -270,7 +281,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
+  width: 14px;
   height: 100%;
   flex-shrink: 0;
   color: var(--bc-detail, rgba(204, 204, 204, 0.72));

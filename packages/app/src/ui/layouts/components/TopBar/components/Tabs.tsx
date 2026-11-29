@@ -484,6 +484,9 @@ export const Tabs: React.FC = () => {
       didDragRef.current = false;
       return;
     }
+    if (tabId !== activeTabId) {
+      haptic('soft');
+    }
     setActiveTab(tabId);
   };
 
@@ -742,6 +745,9 @@ export const Tabs: React.FC = () => {
                       key={tab.id}
                       className={`tab ${activeTabId === tab.id ? 'active' : ''}`}
                       onClick={() => {
+                        if (tab.id !== activeTabId) {
+                          haptic('soft');
+                        }
                         setActiveTab(tab.id);
                         if (closeOnClick) setShowOverview(false);
                       }}

@@ -65,7 +65,7 @@ export function createDefaultViewDisplayState(): ViewDisplayState {
     cursorSurroundingLinesStyle: 'default',
     errorLens: null,
     foldingHighlight: true,
-    showFoldingControls: 'mouseover',
+    showFoldingControls: 'always',
     showUnused: true,
     wordWrapColumn: 80,
     bracketPairGuides: { vertical: false, horizontal: 'active' },

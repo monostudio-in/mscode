@@ -504,7 +504,6 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         stickyTop={depth * headerHeight}
         stickyZIndex={currentZIndex}
         style={{ opacity: itemOpacity }}
-        titleStyle={{ fontWeight: 'normal' }}
         headerClassName={dirHeaderClasses}
         headerDraggable={!inlineAction}
         headerDataAttrs={{

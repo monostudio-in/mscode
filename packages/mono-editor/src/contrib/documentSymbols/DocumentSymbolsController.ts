@@ -7,6 +7,81 @@ import { languageFeatures } from '../../common/languages/languageFeaturesService
 import type { DocumentSymbol } from '../../common/languages/providers/types';
 import type { TextModel } from '../../common/model/TextModel';
 
+function rangeContains(outer: DocumentSymbol['range'], inner: DocumentSymbol['range']): boolean {
+  if (inner.startLineNumber < outer.startLineNumber || inner.endLineNumber > outer.endLineNumber) {
+    return false;
+  }
+  if (inner.startLineNumber === outer.startLineNumber && inner.startColumn < outer.startColumn) {
+    return false;
+  }
+  if (inner.endLineNumber === outer.endLineNumber && inner.endColumn > outer.endColumn) {
+    return false;
+  }
+  return true;
+}
+
+function rangeSpanScore(r: DocumentSymbol['range']): number {
+  return (r.endLineNumber - r.startLineNumber) * 100000 + (r.endColumn - r.startColumn);
+}
+
+type MutableDocumentSymbol = {
+  -readonly [K in keyof DocumentSymbol]: DocumentSymbol[K];
+} & { children?: MutableDocumentSymbol[] };
+
+/**
+ * Ensures flat symbol lists (like HTML LSP SymbolInformation[]) or out-of-order
+ * siblings are cleanly sorted and nested into parent-child `children` trees.
+ */
+export function normalizeDocumentSymbolHierarchy(symbols: readonly DocumentSymbol[]): DocumentSymbol[] {
+  if (!symbols.length) return [];
+
+  // First recursively normalize any existing children and shallow-clone nodes
+  const nodes: MutableDocumentSymbol[] = symbols.map((s) => ({
+    ...s,
+    children: s.children?.length ? (normalizeDocumentSymbolHierarchy(s.children) as MutableDocumentSymbol[]) : [],
+  }));
+
+  nodes.sort((a, b) => {
+    const ls = a.range.startLineNumber - b.range.startLineNumber;
+    if (ls !== 0) return ls;
+    const cs = a.range.startColumn - b.range.startColumn;
+    if (cs !== 0) return cs;
+    // Outermost enclosing range comes first when starts match
+    return rangeSpanScore(b.range) - rangeSpanScore(a.range);
+  });
+
+  const roots: MutableDocumentSymbol[] = [];
+  const stack: MutableDocumentSymbol[] = [];
+
+  for (const sym of nodes) {
+    while (stack.length > 0 && !rangeContains(stack[stack.length - 1]!.range, sym.range)) {
+      stack.pop();
+    }
+    if (stack.length > 0) {
+      const parent = stack[stack.length - 1]!;
+      const existing = parent.children ? [...parent.children] : [];
+      // Avoid duplicating if the child was already inside parent.children
+      const alreadyPresent = existing.some(
+        (c) =>
+          c.name === sym.name &&
+          c.range.startLineNumber === sym.range.startLineNumber &&
+          c.range.startColumn === sym.range.startColumn &&
+          c.range.endLineNumber === sym.range.endLineNumber &&
+          c.range.endColumn === sym.range.endColumn,
+      );
+      if (!alreadyPresent) {
+        existing.push(sym);
+        parent.children = existing;
+      }
+    } else {
+      roots.push(sym);
+    }
+    stack.push(sym);
+  }
+
+  return roots;
+}
+
 /**
  * Document Symbol controller (`registerDocumentSymbolProvider` + built-in structure fallback).
  * Powers `editor.getDocumentSymbols()`, feeds Sticky Scroll's `OutlineScopeFinder`,
@@ -76,12 +151,13 @@ export class DocumentSymbolsController implements IDocumentSymbolsContribution {
     }
 
     if (collected.length > 0) {
-      this.cachedSymbols = collected;
+      const normalized = normalizeDocumentSymbolHierarchy(collected);
+      this.cachedSymbols = normalized;
       this.cachedVersion = ver;
-      this.host.setExternalStructureSymbols(collected);
-      this.host.view.setStickyOutlineSymbols(collected);
+      this.host.setExternalStructureSymbols(normalized);
+      this.host.view.setStickyOutlineSymbols(normalized);
       this.host.view.schedulePaint();
-      return collected;
+      return normalized;
     }
 
     // LSP returned empty -> fall back to built-in structure outline

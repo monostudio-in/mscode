@@ -6,6 +6,7 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { ContextMenu, trimSeparators } from '@/ui/components/ContextMenu/ContextMenu';
 import type { MenuItem } from '@/store/menuStore';
 import { useBackButtonStore } from '@/store/backButtonStore';
+import { spawnClickShield } from '@/ui/utils/clickShield';
 import './EditorMenu.css'; 
 
 /**
@@ -82,6 +83,27 @@ export const EditorContextMenu: React.FC = () => {
   /** Structural orientation layout flag determining sub-menu horizontal slide alignment scopes. */
   const [subPosition, setSubPosition] = useState<'right' | 'left'>('right');
 
+  /** Armed after opening gesture settles so immediate pointer-up doesn't dismiss prematurely. */
+  const overlayArmedRef = useRef(false);
+
+  useEffect(() => {
+    overlayArmedRef.current = false;
+    if (!isOpen) return;
+    let cancelled = false;
+    let timer = 0;
+    const raf = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        if (!cancelled) overlayArmedRef.current = true;
+      }, 45);
+    });
+    return () => {
+      cancelled = true;
+      overlayArmedRef.current = false;
+      cancelAnimationFrame(raf);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [isOpen, x, y]);
+
   // ─── 1. LAYOUT & COLLISION BOUNDS ADAPTIVE PARSING ──────────────────────────────────
   useLayoutEffect(() => {
     if (isOpen && menuRef.current) {
@@ -118,17 +140,23 @@ export const EditorContextMenu: React.FC = () => {
     
     const handleEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeEditorMenu(); };
     const handleClickOutside = (e: MouseEvent | TouchEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) closeEditorMenu();
+      if (!overlayArmedRef.current) return;
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeEditorMenu();
+        spawnClickShield();
+      }
     };
 
     window.addEventListener('keydown', handleEsc);
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('touchstart', handleClickOutside, { passive: true });
+    document.addEventListener('mousedown', handleClickOutside, true);
+    document.addEventListener('touchstart', handleClickOutside, { capture: true, passive: false });
 
     return () => {
       window.removeEventListener('keydown', handleEsc);
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('touchstart', handleClickOutside);
+      document.removeEventListener('mousedown', handleClickOutside, true);
+      document.removeEventListener('touchstart', handleClickOutside, true);
     };
   }, [isOpen, closeEditorMenu]);
   
@@ -204,17 +232,35 @@ export const EditorContextMenu: React.FC = () => {
     );
   };
 
+  const handleOverlayEvent = (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!overlayArmedRef.current) return;
+    closeEditorMenu();
+    spawnClickShield();
+  };
+
   return (
-    <div
-      ref={menuRef}
-      className={`ms-editor-context-menu ms-editor-menu-${styleType} ${isScrollable ? 'scrollable-container' : ''}`}
-      style={{ 
-        top: position.top, left: position.left, 
-        maxWidth: isScrollable ? '90vw' : 'auto',
-        opacity: isReady ? 1 : 0, pointerEvents: isReady ? 'auto' : 'none',
-        overflow: 'visible' // Evades structural clipping when nested multi-layer lists spawn out of view bounds
-      }}
-    >
+    <>
+      <div
+        className="ms-editor-context-menu-overlay"
+        aria-hidden="true"
+        onPointerDown={handleOverlayEvent}
+        onMouseDown={handleOverlayEvent}
+        onTouchStart={handleOverlayEvent}
+        onClick={handleOverlayEvent}
+        onContextMenu={handleOverlayEvent}
+      />
+      <div
+        ref={menuRef}
+        className={`ms-editor-context-menu ms-editor-menu-${styleType} ${isScrollable ? 'scrollable-container' : ''}`}
+        style={{ 
+          top: position.top, left: position.left, 
+          maxWidth: isScrollable ? '90vw' : 'auto',
+          opacity: isReady ? 1 : 0, pointerEvents: isReady ? 'auto' : 'none',
+          overflow: 'visible' // Evades structural clipping when nested multi-layer lists spawn out of view bounds
+        }}
+      >
       {/* ── Paradigm A: Android Quick Actions Action Pill/Bar ── */}
       {styleType === 'android' && (
         <div className={`ms-android-menu-bar ${isScrollable ? 'ms-android-scrollable' : ''}`}>
@@ -281,6 +327,7 @@ export const EditorContextMenu: React.FC = () => {
           ))}
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 };

@@ -194,6 +194,9 @@ function findSymbolChainAt(
   col: number | undefined,
   out: DocumentSymbol[],
 ): void {
+  let bestChain: DocumentSymbol[] = [];
+  const flatMatches: DocumentSymbol[] = [];
+
   for (let i = 0; i < symbols.length; i++) {
     const s = symbols[i]!;
     const r = s.range;
@@ -202,12 +205,33 @@ function findSymbolChainAt(
       if (line === r.startLineNumber && col < r.startColumn) continue;
       if (line === r.endLineNumber && col > r.endColumn) continue;
     }
-    out.push(s);
+    flatMatches.push(s);
+    const branch: DocumentSymbol[] = [s];
     if (s.children?.length) {
-      findSymbolChainAt(s.children, line, col, out);
+      findSymbolChainAt(s.children, line, col, branch);
     }
-    return;
+    if (branch.length > bestChain.length) {
+      bestChain = branch;
+    }
   }
+
+  if (flatMatches.length > 1 && bestChain.length <= 1) {
+    const ordered = [...flatMatches].sort((a, b) => {
+      const spanA = (a.range.endLineNumber - a.range.startLineNumber) * 100000 + (a.range.endColumn - a.range.startColumn);
+      const spanB = (b.range.endLineNumber - b.range.startLineNumber) * 100000 + (b.range.endColumn - b.range.startColumn);
+      return spanB - spanA;
+    });
+    const combined: DocumentSymbol[] = [...ordered];
+    const deepest = ordered[ordered.length - 1];
+    if (deepest?.children?.length) {
+      findSymbolChainAt(deepest.children, line, col, combined);
+    }
+    if (combined.length > bestChain.length) {
+      bestChain = combined;
+    }
+  }
+
+  out.push(...bestChain);
 }
 
 /**

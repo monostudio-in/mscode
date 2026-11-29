@@ -12,6 +12,7 @@
   width: 16px;
   height: 16px;
   flex-shrink: 0;
+  font-weight: normal !important;
 }
 
 .ms-file-icon-glyph {
@@ -23,7 +24,7 @@
   line-height: 1;
   flex-shrink: 0;
   font-style: normal;
-  font-weight: normal;
+  font-weight: normal !important;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   user-select: none;

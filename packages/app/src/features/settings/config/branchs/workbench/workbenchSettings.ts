@@ -50,6 +50,47 @@ export const workbenchSection: IConfigurationSection = {
       ]
     },
 
+    'workbench.fontWeight': {
+      title: 'App Font Weight (Bold Control)',
+      subCategory: 'Appearance',
+      type: 'select',
+      defaultValue: '500',
+      tags: ['font', 'workbench', 'bold'],
+      markdownDescription:
+        'Controls the font weight across the application UI (menus, sidebar explorer, extensions, tabs, panels) while keeping the code editor, file icons, collapsible chevrons, and product icons separate.',
+      enum: ['normal', '300', '400', '500', '600', '700', '800', 'bold'],
+      enumItemLabels: [
+        'Normal (400)',
+        '300 — Light',
+        '400 — Regular',
+        '500 — Medium (Default)',
+        '600 — Semi Bold',
+        '700 — Bold',
+        '800 — Extra Bold',
+        'Bold',
+      ],
+    },
+
+    'workbench.productIconWeight': {
+      title: 'Product Icon Font Weight',
+      subCategory: 'Appearance',
+      type: 'select',
+      defaultValue: 'normal',
+      tags: ['icon', 'workbench', 'bold'],
+      markdownDescription:
+        'Controls the font weight (boldness) of all product icons across the workbench independently from App Font Weight.',
+      enum: ['normal', '300', '400', '500', '600', '700', 'bold'],
+      enumItemLabels: [
+        'Normal (Default)',
+        '300 — Light',
+        '400 — Regular',
+        '500 — Medium',
+        '600 — Semi Bold',
+        '700 — Bold',
+        'Bold',
+      ],
+    },
+
     // --- Editor Management ---
     'workbench.editor.maxCachedTabs': {
       title: 'Max Cached Tabs',

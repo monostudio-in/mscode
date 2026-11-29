@@ -243,7 +243,6 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
         <div 
           className="ms-collapsible-title" 
           style={{ 
-            fontWeight: 'normal', 
             paddingLeft: iconContent ? '0' : '8px', 
             ...titleStyle 
           }}

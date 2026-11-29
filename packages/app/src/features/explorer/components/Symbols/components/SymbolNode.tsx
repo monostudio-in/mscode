@@ -43,7 +43,6 @@ export const SymbolNode: React.FC<SymbolNodeProps> = ({ symbol, depth = 1 }) => 
         title={titleContent} 
         defaultExpanded={true} 
         showGuideLine={true} 
-        titleStyle={{ fontWeight: 'normal' }} 
         onHeaderClick={handleClick}
         // Sticky Props applied here!
         makeSticky={shouldStick}

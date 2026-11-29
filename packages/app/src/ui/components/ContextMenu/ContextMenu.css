@@ -13,11 +13,8 @@
   bottom: 0;
   background-color: transparent;
   z-index: 100009;
-  /* Ignore leftover events from the long-press that opened the menu */
-  pointer-events: none;
-}
-.ms-context-menu-overlay.ms-context-menu-overlay--armed {
   pointer-events: auto;
+  touch-action: none;
 }
 
 /*

@@ -15,6 +15,7 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { getSymbolIconName } from '@/core/symbols/utils/iconMap';
 import { createAppBreadcrumbsPathProvider, readBreadcrumbDirectory } from './pathProvider';
+import { spawnClickShield } from '@/ui/utils/clickShield';
 import {
   buildPathTreeRows,
   buildSymbolTreeRows,
@@ -23,9 +24,9 @@ import {
   type DropdownRow,
 } from './treeHelpers';
 
-const BASE_PAD_PX = 8;
+const BASE_PAD_PX = 6;
 const INDENT_PX = 16;
-const TWISTY_W_PX = 16;
+const TWISTY_W_PX = 14;
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_MOVE_TOLERANCE_PX = 8;
 
@@ -626,8 +627,8 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
 
   // Compute safe popup geometry respecting POPUP_MAX_WIDTH_RATIO = 0.7 & placePopupHorizontal
   const hostW = hostRect.width > 0 ? hostRect.width : window.innerWidth;
-  const maxW = capPopupMaxWidth(340, hostW, POPUP_MAX_WIDTH_RATIO);
-  const naturalW = Math.min(maxW, Math.max(220, maxW));
+  const maxW = capPopupMaxWidth(300, hostW, POPUP_MAX_WIDTH_RATIO);
+  const naturalW = Math.min(maxW, Math.max(180, maxW));
   const placed = placePopupHorizontal({
     anchorX: anchorRect.left - hostRect.left,
     naturalWidth: naturalW,
@@ -666,6 +667,8 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
     selectedIdx >= 0 && filteredRows[selectedIdx]
       ? new Set(filteredRows[selectedIdx]!.ancestorIndices)
       : null;
+
+  const hasExpandableRows = !isFiltering && filteredRows.some((r) => r.hasChildren);
 
   const renderTreeRow = (row: DropdownRow, idx: number, isSticky = false) => {
     const isSelected = !isSticky && idx === selectedIdx;
@@ -729,8 +732,8 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
           </span>
         )}
 
-        {/* Tree twisty chevron (expand/collapse) */}
-        {!isFiltering && (
+        {/* Tree twisty chevron (expand/collapse) — omitted on flat lists so left gap stays 6px */}
+        {hasExpandableRows && (
           <span
             className={`ms-bc-twisty${showTwisty ? ' is-clickable' : ''}`}
             aria-hidden="true"
@@ -785,16 +788,33 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
     );
   };
 
+  const handleBackdropDismiss = (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onClose(false);
+    spawnClickShield();
+  };
+
   return (
-    <div
-      ref={containerRef}
-      className="ms-bc-dropdown"
-      style={{ ...cssVars, left: placed.left, top, width: placed.width }}
-      tabIndex={-1}
-      role="dialog"
-      aria-label={isSymbolMode ? 'Document symbols outline' : 'Folder siblings'}
-      onKeyDown={handleKeyDown}
-    >
+    <>
+      <div
+        className="ms-bc-backdrop"
+        aria-hidden="true"
+        onPointerDown={handleBackdropDismiss}
+        onMouseDown={handleBackdropDismiss}
+        onTouchStart={handleBackdropDismiss}
+        onClick={handleBackdropDismiss}
+        onContextMenu={handleBackdropDismiss}
+      />
+      <div
+        ref={containerRef}
+        className="ms-bc-dropdown"
+        style={{ ...cssVars, left: placed.left, top, width: placed.width }}
+        tabIndex={-1}
+        role="dialog"
+        aria-label={isSymbolMode ? 'Document symbols outline' : 'Folder siblings'}
+        onKeyDown={handleKeyDown}
+      >
       <span className="ms-bc-arrow" style={{ left: arrowLeft }} aria-hidden="true" />
       <div className="ms-bc-panel" style={{ maxHeight: maxH }}>
         <div className={`ms-bc-filter-row${showFilterRow ? '' : ' is-hidden'}`}>
@@ -867,6 +887,7 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </>
   );
 };

@@ -50,7 +50,7 @@ export function createInitialOptionState(options: MonoEditorOptions): EditorOpti
   return {
     fontFamily: options.fontFamily ?? DEFAULT_MONO_FONT_FAMILY,
     fontSize,
-    fontWeight: normalizeFontWeight(options.fontWeight),
+    fontWeight: normalizeFontWeight(options.fontWeight ?? '500'),
     fontLigatures: options.fontLigatures ?? true,
     lineHeight: options.lineHeight ?? Math.round(fontSize * 1.45),
     lineNumbers: lineNumbersMode !== 'off',
@@ -74,7 +74,7 @@ export function createInitialOptionState(options: MonoEditorOptions): EditorOpti
     foldingStrategy: options.foldingStrategy ?? (typeof options.folding === 'object' ? options.folding?.strategy : undefined) ?? 'auto',
     foldingHighlight: options.foldingHighlight !== false,
     foldingImportsByDefault: options.foldingImportsByDefault === true,
-    showFoldingControls: options.showFoldingControls ?? 'mouseover',
+    showFoldingControls: options.showFoldingControls ?? 'always',
     showUnused: options.showUnused !== false,
     selectWholeUrl: options.selectWholeUrl !== false,
     bracketPairGuides: options.guides?.bracketPairs ?? false,

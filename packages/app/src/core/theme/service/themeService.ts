@@ -12,6 +12,7 @@ import { notifyThemeChanged } from '@/core/native/statusBarSync';
 import { mscodeDarkTheme } from '../themes/mscode-dark';
 import { mscodeLightTheme } from '../themes/mscode-light';
 import { mscodeAmoledTheme } from '../themes/mscode-amoled';
+import { BUILTIN_EXTRA_THEMES } from '../themes/builtinExtraThemes';
 import { applyThemeToMonoEditor } from './monoThemeBridge';
 
 
@@ -67,10 +68,13 @@ class ThemeService {
   private pendingThemeId: string | null = null; 
 
   constructor() {
-    // Inject the native dark theme layout profile directly during instance creation
+    // Inject the native dark theme layout profile and all built-in themes directly during instance creation
     this._addBuiltin(mscodeDarkTheme);
     this._addBuiltin(mscodeLightTheme);
     this._addBuiltin(mscodeAmoledTheme);
+    for (const extraTheme of BUILTIN_EXTRA_THEMES) {
+      this._addBuiltin(extraTheme);
+    }
   }
   
   /**
@@ -140,7 +144,7 @@ class ThemeService {
     
     try { 
       useThemeStore.getState().sync(); 
-    } catch (e) {
+    } catch {
       // Catch optional storage synchronizer anomalies gracefully
     }
     

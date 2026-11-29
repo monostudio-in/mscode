@@ -143,7 +143,6 @@ const GenericNode: React.FC<{
       expanded={state.isOpen}
       onToggle={handleToggle}
       showGuideLine={true}
-      titleStyle={{ fontWeight: 'normal' }}
       title={
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', width: '100%' }}>
           {item.icon && (

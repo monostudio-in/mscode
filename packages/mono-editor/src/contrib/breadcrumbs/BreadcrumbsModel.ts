@@ -43,26 +43,67 @@ function defaultUriPathItems(uri: string): IBreadcrumbItem[] {
   return items;
 }
 
+function symbolEnclosesPosition(s: DocumentSymbol, pos: IPosition): boolean {
+  const r = s.range;
+  if (pos.lineNumber < r.startLineNumber || pos.lineNumber > r.endLineNumber) return false;
+  if (pos.lineNumber === r.startLineNumber && pos.column < r.startColumn) return false;
+  if (pos.lineNumber === r.endLineNumber && pos.column > r.endColumn) return false;
+  return true;
+}
+
+function symbolSpan(s: DocumentSymbol): number {
+  return (
+    (s.range.endLineNumber - s.range.startLineNumber) * 100000 +
+    (s.range.endColumn - s.range.startColumn)
+  );
+}
+
 function findEnclosingSymbolTrail(
   symbols: readonly DocumentSymbol[],
   pos: IPosition,
   opts: ResolvedBreadcrumbsOptions,
   out: DocumentSymbol[] = [],
 ): DocumentSymbol[] {
+  let bestTrail: DocumentSymbol[] = [];
+  const flatMatches: DocumentSymbol[] = [];
+
   for (let i = 0; i < symbols.length; i++) {
     const s = symbols[i]!;
-    const r = s.range;
-    if (pos.lineNumber < r.startLineNumber || pos.lineNumber > r.endLineNumber) continue;
-    if (pos.lineNumber === r.startLineNumber && pos.column < r.startColumn) continue;
-    if (pos.lineNumber === r.endLineNumber && pos.column > r.endColumn) continue;
+    if (!symbolEnclosesPosition(s, pos)) continue;
+    flatMatches.push(s);
+
+    const branch: DocumentSymbol[] = [];
     if (isSymbolKindVisibleInBreadcrumbs(s.kind, opts)) {
-      out.push(s);
+      branch.push(s);
     }
     if (s.children?.length) {
-      findEnclosingSymbolTrail(s.children, pos, opts, out);
+      findEnclosingSymbolTrail(s.children, pos, opts, branch);
     }
-    return out;
+    if (branch.length > bestTrail.length) {
+      bestTrail = branch;
+    }
   }
+
+  // Fallback for flat (unnested) enclosing siblings (e.g. HTML SymbolInformation[]):
+  // order outermost -> innermost and include any deeper chain from the innermost match.
+  if (flatMatches.length > 1 && bestTrail.length <= 1) {
+    const ordered = [...flatMatches].sort((a, b) => symbolSpan(b) - symbolSpan(a));
+    const combined: DocumentSymbol[] = [];
+    for (const s of ordered) {
+      if (isSymbolKindVisibleInBreadcrumbs(s.kind, opts)) {
+        combined.push(s);
+      }
+    }
+    const deepest = ordered[ordered.length - 1];
+    if (deepest?.children?.length) {
+      findEnclosingSymbolTrail(deepest.children, pos, opts, combined);
+    }
+    if (combined.length > bestTrail.length) {
+      bestTrail = combined;
+    }
+  }
+
+  out.push(...bestTrail);
   return out;
 }
 

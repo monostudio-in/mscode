@@ -1,19 +1,23 @@
 // src/core/theme/editorCssVars.ts
 //
-// Mirrors live `editor.fontFamily` / size / weight onto document CSS variables
-// so UI chrome (diagnostic popup, extension widgets) and third-party editor
-// extensions can share the same typeface as Monaco.
+// Mirrors live `editor.fontFamily` / size / weight, `workbench.fontWeight`,
+// and `workbench.productIconWeight` onto document CSS variables so UI chrome
+// and editor share clean, independently controllable typography weights.
 //
 // CSS variables (on :root):
 //   --ms-editor-font-family
 //   --ms-editor-font-size
 //   --ms-editor-font-weight
+//   --ms-app-font-weight
+//   --ms-product-icon-weight
 
-/** Canonical CSS custom-property names for editor typography */
+/** Canonical CSS custom-property names for editor & app typography */
 export const EDITOR_CSS_VARS = {
   fontFamily: '--ms-editor-font-family',
   fontSize: '--ms-editor-font-size',
   fontWeight: '--ms-editor-font-weight',
+  appFontWeight: '--ms-app-font-weight',
+  productIconWeight: '--ms-product-icon-weight',
 } as const;
 
 /** Fallback stack when setting is empty (matches monacoOptions defaults) */
@@ -21,7 +25,9 @@ export const DEFAULT_EDITOR_FONT_FAMILY =
   "'Fira Code', 'Cascadia Code', Consolas, 'Courier New', monospace, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji'";
 
 const DEFAULT_FONT_SIZE = '13px';
-const DEFAULT_FONT_WEIGHT = 'normal';
+const DEFAULT_FONT_WEIGHT = '500';
+const DEFAULT_APP_FONT_WEIGHT = '500';
+const DEFAULT_PRODUCT_ICON_WEIGHT = 'normal';
 
 /**
  * Turn a user `editor.fontFamily` value into a safe CSS `font-family` list.
@@ -49,14 +55,14 @@ export function toCssFontSize(raw: unknown): string {
   return DEFAULT_FONT_SIZE;
 }
 
-export function toCssFontWeight(raw: unknown): string {
-  if (raw === undefined || raw === null || raw === '') return DEFAULT_FONT_WEIGHT;
+export function toCssFontWeight(raw: unknown, fallback = DEFAULT_FONT_WEIGHT): string {
+  if (raw === undefined || raw === null || raw === '') return fallback;
   return String(raw);
 }
 
 /**
- * Write editor typography settings onto `:root` (documentElement).
- * Safe to call often — only touches the three editor vars.
+ * Write editor and workbench typography settings onto `:root` (documentElement).
+ * Safe to call often — updates editor vars, `--ms-app-font-weight`, and `--ms-product-icon-weight`.
  */
 export function applyEditorCssVars(settings: Record<string, unknown> | null | undefined): void {
   if (typeof document === 'undefined') return;
@@ -73,7 +79,15 @@ export function applyEditorCssVars(settings: Record<string, unknown> | null | un
   );
   root.style.setProperty(
     EDITOR_CSS_VARS.fontWeight,
-    toCssFontWeight(s['editor.fontWeight']),
+    toCssFontWeight(s['editor.fontWeight'], DEFAULT_FONT_WEIGHT),
+  );
+  root.style.setProperty(
+    EDITOR_CSS_VARS.appFontWeight,
+    toCssFontWeight(s['workbench.fontWeight'], DEFAULT_APP_FONT_WEIGHT),
+  );
+  root.style.setProperty(
+    EDITOR_CSS_VARS.productIconWeight,
+    toCssFontWeight(s['workbench.productIconWeight'], DEFAULT_PRODUCT_ICON_WEIGHT),
   );
 }
 

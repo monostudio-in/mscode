@@ -67,7 +67,7 @@ export function buildMonoEditorOptions(
     const raw = settings['editor.fontWeight'];
     if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
     if (typeof raw === 'string' && raw.trim().length > 0) return raw.trim();
-    return 'normal';
+    return '500';
   })();
   const fontLigatures = (() => {
     const raw = settings['editor.fontLigatures'];
@@ -366,11 +366,11 @@ export function buildMonoEditorOptions(
       ? rawFoldingStrategy
       : 'auto';
 
-  const rawShowFoldingControls = String(settings['editor.showFoldingControls'] ?? 'mouseover');
+  const rawShowFoldingControls = String(settings['editor.showFoldingControls'] ?? 'always');
   const showFoldingControls: 'always' | 'mouseover' | 'never' = (
     ['always', 'mouseover', 'never'].includes(rawShowFoldingControls)
       ? rawShowFoldingControls
-      : 'mouseover'
+      : 'always'
   ) as 'always' | 'mouseover' | 'never';
 
   // Breadcrumbs (VS Code full option set)
@@ -528,6 +528,7 @@ export function buildMonoEditorOptions(
       hideHorizontalOnScrollEnd: bool(settings['editor.scrollbar.hideHorizontalOnScrollEnd'], true),
       verticalScrollbarSize: Math.max(2, num(settings['editor.scrollbar.verticalScrollbarSize'], 10)),
       horizontalScrollbarSize: Math.max(2, num(settings['editor.scrollbar.horizontalScrollbarSize'], 10)),
+      verticalThumbHeight: Math.max(0, num(settings['editor.scrollbar.verticalThumbHeight'], 0)),
       fadeDelayMs: Math.max(100, num(settings['editor.scrollbar.autoHideDelay'], 1200)),
     },
 

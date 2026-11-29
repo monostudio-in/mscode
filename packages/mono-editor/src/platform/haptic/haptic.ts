@@ -3,16 +3,18 @@
  * - Browser: navigator.vibrate
  * - Capacitor Android: @capacitor/haptics when available (optional peer)
  */
-export type HapticStyle = 'light' | 'medium' | 'selection';
+export type HapticStyle = 'soft' | 'light' | 'medium' | 'selection';
 
 type NativeHapticBridge = (style: HapticStyle) => boolean | void | Promise<boolean | void>;
 
 interface CapacitorHapticsPlugin {
   impact?: (opts: { style: 'LIGHT' | 'MEDIUM' | 'HEAVY' }) => Promise<void>;
+  selectionChanged?: () => Promise<void>;
   vibrate?: (opts?: { duration?: number }) => Promise<void>;
 }
 
 function durationForStyle(style: HapticStyle): number {
+  if (style === 'soft') return 4;
   return style === 'medium' ? 18 : style === 'selection' ? 12 : 8;
 }
 
@@ -46,7 +48,23 @@ export function haptic(style: HapticStyle = 'light'): void {
   // 2. Direct Capacitor global plugin bridge (uses uppercase ImpactStyle enum values)
   const capHaptics = g.Capacitor?.Plugins?.Haptics;
   if (capHaptics) {
-    const impactMap = { light: 'LIGHT', medium: 'MEDIUM', selection: 'LIGHT' } as const;
+    if (style === 'soft') {
+      if (typeof capHaptics.selectionChanged === 'function') {
+        void Promise.resolve(capHaptics.selectionChanged()).catch(() => {
+          if (typeof capHaptics.vibrate === 'function') {
+            void Promise.resolve(capHaptics.vibrate({ duration: durationForStyle(style) })).catch(() => vibrateWeb(style));
+          } else {
+            vibrateWeb(style);
+          }
+        });
+        return;
+      }
+      if (typeof capHaptics.vibrate === 'function') {
+        void Promise.resolve(capHaptics.vibrate({ duration: durationForStyle(style) })).catch(() => vibrateWeb(style));
+        return;
+      }
+    }
+    const impactMap = { soft: 'LIGHT', light: 'LIGHT', medium: 'MEDIUM', selection: 'LIGHT' } as const;
     if (typeof capHaptics.impact === 'function') {
       void Promise.resolve(capHaptics.impact({ style: impactMap[style] })).catch(() => {
         if (typeof capHaptics.vibrate === 'function') {

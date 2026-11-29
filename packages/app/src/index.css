@@ -29,7 +29,7 @@
   color-scheme: light dark;
   color: var(--text);
   background: var(--bg);
-  font-synthesis: none;
+  font-synthesis: weight style;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -79,6 +79,7 @@ html{
 
 body {
   margin: 0;
+  font-weight: var(--ms-app-font-weight, 500);
 }
 
 h1,

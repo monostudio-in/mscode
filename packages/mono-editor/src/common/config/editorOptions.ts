@@ -137,6 +137,8 @@ export interface OverlayScrollbarOptions {
   hideHorizontalOnScrollEnd?: boolean;
   verticalScrollbarSize?: number;
   horizontalScrollbarSize?: number;
+  verticalThumbHeight?: number;
+  horizontalThumbWidth?: number;
   fadeDelayMs?: number;
 }
 

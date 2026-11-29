@@ -62,12 +62,63 @@ export const lspSymbolProvider: SymbolProvider = {
         };
       };
 
-      return response.map(mapLspSymbol);
+      const hasFlatSymbolInfo = response.some(
+        (sym: any) => sym && sym.location && !Array.isArray(sym.children),
+      );
+      const mapped = response.map(mapLspSymbol);
+      return hasFlatSymbolInfo ? nestFlatLspSymbols(mapped) : mapped;
     } catch {
       return null;
     }
   },
 };
+
+function rangeContains(
+  outer: DocumentSymbol['range'],
+  inner: DocumentSymbol['range'],
+): boolean {
+  if (inner.startLineNumber < outer.startLineNumber || inner.endLineNumber > outer.endLineNumber) {
+    return false;
+  }
+  if (inner.startLineNumber === outer.startLineNumber && inner.startColumn < outer.startColumn) {
+    return false;
+  }
+  if (inner.endLineNumber === outer.endLineNumber && inner.endColumn > outer.endColumn) {
+    return false;
+  }
+  return true;
+}
+
+function nestFlatLspSymbols(flat: DocumentSymbol[]): DocumentSymbol[] {
+  const nodes: DocumentSymbol[] = flat.map((s) => ({
+    ...s,
+    children: s.children?.length ? nestFlatLspSymbols(s.children) : [],
+  }));
+  nodes.sort((a, b) => {
+    const ls = a.range.startLineNumber - b.range.startLineNumber;
+    if (ls !== 0) return ls;
+    const cs = a.range.startColumn - b.range.startColumn;
+    if (cs !== 0) return cs;
+    const spanA = (a.range.endLineNumber - a.range.startLineNumber) * 100000 + (a.range.endColumn - a.range.startColumn);
+    const spanB = (b.range.endLineNumber - b.range.startLineNumber) * 100000 + (b.range.endColumn - b.range.startColumn);
+    return spanB - spanA;
+  });
+  const roots: DocumentSymbol[] = [];
+  const stack: DocumentSymbol[] = [];
+  for (const sym of nodes) {
+    while (stack.length > 0 && !rangeContains(stack[stack.length - 1]!.range, sym.range)) {
+      stack.pop();
+    }
+    if (stack.length > 0) {
+      const parent = stack[stack.length - 1]!;
+      parent.children = parent.children ? [...parent.children, sym] : [sym];
+    } else {
+      roots.push(sym);
+    }
+    stack.push(sym);
+  }
+  return roots;
+}
 
 const mapLspKindToCustom = (kind: number): SymbolKind => {
   if (kind >= 1 && kind <= 26) {

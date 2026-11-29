@@ -157,6 +157,20 @@ export class LspService implements ILspService {
       registerProviders(s, options);
       syncOpenEditors(s);
 
+      // Trigger post-didOpen documentSymbol sync so HTML/LSP breadcrumbs populate immediately
+      const triggerDocumentSymbolsSync = () => {
+        try {
+          for (const ed of monaco.editor.getEditors()) {
+            const lang = ed.getModel?.()?.getLanguageId?.();
+            if (!lang || lang === languageId) {
+              void (ed as any).getDocumentSymbols?.();
+            }
+          }
+        } catch { /* ignore */ }
+      };
+      setTimeout(triggerDocumentSymbolsSync, 120);
+      setTimeout(triggerDocumentSymbolsSync, 600);
+
       // Ensure inlayHints are refreshed cleanly after providers register
       try {
         const { refreshInlayHints } = await import('./providers/inlayHints');

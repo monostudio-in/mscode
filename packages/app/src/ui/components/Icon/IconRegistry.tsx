@@ -55,8 +55,13 @@ export const Icon: React.FC<IconProps> = ({
   style,
   title,
 }) => {
-  // React to product icon theme changes (Settings, Command Palette, or Extension registration)
+  // React to product icon theme & weight changes (Settings, Command Palette, or Extension registration)
   useSettingsStore((s) => s.settings['workbench.productIconTheme']);
+  const rawIconWeight = useSettingsStore((s) => s.settings['workbench.productIconWeight']);
+  const productIconWeight =
+    rawIconWeight !== undefined && rawIconWeight !== null && rawIconWeight !== ''
+      ? String(rawIconWeight)
+      : 'normal';
   const [, setRegVersion] = useState(() => productIconRegistry.getVersion());
 
   useEffect(() => {
@@ -152,7 +157,8 @@ export const Icon: React.FC<IconProps> = ({
         style={{
           fontFamily: resolved.fontFamily,
           fontSize: resolved.fontSize || `${size}px`,
-          fontWeight: resolved.fontWeight || 'normal',
+          fontWeight: productIconWeight || resolved.fontWeight || 'normal',
+          fontSynthesis: 'weight',
           fontStyle: resolved.fontStyle || 'normal',
           width: size,
           height: size,
@@ -242,6 +248,8 @@ export const Icon: React.FC<IconProps> = ({
       title={title}
       style={{
         fontSize: `${size}px`,
+        fontWeight: productIconWeight,
+        fontSynthesis: 'weight',
         color: color || 'inherit',
         display: 'inline-flex',
         alignItems: 'center',

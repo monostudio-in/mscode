@@ -205,7 +205,6 @@ const TreeNodeRow: React.FC<{
         expanded={expanded}
         onToggle={() => setChangeFolderExpanded(node.path, !expanded)}
         showGuideLine={true}
-        titleStyle={{ fontWeight: 'normal' }}
         onHeaderContextMenu={e => openCollapseContextMenu(e, { kind: 'folder', path: node.path, node })}
         title={
           <div

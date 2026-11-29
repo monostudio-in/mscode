@@ -52,7 +52,7 @@
 
 .tab.active { 
   background: var(--ms-tab-active-bg); 
-  border-top: 3px solid var(--ms-accent); 
+  border-top: 1px solid var(--ms-accent); 
 }
 
 /* Unified Action Button (Close / Dirty) */
@@ -371,7 +371,7 @@
 }
 .tab.tab-drag-placeholder.active {
   background: var(--ms-tab-active-bg) !important;
-  border-top: 3px solid rgba(59, 130, 246, 0.45);
+  border-top: 1px solid rgba(59, 130, 246, 0.45);
 }
 .tab.tab-drag-placeholder .tab-action-btn {
   opacity: 0.25;

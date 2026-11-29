@@ -39,12 +39,46 @@
      (see src/core/theme/editorCssVars.ts). Extensions: font-family: var(--ms-editor-font-family); */
   --ms-editor-font-family: 'Fira Code', 'Cascadia Code', Consolas, 'Courier New', monospace;
   --ms-editor-font-size: 13px;
-  --ms-editor-font-weight: normal;
+  --ms-editor-font-weight: 500;
+
+  /* App & Product Icon typography weights (controlled independently from editor.fontWeight) */
+  --ms-app-font-weight: 500;
+  --ms-product-icon-weight: normal;
 
   /* Android system status bar — override per theme if needed.
      Unset → falls back to --ms-bg-side / --ms-text-main in statusBarSync.ts */
   --ms-statusbar-bg: var(--ms-bg-side);
   --ms-statusbar-text: var(--ms-text-main);
+}
+
+/* Global App Bold Control (excludes editor, file icons, collapsible chevrons, product icons) */
+.ms-master-container,
+.ms-context-menu,
+.ms-editor-context-menu,
+.sidebar-panel,
+.activity-bar,
+.top-bar,
+.tab,
+.ms-file-item,
+.ms-collapsible-title,
+.ms-menu-label,
+.ms-menu-shortcut,
+.ms-modal-container {
+  font-weight: var(--ms-app-font-weight, 500);
+}
+
+/* Keep the code editor strictly controlled by editor.fontWeight */
+.ms-code-editor-container,
+.ms-code-editor-container .mono-editor,
+.ms-code-editor-container .monaco-editor {
+  font-weight: var(--ms-editor-font-weight, 500);
+}
+
+/* Product icons obey only workbench.productIconWeight (never workbench.fontWeight) */
+.ms-icon,
+.ms-product-icon-glyph,
+i.codicon {
+  font-weight: var(--ms-product-icon-weight, normal);
 }
 
 /* 2. One Dark Pro (Atom Theme) */

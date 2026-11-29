@@ -40,7 +40,7 @@ export const fontProperties: IConfigurationSection['properties'] = {
     title: 'Font Weight',
     type: 'select',
     subCategory: 'Font',
-    defaultValue: 'normal',
+    defaultValue: '500',
     order: 3,
     tags: ['font', 'mono'],
     markdownDescription: 'Controls the font weight. This setting will only take effect if the chosen `#editor.fontFamily#` supports it.',

@@ -6,6 +6,7 @@ import './ContextMenu.css';
 import { Icon } from '../Icon/IconRegistry';
 import { useMenuStore, type MenuItem, type MenuOrigin } from '@/store/menuStore'; 
 import { useBackButtonStore } from '@/store/backButtonStore';
+import { spawnClickShield } from '@/ui/utils/clickShield';
 
 /** Maps MenuOrigin → CSS transform-origin value. */
 export const menuOriginToCss = (origin: MenuOrigin): string => {
@@ -122,7 +123,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   // opening gesture finishes, we arm it so it blocks the app underneath and
   // swallows further contextmenu/mousedown — otherwise the overlay is a no-op
   // and "disable while menu open" never works.
-  const [overlayArmed, setOverlayArmed] = useState(false);
+  const overlayArmedRef = useRef(false);
 
   // Resolve animation origin:
   // 1) explicit `origin` prop  2) legacy openSide  3) default top-left
@@ -255,7 +256,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   // fully dispatched so we never close on the same contextmenu that opened us.
   useEffect(() => {
     if (isNested) return;
-    setOverlayArmed(false);
+    overlayArmedRef.current = false;
     let cancelled = false;
     let raf2 = 0;
     let timer = 0;
@@ -264,12 +265,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     const raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(() => {
         timer = window.setTimeout(() => {
-          if (!cancelled) setOverlayArmed(true);
+          if (!cancelled) overlayArmedRef.current = true;
         }, 50);
       });
     });
     return () => {
       cancelled = true;
+      overlayArmedRef.current = false;
       cancelAnimationFrame(raf1);
       if (raf2) cancelAnimationFrame(raf2);
       if (timer) window.clearTimeout(timer);
@@ -286,7 +288,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       !!menuRef.current && target instanceof Node && menuRef.current.contains(target);
 
     const handleOutsideMouseDown = (e: MouseEvent) => {
-      if (!isInside(e.target)) closeMenu();
+      if (!isInside(e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMenu();
+        spawnClickShield();
+      }
     };
 
     const handleOutsideContextMenu = (e: MouseEvent) => {
@@ -294,6 +301,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         e.preventDefault();
         e.stopPropagation();
         closeMenu();
+        spawnClickShield();
       }
     };
 
@@ -347,28 +355,46 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   return (
     <>
       {!isNested && (
-        // Blocks interaction with the app while the menu is open.
-        // Starts unarmed (pointer-events:none) so the opening contextmenu is
-        // not retargeted onto this layer; after arming it captures events.
+        // Blocks interaction with the underlying app whenever the menu is open.
+        // Always intercepts events so underlying controls cannot be touched;
+        // waits until overlayArmed before dismissing so opening long-press doesn't close it.
         <div
-          className={`ms-context-menu-overlay${overlayArmed ? ' ms-context-menu-overlay--armed' : ''}`}
-          onMouseDown={(e) => {
-            if (!overlayArmed) return;
+          className="ms-context-menu-overlay"
+          aria-hidden="true"
+          onPointerDown={(e) => {
             e.preventDefault();
             e.stopPropagation();
+            if (!overlayArmedRef.current) return;
             closeMenu();
+            spawnClickShield();
+          }}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!overlayArmedRef.current) return;
+            closeMenu();
+            spawnClickShield();
           }}
           onContextMenu={(e) => {
-            if (!overlayArmed) return;
             e.preventDefault();
             e.stopPropagation();
+            if (!overlayArmedRef.current) return;
             closeMenu();
+            spawnClickShield();
           }}
           onTouchStart={(e) => {
-            if (!overlayArmed) return;
             e.preventDefault();
             e.stopPropagation();
+            if (!overlayArmedRef.current) return;
             closeMenu();
+            spawnClickShield();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!overlayArmedRef.current) return;
+            closeMenu();
+            spawnClickShield();
           }}
         />
       )}

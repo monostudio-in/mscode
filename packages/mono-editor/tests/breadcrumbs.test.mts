@@ -1,3 +1,4 @@
+import { normalizeDocumentSymbolHierarchy } from '../src/contrib/documentSymbols/DocumentSymbolsController';
 import assert from 'node:assert/strict';
 import { registerDefaultLanguages } from '../src/common/languages/defaults/registerDefaults';
 import { SymbolKind } from '../src/common/languages/providers/types';
@@ -120,6 +121,94 @@ await test('Combines file path + symbol trail, supports filePath/symbolPath mode
   assert.equal(
     bc.getOutlineForPicker().some((s) => s.children?.some((c) => c.kind === SymbolKind.Method)),
     false,
+  );
+});
+
+await test('Detects deepest enclosing HTML tag from flat LSP symbols and nested outlines', async () => {
+  const flatHtmlLspSymbols = [
+    {
+      name: 'html',
+      kind: SymbolKind.Property,
+      range: { startLineNumber: 1, startColumn: 1, endLineNumber: 12, endColumn: 8 },
+      selectionRange: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 7 },
+    },
+    {
+      name: 'head',
+      kind: SymbolKind.Property,
+      range: { startLineNumber: 2, startColumn: 3, endLineNumber: 4, endColumn: 10 },
+      selectionRange: { startLineNumber: 2, startColumn: 3, endLineNumber: 2, endColumn: 9 },
+    },
+    {
+      name: 'title',
+      kind: SymbolKind.Property,
+      range: { startLineNumber: 3, startColumn: 5, endLineNumber: 3, endColumn: 25 },
+      selectionRange: { startLineNumber: 3, startColumn: 5, endLineNumber: 3, endColumn: 12 },
+    },
+    {
+      name: 'body',
+      kind: SymbolKind.Property,
+      range: { startLineNumber: 5, startColumn: 3, endLineNumber: 11, endColumn: 10 },
+      selectionRange: { startLineNumber: 5, startColumn: 3, endLineNumber: 5, endColumn: 9 },
+    },
+    {
+      name: 'main',
+      kind: SymbolKind.Property,
+      range: { startLineNumber: 6, startColumn: 5, endLineNumber: 10, endColumn: 12 },
+      selectionRange: { startLineNumber: 6, startColumn: 5, endLineNumber: 6, endColumn: 11 },
+    },
+    {
+      name: 'div.card',
+      kind: SymbolKind.Property,
+      range: { startLineNumber: 7, startColumn: 7, endLineNumber: 9, endColumn: 13 },
+      selectionRange: { startLineNumber: 7, startColumn: 7, endLineNumber: 7, endColumn: 25 },
+    },
+    {
+      name: 'p',
+      kind: SymbolKind.Property,
+      range: { startLineNumber: 8, startColumn: 9, endLineNumber: 8, endColumn: 30 },
+      selectionRange: { startLineNumber: 8, startColumn: 9, endLineNumber: 8, endColumn: 12 },
+    },
+  ];
+
+  // 1. Even un-nested flat siblings in BreadcrumbsModel must resolve full nested trail (not stop at `html`)
+  let pos = { lineNumber: 8, column: 15 };
+  const flatBc = new BreadcrumbsModel({
+    getUri: () => 'file:///index.html',
+    getPosition: () => pos,
+    getOutline: () => flatHtmlLspSymbols,
+    setContext: () => {},
+  });
+  assert.deepEqual(
+    flatBc.getItems().map((i) => i.label),
+    ['index.html', 'html', 'body', 'main', 'div.card', 'p'],
+  );
+
+  // 2. normalizeDocumentSymbolHierarchy nests flat LSP symbols cleanly into parent -> children
+  const normalized = normalizeDocumentSymbolHierarchy(flatHtmlLspSymbols);
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0]?.name, 'html');
+  assert.deepEqual(
+    normalized[0]?.children?.map((c) => c.name),
+    ['head', 'body'],
+  );
+
+  const nestedBc = new BreadcrumbsModel({
+    getUri: () => 'file:///index.html',
+    getPosition: () => pos,
+    getOutline: () => normalized,
+    setContext: () => {},
+  });
+  assert.deepEqual(
+    nestedBc.getItems().map((i) => i.label),
+    ['index.html', 'html', 'body', 'main', 'div.card', 'p'],
+  );
+
+  // Cursor inside <title> in <head>
+  pos = { lineNumber: 3, column: 15 };
+  nestedBc.refreshSymbols();
+  assert.deepEqual(
+    nestedBc.getItems().map((i) => i.label),
+    ['index.html', 'html', 'head', 'title'],
   );
 });
 

@@ -503,7 +503,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
   'editor.showFoldingControls': {
     title: 'Show Folding Controls',
     type: 'select',
-    defaultValue: 'mouseover',
+    defaultValue: 'always',
     order: 65,
     tags: ['folding', 'gutter', 'mono'],
     description: 'Controls when the folding controls on the gutter are shown.',
@@ -767,7 +767,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
   },
 
   'editor.scrollbar.verticalScrollbarSize': {
-    title: 'Vertical Scrollbar Size',
+    title: 'Vertical Scrollbar Width',
     type: 'number',
     defaultValue: 10,
     minimum: 2,
@@ -778,8 +778,21 @@ export const displayProperties: IConfigurationSection['properties'] = {
     markdownDescription: 'Controls the width of the vertical overlay scrollbar in pixels.',
   },
 
+  'editor.scrollbar.verticalThumbHeight': {
+    title: 'Vertical Scrollbar Thumb Height',
+    type: 'number',
+    defaultValue: 0,
+    minimum: 0,
+    maximum: 300,
+    order: 122.5,
+    subCategory: 'Scrollbar',
+    tags: ['scroll', 'mono'],
+    markdownDescription:
+      'Controls the height of the vertical scrollbar thumb in pixels (like Acode). Set to `0` for automatic proportional height.',
+  },
+
   'editor.scrollbar.horizontalScrollbarSize': {
-    title: 'Horizontal Scrollbar Size',
+    title: 'Horizontal Scrollbar Height',
     type: 'number',
     defaultValue: 10,
     minimum: 2,

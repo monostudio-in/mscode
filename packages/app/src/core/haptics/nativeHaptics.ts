@@ -4,12 +4,15 @@
 import { Capacitor } from '@capacitor/core';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 
-type HapticStyle = 'light' | 'medium' | 'selection';
+type HapticStyle = 'soft' | 'light' | 'medium' | 'selection';
 
 let initialized = false;
 
 function durationForStyle(style: HapticStyle): number {
-  return style === 'medium' ? 18 : style === 'selection' ? 12 : 8;
+  if (style === 'medium') return 18;
+  if (style === 'selection') return 12;
+  if (style === 'soft') return 4;
+  return 8;
 }
 
 function impactForStyle(style: HapticStyle): ImpactStyle {
@@ -34,6 +37,19 @@ export function initNativeHaptics(): void {
     }
 
     const duration = durationForStyle(style);
+    if (style === 'soft') {
+      void Haptics.selectionChanged().catch(() => {
+        void Haptics.vibrate({ duration }).catch(() => {
+          try {
+            navigator.vibrate?.(duration);
+          } catch {
+            /* ignore */
+          }
+        });
+      });
+      return true;
+    }
+
     void Haptics.impact({ style: impactForStyle(style) }).catch(() => {
       void Haptics.vibrate({ duration }).catch(() => {
         try {

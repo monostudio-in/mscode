@@ -1,6 +1,6 @@
 // src/features/editor/components/BreadCrumb/Breadcrumbs.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { IBreadcrumbItem, IBreadcrumbsSnapshot, IMonoEditor } from '@mono/editor';
+import { attachPressFeedback, type IBreadcrumbItem, type IBreadcrumbsSnapshot, type IMonoEditor } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { getSymbolIconName } from '@/core/symbols/utils/iconMap';
@@ -155,8 +155,15 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
               <button
                 type="button"
                 ref={(el) => {
-                  if (el) segRefs.current.set(idx, el);
-                  else segRefs.current.delete(idx);
+                  if (el) {
+                    segRefs.current.set(idx, el);
+                    if (!el.dataset.msPressBound) {
+                      el.dataset.msPressBound = '1';
+                      attachPressFeedback(el, { scale: 0.9, hapticOn: false });
+                    }
+                  } else {
+                    segRefs.current.delete(idx);
+                  }
                 }}
                 className={`ms-breadcrumb-item${isFocused ? ' is-focused' : ''}${isLast ? ' is-last' : ''}`}
                 aria-haspopup="listbox"

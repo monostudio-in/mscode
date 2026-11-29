@@ -181,7 +181,6 @@ export const FileTree: React.FC = () => {
           stickyTop={0}
           stickyZIndex={40}
           stickyLeft={0} 
-          titleStyle={{ fontWeight: 'normal' }}
           headerClassName={
             isRootDropTarget
               ? `ms-tree-drop-target${dragMode === 'copy' ? ' ms-tree-drop-target--copy' : ''}`
@@ -198,7 +197,7 @@ export const FileTree: React.FC = () => {
                   <FileIcon name={workspaceName || 'PROJECT'} isDir={true} isOpen={true} />
                 </div>
               )}
-              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 'normal' }}>
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {workspaceName || 'PROJECT'}
               </span>
             </div>
