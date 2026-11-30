@@ -270,6 +270,22 @@ export function registerCompletion(state: LspState): void {
 
           if (!suggestions.length) return { suggestions: [], incomplete: false };
 
+          if (css && loc === 'value') {
+            const K = monaco.languages.CompletionItemKind;
+            const valueFirst = new Set([K.Value, K.Color, K.Unit, K.Constant, K.EnumMember, K.Keyword]);
+            const fnNext = new Set([K.Function, K.Method]);
+            const ranked = suggestions.filter((s) => s.kind !== K.Snippet);
+            for (const s of ranked) {
+              const label = typeof s.label === 'string' ? s.label : String((s.label as { label?: string })?.label ?? '');
+              const bucket = valueFirst.has(s.kind) ? '0' : fnNext.has(s.kind) ? '1' : '2';
+              s.sortText = `${bucket}_${label}`;
+            }
+            return {
+              incomplete: result?.isIncomplete === true,
+              suggestions: ranked,
+            };
+          }
+
           return {
             incomplete: result?.isIncomplete === true,
             suggestions,

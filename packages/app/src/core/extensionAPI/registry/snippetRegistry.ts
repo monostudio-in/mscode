@@ -1,5 +1,6 @@
 // src/core/extensionAPI/registry/snippetRegistry.ts
 import * as monaco from '@/core/mono';
+import { cssLocationAt } from '../../services/lsp/providers/cssContext';
 
 function matchGlob(str: string, pattern: string): boolean {
   const cleanPath = str.startsWith('/') ? str.substring(1) : str;
@@ -79,6 +80,21 @@ class SnippetRegistry {
           const inParameter = openParens > 0;
           if (inString) {
             return { suggestions: [], incomplete: false };
+          }
+
+          // After `prop:` only CSS values/functions belong — never at-rule or !important snippets.
+          if (languageId === 'css' || languageId === 'scss' || languageId === 'less') {
+            const full = model.getValue() as string;
+            let off = 0;
+            if (typeof model.getOffsetAt === 'function') {
+              off = model.getOffsetAt(position);
+            } else {
+              for (let l = 1; l < position.lineNumber; l++) off += (model.getLineContent(l) as string).length + 1;
+              off += position.column - 1;
+            }
+            if (cssLocationAt(full, off) === 'value') {
+              return { suggestions: [], incomplete: false };
+            }
           }
 
           let startColumn = wordUntil.startColumn;
