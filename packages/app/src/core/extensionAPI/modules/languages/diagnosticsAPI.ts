@@ -45,20 +45,35 @@ export const createDiagnosticsAPI = (extId: string) => ({
        * @param {monaco.editor.IMarkerData[]} diagnostics - The markers metadata payload array.
        */
       set: (uri: string, diagnostics: monaco.editor.IMarkerData[]) => {
-        const model = monaco.editor.getModel(monaco.Uri.parse(uri));
+        const parsedUri = uri.includes('://') ? monaco.Uri.parse(uri) : monaco.Uri.file(uri);
+        const model = monaco.editor.getModel(parsedUri);
         if (model) {
           monaco.editor.setModelMarkers(model, owner, diagnostics);
+        } else {
+          for (const ed of monaco.editor.getEditors()) {
+            const m = ed.getModel?.();
+            if (m?.uri?.toString?.() === parsedUri.toString()) {
+              ed.setModelMarkers(owner, diagnostics);
+            }
+          }
         }
+        useProblemsStore.getState().setFileMarkers(
+          owner,
+          parsedUri.path || uri,
+          diagnostics.map((d) => ({ ...d, owner, resource: parsedUri })),
+        );
       },
       
       /** Wipes all active diagnostic markers published by this specific collection instance. */
       clear: () => {
         monaco.editor.removeAllMarkers(owner);
+        useProblemsStore.getState().clearOwnerMarkers(owner);
       },
       
       /** Disposes the collection container and clears all of its registered markers. */
       dispose: () => {
         monaco.editor.removeAllMarkers(owner);
+        useProblemsStore.getState().clearOwnerMarkers(owner);
       }
     };
   },

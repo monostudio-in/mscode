@@ -1,86 +1,321 @@
-// src/features/termis/components/parts/problems/ProblemsPanel.tsx
+// src/features/termis/components/problems/ProblemsPanel.tsx
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useCallback } from 'react';
 import * as monaco from '@/core/mono';
 
-import { useProblemsStore } from './store/problemsStore';
+import {
+  useProblemsStore,
+  normalizeDiagnosticPath,
+  diagnosticPathMatchKey,
+  isVirtualInMemoryPath,
+  type DiagnosticRelatedInfo,
+} from './store/problemsStore';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
-import { useTabStore }                from '@/store/tabStore';
-
-import { Collapsible }  from '@/ui/components/Collapsible/Collapsible';
-import { FileIcon }     from '@/ui/components/FileIcon/DefaultIconTheme';
-import { Icon }         from '@/ui/components/Icon/IconRegistry';
-import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
+import { useTabStore } from '@/store/tabStore';
 import { useNavigationStore } from '@/store/navigationStore';
+
+import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
+import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
+import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
 
 import './ProblemsPanel.css';
 
-/**
- * Maps Monaco marker severity integers to custom styling descriptors.
- * 
- * @param s Severity indicator extracted directly from the system diagnostic engine.
- * @returns Object configuration outlining matching visual cues and accent tokens.
- */
 const severityIcon = (s: monaco.MarkerSeverity) => {
   if (s === monaco.MarkerSeverity.Error) {
-    return { name: 'error' as const, color: 'var(--ms-problems-error, #f48771)' };
+    return { name: 'error' as const, color: 'var(--ms-problems-error, #f48771)', rank: 0 };
   }
   if (s === monaco.MarkerSeverity.Warning) {
-    return { name: 'warning' as const, color: 'var(--ms-problems-warning, #cca700)' };
+    return { name: 'warning' as const, color: 'var(--ms-problems-warning, #cca700)', rank: 1 };
   }
-  return { name: 'info' as const, color: 'var(--ms-problems-info, #75beff)' };
+  if (s === monaco.MarkerSeverity.Info) {
+    return { name: 'info' as const, color: 'var(--ms-problems-info, #75beff)', rank: 2 };
+  }
+  return { name: 'info' as const, color: 'var(--ms-text-faded, #8a8a8a)', rank: 3 };
 };
 
+function formatDisplayPath(
+  filePath: string,
+  workspacePath: string | null,
+): { filename: string; dir: string } {
+  if (filePath.startsWith('untitled:')) {
+    return { filename: filePath.replace(/^untitled:/i, '') || 'Untitled', dir: '' };
+  }
+
+  const normalizedFile = normalizeDiagnosticPath(filePath, workspacePath);
+  const normalizedWs = workspacePath ? normalizeDiagnosticPath(workspacePath, workspacePath) : '';
+
+  let relative = normalizedFile;
+  if (normalizedWs && normalizedFile.toLowerCase().startsWith(normalizedWs.toLowerCase() + '/')) {
+    relative = normalizedFile.slice(normalizedWs.length + 1);
+  } else {
+    relative = normalizedFile.replace(/^\/+/, '');
+  }
+
+  const parts = relative.split('/').filter(Boolean);
+  const filename = parts.pop() || normalizedFile.split('/').pop() || 'File';
+  const dir = parts.join('/');
+  return { filename, dir };
+}
+
+function getMarkerCode(code: monaco.editor.IMarker['code']): string {
+  if (code === undefined || code === null) return '';
+  if (typeof code === 'object') return String((code as any).value ?? '');
+  return String(code);
+}
+
 /**
- * Diagnostics compilation layout displaying systematic syntax anomalies, compilation warnings,
- * and workspace markers grouped smoothly under resource paths.
+ * Diagnostics panel displaying workspace-wide LSP errors, warnings, infos, and hints
+ * grouped by real file paths with accurate click-to-jump navigation.
  */
 export const ProblemsPanel: React.FC = () => {
-  const {
-    showErrors, showWarnings, showInfos,
-    toggleErrors, toggleWarnings, toggleInfos,
-    filterText, setFilterText, clearMarkers,
-    showExcludeInput, showIncludeInput,
-    toggleExcludeInput, toggleIncludeInput,
-    excludeFilter, setExcludeFilter,
-    includeFilter, setIncludeFilter,
-    getFilteredMarkers
-  } = useProblemsStore();
+  const allMarkers = useProblemsStore((s) => s.markers);
+  const showErrors = useProblemsStore((s) => s.showErrors);
+  const showWarnings = useProblemsStore((s) => s.showWarnings);
+  const showInfos = useProblemsStore((s) => s.showInfos);
+  const showHints = useProblemsStore((s) => s.showHints);
+  const activeFileOnly = useProblemsStore((s) => s.activeFileOnly);
+  const toggleErrors = useProblemsStore((s) => s.toggleErrors);
+  const toggleWarnings = useProblemsStore((s) => s.toggleWarnings);
+  const toggleInfos = useProblemsStore((s) => s.toggleInfos);
+  const toggleHints = useProblemsStore((s) => s.toggleHints);
+  const toggleActiveFileOnly = useProblemsStore((s) => s.toggleActiveFileOnly);
+  const filterText = useProblemsStore((s) => s.filterText);
+  const setFilterText = useProblemsStore((s) => s.setFilterText);
+  const clearMarkers = useProblemsStore((s) => s.clearMarkers);
+  const showExcludeInput = useProblemsStore((s) => s.showExcludeInput);
+  const showIncludeInput = useProblemsStore((s) => s.showIncludeInput);
+  const toggleExcludeInput = useProblemsStore((s) => s.toggleExcludeInput);
+  const toggleIncludeInput = useProblemsStore((s) => s.toggleIncludeInput);
+  const excludeFilter = useProblemsStore((s) => s.excludeFilter);
+  const setExcludeFilter = useProblemsStore((s) => s.setExcludeFilter);
+  const includeFilter = useProblemsStore((s) => s.includeFilter);
+  const setIncludeFilter = useProblemsStore((s) => s.setIncludeFilter);
+  const getFilteredMarkers = useProblemsStore((s) => s.getFilteredMarkers);
 
-  const { openMenu } = useMenuStore();
-  const { addTab } = useTabStore();
-  const setNavigation = useNavigationStore(s => s.setNavigation);
+  const openMenu = useMenuStore((s) => s.openMenu);
+  const tabs = useTabStore((s) => s.tabs);
+  const activeTabId = useTabStore((s) => s.activeTabId);
+  const recentTabIds = useTabStore((s) => s.recentTabIds);
+  const currentWorkspacePath = useTabStore((s) => s.currentWorkspacePath);
+  const addTab = useTabStore((s) => s.addTab);
+  const setActiveTab = useTabStore((s) => s.setActiveTab);
+  const setNavigation = useNavigationStore((s) => s.setNavigation);
 
-  const markers = getFilteredMarkers();
+  const [collapsedPaths, setCollapsedPaths] = useState<Record<string, boolean>>({});
 
-  const grouped = useMemo(() => {
-    const groups: Record<string, monaco.editor.IMarker[]> = {};
-    markers.forEach(m => {
-      const path = m.resource?.path ?? m.source ?? '';
-      if (!groups[path]) {
-        groups[path] = [];
+  // Resolve the currently focused (or most recently viewed) code file path for Active File filter & priority sorting
+  const activeCodeFilePath = useMemo(() => {
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    if (activeTab?.type === 'code' && activeTab.filePath) return activeTab.filePath;
+    for (const rid of recentTabIds) {
+      const recent = tabs.find((t) => t.id === rid && t.type === 'code' && t.filePath);
+      if (recent?.filePath) return recent.filePath;
+    }
+    const firstCode = tabs.find((t) => t.type === 'code' && t.filePath);
+    return firstCode?.filePath ?? null;
+  }, [tabs, activeTabId, recentTabIds]);
+
+  const totalCounts = useMemo(() => {
+    let errors = 0;
+    let warnings = 0;
+    let infos = 0;
+    for (const m of allMarkers) {
+      if (m.severity === monaco.MarkerSeverity.Error) errors++;
+      else if (m.severity === monaco.MarkerSeverity.Warning) warnings++;
+      else infos++;
+    }
+    return { errors, warnings, infos };
+  }, [allMarkers]);
+
+  const markers = useMemo(
+    () => getFilteredMarkers(activeCodeFilePath),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      allMarkers,
+      showErrors,
+      showWarnings,
+      showInfos,
+      showHints,
+      activeFileOnly,
+      filterText,
+      excludeFilter,
+      includeFilter,
+      activeCodeFilePath,
+      getFilteredMarkers,
+    ],
+  );
+
+  const groupedEntries = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        filePath: string;
+        filename: string;
+        dir: string;
+        errCount: number;
+        warnCount: number;
+        infoCount: number;
+        markers: monaco.editor.IMarker[];
       }
-      groups[path].push(m);
-    });
-    return groups;
-  }, [markers]);
+    >();
 
-  const openFile = (path: string, marker: monaco.editor.IMarker) => {
-    const filename = path.split('/').pop() || 'File';
-    addTab({ id: path, type: 'code', title: filename, filePath: path });
-    setNavigation(path, marker.startLineNumber, marker.startColumn);
-  };
+    for (const m of markers) {
+      const filePath = normalizeDiagnosticPath(m.resource, currentWorkspacePath);
+      if (!filePath || isVirtualInMemoryPath(filePath)) continue;
+
+      let group = map.get(filePath);
+      if (!group) {
+        const { filename, dir } = formatDisplayPath(filePath, currentWorkspacePath);
+        group = {
+          filePath,
+          filename,
+          dir,
+          errCount: 0,
+          warnCount: 0,
+          infoCount: 0,
+          markers: [],
+        };
+        map.set(filePath, group);
+      }
+
+      if (m.severity === monaco.MarkerSeverity.Error) group.errCount++;
+      else if (m.severity === monaco.MarkerSeverity.Warning) group.warnCount++;
+      else group.infoCount++;
+
+      group.markers.push(m);
+    }
+
+    const activeKey = activeCodeFilePath ? diagnosticPathMatchKey(activeCodeFilePath) : '';
+
+    // Sort markers inside each file: Severity (Error → Warn → Info → Hint), then line, then column
+    for (const group of map.values()) {
+      group.markers.sort((a, b) => {
+        const rankDiff = severityIcon(a.severity).rank - severityIcon(b.severity).rank;
+        if (rankDiff !== 0) return rankDiff;
+        if (a.startLineNumber !== b.startLineNumber) return a.startLineNumber - b.startLineNumber;
+        return a.startColumn - b.startColumn;
+      });
+    }
+
+    // Sort file groups: active file first, then files with errors, then alphabetically
+    return Array.from(map.values()).sort((a, b) => {
+      const aActive = activeKey && diagnosticPathMatchKey(a.filePath) === activeKey ? 1 : 0;
+      const bActive = activeKey && diagnosticPathMatchKey(b.filePath) === activeKey ? 1 : 0;
+      if (aActive !== bActive) return bActive - aActive;
+      if ((a.errCount > 0) !== (b.errCount > 0)) return a.errCount > 0 ? -1 : 1;
+      const aLabel = a.dir ? `${a.dir}/${a.filename}` : a.filename;
+      const bLabel = b.dir ? `${b.dir}/${b.filename}` : b.filename;
+      return aLabel.localeCompare(bLabel);
+    });
+  }, [markers, currentWorkspacePath, activeCodeFilePath]);
+
+  const allCollapsed = useMemo(
+    () =>
+      groupedEntries.length > 0 &&
+      groupedEntries.every((g) => collapsedPaths[g.filePath] === true),
+    [groupedEntries, collapsedPaths],
+  );
+
+  const toggleCollapseAll = useCallback(() => {
+    if (allCollapsed) {
+      setCollapsedPaths({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const g of groupedEntries) next[g.filePath] = true;
+      setCollapsedPaths(next);
+    }
+  }, [allCollapsed, groupedEntries]);
+
+  const openLocation = useCallback(
+    (rawPath: string, line: number, column: number) => {
+      const cleanPath = normalizeDiagnosticPath(rawPath, currentWorkspacePath);
+      if (!cleanPath || isVirtualInMemoryPath(cleanPath)) return;
+
+      const targetKey = diagnosticPathMatchKey(cleanPath);
+      const existingTab = useTabStore
+        .getState()
+        .tabs.find(
+          (t) =>
+            t.type === 'code' &&
+            ((t.filePath && diagnosticPathMatchKey(t.filePath) === targetKey) ||
+              diagnosticPathMatchKey(t.id) === targetKey),
+        );
+
+      const resolvedPath = existingTab?.filePath || cleanPath;
+      const filename =
+        existingTab?.title || resolvedPath.split('/').pop() || 'File';
+
+      setNavigation(resolvedPath, Math.max(1, line || 1), Math.max(1, column || 1));
+
+      if (existingTab) {
+        setActiveTab(existingTab.id);
+      } else {
+        addTab({
+          id: resolvedPath,
+          type: 'code',
+          title: filename,
+          filePath: resolvedPath,
+        });
+      }
+    },
+    [addTab, setActiveTab, setNavigation, currentWorkspacePath],
+  );
+
+  const handleMarkerContextMenu = useCallback(
+    (e: React.MouseEvent, filePath: string, marker: monaco.editor.IMarker) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const code = getMarkerCode(marker.code);
+      const source = marker.source ? `[${marker.source}] ` : '';
+      const codePart = code ? ` [${code}]` : '';
+      const summary = `${source}${marker.message}${codePart} (${filePath}:${marker.startLineNumber}:${marker.startColumn})`;
+
+      const menuItems: MenuItem[] = [
+        {
+          id: 'copy-msg',
+          label: 'Copy Message',
+          onClick: () => {
+            void navigator.clipboard?.writeText(marker.message);
+          },
+        },
+        {
+          id: 'copy-full',
+          label: 'Copy Full Diagnostic',
+          onClick: () => {
+            void navigator.clipboard?.writeText(summary);
+          },
+        },
+        { type: 'separator', id: 'sep-open' },
+        {
+          id: 'open-loc',
+          label: 'Go to Problem',
+          onClick: () => openLocation(filePath, marker.startLineNumber, marker.startColumn),
+        },
+      ];
+      openMenu('termis/problems/item', e.clientX, e.clientY, menuItems);
+    },
+    [openLocation, openMenu],
+  );
 
   const handleFilterMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    
+
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    
+
     const menuItems: MenuItem[] = [
       { id: 'toggle-errors', label: 'Show Errors', checked: showErrors, onClick: toggleErrors },
       { id: 'toggle-warnings', label: 'Show Warnings', checked: showWarnings, onClick: toggleWarnings },
       { id: 'toggle-infos', label: 'Show Infos', checked: showInfos, onClick: toggleInfos },
+      { id: 'toggle-hints', label: 'Show Hints', checked: showHints, onClick: toggleHints },
+      { type: 'separator', id: 'sep0' },
+      {
+        id: 'toggle-active-only',
+        label: 'Show Active File Only',
+        checked: activeFileOnly,
+        onClick: toggleActiveFileOnly,
+      },
       { type: 'separator', id: 'sep1' },
       { id: 'toggle-include', label: 'Include Files...', checked: showIncludeInput, onClick: toggleIncludeInput },
       { id: 'toggle-exclude', label: 'Exclude Files...', checked: showExcludeInput, onClick: toggleExcludeInput },
@@ -98,104 +333,208 @@ export const ProblemsPanel: React.FC = () => {
           value={filterText}
           onChange={setFilterText}
           insideIcons={
-            <InputAction 
-              icon={<Icon name="filter" size={14} />} 
-              onClick={handleFilterMenu} 
+            <InputAction
+              icon={<Icon name="filter" size={14} />}
+              onClick={handleFilterMenu}
             />
           }
           outsideIcons={
-            <InputAction
-              icon={<Icon name="clear-all" size={15} />}
-              onClick={() => { clearMarkers(); setFilterText(''); }}
-            />
+            <>
+              <InputAction
+                icon={<Icon name={allCollapsed ? 'chevron-down' : 'collapse-all'} size={15} />}
+                onClick={toggleCollapseAll}
+              />
+              <InputAction
+                icon={<Icon name="clear-all" size={15} />}
+                onClick={() => {
+                  clearMarkers();
+                  setFilterText('');
+                }}
+              />
+            </>
           }
         />
-        
+
         {showIncludeInput && (
           <div className="ms-problems-filter-extra">
             <span className="ms-problems-filter-label">files to include</span>
-            <InputBox placeholder="e.g. src/**/*.ts" value={includeFilter} onChange={setIncludeFilter} />
+            <InputBox
+              placeholder="e.g. src/**/*.ts"
+              value={includeFilter}
+              onChange={setIncludeFilter}
+            />
           </div>
         )}
-        
+
         {showExcludeInput && (
           <div className="ms-problems-filter-extra">
             <span className="ms-problems-filter-label">files to exclude</span>
-            <InputBox placeholder="e.g. out/**" value={excludeFilter} onChange={setExcludeFilter} />
+            <InputBox
+              placeholder="e.g. out/**"
+              value={excludeFilter}
+              onChange={setExcludeFilter}
+            />
           </div>
         )}
       </div>
 
+      {/* ── Interactive Summary Bar ── */}
+      {allMarkers.length > 0 && (
+        <div className="ms-problems-summary">
+          <button
+            type="button"
+            className={`ms-problems-summary-btn ${showErrors ? 'is-active' : 'is-muted'}`}
+            onClick={toggleErrors}
+            title="Toggle Errors"
+          >
+            <Icon name="error" size={12} color="var(--ms-problems-error, #f48771)" />
+            <span>{totalCounts.errors}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`ms-problems-summary-btn ${showWarnings ? 'is-active' : 'is-muted'}`}
+            onClick={toggleWarnings}
+            title="Toggle Warnings"
+          >
+            <Icon name="warning" size={12} color="var(--ms-problems-warning, #cca700)" />
+            <span>{totalCounts.warnings}</span>
+          </button>
+
+          {totalCounts.infos > 0 && (
+            <button
+              type="button"
+              className={`ms-problems-summary-btn ${showInfos ? 'is-active' : 'is-muted'}`}
+              onClick={toggleInfos}
+              title="Toggle Infos & Hints"
+            >
+              <Icon name="info" size={12} color="var(--ms-problems-info, #75beff)" />
+              <span>{totalCounts.infos}</span>
+            </button>
+          )}
+
+          <span className="ms-problems-summary-files">
+            {groupedEntries.length} {groupedEntries.length === 1 ? 'file' : 'files'}
+          </span>
+
+          {activeCodeFilePath && (
+            <button
+              type="button"
+              className={`ms-problems-scope-btn ${activeFileOnly ? 'is-active' : ''}`}
+              onClick={toggleActiveFileOnly}
+              title={activeFileOnly ? 'Showing active file only' : 'Show active file only'}
+            >
+              Active File
+            </button>
+          )}
+        </div>
+      )}
+
       {/* ── Tree / List ── */}
-      <div style={{ flex: 1, overflowY: 'auto', paddingTop: '4px' }}>
-        {Object.keys(grouped).length === 0 ? (
-          <div style={{ padding: '10px 20px', color: 'var(--ms-text-faded)', fontSize: '13px' }}>
-            No problems have been detected in the workspace.
+      <div className="ms-problems-results">
+        {groupedEntries.length === 0 ? (
+          <div className="ms-problems-empty">
+            {allMarkers.length > 0
+              ? 'No problems match the current filter.'
+              : 'No problems have been detected in the workspace.'}
           </div>
         ) : (
-          Object.entries(grouped).map(([path, fileMarkers]) => {
-            const cleanPath = path.replace(/^\//, '');
-            const parts = cleanPath.split('/');
-            const filename = parts.pop() || '';
-            const dir = parts.join('/');
-            
-            let errCount = 0; 
-            let warnCount = 0;
-            
-            fileMarkers.forEach(m => {
-              if (m.severity === monaco.MarkerSeverity.Error) {
-                errCount++;
-              } else if (m.severity === monaco.MarkerSeverity.Warning) {
-                warnCount++;
-              }
-            });
+          groupedEntries.map((group) => {
+            const isExpanded = collapsedPaths[group.filePath] !== true;
 
             return (
               <Collapsible
-                key={path}
-                defaultExpanded={true}
+                key={group.filePath}
+                expanded={isExpanded}
+                onToggle={(next) =>
+                  setCollapsedPaths((prev) => ({
+                    ...prev,
+                    [group.filePath]: !next,
+                  }))
+                }
                 showGuideLine={false}
                 headerStyle={{ padding: '4px 10px', height: '26px' }}
                 title={
-                  <div className="ms-problems-file-header">
-                    <FileIcon name={filename} isDir={false} />
-                    <span className="ms-problems-filename">{filename}</span>
-                    <span className="ms-problems-dirpath">{dir}</span>
+                  <div className="ms-problems-file-header" title={group.filePath}>
+                    <FileIcon name={group.filename} isDir={false} />
+                    <span className="ms-problems-filename">{group.filename}</span>
+                    {group.dir && <span className="ms-problems-dirpath">{group.dir}</span>}
                     <div className="ms-problems-badges">
-                      {errCount > 0 && (
+                      {group.errCount > 0 && (
                         <span className="ms-problems-badge ms-problems-badge--error">
-                          <Icon name="error" size={12} /> {errCount}
+                          <Icon name="error" size={12} /> {group.errCount}
                         </span>
                       )}
-                      {warnCount > 0 && (
+                      {group.warnCount > 0 && (
                         <span className="ms-problems-badge ms-problems-badge--warn">
-                          <Icon name="warning" size={12} /> {warnCount}
+                          <Icon name="warning" size={12} /> {group.warnCount}
+                        </span>
+                      )}
+                      {group.infoCount > 0 && (
+                        <span className="ms-problems-badge ms-problems-badge--info">
+                          <Icon name="info" size={12} /> {group.infoCount}
                         </span>
                       )}
                     </div>
                   </div>
                 }
               >
-                {fileMarkers.map((m, i) => {
+                {group.markers.map((m, i) => {
                   const { name: iconName, color } = severityIcon(m.severity);
-                  const code = m.code ? (typeof m.code === 'string' ? m.code : m.code.value) : '';
+                  const code = getMarkerCode(m.code);
+                  const related: DiagnosticRelatedInfo[] = Array.isArray(m.relatedInformation)
+                    ? (m.relatedInformation as DiagnosticRelatedInfo[]).filter(
+                        (r) => r && typeof r.filePath === 'string' && r.message,
+                      )
+                    : [];
 
                   return (
-                    <div
-                      key={i}
-                      className="ms-problems-marker-row"
-                      onClick={() => openFile(path, m)} 
+                    <React.Fragment
+                      key={`${group.filePath}:${m.startLineNumber}:${m.startColumn}:${code}:${i}`}
                     >
-                      <Icon name={iconName} size={14} color={color} style={{ marginTop: '2px', flexShrink: 0 }} />
-                      <div className="ms-problems-marker-msg">
-                        <span className="ms-problems-marker-source">[{m.source ?? 'lsp'}]</span>
-                        {' '}
-                        {m.message}
-                        <span className="ms-problems-marker-meta">
-                          {code && ` [${code}]`} ({m.startLineNumber},{m.startColumn})
-                        </span>
+                      <div
+                        className="ms-problems-marker-row"
+                        onClick={() =>
+                          openLocation(group.filePath, m.startLineNumber, m.startColumn)
+                        }
+                        onContextMenu={(e) => handleMarkerContextMenu(e, group.filePath, m)}
+                      >
+                        <Icon
+                          name={iconName}
+                          size={14}
+                          color={color}
+                          style={{ marginTop: '2px', flexShrink: 0 }}
+                        />
+                        <div className="ms-problems-marker-msg">
+                          {m.source && (
+                            <span className="ms-problems-marker-source">[{m.source}]</span>
+                          )}{' '}
+                          {m.message}
+                          <span className="ms-problems-marker-meta">
+                            {code && ` [${code}]`} ({m.startLineNumber},{m.startColumn})
+                          </span>
+                        </div>
                       </div>
-                    </div>
+
+                      {related.map((rel, ri) => {
+                        const relDisplay = formatDisplayPath(rel.filePath, currentWorkspacePath);
+                        return (
+                          <div
+                            key={`rel-${ri}`}
+                            className="ms-problems-related-row"
+                            onClick={() =>
+                              openLocation(rel.filePath, rel.startLineNumber, rel.startColumn)
+                            }
+                            title={`${rel.filePath}:${rel.startLineNumber}:${rel.startColumn}`}
+                          >
+                            <span className="ms-problems-related-file">
+                              {relDisplay.filename} ({rel.startLineNumber},{rel.startColumn}):
+                            </span>{' '}
+                            <span className="ms-problems-related-msg">{rel.message}</span>
+                          </div>
+                        );
+                      })}
+                    </React.Fragment>
                   );
                 })}
               </Collapsible>

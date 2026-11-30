@@ -1,6 +1,7 @@
 import type { BracketPairColorizationOptions } from '../brackets/bracketColorizerTypes';
 import type { ColorDecoratorRules } from '../color/colorTypes';
 import type { IMonoTextModel } from '../core/types';
+import type { Uri } from '../core/uri';
 import type {
   AutoClosingBehavior,
   AutoIndentBehavior,
@@ -432,6 +433,8 @@ export interface MonoEditorOptions {
   maxTokenizationLineLength?: number;
   minimap?: MonoMinimapOptions;
   model?: IMonoTextModel;
+  /** Optional model URI (e.g. `Uri.file(filePath)`) when creating an editor without an external model. */
+  uri?: string | Uri;
   /** @internal Share an existing backing TextModel directly (used by embedded References Peek editor). */
   _sharedTextModel?: TextModel;
   /** @internal Compact nested peek editor mode (disables nested peek/minimap chrome). */

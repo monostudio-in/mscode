@@ -5,7 +5,9 @@ import {
   type IMonoEditor,
   monoThemeService,
   registerBuiltinThemes,
+  Uri,
 } from '@mono/editor';
+import { useProblemsStore } from '@/features/termis/components/problems/store/problemsStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useFileLoader } from './hooks/useFileLoader';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
@@ -91,13 +93,30 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
       useSettingsStore.getState().settings as Record<string, unknown>,
     );
 
+    const modelUri = filePath
+      ? /^(file|untitled|mscode):/i.test(filePath)
+        ? Uri.parse(filePath)
+        : Uri.file(filePath)
+      : Uri.parse(`untitled:${tabId}`);
+
     const editor = createMonoEditor(host, {
       ...monoOpts,
+      uri: modelUri,
       readOnly: Boolean(monoOpts.readOnly) || tabReadOnly,
       value: initialContent,
       language,
       theme: themePartial,
     });
+
+    // Hydrate any already-computed workspace diagnostics for this file immediately
+    if (filePath) {
+      const existingMarkers = useProblemsStore.getState().getMarkersForFile(filePath);
+      if (existingMarkers.length > 0) {
+        try {
+          editor.setModelMarkers('lsp', existingMarkers);
+        } catch { /* ignore */ }
+      }
+    }
 
     editorRef.current = editor;
     setPaletteHost(editor);

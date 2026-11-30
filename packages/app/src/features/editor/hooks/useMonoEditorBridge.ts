@@ -16,6 +16,8 @@ import {
 } from '@/core/services/storageService';
 import { isInternalPath, isUntitledPath, saveTabById } from '@/core/services/fileSaveService';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
+import { useNavigationStore } from '@/store/navigationStore';
+import { diagnosticPathMatchKey } from '@/features/termis/components/problems/store/problemsStore';
 import { buildMonoEditorOptions } from '../mono/monoOptions';
 
 export interface UseMonoEditorBridgeParams {
@@ -102,6 +104,34 @@ export function useMonoEditorBridge({
       savedVersionRef.current = 0;
     }
   }, [editor, tabId, filePath, isLoading]);
+
+  // Consume pending jump-to-location navigation (from Problems panel, Search, Go-to-Definition)
+  const pendingNavigation = useNavigationStore((s) => s.pendingNavigation);
+  useEffect(() => {
+    if (!editor || isLoading || !pendingNavigation) return;
+    if (activeTabId !== tabId) return;
+    const navKey = diagnosticPathMatchKey(pendingNavigation.path);
+    const fileKey = diagnosticPathMatchKey(filePath);
+    if (!navKey || !fileKey || navKey !== fileKey) return;
+
+    const { line, column } = pendingNavigation;
+    const targetPos = {
+      lineNumber: Math.max(1, line || 1),
+      column: Math.max(1, column || 1),
+    };
+
+    const rafId = requestAnimationFrame(() => {
+      try {
+        editor.layout();
+        editor.setPosition(targetPos);
+        editor.revealPositionInCenter(targetPos);
+        editor.focus();
+      } catch { /* ignore */ }
+      useNavigationStore.getState().clearNavigation();
+    });
+
+    return () => cancelAnimationFrame(rafId);
+  }, [editor, isLoading, pendingNavigation, activeTabId, tabId, filePath]);
 
   // Persist cursor + scroll
   useEffect(() => {

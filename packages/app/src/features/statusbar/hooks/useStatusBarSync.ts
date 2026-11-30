@@ -89,24 +89,27 @@ function formatCursorLabel(editor: IMonoEditor): string {
   return selectedCount > 0 ? `${base} (${selectedCount} selected)` : base;
 }
 
-function collectMarkers(editor: IMonoEditor): IMarker[] {
+function collectNonLspEditorMarkers(editor: IMonoEditor): IMarker[] {
   const seen = new Set<string>();
   const out: IMarker[] = [];
-  const pushAll = (list: readonly IMarker[] | undefined) => {
+  const pushAll = (list: readonly IMarker[] | undefined, fallbackResource?: any) => {
     if (!list) return;
     for (const m of list) {
-      const key = `${m.owner}:${m.startLineNumber}:${m.startColumn}:${m.endLineNumber}:${m.endColumn}:${m.severity}:${m.message}`;
+      const owner = m.owner || '';
+      if (owner === 'lsp' || owner.startsWith('lsp:')) continue;
+      const resource = m.resource ?? fallbackResource;
+      const resStr = typeof resource === 'string' ? resource : resource?.toString?.() ?? resource?.path ?? '';
+      const key = `${resStr}|${owner}|${m.startLineNumber}:${m.startColumn}-${m.endLineNumber}:${m.endColumn}|${m.severity}|${m.message}`;
       if (!seen.has(key)) {
         seen.add(key);
-        out.push(m);
+        out.push(m.resource ? m : { ...m, resource });
       }
     }
   };
   try {
     const list = editor.getModelMarkers?.() ?? [];
     const uri = (editor.getModel?.() as any)?.uri;
-    const resource = uri ? { path: String(uri) } : { path: '' };
-    pushAll(list.map((m: any) => ({ ...m, resource: m.resource ?? resource })));
+    pushAll(list, uri);
   } catch { /* ignore */ }
   try {
     pushAll(monaco.editor.getModelMarkers({}) as IMarker[]);
@@ -257,14 +260,26 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       }
     };
 
-    const syncMarkers = () => {
-      const markers = collectMarkers(editor);
-      useProblemsStore.getState().setMarkers(markers as any);
-      const errCount = markers.filter((m) => m.severity === monaco.MarkerSeverity.Error).length;
-      const warnCount = markers.filter((m) => m.severity === monaco.MarkerSeverity.Warning).length;
+    const updateStatusBarCounts = (allMarkers: readonly monaco.editor.IMarker[]) => {
+      let errCount = 0;
+      let warnCount = 0;
+      for (const m of allMarkers) {
+        if (m.severity === monaco.MarkerSeverity.Error) errCount++;
+        else if (m.severity === monaco.MarkerSeverity.Warning) warnCount++;
+      }
       updateItem('problems-error', { label: errCount.toString(), onClick: openProblemsPanel });
       updateItem('problems-warn', { label: warnCount.toString(), onClick: openProblemsPanel });
     };
+
+    const syncMarkers = () => {
+      const nonLsp = collectNonLspEditorMarkers(editor);
+      useProblemsStore.getState().syncEditorMarkers(nonLsp as any);
+      updateStatusBarCounts(useProblemsStore.getState().markers);
+    };
+
+    const unsubProblems = useProblemsStore.subscribe((state) => {
+      updateStatusBarCounts(state.markers);
+    });
 
     const listeners = [
       editor.onDidChangeCursorPosition?.(syncData),
@@ -282,6 +297,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
     syncMarkers();
 
     return () => {
+      unsubProblems();
       for (const l of listeners) {
         try {
           l?.dispose();
@@ -289,4 +305,21 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       }
     };
   }, [editor, activeTabId, updateItem]);
+
+  // Also keep problem counts synced when no code editor is active (e.g. while viewing Termis)
+  useEffect(() => {
+    if (editor) return;
+    const syncCounts = (allMarkers: readonly monaco.editor.IMarker[]) => {
+      let errCount = 0;
+      let warnCount = 0;
+      for (const m of allMarkers) {
+        if (m.severity === monaco.MarkerSeverity.Error) errCount++;
+        else if (m.severity === monaco.MarkerSeverity.Warning) warnCount++;
+      }
+      updateItem('problems-error', { label: errCount.toString(), onClick: openProblemsPanel });
+      updateItem('problems-warn', { label: warnCount.toString(), onClick: openProblemsPanel });
+    };
+    syncCounts(useProblemsStore.getState().markers);
+    return useProblemsStore.subscribe((state) => syncCounts(state.markers));
+  }, [editor, updateItem]);
 }

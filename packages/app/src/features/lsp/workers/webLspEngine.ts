@@ -851,9 +851,15 @@ export class WebLspEngine {
           this.workspaceFiles.delete(p);
           this.workspacePaths.delete(p);
           if (isHtmlPath(p)) this.htmlSelectorIndex.removeFile(u);
+          this.send({
+            jsonrpc: '2.0',
+            method: 'textDocument/publishDiagnostics',
+            params: { uri: u, diagnostics: [] },
+          });
         }
 
         let customDataMayHaveChanged = false;
+        const syncedWebDocs: Array<{ uri: string; path: string; text: string }> = [];
         for (const f of files) {
           if (!f?.uri) continue;
           const p = normalizePath(f.uri);
@@ -865,6 +871,8 @@ export class WebLspEngine {
             }
             if (p.endsWith('.json')) {
               customDataMayHaveChanged = true;
+            } else if (!this.openDocs.has(p) && syncedWebDocs.length < 60) {
+              syncedWebDocs.push({ uri: f.uri, path: p, text: f.text });
             }
           }
         }
@@ -877,6 +885,21 @@ export class WebLspEngine {
           this.cssCustomDataLoadedKey = '';
           this.reloadCustomData();
           this.revalidateAllOpenDocs();
+        }
+
+        // Publish diagnostics for synced workspace HTML/CSS/SCSS/Less files
+        for (const item of syncedWebDocs) {
+          const languageId = inferLangFromPath(item.path);
+          if (!isCssLang(languageId) && languageId !== 'html') continue;
+          const doc = TextDocument.create(item.uri, languageId, 1, item.text);
+          this.publishDiagnostics({
+            uri: item.uri,
+            path: item.path,
+            languageId,
+            version: 1,
+            text: item.text,
+            doc,
+          });
         }
         break;
       }
@@ -949,11 +972,17 @@ export class WebLspEngine {
         if (!td?.uri) return;
         const path = normalizePath(td.uri);
         this.openDocs.delete(path);
-        this.send({
-          jsonrpc: '2.0',
-          method: 'textDocument/publishDiagnostics',
-          params: { uri: td.uri, diagnostics: [] },
-        });
+        const isEphemeral =
+          td.uri.startsWith('untitled:') ||
+          td.uri.startsWith('inmemory:') ||
+          !this.workspaceFiles.has(path);
+        if (isEphemeral) {
+          this.send({
+            jsonrpc: '2.0',
+            method: 'textDocument/publishDiagnostics',
+            params: { uri: td.uri, diagnostics: [] },
+          });
+        }
         break;
       }
     }

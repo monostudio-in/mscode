@@ -426,8 +426,20 @@ export const editor = {
     markers: IMarkerData[],
   ): void {
     if (isEditorLike(modelOrEditor)) {
+      const m = modelOrEditor.getModel();
+      const key = m.uri?.toString() ?? m.uriString ?? 'inmemory://editor/active';
+      const uri = Uri.parse(key);
+      let svc = modelMarkers.get(key);
+      if (!svc) {
+        svc = new MarkerService();
+        modelMarkers.set(key, svc);
+      }
+      svc.setModelMarkers(owner, markers);
+      if (markers.length === 0 && svc.getModelMarkers().length === 0) {
+        modelMarkers.delete(key);
+      }
       modelOrEditor.setModelMarkers(owner, markers);
-      notifyGlobalMarkers(Uri.parse('inmemory://editor/active'));
+      notifyGlobalMarkers(uri);
       return;
     }
     const key = modelOrEditor.uri?.toString() ?? modelOrEditor.uriString ?? 'inmemory://model/default';
@@ -437,6 +449,9 @@ export const editor = {
       modelMarkers.set(key, svc);
     }
     svc.setModelMarkers(owner, markers);
+    if (markers.length === 0 && svc.getModelMarkers().length === 0) {
+      modelMarkers.delete(key);
+    }
 
     for (const ed of getActiveMonoEditors()) {
       const m = ed.getModel();
@@ -447,13 +462,39 @@ export const editor = {
 
   getModelMarkers(filter?: { owner?: string; resource?: Uri; take?: number }): IMarker[] {
     const out: IMarker[] = [];
+    const seenKeys = new Set<string>();
+    const pushWithResource = (list: readonly IMarker[], fallbackUri: Uri) => {
+      for (const m of list) {
+        const res = m.resource ?? fallbackUri;
+        const resKey = typeof res === 'string' ? res : res.toString();
+        const dedupeKey = `${resKey}|${m.owner}|${m.startLineNumber}:${m.startColumn}-${m.endLineNumber}:${m.endColumn}|${m.severity}|${m.message}`;
+        if (seenKeys.has(dedupeKey)) continue;
+        seenKeys.add(dedupeKey);
+        out.push(m.resource ? m : { ...m, resource: res });
+      }
+    };
+
     if (filter?.resource) {
-      const svc = modelMarkers.get(filter.resource.toString());
-      if (svc) out.push(...svc.getModelMarkers({ owner: filter.owner, take: filter.take }));
-      return out;
+      const key = filter.resource.toString();
+      const svc = modelMarkers.get(key);
+      if (svc) pushWithResource(svc.getModelMarkers({ owner: filter.owner }), filter.resource);
+      for (const ed of getActiveMonoEditors()) {
+        const m = ed.getModel();
+        if (m.uri?.toString() === key || m.uriString === key) {
+          pushWithResource(ed.getModelMarkers({ owner: filter.owner }), filter.resource);
+        }
+      }
+      return filter.take != null ? out.slice(0, filter.take) : out;
     }
-    for (const ed of getActiveMonoEditors()) out.push(...ed.getModelMarkers({ owner: filter?.owner }));
-    for (const svc of modelMarkers.values()) out.push(...svc.getModelMarkers({ owner: filter?.owner }));
+
+    for (const [key, svc] of modelMarkers.entries()) {
+      pushWithResource(svc.getModelMarkers({ owner: filter?.owner }), Uri.parse(key));
+    }
+    for (const ed of getActiveMonoEditors()) {
+      const m = ed.getModel();
+      const key = m.uri?.toString() ?? m.uriString ?? 'inmemory://editor/default';
+      pushWithResource(ed.getModelMarkers({ owner: filter?.owner }), Uri.parse(key));
+    }
     return filter?.take != null ? out.slice(0, filter.take) : out;
   },
 

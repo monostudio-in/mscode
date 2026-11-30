@@ -269,6 +269,8 @@ export class TsLspEngine {
   private settings: Record<string, any> = {};
   private preferences: Record<string, any> = {};
   private initialized = false;
+  private crossFileTimer: ReturnType<typeof setTimeout> | null = null;
+  private workspaceDiagTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: TsLspEngineOptions) {
     this.ts = options.ts;
@@ -772,6 +774,11 @@ export class TsLspEngine {
       if (!this.openPaths.has(p)) {
         this.files.delete(p);
         this.pathByUri.delete(u);
+        this.send({
+          jsonrpc: '2.0',
+          method: 'textDocument/publishDiagnostics',
+          params: { uri: u, diagnostics: [] },
+        });
       }
     }
 
@@ -784,11 +791,70 @@ export class TsLspEngine {
       this.upsertFile(item.uri, body, undefined, item.languageId);
     }
 
-    // Re-validate open files now that imported workspace modules exist
+    // Re-validate open files immediately now that imported workspace modules exist
     for (const p of this.openPaths) {
       const f = this.files.get(p);
       if (f) this.publishDiagnosticsForUri(f.uri);
     }
+
+    // Schedule bounded workspace-wide diagnostics for non-open source files
+    this.scheduleWorkspaceDiagnostics();
+  }
+
+  private scheduleWorkspaceDiagnostics(): void {
+    if (this.workspaceDiagTimer != null) {
+      clearTimeout(this.workspaceDiagTimer);
+    }
+    this.workspaceDiagTimer = setTimeout(() => {
+      this.workspaceDiagTimer = null;
+      const candidates: VirtualFile[] = [];
+      for (const f of this.files.values()) {
+        if (this.openPaths.has(f.path)) continue;
+        if (!isTsJsFilePath(f.path) || /\.d\.ts$/i.test(f.path)) continue;
+        candidates.push(f);
+        if (candidates.length >= 60) break;
+      }
+      let idx = 0;
+      const runBatch = () => {
+        const end = Math.min(idx + 6, candidates.length);
+        for (; idx < end; idx++) {
+          const f = candidates[idx];
+          if (f && this.files.has(f.path)) {
+            this.publishDiagnosticsForUri(f.uri);
+          }
+        }
+        if (idx < candidates.length) {
+          this.workspaceDiagTimer = setTimeout(runBatch, 16);
+        }
+      };
+      runBatch();
+    }, 120);
+  }
+
+  private scheduleCrossFileRevalidation(changedPath: string): void {
+    if (this.crossFileTimer != null) {
+      clearTimeout(this.crossFileTimer);
+    }
+    this.crossFileTimer = setTimeout(() => {
+      this.crossFileTimer = null;
+      // Re-validate all other open files first, then bounded workspace source files
+      let count = 0;
+      for (const p of this.openPaths) {
+        if (p === changedPath) continue;
+        const f = this.files.get(p);
+        if (f) {
+          this.publishDiagnosticsForUri(f.uri);
+          count++;
+        }
+      }
+      for (const f of this.files.values()) {
+        if (count >= 25) break;
+        if (f.path === changedPath || this.openPaths.has(f.path)) continue;
+        if (!isTsJsFilePath(f.path) || /\.d\.ts$/i.test(f.path)) continue;
+        this.publishDiagnosticsForUri(f.uri);
+        count++;
+      }
+    }, 550);
   }
 
   private onDidOpen(params: any): void {
@@ -808,6 +874,7 @@ export class TsLspEngine {
     const vf = this.upsertFile(td.uri, last.text, td.version);
     this.openPaths.add(vf.path);
     this.publishDiagnosticsForUri(td.uri);
+    this.scheduleCrossFileRevalidation(vf.path);
   }
 
   private onDidClose(params: any): void {
@@ -815,12 +882,20 @@ export class TsLspEngine {
     if (!uri) return;
     const p = this.pathByUri.get(uri) ?? uriToPath(uri);
     this.openPaths.delete(p);
-    // Keep file content in virtual FS so other open files can still import it!
-    this.send({
-      jsonrpc: '2.0',
-      method: 'textDocument/publishDiagnostics',
-      params: { uri, diagnostics: [] },
-    });
+    // Keep real workspace file diagnostics intact; only clear ephemeral untitled/inmemory buffers
+    const isEphemeral =
+      uri.startsWith('untitled:') ||
+      uri.startsWith('inmemory:') ||
+      /\/untitled[-_\d]*\./i.test(p);
+    if (isEphemeral) {
+      this.files.delete(p);
+      this.pathByUri.delete(uri);
+      this.send({
+        jsonrpc: '2.0',
+        method: 'textDocument/publishDiagnostics',
+        params: { uri, diagnostics: [] },
+      });
+    }
   }
 
   private publishDiagnosticsForUri(uri: string): void {
@@ -865,6 +940,23 @@ export class TsLspEngine {
         const tags: number[] = [];
         if (d.reportsUnnecessary) tags.push(1);
         if (d.reportsDeprecated) tags.push(2);
+
+        const relatedInformation = Array.isArray(d.relatedInformation)
+          ? d.relatedInformation
+              .filter((r) => r.file && r.start !== undefined)
+              .slice(0, 4)
+              .map((r) => {
+                const relFile = r.file!;
+                const relRange = normalizeTextSpan(relFile, r.start ?? 0, r.length ?? 1);
+                const vf = this.files.get(relFile.fileName);
+                const relUri = vf?.uri ?? pathToUri(relFile.fileName);
+                return {
+                  location: { uri: relUri, range: relRange },
+                  message: this.ts.flattenDiagnosticMessageText(r.messageText, '\n'),
+                };
+              })
+          : [];
+
         return {
           range,
           severity,
@@ -872,6 +964,7 @@ export class TsLspEngine {
           source: isJs ? 'js' : 'ts',
           message,
           ...(tags.length ? { tags } : {}),
+          ...(relatedInformation.length ? { relatedInformation } : {}),
         };
       });
 
@@ -1464,6 +1557,14 @@ export class TsLspEngine {
   }
 
   public dispose(): void {
+    if (this.crossFileTimer != null) {
+      clearTimeout(this.crossFileTimer);
+      this.crossFileTimer = null;
+    }
+    if (this.workspaceDiagTimer != null) {
+      clearTimeout(this.workspaceDiagTimer);
+      this.workspaceDiagTimer = null;
+    }
     try {
       this.service.dispose();
     } catch {

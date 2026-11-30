@@ -10,6 +10,7 @@ import type {
   IModelOptionsChangedEvent, IMonoTextModel, IMouseTarget, IOverlayWidget, IPasteEvent,
   IPosition, IRange, ISelection, IViewZoneChangeAccessor, MonoDisposable,
 } from '../../common/core/types';
+import { Uri } from '../../common/core/uri';
 import { DecorationsCollection } from '../../common/decorations/DecorationsCollection';
 import { MarkerService } from '../../common/decorations/MarkerService';
 import type { IEditorDecorationsCollection, IMarker, IMarkerData, IModelDeltaDecoration } from '../../common/decorations/types';
@@ -73,7 +74,7 @@ export class MonoEditor implements IMonoEditor {
     if (!this.isPeekEditor) activeEditors.add(this);
     this.opts = createInitialOptionState(options);
     this.modelCtrl = new ModelController({
-      sharedTextModel: options._sharedTextModel, externalModel: options.model,
+      sharedTextModel: options._sharedTextModel, externalModel: options.model, uri: options.uri,
       value: options.value, language: options.language, undoGroupIdleMs: options.undoGroupIdleMs,
       tabSize: this.opts.tabSize, insertSpaces: this.opts.insertSpaces,
       trimAutoWhitespace: this.opts.trimAutoWhitespace, detectIndentation: this.opts.detectIndentation,
@@ -329,8 +330,8 @@ export class MonoEditor implements IMonoEditor {
   createContextKey<T = boolean | string | number>(k: string, v: T): IContextKey<T> { return createEditorContextKey(this.commands, k, v); }
   deltaDecorations(o: string[], n: IModelDeltaDecoration[]) { const ids = this.decorations.deltaDecorations(o, n); this.view.paint(); this.events.emitModelDecorations(); return ids; }
   createDecorationsCollection(d?: IModelDeltaDecoration[]): IEditorDecorationsCollection { return createEditorDecorationsCollection(this.decorations, () => { this.view.paint(); this.events.emitModelDecorations(); }, d); }
-  setModelMarkers(owner: string, m: IMarkerData[]) { this.markers.setModelMarkers(owner, m); this.view.paint(); for (const c of this.contributions.values()) c.onMarkersChange?.(); this.events.emitMarkers(this.markers.getModelMarkers()); }
-  getModelMarkers(f?: { owner?: string; take?: number }) { return this.markers.getModelMarkers(f); }
+  setModelMarkers(owner: string, m: IMarkerData[]) { this.markers.setModelMarkers(owner, m); this.view.paint(); for (const c of this.contributions.values()) c.onMarkersChange?.(); this.events.emitMarkers(this.getModelMarkers()); }
+  getModelMarkers(f?: { owner?: string; take?: number }) { const resource = Uri.parse(this.modelCtrl.modelUriKey); return this.markers.getModelMarkers(f).map((m) => (m.resource ? m : { ...m, resource })); }
   setContextMenuItems(i: MonoMenuItem[]) { this.getContribution<IContextMenuContribution>(ContributionIds.ContextMenu)?.setItems(i); }
   addContextMenuItem(i: MonoMenuItem) { this.getContribution<IContextMenuContribution>(ContributionIds.ContextMenu)?.addItem(i); }
   removeContextMenuItem(id: string) { this.getContribution<IContextMenuContribution>(ContributionIds.ContextMenu)?.removeItem(id); }

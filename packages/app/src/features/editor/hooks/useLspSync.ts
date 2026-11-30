@@ -17,6 +17,7 @@ import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useTabStore } from '@/store/tabStore';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
+import { useProblemsStore } from '@/features/termis/components/problems/store/problemsStore';
 import { getBuiltinWorkerFactory } from '@/features/extensions/builtin/builtinExtensions';
 
 import type { ILspService } from '@/core/services/ILspService';
@@ -68,6 +69,7 @@ const MAX_WORKSPACE_FILE_BYTES = 256 * 1024;
 const MAX_WORKSPACE_DEPTH = 6;
 
 let lastNotifiedLang: string | null = null;
+let lastDiagnosticsWorkspace: string | null = null;
 
 function refractorLangId(langId: string): string {
   const map: Record<string, string> = {
@@ -428,6 +430,30 @@ export function useLspSync(editorInstance: any, tabId: string) {
       window.removeEventListener('ms-lsp-restart', onRestart);
     };
   }, []);
+
+  // Clear stale diagnostics when switching to a completely different workspace folder
+  useEffect(() => {
+    if (currentWorkspacePath !== lastDiagnosticsWorkspace) {
+      if (lastDiagnosticsWorkspace !== null) {
+        useProblemsStore.getState().clearMarkers();
+      }
+      lastDiagnosticsWorkspace = currentWorkspacePath;
+    }
+  }, [currentWorkspacePath]);
+
+  // Register model URI for the full lifetime of this editor tab; only unregister on true unmount (tab close)
+  useEffect(() => {
+    if (!editorInstance) return;
+    const model = editorInstance.getModel?.();
+    if (!model) return;
+    const tab = useTabStore.getState().tabs.find((t) => t.id === tabId);
+    const fileUri = resolveFileUri(tab, model);
+    activeLspService.registerModelUri(model, fileUri);
+
+    return () => {
+      activeLspService.unregisterModelUri(model);
+    };
+  }, [editorInstance, tabId]);
 
   useEffect(() => {
     if (tabId !== activeTabId || !editorInstance) return;
@@ -1054,7 +1080,6 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
     return () => {
       (bootingRef as any)._gen = ((bootingRef as any)._gen | 0) + 1;
-      activeLspService.unregisterModelUri(model);
       bootingRef.current = false;
     };
   }, [editorInstance, settings, activeTabId, tabId, tabs, currentWorkspacePath, lifecycleTick]);

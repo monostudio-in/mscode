@@ -51,6 +51,7 @@ export class ModelController {
   constructor(opts: {
     sharedTextModel?: TextModel;
     externalModel?: IMonoTextModel;
+    uri?: string | Uri;
     value?: string;
     language?: string;
     undoGroupIdleMs?: number;
@@ -75,6 +76,9 @@ export class ModelController {
     } else {
       this.model = new TextModel(opts.value ?? '', opts.language ?? 'plaintext');
       this.ownsModel = true;
+      if (opts.uri) {
+        this.modelUriKey = typeof opts.uri === 'string' ? opts.uri : opts.uri.toString();
+      }
     }
     if (opts.undoGroupIdleMs != null) {
       this.model.editStack.groupIdleMs = Math.max(0, opts.undoGroupIdleMs);

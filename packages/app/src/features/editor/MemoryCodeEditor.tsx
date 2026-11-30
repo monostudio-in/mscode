@@ -4,6 +4,7 @@ import {
   createMonoEditor,
   monoThemeService,
   registerBuiltinThemes,
+  Uri,
   type IMonoEditor,
   type MonoEditorOptions,
 } from '@mono/editor';
@@ -45,6 +46,7 @@ export const MemoryCodeEditor: React.FC<MemoryCodeEditorProps> = ({
     const editor = createMonoEditor(host, {
       ...baseOpts,
       ...options,
+      uri: options?.uri ?? Uri.parse(`inmemory://memory/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`),
       value,
       language,
       readOnly,

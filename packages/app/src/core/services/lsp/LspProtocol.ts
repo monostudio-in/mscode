@@ -4,6 +4,12 @@ import * as monaco from '@/core/mono';
 import type { LspState } from './types';
 import { sendRequest, sendNotify } from './LspTransport';
 import { fromLspUri, getDocUri } from './utils/uriHelpers';
+import {
+  useProblemsStore,
+  normalizeDiagnosticPath,
+  isVirtualInMemoryPath,
+  type DiagnosticRelatedInfo,
+} from '@/features/termis/components/problems/store/problemsStore';
 
 // ─── LSP CAPABILITIES DEFINITIONS ────────────────────────────────────────────
 // Declaring client-supported features up front allows clean expansion patterns 
@@ -263,13 +269,93 @@ function uriPathKey(uri: string): string {
   return p.toLowerCase();
 }
 
+function resolveLspDiagnosticOwner(languageId: string): string {
+  const lang = (languageId || '').toLowerCase();
+  if (
+    lang === 'typescript' ||
+    lang === 'typescriptreact' ||
+    lang === 'javascript' ||
+    lang === 'javascriptreact'
+  ) {
+    return 'lsp:ts';
+  }
+  if (lang === 'html' || lang === 'css' || lang === 'scss' || lang === 'less') {
+    return 'lsp:web';
+  }
+  return lang ? `lsp:${lang}` : 'lsp';
+}
+
 export function handlePublishDiagnostics(state: LspState, params: any): void {
   const lspUri = (params?.uri as string) || '';
+  if (!lspUri || isVirtualInMemoryPath(lspUri)) return;
+
   const localUri = fromLspUri(lspUri);
+  const fsPath = normalizeDiagnosticPath(localUri);
+  if (!fsPath || isVirtualInMemoryPath(fsPath)) return;
+
   const diagKey = uriPathKey(lspUri);
   const localKey = uriPathKey(localUri);
-  const diags = params?.diagnostics ?? [];
+  const diags = Array.isArray(params?.diagnostics) ? params.diagnostics : [];
+  const ownerKey = resolveLspDiagnosticOwner(state.languageId);
 
+  const resourceUri =
+    fsPath.startsWith('untitled:') || fsPath.startsWith('mscode:')
+      ? monaco.Uri.parse(fsPath)
+      : monaco.Uri.file(fsPath);
+
+  const markers: monaco.editor.IMarkerData[] = diags.map((d: any) => {
+    const startLine = Math.max(1, (d.range?.start?.line ?? 0) + 1);
+    const startCol = Math.max(1, (d.range?.start?.character ?? 0) + 1);
+    const endLine = Math.max(startLine, (d.range?.end?.line ?? d.range?.start?.line ?? 0) + 1);
+    const endCol = Math.max(1, (d.range?.end?.character ?? d.range?.start?.character ?? 0) + 1);
+
+    let relatedInformation: DiagnosticRelatedInfo[] | undefined;
+    if (Array.isArray(d.relatedInformation) && d.relatedInformation.length > 0) {
+      const parsed: DiagnosticRelatedInfo[] = [];
+      for (const rel of d.relatedInformation) {
+        const relUri = rel?.location?.uri;
+        const relMsg = rel?.message;
+        if (!relUri || !relMsg) continue;
+        const relPath = normalizeDiagnosticPath(fromLspUri(String(relUri)));
+        if (!relPath || isVirtualInMemoryPath(relPath)) continue;
+        const relRange = rel.location?.range;
+        parsed.push({
+          filePath: relPath,
+          startLineNumber: Math.max(1, (relRange?.start?.line ?? 0) + 1),
+          startColumn: Math.max(1, (relRange?.start?.character ?? 0) + 1),
+          endLineNumber: Math.max(1, (relRange?.end?.line ?? relRange?.start?.line ?? 0) + 1),
+          endColumn: Math.max(1, (relRange?.end?.character ?? relRange?.start?.character ?? 0) + 1),
+          message: String(relMsg),
+        });
+      }
+      if (parsed.length > 0) relatedInformation = parsed;
+    }
+
+    return {
+      severity: diagSeverity(d.severity),
+      startLineNumber: startLine,
+      startColumn: startCol,
+      endLineNumber: endLine,
+      endColumn: endCol,
+      message: String(d.message ?? ''),
+      source: d.source ?? state.languageId,
+      ...(d.code !== undefined && d.code !== null
+        ? { code: typeof d.code === 'object' ? String(d.code.value ?? '') : String(d.code) }
+        : {}),
+      ...(Array.isArray(d.tags) ? { tags: d.tags } : {}),
+      ...(relatedInformation ? { relatedInformation } : {}),
+    };
+  });
+
+  // 1. Always persist workspace-wide diagnostics in Problems store (works for ALL open & background files)
+  const storeMarkers: monaco.editor.IMarker[] = markers.map((m) => ({
+    ...m,
+    owner: ownerKey,
+    resource: resourceUri,
+  }));
+  useProblemsStore.getState().setFileMarkers(ownerKey, fsPath, storeMarkers);
+
+  // 2. Apply squiggles/markers to any currently mounted matching editor or standalone model
   const matchesModel = (m: any): boolean => {
     if (!m) return false;
     const docUri = getDocUri(m, state);
@@ -280,7 +366,6 @@ export function handlePublishDiagnostics(state: LspState, params: any): void {
     return Boolean(diagKey && (mk === diagKey || (mu && (mu === diagKey || mu === localKey))));
   };
 
-  // Search BOTH standalone models AND active MonoEditor models
   const matchedModels = new Set<any>();
   for (const m of monaco.editor.getModels()) {
     if (matchesModel(m)) matchedModels.add(m);
@@ -295,22 +380,6 @@ export function handlePublishDiagnostics(state: LspState, params: any): void {
     }
   }
 
-  if (matchedModels.size === 0) {
-    return;
-  }
-
-  const markers: monaco.editor.IMarkerData[] = diags.map((d: any) => ({
-    severity: diagSeverity(d.severity),
-    startLineNumber: (d.range?.start?.line ?? 0) + 1,
-    startColumn: (d.range?.start?.character ?? 0) + 1,
-    endLineNumber: (d.range?.end?.line ?? 0) + 1,
-    endColumn: (d.range?.end?.character ?? 0) + 1,
-    message: d.message ?? '',
-    source: d.source ?? state.languageId,
-    ...(d.code !== undefined ? { code: String(d.code) } : {}),
-    ...(Array.isArray(d.tags) ? { tags: d.tags } : {}),
-  }));
-
   for (const model of matchedModels) {
     try {
       monaco.editor.setModelMarkers(model, 'lsp', markers);
@@ -323,8 +392,6 @@ export function handlePublishDiagnostics(state: LspState, params: any): void {
       }
     } catch { /* ignore */ }
   }
-
-  console.log(`[LSP] diagnostics applied: ${markers.length} marker(s) on ${lspUri}`);
 }
 
 /**

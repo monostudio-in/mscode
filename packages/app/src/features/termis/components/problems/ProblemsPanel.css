@@ -1,4 +1,4 @@
-/* src/features/termis/components/parts/problems/ProblemsPanel.css */
+/* src/features/termis/components/problems/ProblemsPanel.css */
 
 /* ─── Root ─────────────────────────────────────────────────────────────────── */
 .ms-problems-root {
@@ -24,14 +24,14 @@
 .ms-problems-filter-extra {
   display: flex;
   align-items: center;
-  gap: 30px;
+  gap: 10px;
 }
 
 .ms-problems-filter-label {
   font-size: 11px;
   color: var(--ms-text-faded);
   white-space: nowrap;
-  min-width: 46px;
+  min-width: 76px;
   text-align: right;
 }
 
@@ -40,24 +40,64 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 3px 10px;
+  gap: 6px;
+  padding: 4px 10px;
   font-size: 11px;
   color: var(--ms-text-faded);
   border-bottom: 1px solid var(--ms-border, rgba(255,255,255,0.06));
 }
 
-.ms-problems-summary-item {
-  display: flex;
+.ms-problems-summary-btn {
+  display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ms-text-main);
+  font-size: 11px;
+  cursor: pointer;
+  transition: opacity 0.12s, background 0.12s;
+}
+
+.ms-problems-summary-btn:hover {
+  background: var(--ms-menu-hover-bg, rgba(255,255,255,0.06));
+}
+
+.ms-problems-summary-btn.is-muted {
+  opacity: 0.42;
+}
+
+.ms-problems-summary-files {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--ms-text-faded);
+}
+
+.ms-problems-scope-btn {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--ms-border, rgba(255,255,255,0.12));
+  background: transparent;
+  color: var(--ms-text-faded);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.ms-problems-scope-btn.is-active {
+  background: var(--ms-accent-muted, rgba(0, 122, 204, 0.2));
+  border-color: var(--ms-accent, #007acc);
+  color: var(--ms-text-bright);
 }
 
 /* ─── Results scroll area ───────────────────────────────────────────────────── */
 .ms-problems-results {
   flex: 1;
   overflow-y: auto;
-  padding: 2px 0;
+  padding: 4px 0;
 }
 
 /* ─── Empty state ───────────────────────────────────────────────────────────── */
@@ -83,6 +123,7 @@
   font-weight: 500;
   color: var(--ms-text-bright);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ms-problems-dirpath {
@@ -95,7 +136,7 @@
   white-space: nowrap;
 }
 
-/* Badges (error + warning counts next to filename) */
+/* Badges (error + warning + info counts next to filename) */
 .ms-problems-badges {
   display: flex;
   align-items: center;
@@ -114,15 +155,27 @@
   border-radius: 10px;
 }
 
-.ms-problems-badge--error   { background: rgba(244, 135, 113, 0.12); color: var(--ms-problems-error,   #f48771); }
-.ms-problems-badge--warn    { background: rgba(204, 167,   0, 0.12); color: var(--ms-problems-warning, #cca700); }
+.ms-problems-badge--error {
+  background: rgba(244, 135, 113, 0.12);
+  color: var(--ms-problems-error, #f48771);
+}
+
+.ms-problems-badge--warn {
+  background: rgba(204, 167, 0, 0.12);
+  color: var(--ms-problems-warning, #cca700);
+}
+
+.ms-problems-badge--info {
+  background: rgba(117, 190, 255, 0.12);
+  color: var(--ms-problems-info, #75beff);
+}
 
 /* ─── Marker row ────────────────────────────────────────────────────────────── */
 .ms-problems-marker-row {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 3px 10px 3px 34px;  /* 34px = guideline indent */
+  padding: 4px 10px 4px 32px;
   font-size: 12.5px;
   cursor: pointer;
   line-height: 1.45;
@@ -130,7 +183,8 @@
   transition: background 0.1s;
 }
 
-.ms-problems-marker-row:hover {
+.ms-problems-marker-row:hover,
+.ms-problems-marker-row:active {
   background: var(--ms-menu-hover-bg, rgba(255,255,255,0.06));
 }
 
@@ -150,4 +204,27 @@
   color: var(--ms-text-faded);
   font-size: 11px;
   margin-left: 4px;
+}
+
+/* ─── Related diagnostic location row ───────────────────────────────────────── */
+.ms-problems-related-row {
+  padding: 2px 10px 3px 54px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ms-text-faded);
+  cursor: pointer;
+  word-break: break-word;
+  transition: background 0.1s;
+}
+
+.ms-problems-related-row:hover {
+  background: var(--ms-menu-hover-bg, rgba(255,255,255,0.05));
+}
+
+.ms-problems-related-file {
+  color: var(--ms-problems-info, #75beff);
+}
+
+.ms-problems-related-msg {
+  color: var(--ms-text-faded);
 }

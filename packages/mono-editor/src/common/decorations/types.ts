@@ -1,4 +1,5 @@
 import type { TrackedRangeStickiness } from '../core/enums';
+import type { Uri } from '../core/uri';
 
 /** Monaco-compatible decorations & markers (diagnostics). */
 
@@ -42,7 +43,7 @@ export interface IMarkerData {
 
 export interface IMarker extends IMarkerData {
   owner: string;
-  resource?: string;
+  resource?: Uri | string;
 }
 
 export interface IModelDecorationOptions {
