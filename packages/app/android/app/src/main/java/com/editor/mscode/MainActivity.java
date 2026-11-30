@@ -56,6 +56,8 @@ public class MainActivity extends BridgeActivity {
     private int lastBarsLeft, lastBarsTop, lastBarsRight, lastBarsBottom;
     private boolean lastImeVisible = false;
     private View imeContentView;
+    private boolean insetsPassPending = false;
+    private int lastContentHeight = -1;
     private Dialog splashDialog;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean splashDismissed = false;
@@ -281,8 +283,7 @@ public class MainActivity extends BridgeActivity {
                     lastBarsRight = bars.right;
                     lastBarsBottom = bars.bottom;
                     lastImeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
-                    applyContentInsets(content);
-                    hookImeLayoutPass(content);
+                    scheduleContentInsets(content);
                     return WindowInsetsCompat.CONSUMED;
                 }
                 return windowInsets;
@@ -295,36 +296,70 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Pads the content view for system bars and the soft keyboard.
-     * Keyboard padding = the part of the content that still extends below the keyboard top
-     * (0 when the window was already resized above it), so it is never counted twice.
+     * Pads the content view for system bars and the soft keyboard — geometry based, so nothing is
+     * ever counted twice: every pad is only the part of the inset that the content bounds do not
+     * already avoid (the framework may have fitted the system bars / resized the window itself).
+     *
+     * @return true when the padding changed (a new layout pass is required)
      */
-    private void applyContentInsets(View content) {
-        int bottomPad = lastBarsBottom;
+    private boolean applyContentInsets(View content) {
+        View root = content.getRootView();
+        int[] rl = new int[2];
+        int[] cl = new int[2];
+        root.getLocationOnScreen(rl);
+        content.getLocationOnScreen(cl);
+        int gapLeft = cl[0] - rl[0];
+        int gapTop = cl[1] - rl[1];
+        int gapRight = (rl[0] + root.getWidth()) - (cl[0] + content.getWidth());
+        int gapBottom = (rl[1] + root.getHeight()) - (cl[1] + content.getHeight());
+
+        int left = Math.max(0, lastBarsLeft - gapLeft);
+        int top = Math.max(0, lastBarsTop - gapTop);
+        int right = Math.max(0, lastBarsRight - gapRight);
+        int bottom = Math.max(0, lastBarsBottom - gapBottom);
         if (lastImeVisible) {
-            View root = content.getRootView();
             Rect visible = new Rect();
             root.getWindowVisibleDisplayFrame(visible);
-            int[] loc = new int[2];
-            content.getLocationOnScreen(loc);
-            int contentBottom = loc[1] + content.getHeight(); // view bounds — independent of its own padding
-            bottomPad = Math.max(0, contentBottom - visible.bottom);
+            // content extends below the keyboard top by exactly this much (0 once the window is resized)
+            bottom = Math.max(0, (cl[1] + content.getHeight()) - visible.bottom);
         }
-        if (content.getPaddingLeft() != lastBarsLeft
-            || content.getPaddingTop() != lastBarsTop
-            || content.getPaddingRight() != lastBarsRight
-            || content.getPaddingBottom() != bottomPad) {
-            content.setPadding(lastBarsLeft, lastBarsTop, lastBarsRight, bottomPad);
-            android.util.Log.d("MsIme", "imeVisible=" + lastImeVisible + " bars=" + lastBarsBottom + " bottomPad=" + bottomPad + " contentH=" + content.getHeight());
+        if (content.getPaddingLeft() == left && content.getPaddingTop() == top
+            && content.getPaddingRight() == right && content.getPaddingBottom() == bottom) {
+            return false;
         }
+        content.setPadding(left, top, right, bottom);
+        android.util.Log.d("MsIme", "imeVisible=" + lastImeVisible + " pad=" + left + "," + top + "," + right + "," + bottom
+            + " gap=" + gapLeft + "," + gapTop + "," + gapRight + "," + gapBottom + " contentH=" + content.getHeight());
+        return true;
     }
 
-    /** The window resize (adjustResize) lands after the insets pass — re-evaluate once layout settles. */
-    private void hookImeLayoutPass(View content) {
-        if (imeContentView == content) return;
-        imeContentView = content;
-        content.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
-            if (Build.VERSION.SDK_INT >= 35) applyContentInsets(content);
+    /**
+     * Evaluate the padding after layout but before the frame is drawn, so the user never sees a
+     * stale frame (status-bar jump on launch/resume, keyboard-sized blank flash while opening).
+     */
+    private void scheduleContentInsets(View content) {
+        if (imeContentView != content) {
+            imeContentView = content;
+            content.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                int h = content.getHeight();
+                if (h != lastContentHeight) {
+                    lastContentHeight = h;
+                    scheduleContentInsets(content);
+                }
+            });
+        }
+        if (insetsPassPending) return;
+        insetsPassPending = true;
+        final android.view.ViewTreeObserver vto = content.getViewTreeObserver();
+        vto.addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                android.view.ViewTreeObserver cur = content.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                insetsPassPending = false;
+                // changed → drop this frame; the layout request from setPadding draws the corrected one
+                return !applyContentInsets(content);
+            }
         });
     }
 
