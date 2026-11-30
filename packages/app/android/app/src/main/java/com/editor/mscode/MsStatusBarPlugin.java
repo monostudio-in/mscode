@@ -62,10 +62,8 @@ public class MsStatusBarPlugin extends Plugin {
         if (act == null && getBridge() != null) act = getBridge().getActivity();
         if (act instanceof MainActivity) {
             MainActivity main = (MainActivity) act;
-            // Keep last bg; only flip icon style — re-read via last color path
             main.runOnUiThread(() -> main.applyStatusBarColor(
-                // use current window color if possible
-                main.getWindow() != null ? main.getWindow().getStatusBarColor() : 0xFF1E1E1E,
+                main.getLastStatusBarColor(),
                 lightIcons
             ));
             call.resolve();

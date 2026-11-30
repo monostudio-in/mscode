@@ -5,7 +5,6 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -54,16 +53,27 @@ public class MainActivity extends BridgeActivity {
     private boolean systemBarInsetsHooked = false;
     // Last insets seen by the content listener — re-used by the layout pass that follows a window resize.
     private int lastBarsLeft, lastBarsTop, lastBarsRight, lastBarsBottom;
+    private int lastImeBottom = 0;
     private boolean lastImeVisible = false;
     private View imeContentView;
     private boolean insetsPassPending = false;
     private int lastContentHeight = -1;
     private View pendingContent;
+    private int pendingLeft, pendingTop, pendingRight, pendingBottom;
     private Boolean decorFitsApplied = null;
-    private final Runnable commitZeroBars = () -> commitBarInsets(0, 0, 0, 0, pendingContent);
+    private Integer appliedWindowBgColor = null;
+    private Integer appliedScrimColor = null;
+    private boolean barFlagsConfigured = false;
+    private boolean initialBarSyncPosted = false;
+    private final Runnable commitPendingBars = () ->
+        commitBarInsets(pendingLeft, pendingTop, pendingRight, pendingBottom, pendingContent);
     private Dialog splashDialog;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean splashDismissed = false;
+
+    public int getLastStatusBarColor() {
+        return lastStatusBarColor;
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -219,7 +229,7 @@ public class MainActivity extends BridgeActivity {
      * paints a real inset-sized status bar and navigation bar scrim behind the system icons.
      */
     private void ensureSystemBarScrims(Window window, int opaqueColor) {
-        if (window == null) return;
+        if (window == null || Build.VERSION.SDK_INT < 35) return;
         View decor = window.getDecorView();
         if (!(decor instanceof ViewGroup)) return;
         ViewGroup decorGroup = (ViewGroup) decor;
@@ -234,9 +244,9 @@ public class MainActivity extends BridgeActivity {
                 Gravity.TOP
             );
             statusBarScrimView.setLayoutParams(topLp);
+            statusBarScrimView.setVisibility(View.GONE);
             decorGroup.addView(statusBarScrimView);
         }
-        statusBarScrimView.setBackgroundColor(opaqueColor);
 
         if (navBarScrimView == null) {
             navBarScrimView = new View(this);
@@ -248,39 +258,98 @@ public class MainActivity extends BridgeActivity {
                 Gravity.BOTTOM
             );
             navBarScrimView.setLayoutParams(botLp);
+            navBarScrimView.setVisibility(View.GONE);
             decorGroup.addView(navBarScrimView);
         }
-        navBarScrimView.setBackgroundColor(opaqueColor);
+
+        if (appliedScrimColor == null || appliedScrimColor != opaqueColor) {
+            statusBarScrimView.setBackgroundColor(opaqueColor);
+            navBarScrimView.setBackgroundColor(opaqueColor);
+            appliedScrimColor = opaqueColor;
+        }
+
+        bringScrimToFrontIfNeeded(decorGroup, statusBarScrimView);
+        bringScrimToFrontIfNeeded(decorGroup, navBarScrimView);
 
         if (!systemBarInsetsHooked) {
             systemBarInsetsHooked = true;
-            View content = findViewById(android.R.id.content);
-            View target = content != null ? content : decor;
-            ViewCompat.setOnApplyWindowInsetsListener(target, (v, windowInsets) -> {
-                Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-                lastImeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+            final View content = findViewById(android.R.id.content);
 
-                // Re-applying window flags (resume, theme sync, splash hand-over) briefly dispatches
-                // all-zero bar insets. Committing them makes the content jump under the status/nav bar
-                // for a few frames, so a sudden "no bars at all" is only believed if it persists.
-                boolean allZero = bars.left == 0 && bars.top == 0 && bars.right == 0 && bars.bottom == 0;
+            // Seed initial top inset immediately so frame 0 never draws behind the status bar
+            WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(decor);
+            if (rootInsets != null) {
+                Insets initialBars = rootInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                lastImeVisible = rootInsets.isVisible(WindowInsetsCompat.Type.ime());
+                lastImeBottom = rootInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+                commitBarInsets(initialBars.left, initialBars.top, initialBars.right, initialBars.bottom, content);
+            } else if (!isInMultiWindowMode()) {
+                int seededTop = getSystemStatusBarHeightFallback();
+                if (seededTop > 0) {
+                    commitBarInsets(0, seededTop, 0, 0, content);
+                }
+            }
+
+            // Attach on decorView (NOT content) so Capacitor KeyboardPlugin's listener on content never overwrites us.
+            ViewCompat.setOnApplyWindowInsetsListener(decor, (v, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                boolean statusBarVisible = windowInsets.isVisible(WindowInsetsCompat.Type.statusBars());
+                lastImeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+                lastImeBottom = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+
+                int barsTop = bars.top;
+                if (barsTop == 0 && lastBarsTop > 0 && statusBarVisible && !isInMultiWindowMode()) {
+                    barsTop = lastBarsTop;
+                }
+
+                // Re-applying window state (resume, splash hand-over, focus gain) can briefly dispatch
+                // zeroed bar insets. Debounce collapsing so content never jumps under the status bar.
+                boolean allZero = bars.left == 0 && barsTop == 0 && bars.right == 0 && bars.bottom == 0;
+                boolean collapsingTop = barsTop == 0 && lastBarsTop > 0;
                 boolean hadBars = lastBarsLeft != 0 || lastBarsTop != 0 || lastBarsRight != 0 || lastBarsBottom != 0;
-                mainHandler.removeCallbacks(commitZeroBars);
-                if (allZero && hadBars) {
+                mainHandler.removeCallbacks(commitPendingBars);
+                if ((allZero && hadBars) || collapsingTop) {
+                    pendingLeft = bars.left;
+                    pendingTop = barsTop;
+                    pendingRight = bars.right;
+                    pendingBottom = bars.bottom;
                     pendingContent = content;
-                    mainHandler.postDelayed(commitZeroBars, 250);
+                    mainHandler.postDelayed(commitPendingBars, 350);
                 } else {
-                    commitBarInsets(bars.left, bars.top, bars.right, bars.bottom, content);
+                    commitBarInsets(bars.left, barsTop, bars.right, bars.bottom, content);
                 }
-                if (Build.VERSION.SDK_INT >= 35 && content != null) {
-                    return WindowInsetsCompat.CONSUMED;
-                }
-                return windowInsets;
+
+                // Strip systemBars/displayCutout/ime so WebView does not double-pad, while leaving insets
+                // unconsumed so child dispatch (and Capacitor Keyboard on content) still runs normally.
+                return new WindowInsetsCompat.Builder(windowInsets)
+                    .setInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(),
+                        Insets.NONE
+                    )
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                    .build();
             });
-            ViewCompat.requestApplyInsets(target);
-        } else {
-            if (statusBarScrimView != null) statusBarScrimView.bringToFront();
-            if (navBarScrimView != null) navBarScrimView.bringToFront();
+            ViewCompat.requestApplyInsets(decor);
+        }
+    }
+
+    private int getSystemStatusBarHeightFallback() {
+        try {
+            int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+            return resId > 0 ? getResources().getDimensionPixelSize(resId) : 0;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private void bringScrimToFrontIfNeeded(ViewGroup parent, View child) {
+        if (parent == null || child == null) return;
+        int count = parent.getChildCount();
+        if (count > 0 && parent.indexOfChild(child) != count - 1) {
+            child.bringToFront();
         }
     }
 
@@ -290,14 +359,20 @@ public class MainActivity extends BridgeActivity {
         lastBarsTop = top;
         lastBarsRight = right;
         lastBarsBottom = bottom;
+        View decor = getWindow() != null ? getWindow().getDecorView() : null;
+        ViewGroup decorGroup = decor instanceof ViewGroup ? (ViewGroup) decor : null;
+
         if (statusBarScrimView != null) {
             ViewGroup.LayoutParams lp = statusBarScrimView.getLayoutParams();
             if (lp != null && lp.height != top) {
                 lp.height = top;
                 statusBarScrimView.setLayoutParams(lp);
             }
-            statusBarScrimView.setVisibility(top > 0 ? View.VISIBLE : View.GONE);
-            statusBarScrimView.bringToFront();
+            int vis = top > 0 ? View.VISIBLE : View.GONE;
+            if (statusBarScrimView.getVisibility() != vis) {
+                statusBarScrimView.setVisibility(vis);
+            }
+            bringScrimToFrontIfNeeded(decorGroup, statusBarScrimView);
         }
         if (navBarScrimView != null) {
             ViewGroup.LayoutParams lp = navBarScrimView.getLayoutParams();
@@ -305,11 +380,16 @@ public class MainActivity extends BridgeActivity {
                 lp.height = bottom;
                 navBarScrimView.setLayoutParams(lp);
             }
-            navBarScrimView.setVisibility(bottom > 0 ? View.VISIBLE : View.GONE);
-            navBarScrimView.bringToFront();
+            int vis = bottom > 0 ? View.VISIBLE : View.GONE;
+            if (navBarScrimView.getVisibility() != vis) {
+                navBarScrimView.setVisibility(vis);
+            }
+            bringScrimToFrontIfNeeded(decorGroup, navBarScrimView);
         }
-        // Edge-to-edge on Android 15+: pad content beneath the scrims (geometry based, see applyContentInsets).
-        if (Build.VERSION.SDK_INT >= 35 && content != null) scheduleContentInsets(content);
+        if (Build.VERSION.SDK_INT >= 35 && content != null) {
+            applyContentInsets(content);
+            scheduleContentInsets(content);
+        }
     }
 
     /**
@@ -335,24 +415,19 @@ public class MainActivity extends BridgeActivity {
         int right = Math.max(0, lastBarsRight - gapRight);
         int bottom = Math.max(0, lastBarsBottom - gapBottom);
         if (lastImeVisible) {
-            Rect visible = new Rect();
-            root.getWindowVisibleDisplayFrame(visible);
-            // content extends below the keyboard top by exactly this much (0 once the window is resized)
-            bottom = Math.max(0, (cl[1] + content.getHeight()) - visible.bottom);
+            bottom = Math.max(bottom, Math.max(0, lastImeBottom - gapBottom));
         }
         if (content.getPaddingLeft() == left && content.getPaddingTop() == top
             && content.getPaddingRight() == right && content.getPaddingBottom() == bottom) {
             return false;
         }
         content.setPadding(left, top, right, bottom);
-        android.util.Log.d("MsIme", "imeVisible=" + lastImeVisible + " pad=" + left + "," + top + "," + right + "," + bottom
-            + " gap=" + gapLeft + "," + gapTop + "," + gapRight + "," + gapBottom + " contentH=" + content.getHeight());
         return true;
     }
 
     /**
-     * Evaluate the padding after layout but before the frame is drawn, so the user never sees a
-     * stale frame (status-bar jump on launch/resume, keyboard-sized blank flash while opening).
+     * Re-evaluates padding if layout bounds change (e.g. IME animation / window resize)
+     * before the frame is drawn.
      */
     private void scheduleContentInsets(View content) {
         if (imeContentView != content) {
@@ -395,95 +470,70 @@ public class MainActivity extends BridgeActivity {
 
             int opaque = colorArgb | 0xFF000000;
 
-            // Only on change: every call re-dispatches window insets (visible as a flash on resume).
             final boolean decorFits = Build.VERSION.SDK_INT < 35;
             if (decorFitsApplied == null || decorFitsApplied != decorFits) {
                 WindowCompat.setDecorFitsSystemWindows(window, decorFits);
                 decorFitsApplied = decorFits;
             }
 
-            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.setStatusBarContrastEnforced(false);
-                window.setNavigationBarContrastEnforced(false);
-            }
-
-            window.setBackgroundDrawable(new ColorDrawable(opaque));
-            window.setStatusBarColor(opaque);
-            window.setNavigationBarColor(opaque);
-            ensureSystemBarScrims(window, opaque);
-
-            View decor = window.getDecorView();
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Build.VERSION.SDK_INT < 35) {
-                int flags = decor.getSystemUiVisibility();
-                if (lightIcons) {
-                    flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                } else {
-                    flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (!barFlagsConfigured) {
+                barFlagsConfigured = true;
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    if (lightIcons) {
-                        flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-                    } else {
-                        flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-                    }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.setStatusBarContrastEnforced(false);
+                    window.setNavigationBarContrastEnforced(false);
                 }
-                decor.setSystemUiVisibility(flags);
             }
 
-            WindowInsetsControllerCompat insets =
-                WindowCompat.getInsetsController(window, decor);
-            if (insets != null) {
-                insets.setAppearanceLightStatusBars(lightIcons);
-                insets.setAppearanceLightNavigationBars(lightIcons);
+            if (appliedWindowBgColor == null || appliedWindowBgColor != opaque) {
+                appliedWindowBgColor = opaque;
+                window.setBackgroundDrawable(new ColorDrawable(opaque));
             }
 
-            // Re-apply after layout — BridgeActivity/WebView often resets bars on first layout
-            decor.post(() -> forceStatusBar(opaque, lightIcons));
-            decor.postDelayed(() -> forceStatusBar(opaque, lightIcons), 50);
-            decor.postDelayed(() -> forceStatusBar(opaque, lightIcons), 200);
-            decor.postDelayed(() -> forceStatusBar(opaque, lightIcons), 500);
+            if (Build.VERSION.SDK_INT < 35) {
+                window.setStatusBarColor(opaque);
+                window.setNavigationBarColor(opaque);
+            } else {
+                ensureSystemBarScrims(window, opaque);
+            }
 
-            android.util.Log.i("MsStatusBar",
-                "apply color=#" + Integer.toHexString(opaque)
-                    + " lightIcons=" + lightIcons
-                    + " sdk=" + Build.VERSION.SDK_INT);
+            applyBarIconAppearance(window, lightIcons);
+
+            if (!initialBarSyncPosted) {
+                initialBarSyncPosted = true;
+                View decor = window.getDecorView();
+                decor.post(() -> applyBarIconAppearance(getWindow(), lastLightIcons));
+            }
         });
     }
 
-    private void forceStatusBar(int opaque, boolean lightIcons) {
-        Window window = getWindow();
+    private void applyBarIconAppearance(Window window, boolean lightIcons) {
         if (window == null) return;
-        window.setBackgroundDrawable(new ColorDrawable(opaque));
-        window.setStatusBarColor(opaque);
-        window.setNavigationBarColor(opaque);
-        ensureSystemBarScrims(window, opaque);
-
         View decor = window.getDecorView();
-        WindowInsetsControllerCompat insets =
-            WindowCompat.getInsetsController(window, decor);
+        WindowInsetsControllerCompat insets = WindowCompat.getInsetsController(window, decor);
         if (insets != null) {
             insets.setAppearanceLightStatusBars(lightIcons);
             insets.setAppearanceLightNavigationBars(lightIcons);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Build.VERSION.SDK_INT < 35) {
-            int flags = decor.getSystemUiVisibility();
-            if (lightIcons) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            decor.setSystemUiVisibility(flags);
         }
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        // System / WebView may reset bar after pause — re-apply last theme colors
-        applyStatusBarColor(lastStatusBarColor, lastLightIcons);
+        Window window = getWindow();
+        if (window == null) return;
+        int opaque = lastStatusBarColor | 0xFF000000;
+        if (Build.VERSION.SDK_INT < 35) {
+            window.setStatusBarColor(opaque);
+            window.setNavigationBarColor(opaque);
+        } else {
+            ensureSystemBarScrims(window, opaque);
+        }
+        applyBarIconAppearance(window, lastLightIcons);
     }
 
     /** Called from Capacitor/JS bridge when the active color theme changes. */

@@ -118,6 +118,8 @@ export function resolveStatusBarThemeColors(): {
   return { bg, text, darkChrome };
 }
 
+let _lastSentNative: { color: string; lightIcons: boolean } | null = null;
+
 export async function syncNativeStatusBar(
   backgroundHex: string = FALLBACK_BG,
   darkChrome: boolean = true,
@@ -130,10 +132,14 @@ export async function syncNativeStatusBar(
   }
 
   const lightIcons = !darkChrome;
+  if (_lastSentNative && _lastSentNative.color === color && _lastSentNative.lightIcons === lightIcons) {
+    return;
+  }
 
   // 1) Our native plugin → MainActivity
   try {
     await MsStatusBar.setStatusBar({ color, lightIcons });
+    _lastSentNative = { color, lightIcons };
     return;
   } catch (e) {
     console.warn('[statusBarSync] MsStatusBar.setStatusBar failed', e);
@@ -150,6 +156,7 @@ export async function syncNativeStatusBar(
       await mod.StatusBar.setStyle({
         style: darkChrome ? mod.Style.Dark : mod.Style.Light,
       });
+      _lastSentNative = { color, lightIcons };
     }
   } catch {
     /* ignore missing optional @capacitor/status-bar plugin */
