@@ -297,7 +297,7 @@ class LspProcessManager {
   async startServer(lang: string): Promise<number | null> {
     const config = this.dynamicConfigs[lang];
     if (!config) {
-      console.warn(`[LspProcessManager] No config for ${lang}`);
+      console.warn(`[LspProcessManager] No config for ${lang}. Registered: ${Object.keys(this.dynamicConfigs).join(', ') || '(none)'}`);
       return null;
     }
 

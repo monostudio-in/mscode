@@ -451,6 +451,15 @@ export function useLspSync(editorInstance: any, tabId: string) {
       settings[`${baseLang}.enable`] ??
       true;
 
+    // Wake HTML/CSS extension on language open so css/scss/less config is registered
+    if (WEB_FAMILY.has(langId)) {
+      void (async () => {
+        try {
+          const { useExtensionStore } = await import('@/features/extensions/store/extensionStore');
+          await useExtensionStore.getState().wakeUpByEvent(langId);
+        } catch (_) {}
+      })();
+    }
     const dynamicConfig = getDynamicConfig(langId);
     const preferExternal = !!dynamicConfig && isEnabled;
     const isMonacoOnly =
