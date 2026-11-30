@@ -238,14 +238,16 @@ export function registerCompletion(state: LspState): void {
           // Always append local CSS Emmet for .css/.scss/.less files (web-worker CSS LS
           // does not reliably expand abbreviations like b -> bottom:, ba -> background-attachment:).
           // HTML <style> works via embedded CSS in the HTML server; standalone CSS needs this.
-          const inDeclaration = css &&
-            cssLocationAt(model.getValue() as string, offsetAt(model, model.getValue() as string, position.lineNumber, position.column)) === 'declaration';
+          const loc = css ? cssLocationAt(model.getValue() as string, offsetAt(model, model.getValue() as string, position.lineNumber, position.column)) : null;
+          console.log(`[CSS-Emmet] lang=${langId} css=${css} mode=${state.mode} loc=${loc} line="${line.slice(-30)}" col=${position.column}`);
+          const inDeclaration = css && loc === 'declaration';
           if (inDeclaration) {
             const emmetItems = cssEmmetSuggestions(
               line,
               position.column,
               langId as 'css' | 'scss' | 'less',
             );
+            console.log(`[CSS-Emmet] emmetItems=${emmetItems.length}`, emmetItems.slice(0, 3).map(e => e.label));
             for (const e of emmetItems) {
               suggestions.push({
                 label: e.label,

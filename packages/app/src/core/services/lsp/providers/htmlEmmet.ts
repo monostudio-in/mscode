@@ -174,6 +174,7 @@ export function cssEmmetSuggestions(
 ): EmmetSuggestion[] {
   const before = lineText.slice(0, Math.max(0, column - 1));
   const tok = /([A-Za-z][A-Za-z0-9#%-]*)$/.exec(before);
+  console.log(`[CSS-Emmet] before="${before.slice(-20)}" tok=${tok?.[1]} syntax=${syntax}`);
   if (!tok) return [];
   const charBefore = before[before.length - tok[1].length - 1] ?? '';
   if (charBefore && /[.#$@:\-]/.test(charBefore)) return [];
