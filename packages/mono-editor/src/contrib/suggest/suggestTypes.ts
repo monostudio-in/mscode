@@ -49,4 +49,6 @@ export interface SuggestControllerOptions {
   getGhostTexts?: (owner?: string) => readonly GhostTextItem[];
   onTabFallback?: () => void;
   beforeApply?: () => void;
+  /** Executes an accepted item's `command` (completion item `command` → host command). */
+  runCommand?: (id: string, args?: readonly unknown[]) => void;
 }

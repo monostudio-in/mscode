@@ -1,3 +1,4 @@
+import type { QuickSuggestionsOption } from './suggestTypes';
 import type {
   MonoSuggestOptions,
   SnippetSuggestionsMode,
@@ -110,6 +111,19 @@ const HTML_ATTRS = [
   'aria-label', 'role', 'tabindex', 'rel', 'lang', 'defer', 'async', 'disabled',
 ];
 
+/** Brace depth at `offset` (comments/strings skipped) — property names only make sense when > 0. */
+function cssBraceDepthAt(text: string): number {
+  let d = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); if (e < 0) return 0; i = e + 1; }
+    else if (c === '"' || c === "'") { let j = i + 1; while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1; i = j; }
+    else if (c === '{') d++;
+    else if (c === '}') d = Math.max(0, d - 1);
+  }
+  return d;
+}
+
 export function ensureDefaultCompletionProviders(): void {
   if (defaultProvidersRegistered) return;
   defaultProvidersRegistered = true;
@@ -119,6 +133,10 @@ export function ensureDefaultCompletionProviders(): void {
     provideCompletionItems(model, pos) {
       const line = model.getLineContent(pos.lineNumber).slice(0, Math.max(0, pos.column - 1));
       const afterColon = /:[^;{}]*$/.test(line);
+      // Top level / selector position: no property or value list (they used to pop up next to a bare `b`).
+      if (cssBraceDepthAt(model.getValue().slice(0, model.getOffsetAt?.(pos.lineNumber, pos.column) ?? Number.MAX_SAFE_INTEGER)) === 0) {
+        return { suggestions: [] };
+      }
       if (afterColon) {
         return {
           suggestions: CSS_VALUES.map((v) => ({
@@ -409,4 +427,28 @@ export function dedupeCompletionItems(
     seen.add(lab);
     return true;
   });
+}
+
+function isEnabledFlag(v: boolean | 'on' | 'off' | undefined, fallback: boolean): boolean {
+  if (v === undefined) return fallback;
+  if (typeof v === 'boolean') return v;
+  return v !== 'off';
+}
+
+/** Whether typing a word may open suggestions, given the `quickSuggestions` option and the token under the caret. */
+export function quickSuggestAllowed(qs: QuickSuggestionsOption, tokType: string | null): boolean {
+  if (qs === false) return false;
+  if (qs === true) return tokType !== 'comment' && tokType !== 'string';
+  if (tokType === 'comment') return isEnabledFlag(qs.comments, false);
+  if (tokType === 'string') return isEnabledFlag(qs.strings, false);
+  return isEnabledFlag(qs.other, true);
+}
+
+/** Union of the `triggerCharacters` of every completion provider registered for `lang`. */
+export function collectProviderTriggerCharacters(lang: string): Set<string> {
+  const triggers = new Set<string>();
+  for (const p of languageFeatures.getCompletionProviders(lang)) {
+    for (const t of p.triggerCharacters ?? []) triggers.add(t);
+  }
+  return triggers;
 }

@@ -60,7 +60,7 @@ describe('htmlEmmetSuggestions (VS Code parity)', () => {
     expect(at('>|').items).toEqual([]);
     expect(at('   |').items).toEqual([]);
   });
-  it('trigger characters match VS Code', () => {
-    expect([...HTML_EMMET_TRIGGER_CHARACTERS].sort()).toEqual(['!', '$', '*', '+', '.', '/', ':', '>', ']', '}'].sort());
+  it('trigger characters (VS Code list + `#` for div#id)', () => {
+    expect([...HTML_EMMET_TRIGGER_CHARACTERS].sort()).toEqual(['!', '#', '$', '*', '+', '.', '/', ':', '>', ']', '}'].sort());
   });
 });

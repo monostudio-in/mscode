@@ -215,26 +215,32 @@ function runMergedSpecialKey(
   dispatchMonoKey(editor, key, code, keyCode, mods);
 }
 
+/**
+ * How far the soft keyboard covers the bottom of the layout viewport (0 when the WebView / browser
+ * already resized itself above the keyboard).
+ *
+ * Measured from `visualViewport` instead of `navigator.virtualKeyboard`: forcing
+ * `virtualKeyboard.overlaysContent = true` while the native shell (Android 15+ edge-to-edge) also pads
+ * the content by the IME height counted the keyboard twice — the bar floated a whole keyboard-height
+ * above the keyboard, leaving a big blank block between them.
+ */
 function useKeyboardOffset(isVisible: boolean) {
   const [offset, setOffset] = useState(0);
   useEffect(() => {
     if (!isVisible) return;
-    if ('virtualKeyboard' in navigator) {
-      const vk = (navigator as unknown as {
-        virtualKeyboard?: {
-          overlaysContent: boolean;
-          boundingRect: { height: number };
-          addEventListener: (type: string, cb: (e: { target: { boundingRect: { height: number } } }) => void) => void;
-          removeEventListener: (type: string, cb: (e: { target: { boundingRect: { height: number } } }) => void) => void;
-        };
-      }).virtualKeyboard;
-      if (!vk) return;
-      vk.overlaysContent = true;
-      const onChange = (e: { target: { boundingRect: { height: number } } }) =>
-        setOffset(e.target.boundingRect.height);
-      vk.addEventListener('geometrychange', onChange);
-      return () => vk.removeEventListener('geometrychange', onChange);
-    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const covered = Math.round(window.innerHeight - vv.height - vv.offsetTop);
+      setOffset(covered > 48 ? covered : 0); // ignore sub-keyboard jitter (toolbars, rounding)
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
   }, [isVisible]);
   return isVisible ? offset : 0;
 }
@@ -461,7 +467,7 @@ export const QuickKeyboardBar: React.FC = () => {
     ...(keyboardOffset > 0
       ? {
           position: 'absolute',
-          bottom: `${Math.max(0, keyboardOffset - 24)}px`,
+          bottom: `${keyboardOffset}px`,
           left: 0,
           right: 0,
           zIndex: 99999,

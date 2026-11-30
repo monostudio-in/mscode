@@ -34,6 +34,8 @@ import {
   isSuppressedSuggestOpenBracket,
   isSuppressedSuggestOperator,
   orderCompletionProviders,
+  quickSuggestAllowed,
+  collectProviderTriggerCharacters,
   scoreCompletionMatch,
 } from './suggestFilter';
 import {
@@ -54,12 +56,6 @@ import {
 
 export { filterAndSortSuggestions, scoreCompletionMatch, SUGGEST_GHOST_OWNER };
 export type { QuickSuggestionsOption, SuggestControllerOptions };
-
-function isEnabledFlag(v: boolean | 'on' | 'off' | undefined, fallback: boolean): boolean {
-  if (v === undefined) return fallback;
-  if (typeof v === 'boolean') return v;
-  return v !== 'off';
-}
 
 export class SuggestController {
   private model: TextModel;
@@ -96,6 +92,7 @@ export class SuggestController {
   private onVisibilityChange?: (visible: boolean, rect: WidgetBoxRect | null) => void;
   private onTabFallback?: () => void;
   private beforeApply?: () => void;
+  private runCommand?: (id: string, args?: readonly unknown[]) => void;
   private anchorPos: { lineNumber: number; column: number } | null = null;
   private wordStartCol = 1;
   private itemProviders = new WeakMap<CompletionItem, CompletionProvider>();
@@ -190,6 +187,7 @@ export class SuggestController {
     if (opts.onVisibilityChange !== undefined) this.onVisibilityChange = opts.onVisibilityChange;
     if (opts.onTabFallback !== undefined) this.onTabFallback = opts.onTabFallback;
     if (opts.beforeApply !== undefined) this.beforeApply = opts.beforeApply;
+    if (opts.runCommand !== undefined) this.runCommand = opts.runCommand;
     this.ghost.setCallbacks({
       setGhostTexts: opts.setGhostTexts,
       clearGhostTexts: opts.clearGhostTexts,
@@ -530,24 +528,13 @@ export class SuggestController {
   }
 
   private collectTriggerCharacters(): Set<string> {
-    const triggers = new Set<string>();
-    const pos = this.selection.active;
-    const lang = this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId();
-    for (const p of languageFeatures.getCompletionProviders(lang)) {
-      for (const t of p.triggerCharacters ?? []) triggers.add(t);
-    }
-    return triggers;
+    const p = this.selection.active;
+    return collectProviderTriggerCharacters(this.getLanguageIdAtPosition?.(p.lineNumber, p.column) ?? this.model.getLanguageId());
   }
 
   private shouldQuickSuggestAtCaret(): boolean {
-    const qs = this.quickSuggestions;
-    if (qs === false) return false;
-    const pos = this.selection.active;
-    const tokType = this.getTokenTypeAt?.(pos.lineNumber, Math.max(1, pos.column - 1)) ?? null;
-    if (qs === true) return tokType !== 'comment' && tokType !== 'string';
-    if (tokType === 'comment') return isEnabledFlag(qs.comments, false);
-    if (tokType === 'string') return isEnabledFlag(qs.strings, false);
-    return isEnabledFlag(qs.other, true);
+    const p = this.selection.active;
+    return quickSuggestAllowed(this.quickSuggestions, this.getTokenTypeAt?.(p.lineNumber, Math.max(1, p.column - 1)) ?? null);
   }
 
   private async resolveItem(item: CompletionItem | null): Promise<void> {
@@ -577,6 +564,8 @@ export class SuggestController {
       getLanguageIdAtPosition: this.getLanguageIdAtPosition,
     });
     this.onEdit();
+    const cmd = item.command;
+    if (cmd?.id) setTimeout(() => { if (!this.disposed) this.runCommand?.(cmd.id, cmd.arguments); }, 0);
   }
 
   private currentPrefix(): string {

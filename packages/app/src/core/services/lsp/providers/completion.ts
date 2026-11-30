@@ -5,6 +5,7 @@ import { sendRequest } from '../LspTransport';
 import { flushDocumentSync } from '../LspDocumentManager';
 import { getDocUri } from '../utils/uriHelpers';
 import { completionKind } from './helpers';
+import { cssLocationAt } from './cssContext';
 import {
   CSS_LS_TRIGGER_CHARACTERS,
   HTML_EMMET_TRIGGER_CHARACTERS,
@@ -41,12 +42,20 @@ function closeTagSnippet(tagName: string): string {
 }
 
 function serverTriggerCharacters(state: LspState, html: boolean, css: boolean): string[] {
+  // HTML/CSS: fixed, per-language lists. The in-app engine advertises one shared superset
+  // (`; ( = < " '` …) which would pop the palette at the wrong moments (e.g. after `;` in CSS).
+  if (html) return [...HTML_LS_TRIGGER_CHARACTERS];
+  if (css) return [...CSS_LS_TRIGGER_CHARACTERS];
   const caps = state.serverCapabilities as { completionProvider?: { triggerCharacters?: string[] } };
   const fromServer = caps?.completionProvider?.triggerCharacters;
   if (Array.isArray(fromServer) && fromServer.length) return fromServer;
-  if (html) return [...HTML_LS_TRIGGER_CHARACTERS];
-  if (css) return [...CSS_LS_TRIGGER_CHARACTERS];
   return ['.', ':', '/', '<', '"', "'"];
+}
+
+/** LSP `Command` → mono `command` (e.g. `editor.action.triggerSuggest` after accepting a CSS property). */
+function mapCommand(c: any): { command?: { id: string; title?: string; arguments?: unknown[] } } {
+  if (!c || typeof c.command !== 'string' || !c.command) return {};
+  return { command: { id: c.command, title: c.title, arguments: c.arguments } };
 }
 
 /** Offset of (line, column) — `ModelLike.getOffsetAt` is optional, so fall back to counting lines. */
@@ -216,6 +225,7 @@ export function registerCompletion(state: LspState): void {
               ...(additionalTextEdits ? { additionalTextEdits } : {}),
               ...(item.filterText ? { filterText: item.filterText } : {}),
               ...(item.preselect ? { preselect: true } : {}),
+              ...mapCommand(item.command),
               sortText: item.sortText ?? ('1_' + String(item.label).trim()),
             };
             // Keep raw LSP item so resolveCompletionItem can fetch docs & auto-import edits
@@ -228,7 +238,9 @@ export function registerCompletion(state: LspState): void {
           // In external terminal mode (vscode-css-language-server), append local CSS Emmet
           // abbreviations (m10 -> margin: 10px;, df -> display: flex;). In web-worker mode
           // WebLspEngine already provides AST-aware CSS Emmet so we skip to avoid duplicates.
-          if (css && state.mode === 'terminal') {
+          const inDeclaration = css && state.mode === 'terminal' &&
+            cssLocationAt(model.getValue() as string, offsetAt(model, model.getValue() as string, position.lineNumber, position.column)) === 'declaration';
+          if (inDeclaration) {
             const emmetItems = cssEmmetSuggestions(
               line,
               position.column,
@@ -248,7 +260,7 @@ export function registerCompletion(state: LspState): void {
                   startColumn: e.startColumn,
                   endColumn: e.endColumn,
                 },
-                sortText: e.sortText ?? '02_emmet_' + e.label,
+                sortText: 'zz_emmet_' + (e.sortText ?? e.label),
                 filterText: e.filterText ?? e.label,
               });
             }
@@ -303,6 +315,7 @@ export function registerCompletion(state: LspState): void {
                 text: e.newText ?? '',
               }));
           }
+          if (resolved.command && !(item as any).command) Object.assign(item, mapCommand(resolved.command));
           // Keep data for further resolves
           if (resolved.data != null) raw.data = resolved.data;
         } catch {

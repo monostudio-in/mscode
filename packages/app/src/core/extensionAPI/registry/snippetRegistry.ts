@@ -141,9 +141,10 @@ class SnippetRegistry {
 
           const textContent = model.getValue() as string;
           const uniqueWords = Array.from(new Set(textContent.match(/\b[a-zA-Z_]\w*\b/g) || [])) as string[];
-          // Word-based items need a typed word, and markup languages never get them here (Emmet and
+          // Word-based items need a typed word, and markup + stylesheet languages never get them here (Emmet and
           // the HTML server own those lists; words would only be noise next to `div.` / `<p> |`).
-          const markup = languageId === 'html' || languageId === 'handlebars' || languageId === 'razor' || languageId === 'xml';
+          const markup = languageId === 'html' || languageId === 'handlebars' || languageId === 'razor' || languageId === 'xml'
+            || languageId === 'css' || languageId === 'scss' || languageId === 'less';
           const localWords = (markup || !wordUntil.word ? [] : uniqueWords)
             .filter((w: string) => w !== wordUntil.word && w.length > 1)
             .map((w: string) => ({

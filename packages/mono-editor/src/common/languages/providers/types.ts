@@ -54,6 +54,8 @@ export interface CompletionItem {
   commitCharacters?: string[];
   additionalTextEdits?: TextEdit[];
   textEdit?: { range: IRange; text: string };
+  /** Run after the item is accepted (e.g. `editor.action.triggerSuggest` to open value suggestions). */
+  command?: { id: string; title?: string; arguments?: unknown[] };
 }
 
 export const CompletionItemKind = {

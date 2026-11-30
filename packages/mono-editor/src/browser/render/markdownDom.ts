@@ -83,6 +83,31 @@ export function renderHighlightedCodeToDom(
   });
 }
 
+const SAFE_IMAGE_RE = /^(?:https?:\/\/|data:image\/(?:png|jpe?g|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$)/i;
+
+const NAMED_ENTITIES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: ' ' };
+
+function decodeEntity(name: string): string | undefined {
+  if (name[0] === '#') {
+    const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+    if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return undefined;
+    try { return String.fromCodePoint(code); } catch { return undefined; }
+  }
+  return NAMED_ENTITIES[name];
+}
+
+/** Backslash escapes (`\.`, `\-`, `\[`) and HTML entities (`&lt;`) → plain characters. */
+function unescapeInline(text: string): string {
+  return text
+    .replace(/\\([\\`*_{}\[\]()#+\-.!<>|~"'&:;,=@$%^?/])/g, '$1')
+    .replace(/&(#\d+|#x[0-9a-fA-F]+|lt|gt|amp|quot|apos|nbsp);/g, (m, n: string) => decodeEntity(n) ?? m);
+}
+
+// One pass over the line. Groups: 1 escape · 2 image alt · 3 image src · 4 code · 5 **bold** · 6 __bold__
+// · 7 *em* · 8 _em_ · 9 link label · 10 link href · 11 entity
+const INLINE_RE =
+  /\\([\\`*_{}\[\]()#+\-.!<>|~"'&:;,=@$%^?/])|!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*]+)\*|_([^_\n]+)_|\[([^\]]+)\]\(([^)]+)\)|&(#\d+|#x[0-9a-fA-F]+|lt|gt|amp|quot|apos|nbsp);/g;
+
 function appendInlineMarkdown(
   parent: HTMLElement,
   text: string,
@@ -90,18 +115,41 @@ function appendInlineMarkdown(
   codeFontFamily: string,
   flatCode = false,
 ): void {
-  // Match inline code (`...`), bold (**...**), italic (*...*), or links ([label](url))
-  const tokenRe = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)]+)\)/g;
+  const tokenRe = new RegExp(INLINE_RE.source, 'g');
   let lastIndex = 0;
   let match: RegExpExecArray | null;
+  const isWord = (ch: string | undefined) => !!ch && /\w/.test(ch);
 
   while ((match = tokenRe.exec(text)) !== null) {
     if (match.index > lastIndex) {
       parent.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
     }
+    lastIndex = match.index + match[0].length;
+
     if (match[1] !== undefined) {
+      parent.appendChild(document.createTextNode(match[1]));
+    } else if (match[3] !== undefined) {
+      const alt = unescapeInline(match[2] ?? '');
+      const src = match[3].trim();
+      if (SAFE_IMAGE_RE.test(src)) {
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = alt;
+        img.draggable = false;
+        Object.assign(img.style, {
+          display: 'inline-block',
+          verticalAlign: 'middle',
+          maxWidth: '100%',
+          maxHeight: '240px',
+          margin: '0 2px',
+        });
+        parent.appendChild(img);
+      } else if (alt) {
+        parent.appendChild(document.createTextNode(alt));
+      }
+    } else if (match[4] !== undefined) {
       const code = document.createElement('code');
-      code.textContent = match[1];
+      code.textContent = match[4];
       Object.assign(code.style, {
         display: 'inline',
         fontFamily: codeFontFamily,
@@ -117,18 +165,24 @@ function appendInlineMarkdown(
         overflowWrap: 'break-word',
       });
       parent.appendChild(code);
-    } else if (match[2] !== undefined) {
+    } else if (match[5] !== undefined || match[6] !== undefined) {
       const strong = document.createElement('strong');
-      strong.textContent = match[2];
+      strong.textContent = unescapeInline((match[5] ?? match[6])!);
       strong.style.fontWeight = '600';
       parent.appendChild(strong);
-    } else if (match[3] !== undefined) {
-      const em = document.createElement('em');
-      em.textContent = match[3];
-      parent.appendChild(em);
-    } else if (match[4] !== undefined && match[5] !== undefined) {
-      const label = match[4];
-      const href = match[5].trim();
+    } else if (match[7] !== undefined || match[8] !== undefined) {
+      // `snake_case_word` must stay literal: underscore emphasis needs non-word characters around it.
+      if (match[8] !== undefined && (isWord(text[match.index - 1]) || isWord(text[lastIndex]))) {
+        parent.appendChild(document.createTextNode(match[0]));
+      } else {
+        const em = document.createElement('em');
+        em.textContent = unescapeInline((match[7] ?? match[8])!);
+        em.style.fontStyle = 'italic';
+        parent.appendChild(em);
+      }
+    } else if (match[9] !== undefined && match[10] !== undefined) {
+      const label = unescapeInline(match[9]);
+      const href = match[10].trim();
       if (SAFE_URL_RE.test(href)) {
         const a = document.createElement('a');
         a.textContent = label;
@@ -147,8 +201,9 @@ function appendInlineMarkdown(
       } else {
         parent.appendChild(document.createTextNode(label));
       }
+    } else if (match[11] !== undefined) {
+      parent.appendChild(document.createTextNode(decodeEntity(match[11]) ?? match[0]));
     }
-    lastIndex = match.index + match[0].length;
   }
 
   if (lastIndex < text.length) {
