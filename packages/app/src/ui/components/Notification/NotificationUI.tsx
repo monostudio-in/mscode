@@ -5,18 +5,97 @@ import { useNotificationStore, type AppNotification } from '@/store/notification
 import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Button } from '@/ui/components/Button/Button';
-import { useBackButtonStore } from '@/store/backButtonStore'; 
+import { useBackButtonStore } from '@/store/backButtonStore';
+import { fs } from '@/core/fileSystem';
+import {
+  resolveNotificationIcon,
+  type ResolvedNotificationIcon,
+} from './notificationIconResolver';
 import './Notification.css';
 
-const getIconForType = (type: string) => {
-  switch (type) {
-    case 'error': return <Icon name="error" color="var(--vscode-errorForeground, #f48771)" />;
-    case 'warning': return <Icon name="warning" color="var(--vscode-editorWarning-foreground, #cca700)" />;
-    case 'loading': return <Icon name="sync" className="spin-animation" color="var(--vscode-textLink-foreground, #3794ff)" />;
-    case 'confirmation': return <Icon name="question" color="var(--vscode-editorWarning-foreground, #cca700)" />; 
-    case 'success': return <Icon name="check" color="var(--vscode-testing-iconPassed, #73c991)" />;
-    default: return <Icon name="info" color="var(--vscode-textLink-foreground, #3794ff)" />;
+const notifImageCache = new Map<string, string>();
+
+const NotificationGlyph: React.FC<{
+  notif: AppNotification;
+  size?: number;
+  surface: 'card' | 'rail';
+  resolved?: ResolvedNotificationIcon;
+}> = ({ notif, size = 16, surface, resolved: preResolved }) => {
+  const resolved = preResolved ?? resolveNotificationIcon(notif);
+  const [imgSrc, setImgSrc] = useState<string | null>(() => {
+    if (!resolved.imageUrl) return null;
+    if (resolved.imageUrl.startsWith('ms-storage://')) {
+      return notifImageCache.get(resolved.imageUrl) ?? null;
+    }
+    return resolved.imageUrl;
+  });
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+    const url = resolved.imageUrl;
+    if (!url) {
+      setImgSrc(null);
+      return;
+    }
+    if (!url.startsWith('ms-storage://')) {
+      setImgSrc(url);
+      return;
+    }
+    if (notifImageCache.has(url)) {
+      setImgSrc(notifImageCache.get(url)!);
+      return;
+    }
+
+    let active = true;
+    fs.readFile(url)
+      .then((content) => {
+        if (!active) return;
+        const dataUri = url.toLowerCase().endsWith('.svg')
+          ? `data:image/svg+xml;utf8,${encodeURIComponent(content)}`
+          : content.startsWith('data:')
+            ? content
+            : `data:image/png;base64,${content}`;
+        notifImageCache.set(url, dataUri);
+        setImgSrc(dataUri);
+      })
+      .catch(() => {
+        if (active) setImgFailed(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [resolved.imageUrl]);
+
+  if (imgSrc && !imgFailed) {
+    const px = surface === 'rail' ? Math.max(size, 18) : size;
+    return (
+      <img
+        src={imgSrc}
+        alt=""
+        referrerPolicy="no-referrer"
+        draggable={false}
+        onError={() => setImgFailed(true)}
+        className={`ms-notif-glyph-img is-${surface}`}
+        style={{ width: px, height: px }}
+      />
+    );
   }
+
+  const iconColor =
+    surface === 'rail' && resolved.kind === 'terminal'
+      ? '#ffffff'
+      : resolved.color;
+
+  return (
+    <Icon
+      name={resolved.iconName}
+      size={size}
+      className={resolved.spin ? 'spin-animation' : undefined}
+      color={iconColor}
+    />
+  );
 };
 
 /** Min distance (px) to commit a swipe-dismiss. */
@@ -173,11 +252,7 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
     >
       <div className="ms-notif-header" onClick={() => hasDetails && toggleCollapse(notif.id)}>
         <div className="ms-notif-icon">
-          {notif.iconUrl ? (
-            <img src={notif.iconUrl} alt="icon" style={{ width: 16, height: 16, borderRadius: 4, objectFit: 'contain' }} />
-          ) : (
-            getIconForType(notif.type)
-          )}
+          <NotificationGlyph notif={notif} size={16} surface="card" />
         </div>
         <div className="ms-notif-title-area">
           <div className="ms-notif-title-wrapper">
@@ -242,25 +317,6 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
 
 const HOLD_MS = 30_000;
 
-function railKind(n: AppNotification): 'terminal' | 'bell' | 'info' | 'error' | 'success' | 'loading' {
-  const src = `${n.source} ${n.title}`.toLowerCase();
-  if (src.includes('terminal') || src.includes('output')) return 'terminal';
-  if (n.type === 'warning') return 'bell';
-  if (n.type === 'error') return 'error';
-  if (n.type === 'success') return 'success';
-  if (n.type === 'loading') return 'loading';
-  return 'info';
-}
-
-function railIcon(kind: ReturnType<typeof railKind>) {
-  if (kind === 'terminal') return <Icon name="terminal" size={15} color="#fff" />;
-  if (kind === 'bell') return <Icon name="bell" size={16} color="#e2b340" />;
-  if (kind === 'error') return <Icon name="error" size={16} color="var(--vscode-errorForeground, #f48771)" />;
-  if (kind === 'success') return <Icon name="check" size={16} color="var(--vscode-testing-iconPassed, #73c991)" />;
-  if (kind === 'loading') return <Icon name="sync" size={15} className="spin-animation" color="var(--vscode-textLink-foreground, #3794ff)" />;
-  return <Icon name="info" size={16} color="var(--vscode-textLink-foreground, #3794ff)" />;
-}
-
 /** Floating toasts: one card, older ones collapse into a top icon rail (not used in the sidebar). */
 const ToastStack: React.FC<{ toasts: AppNotification[] }> = ({ toasts }) => {
   const { pauseToast, rescheduleToast, rescheduleAllToasts } = useNotificationStore();
@@ -306,7 +362,7 @@ const ToastStack: React.FC<{ toasts: AppNotification[] }> = ({ toasts }) => {
         <div className="ms-toast-rail" ref={railRef}>
           <AnimatePresence initial={false}>
             {ordered.map((n) => {
-              const kind = railKind(n);
+              const resolved = resolveNotificationIcon(n);
               const on = n.id === active?.id;
               return (
                 <motion.button
@@ -314,8 +370,8 @@ const ToastStack: React.FC<{ toasts: AppNotification[] }> = ({ toasts }) => {
                   type="button"
                   layout
                   data-toast-id={n.id}
-                  className={`ms-toast-rail-btn is-${kind}${on ? ' is-active' : ''}`}
-                  title={n.title}
+                  className={`ms-toast-rail-btn is-${resolved.kind}${on ? ' is-active' : ''}`}
+                  title={n.source ? `${n.title} (${n.source})` : n.title}
                   initial={{ opacity: 0, scale: 0.7, x: 10 }}
                   animate={{ opacity: 1, scale: 1, x: 0 }}
                   exit={{ opacity: 0, scale: 0.55, x: -16 }}
@@ -325,11 +381,7 @@ const ToastStack: React.FC<{ toasts: AppNotification[] }> = ({ toasts }) => {
                     rescheduleAllToasts(HOLD_MS);
                   }}
                 >
-                  {n.iconUrl ? (
-                    <img src={n.iconUrl} alt="" />
-                  ) : (
-                    railIcon(kind)
-                  )}
+                  <NotificationGlyph notif={n} size={16} surface="rail" resolved={resolved} />
                   {!!n.count && n.count > 1 && <span className="ms-toast-rail-badge">{n.count}</span>}
                 </motion.button>
               );

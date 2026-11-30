@@ -62,6 +62,8 @@ export interface StatusBarItem {
   /** Dynamic layout tracking classes appended onto root rendering blocks. */
   className?: string;          
   when?:string ;
+  /** When true, anchors the item outside the horizontally scrolling strip (e.g. notification bell). */
+  pinned?: boolean;
 }
 
 /**

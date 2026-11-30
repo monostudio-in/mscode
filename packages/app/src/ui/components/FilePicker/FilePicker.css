@@ -1,180 +1,4 @@
 /* src/ui/components/FilePicker/FilePicker.css */
-.ms-filepicker-layout {
-  display: flex;
-  flex-direction: column;
-  height: 60vh;
-  min-height: 400px;
-  max-height: 800px;
-}
-
-.ms-filepicker-toolbar {
-  display: flex;
-  align-items: center;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--ms-border-light);
-  background: var(--ms-bg-side);
-  gap: 8px;
-}
-
-.ms-filepicker-breadcrumb {
-  flex: 1;
-  font-size: 12px;
-  opacity: 0.9;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ms-filepicker-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 6px;
-  background: var(--ms-bg-main);
-  position: relative;
-}
-
-.ms-filepicker-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 4px;
-  cursor: pointer;
-  user-select: none;
-  transition: background 0.1s;
-}
-
-.ms-filepicker-item:hover {
-  background: var(--ms-menu-hover-bg);
-}
-
-.ms-filepicker-item.selected {
-  background: var(--ms-bg-active);
-}
-
-.ms-filepicker-item.disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.ms-filepicker-inline-edit {
-  flex: 1;
-  display: flex;
-  align-items: center;
-}
-
-.ms-filepicker-inline-input {
-  width: 100%;
-  background: var(--ms-bg-base);
-  border: 1px solid var(--ms-accent-color);
-  color: var(--ms-text-bright);
-  padding: 4px 6px;
-  border-radius: 2px;
-  outline: none;
-  font-size: 12px;
-}
-
-.ms-filepicker-footer {
-  padding: 12px;
-  border-top: 1px solid var(--ms-border-light);
-  background: var(--ms-bg-side);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ms-filepicker-footer-controls {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-
-.ms-filepicker-footer-label {
-  font-size: 12px;
-  color: var(--ms-text-faded);
-  min-width: 70px;
-  text-align: right;
-}
-
-.ms-filepicker-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-
-.ms-bookmarks-bar {
-  display: flex;
-  align-items: center;
-  overflow-x: auto;
-  overflow-y: hidden;
-  background-color: var(--ms-bg-side);
-  border-bottom: 1px solid var(--ms-border-light);
-  min-height: 35px;
-  padding: 0 4px;
-}
-
-/* Scrollbar hide for clean look */
-.ms-bookmarks-bar::-webkit-scrollbar {
-  height: 0px;
-  background: transparent;
-}
-
-.ms-bookmark-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  margin: 2px 2px;
-  background-color: var(--ms-bg-main);
-  border: 1px solid var(--ms-border-light);
-  border-radius: 4px;
-  color: var(--ms-text-main);
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-  user-select: none;
-  transition: background 0.1s;
-}
-
-.ms-bookmark-tab:hover {
-  background-color: var(--ms-bg-active);
-}
-
-.ms-bookmark-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
-  opacity: 0.6;
-}
-
-.ms-bookmark-close:hover {
-  opacity: 1;
-  background-color: rgba(255, 0, 0, 0.1);
-  color: #ff5555;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* src/ui/components/FilePicker/FilePicker.css */
 
 .ms-filepicker-layout {
   display: flex;
@@ -185,6 +9,14 @@
   width: 100%;
   box-sizing: border-box;
   overflow: hidden;
+}
+
+.ms-filepicker-toolbar-wrap {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-light);
 }
 
 .ms-filepicker-toolbar {
@@ -206,37 +38,196 @@
   white-space: nowrap;
 }
 
+.ms-filepicker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--ms-border-light);
+}
+
+.ms-filepicker-search-input {
+  flex: 1;
+  background: var(--ms-input-bg, var(--ms-bg-main));
+  border: 1px solid var(--ms-input-border, var(--ms-border-light));
+  color: var(--ms-text-main);
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-size: 13px;
+  outline: none;
+}
+
+.ms-filepicker-search-input:focus {
+  border-color: var(--ms-accent);
+}
+
+.ms-filepicker-search-clear {
+  cursor: pointer;
+  opacity: 0.7;
+  display: flex;
+  padding: 2px;
+}
+
+/* ── Virtualized Scroll List ── */
 .ms-filepicker-list {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 6px;
   background: var(--ms-bg-main);
   position: relative;
 }
 
+.ms-filepicker-virtual-spacer {
+  position: relative;
+  width: 100%;
+  contain: layout style;
+}
+
+.ms-filepicker-vrow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  will-change: transform;
+  box-sizing: border-box;
+  padding: 1px 0;
+}
+
+/* ── File / Folder Row (Zero sticky hover; crisp Android press scale) ── */
 .ms-filepicker-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 4px;
+  gap: 11px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 8px;
   cursor: pointer;
   user-select: none;
-  transition: background 0.1s;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: pan-y;
+  position: relative;
+  transition: transform 110ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms ease;
 }
 
-.ms-filepicker-item:hover {
-  background: var(--ms-menu-hover-bg);
+.ms-filepicker-item--new {
+  height: 54px;
+  margin-bottom: 4px;
+}
+
+.ms-filepicker-item:active:not(.disabled) {
+  transform: scale(0.985);
+  background: color-mix(in srgb, var(--ms-accent) 12%, transparent);
 }
 
 .ms-filepicker-item.selected {
-  background: var(--ms-bg-active, var(--ms-activity-hover));
+  background: color-mix(in srgb, var(--ms-accent) 18%, var(--ms-bg-main));
+}
+
+/* Subtle highlight on the folder the user just navigated back from */
+.ms-filepicker-item.last-visited {
+  background: color-mix(in srgb, var(--ms-accent) 9%, var(--ms-bg-main));
+}
+
+.ms-filepicker-item.last-visited::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 10px;
+  bottom: 10px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ms-accent) 65%, transparent);
 }
 
 .ms-filepicker-item.disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* ~130% scaled file/folder icon container */
+.ms-filepicker-icon-wrap {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ms-filepicker-icon-scale {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: scale(1.3);
+  transform-origin: center;
+}
+
+.ms-filepicker-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.ms-filepicker-item-name {
+  font-size: 14px;
+  line-height: 1.28;
+  color: var(--ms-text-bright, var(--ms-text-main));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-filepicker-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--ms-text-faded);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.ms-filepicker-meta-time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  opacity: 0.88;
+}
+
+.ms-filepicker-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  opacity: 0.9;
+}
+
+.ms-filepicker-meta-sep {
+  opacity: 0.45;
+}
+
+.ms-filepicker-meta-counts,
+.ms-filepicker-meta-size {
+  white-space: nowrap;
+}
+
+.ms-filepicker-empty {
+  text-align: center;
+  color: var(--ms-text-faded);
+  margin-top: 40px;
+  font-size: 13px;
 }
 
 .ms-filepicker-inline-edit {
@@ -250,12 +241,46 @@
   background: var(--ms-input-bg, var(--ms-bg-main));
   border: 1px solid var(--ms-accent);
   color: var(--ms-text-bright, var(--ms-text-main));
-  padding: 4px 6px;
-  border-radius: 2px;
+  padding: 5px 8px;
+  border-radius: 4px;
   outline: none;
-  font-size: 12px;
+  font-size: 14px;
 }
 
+.ms-filepicker-check {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--ms-text-faded);
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ms-filepicker-check.checked {
+  color: var(--ms-accent);
+}
+
+.ms-filepicker-check-box {
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--ms-text-faded);
+  border-radius: 3px;
+  display: inline-block;
+  box-sizing: border-box;
+}
+
+.ms-filepicker-check.checked .ms-filepicker-check-box {
+  display: none;
+}
+
+/* ── Footer & Modal Integration ── */
 .ms-filepicker-footer {
   flex-shrink: 0;
   width: 100%;
@@ -305,85 +330,52 @@
   min-height: 0;
 }
 
-
-.ms-filepicker-toolbar-wrap {
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--ms-bg-side);
-  border-bottom: 1px solid var(--ms-border-light);
-}
-
-.ms-filepicker-search {
+/* ── Bookmarks Strip ── */
+.ms-bookmarks-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-top: 1px solid var(--ms-border-light);
+  overflow-x: auto;
+  overflow-y: hidden;
+  background-color: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-light);
+  min-height: 35px;
+  padding: 0 4px;
 }
 
-.ms-filepicker-search-input {
-  flex: 1;
-  background: var(--ms-input-bg, var(--ms-bg-main));
-  border: 1px solid var(--ms-input-border, var(--ms-border-light));
-  color: var(--ms-text-main);
+.ms-bookmarks-bar::-webkit-scrollbar {
+  height: 0;
+  background: transparent;
+}
+
+.ms-bookmark-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  margin: 2px;
+  background-color: var(--ms-bg-main);
+  border: 1px solid var(--ms-border-light);
   border-radius: 4px;
-  padding: 4px 8px;
+  color: var(--ms-text-main);
   font-size: 12px;
-  outline: none;
-}
-
-.ms-filepicker-search-input:focus {
-  border-color: var(--ms-accent);
-}
-
-.ms-filepicker-search-clear {
   cursor: pointer;
-  opacity: 0.7;
-  display: flex;
-  padding: 2px;
+  white-space: nowrap;
+  user-select: none;
 }
 
-
-.ms-filepicker-check {
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
+.ms-bookmark-close {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: none;
-  background: transparent;
-  color: var(--ms-text-faded);
-  cursor: pointer;
   border-radius: 4px;
-  padding: 0;
-}
-.ms-filepicker-check:hover {
-  background: var(--ms-icon-hover-bg, rgba(127,127,127,0.15));
-  color: var(--ms-text-main);
-}
-.ms-filepicker-check.checked {
-  color: var(--ms-accent);
-}
-.ms-filepicker-item-name {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ms-filepicker-item.selected {
-  background: color-mix(in srgb, var(--ms-accent) 18%, var(--ms-bg-main));
+  opacity: 0.6;
 }
 
-.ms-filepicker-check-box {
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid var(--ms-text-faded);
-  border-radius: 2px;
-  display: inline-block;
-  box-sizing: border-box;
-}
-.ms-filepicker-check.checked .ms-filepicker-check-box {
-  display: none;
+@media (prefers-reduced-motion: reduce) {
+  .ms-filepicker-item {
+    transition: none;
+  }
+  .ms-filepicker-item:active:not(.disabled) {
+    transform: none;
+  }
 }

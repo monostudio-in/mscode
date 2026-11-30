@@ -122,9 +122,11 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       id: 'notif-bell',
       alignment: 'right',
       priority: 1000,
+      pinned: true,
       icon: 'bell',
+      tooltip: 'Notifications',
       onClick: () => useNotificationStore.getState().toggleCenter(),
-      style: { background: 'var(--ms-accent)', padding: '0 10px', color: '#ffffff' },
+      style: { padding: '0 9px' },
     });
 
     registerItem({
@@ -172,7 +174,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       id: 'indent',
       alignment: 'right',
       priority: 80,
-      label: 'Spaces: 4',
+      label: 'Spc: 4',
       tooltip: 'Select Indentation',
       when: editorCondition,
     });
@@ -236,7 +238,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
         onClick: () => handleEOLClick(editor as any),
       });
       updateItem('indent', {
-        label: `${opts.insertSpaces ? 'Spaces' : 'Tab Size'}: ${opts.tabSize}`,
+        label: `${opts.insertSpaces ? 'Spc' : 'Tab'}: ${opts.tabSize}`,
         onClick: () => handleIndentClick(editor as any),
       });
       updateItem('encoding', {

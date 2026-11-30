@@ -44,11 +44,17 @@
   color: var(--vscode-textLink-foreground, #3794ff);
 }
 
-.ms-toast-rail-btn img {
-  width: 16px;
-  height: 16px;
+.ms-toast-rail-btn img,
+.ms-notif-glyph-img {
   border-radius: 4px;
-  object-fit: contain;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+}
+
+.ms-toast-rail-btn img {
+  width: 18px;
+  height: 18px;
 }
 
 .ms-toast-rail-btn.is-terminal {
@@ -57,9 +63,25 @@
   color: #fff;
 }
 
+.ms-toast-rail-btn.is-git {
+  background: color-mix(in srgb, #f07152 16%, var(--ms-bg-side, #252526));
+  border-radius: 7px;
+}
+
+.ms-toast-rail-btn.is-explorer {
+  background: color-mix(in srgb, #dcb67a 16%, var(--ms-bg-side, #252526));
+  border-radius: 7px;
+}
+
+.ms-toast-rail-btn.is-extension,
+.ms-toast-rail-btn.is-custom-image {
+  background: var(--ms-bg-side, #252526);
+  border-radius: 7px;
+}
+
 .ms-toast-rail-btn.is-active {
-  border-color: #4c8dff;
-  box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.28);
+  border-color: var(--ms-accent, #4c8dff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ms-accent, #4c8dff) 30%, transparent);
 }
 
 .ms-toast-rail-badge {

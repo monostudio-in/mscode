@@ -33,7 +33,12 @@ export interface AppNotification {
   progress?: number; 
   actions?: NotificationAction[];
   isToast: boolean; 
+  /** Built-in Codicon name (e.g. 'terminal', 'rocket') or safe image URL. */
+  icon?: string;
+  /** Explicit image URL / data URI / ms-storage:// asset path. */
   iconUrl?: string;
+  /** Originating extension ID when triggered from the Extension Host API. */
+  extensionId?: string;
   count?: number; 
 }
 

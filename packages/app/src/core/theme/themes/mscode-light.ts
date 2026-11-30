@@ -97,6 +97,7 @@ export const mscodeLightTheme: ThemeDefinition = {
     'ms-statusbar-item-hover-bg': 'rgba(255, 255, 255, 0.16)',
     'ms-statusbar-error-fg':      '#ffc9c0',
     'ms-statusbar-warning-fg':    '#ffeaa7',
+    'ms-statusbar-lsp-brace-fg':  '#ffeaa7',
   },
 
   // ══════════════════════════════════════════════════════════════════════════

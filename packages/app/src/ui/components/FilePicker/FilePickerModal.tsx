@@ -1,5 +1,5 @@
 // src/ui/components/FilePicker/FilePickerModal.tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Modal } from '../Modal/Modal';
 import { useFilePickerStore } from '@/store/filePickerStore';
@@ -12,14 +12,22 @@ import type { FileStat } from '@/core/fileSystem/IFileSystem';
 import { Icon } from '../Icon/IconRegistry'; 
 
 import { FilePickerToolbar, type SortMode } from './FilePickerToolbar';
-import { FilePickerList, type InlineEditState } from './FilePickerList';
+import { FilePickerList, type InlineEditState, type FilePickerListHandle } from './FilePickerList';
 import { FilePickerFooter } from './FilePickerFooter';
+import { folderMetaCache } from './filePickerMeta';
 import './FilePicker.css';
 import { CompressModal } from './compress';
 import type { CompressSource } from './compress';
 
 export const FilePickerModal: React.FC = () => {
   const { isOpen, options, closePicker } = useFilePickerStore();
+  // Preserve last options during close so <Modal> plays its full Material 3 exit animation
+  const cachedOptionsRef = useRef(options);
+  if (options) {
+    cachedOptionsRef.current = options;
+  }
+  const activeOptions = options ?? cachedOptionsRef.current;
+
   const openMode = useSettingsStore(s => s.settings['workbench.explorer.openMode']) ?? 'singleClick';
   const { openMenu } = useMenuStore(); 
   
@@ -30,6 +38,7 @@ export const FilePickerModal: React.FC = () => {
   const [currentPath, setCurrentPath] = useState<string>('ROOT');
   const [rootView, setRootView] = useState<'storage' | 'recent'>('storage'); //  Home Page Tab State
   const [allItems, setAllItems] = useState<FileStat[]>([]);
+  const [loadedPath, setLoadedPath] = useState<string>('ROOT');
   const [rootStorages, setRootStorages] = useState<FileStat[]>([]);
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
   
@@ -48,11 +57,30 @@ export const FilePickerModal: React.FC = () => {
   const [compressOpen, setCompressOpen] = useState(false);
   const [compressSources, setCompressSources] = useState<CompressSource[]>([]);
 
+  // Scroll & back-navigation memory + metadata refresh state
+  const listRef = useRef<FilePickerListHandle>(null);
+  const scrollPositionsRef = useRef<Map<string, number>>(new Map());
+  const scrollNonceRef = useRef(0);
+  const readGenRef = useRef(0);
+  const [lastReturnedPath, setLastReturnedPath] = useState<string | null>(null);
+  const [pendingScrollTop, setPendingScrollTop] = useState<{ path: string; top: number; nonce: number } | null>(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+
+  const scheduleScroll = useCallback((path: string, top: number) => {
+    scrollNonceRef.current += 1;
+    setPendingScrollTop({ path, top, nonce: scrollNonceRef.current });
+  }, []);
+
+  const handleScrollRestored = useCallback(() => {
+    setPendingScrollTop(null);
+  }, []);
 
   // ── 1. Init & Reset ──
   useEffect(() => {
     if (isOpen && options) {
       const start = options.defaultPath || 'ROOT';
+      scrollPositionsRef.current.clear();
+      setLastReturnedPath(null);
       setCurrentPath(start);
       setNavStack(start === 'ROOT' ? ['ROOT'] : ['ROOT', start]);
       setFileNameInput(options.defaultName || '');
@@ -61,11 +89,19 @@ export const FilePickerModal: React.FC = () => {
       setInlineEdit(null);
       setRootView('storage');
       setSearchQuery('');
+      scheduleScroll(start, 0);
       // multiFile: start in mark mode so user can multi-select files & folders;
       // confirm stays disabled until at least one item is marked.
       setMarkMode(options.mode === 'multiFile');
+    } else if (!isOpen) {
+      // Release cached folder stats & scroll history after exit animation completes
+      const t = setTimeout(() => {
+        scrollPositionsRef.current.clear();
+        folderMetaCache.clear();
+      }, 260);
+      return () => clearTimeout(t);
     }
-  }, [isOpen, options]);
+  }, [isOpen, options, scheduleScroll]);
 
 
   const BUILTIN_ROOT_NAMES = new Set(['Internal Storage', 'MS Projects', 'MS System (Data)']);
@@ -216,51 +252,67 @@ export const FilePickerModal: React.FC = () => {
   };
 
   // ── 3. Read Files & Manage Root View ──
-  const refreshFiles = () => {
-    if (currentPath !== 'ROOT') {
-      // content:// handled by AndroidFileSystem.listSafChildren
-      fs.readDir(currentPath).then(res => setAllItems(res || [])).catch((err) => {
-        console.warn('[FilePicker] readDir', currentPath, err);
-        setAllItems([]);
-      });
-    }
-  };
+  const refreshFiles = useCallback(
+    (invalidateCache = true) => {
+      if (currentPath !== 'ROOT') {
+        if (invalidateCache) {
+          folderMetaCache.invalidatePrefix(currentPath);
+          setRefreshVersion((v) => v + 1);
+        }
+        const gen = ++readGenRef.current;
+        // content:// handled by AndroidFileSystem.listSafChildren
+        fs.readDir(currentPath)
+          .then((res) => {
+            if (readGenRef.current !== gen) return;
+            setAllItems(res || []);
+            setLoadedPath(currentPath);
+          })
+          .catch((err) => {
+            if (readGenRef.current !== gen) return;
+            console.warn('[FilePicker] readDir', currentPath, err);
+            setAllItems([]);
+            setLoadedPath(currentPath);
+          });
+      }
+    },
+    [currentPath],
+  );
 
   useEffect(() => {
     if (!isOpen) return;
     if (currentPath === 'ROOT') {
+      readGenRef.current += 1;
       if (rootView === 'storage') {
         setAllItems(rootStorages);
       } else {
         const recentItems = recentWorkspaces.map(w => ({ name: w.name, path: w.path, isDirectory: true } as FileStat));
         setAllItems(recentItems);
       }
+      setLoadedPath('ROOT');
       setSelectedPaths(new Set());
     } else {
-      refreshFiles();
+      refreshFiles(false);
     }
-  }, [currentPath, isOpen, rootStorages, rootView, recentWorkspaces]);
+  }, [currentPath, isOpen, rootStorages, rootView, recentWorkspaces, refreshFiles]);
 
-  // ── 4. Filtering Logic ──
-  const visibleItems = (() => {
-    let list = allItems.filter((item) => {
-      if (!options) return false;
+  // ── 4. Filtering Logic (memoized to avoid re-sorting on scroll or metadata updates) ──
+  const visibleItems = useMemo(() => {
+    if (!activeOptions) return [];
+    const trimmedQuery = searchQuery.trim().toLowerCase();
+    const activeFilter = activeOptions.filters?.[activeFilterIndex];
+
+    const list = allItems.filter((item) => {
       if (!showHidden && item.name.startsWith('.')) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        if (!item.name.toLowerCase().includes(q)) return false;
-      }
+      if (trimmedQuery && !item.name.toLowerCase().includes(trimmedQuery)) return false;
       if (item.isDirectory) return true;
-      if (options.filters && options.filters.length > 0) {
-        const filter = options.filters[activeFilterIndex];
-        if (filter && filter.extensions.length > 0) {
-          const ext = item.name.split('.').pop() || '';
-          return filter.extensions.includes(ext);
-        }
+      if (activeFilter && activeFilter.extensions.length > 0) {
+        const ext = item.name.split('.').pop() || '';
+        return activeFilter.extensions.includes(ext);
       }
       return true;
     });
-    list = [...list].sort((a, b) => {
+
+    list.sort((a, b) => {
       if (sortMode === 'type') {
         if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
         return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
@@ -271,16 +323,23 @@ export const FilePickerModal: React.FC = () => {
       return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
     });
     return list;
-  })();
+  }, [allItems, activeOptions, showHidden, searchQuery, activeFilterIndex, sortMode]);
 
-  // ── 5. Navigation Handlers ──
+  // ── 5. Navigation Handlers (with per-directory scroll memory & return highlight) ──
   const navigateTo = (path: string, mode: 'push' | 'replace' | 'reset' = 'push') => {
+    // Remember current folder's scroll position before leaving it
+    if (path !== currentPath) {
+      scrollPositionsRef.current.set(currentPath, listRef.current?.getScrollTop() ?? 0);
+    }
+    setLastReturnedPath(null);
+
     if (path === 'ROOT') {
       setNavStack(['ROOT']);
       setCurrentPath('ROOT');
       setSearchQuery('');
       setMarkMode(false);
       setSelectedPaths(new Set());
+      scheduleScroll('ROOT', 0);
       return;
     }
     setSearchQuery('');
@@ -297,7 +356,21 @@ export const FilePickerModal: React.FC = () => {
         return [...s, path];
       });
     }
+    // Always start at top (scrollTop = 0) when entering a subfolder
+    listRef.current?.setScrollTop(0);
     setCurrentPath(path);
+    scheduleScroll(path, 0);
+  };
+
+  const navigateBackToParent = (parentPath: string, nextStack: string[]) => {
+    const exitedPath = currentPath;
+    const savedScroll = scrollPositionsRef.current.get(parentPath) ?? 0;
+    setLastReturnedPath(exitedPath);
+    setNavStack(nextStack);
+    setCurrentPath(parentPath);
+    setSearchQuery('');
+    setSelectedPaths(new Set());
+    scheduleScroll(parentPath, savedScroll);
   };
 
   const handleGoUp = () => {
@@ -306,26 +379,24 @@ export const FilePickerModal: React.FC = () => {
     // Prefer explicit navigation stack (works for content:// SAF)
     if (navStack.length > 1) {
       const next = navStack.slice(0, -1);
-      setNavStack(next);
-      setCurrentPath(next[next.length - 1]);
-      setSearchQuery('');
-      setSelectedPaths(new Set());
+      navigateBackToParent(next[next.length - 1], next);
       return;
     }
 
     if (rootStorages.some((r) => r.path === currentPath)) {
-      navigateTo('ROOT');
+      navigateBackToParent('ROOT', ['ROOT']);
       return;
     }
     if (recentWorkspaces.some((r) => r.path === currentPath)) {
-      navigateTo('ROOT');
+      navigateBackToParent('ROOT', ['ROOT']);
       return;
     }
 
     if (!currentPath.startsWith('content://')) {
       const parts = currentPath.split('/').filter(Boolean);
       parts.pop();
-      navigateTo(parts.length ? '/' + parts.join('/') : 'ROOT', 'reset');
+      const parent = parts.length ? '/' + parts.join('/') : 'ROOT';
+      navigateBackToParent(parent, parent === 'ROOT' ? ['ROOT'] : ['ROOT', parent]);
       return;
     }
 
@@ -337,7 +408,7 @@ export const FilePickerModal: React.FC = () => {
         const decoded = decodeURIComponent(doc[2]);
         const segs = decoded.split('/').filter(Boolean);
         if (segs.length <= 1) {
-          navigateTo(treeBase, 'reset');
+          navigateBackToParent(treeBase, ['ROOT', treeBase]);
           return;
         }
         segs.pop();
@@ -345,20 +416,22 @@ export const FilePickerModal: React.FC = () => {
         const treeIdMatch = treeBase.match(/\/tree\/([^/?#]+)/);
         const treeRoot = treeIdMatch ? decodeURIComponent(treeIdMatch[1]) : '';
         if (parentDecoded === treeRoot || parentDecoded.replace(/\/$/, '') === treeRoot.replace(/\/$/, '')) {
-          navigateTo(treeBase, 'reset');
+          navigateBackToParent(treeBase, ['ROOT', treeBase]);
         } else {
-          navigateTo(treeBase + '/document/' + encodeURIComponent(parentDecoded), 'reset');
+          const nextUri = treeBase + '/document/' + encodeURIComponent(parentDecoded);
+          navigateBackToParent(nextUri, ['ROOT', nextUri]);
         }
         return;
       }
-      navigateTo('ROOT');
+      navigateBackToParent('ROOT', ['ROOT']);
     } catch {
-      navigateTo('ROOT');
+      navigateBackToParent('ROOT', ['ROOT']);
     }
   };
 
   const handleItemClick = (item: FileStat) => {
-    if (options!.mode === 'multiFile') {
+    if (!isOpen || !options) return;
+    if (options.mode === 'multiFile') {
       // Folders: navigate in (keep existing marks). Files: toggle mark.
       if (item.isDirectory) {
         navigateTo(item.path.startsWith('content://') ? item.path : resolveContentUri(item.path));
@@ -374,7 +447,7 @@ export const FilePickerModal: React.FC = () => {
     }
 
     setSelectedPaths(new Set([item.path]));
-    if (options!.mode === 'saveAs' && !item.isDirectory) {
+    if (options.mode === 'saveAs' && !item.isDirectory) {
       setFileNameInput(item.name);
     }
 
@@ -382,18 +455,19 @@ export const FilePickerModal: React.FC = () => {
       if (item.isDirectory) {
         navigateTo(item.path.startsWith('content://') ? item.path : resolveContentUri(item.path));
         setSelectedPaths(new Set());
-      } else if (options!.mode === 'file') {
+      } else if (options.mode === 'file') {
         closePicker(item.path); 
       }
     }
   };
 
   const handleItemDoubleClick = (item: FileStat) => {
+    if (!isOpen || !options) return;
     if (openMode === 'doubleClick') {
       if (item.isDirectory) {
         navigateTo(item.path.startsWith('content://') ? item.path : resolveContentUri(item.path));
         setSelectedPaths(new Set());
-      } else if (options!.mode === 'file') {
+      } else if (options.mode === 'file') {
         closePicker(item.path);
       }
     }
@@ -596,19 +670,20 @@ export const FilePickerModal: React.FC = () => {
 
   // ── 9. Footer Confirmation Logic ──
   const handleConfirm = () => {
-    if (options!.mode === 'saveAs') {
+    if (!isOpen || !options) return;
+    if (options.mode === 'saveAs') {
       let finalName = fileNameInput.trim();
-      const activeFilter = options!.filters?.[activeFilterIndex];
+      const activeFilter = options.filters?.[activeFilterIndex];
       if (activeFilter && activeFilter.extensions.length > 0) {
         const hasExt = activeFilter.extensions.some(ext => finalName.endsWith(`.${ext}`));
         if (!hasExt) finalName += `.${activeFilter.extensions[0]}`;
       }
       closePicker(`${currentPath}/${finalName}`);
     } 
-    else if (options!.mode === 'multiFile') {
+    else if (options.mode === 'multiFile') {
       closePicker(Array.from(selectedPaths));
     } 
-    else if (options!.mode === 'folder') {
+    else if (options.mode === 'folder') {
       const sel = Array.from(selectedPaths)[0];
       closePicker(sel ? sel : currentPath);
     } 
@@ -644,24 +719,25 @@ export const FilePickerModal: React.FC = () => {
   }, [isOpen, currentPath, rootStorages, inlineEdit, markMode]);
 
 
-  if (!isOpen || !options) return null;
+  // Never return null while closing — let <Modal> finish its Material 3 exit animation
+  if (!activeOptions) return null;
 
   let isConfirmDisabled = false;
-  if (options.mode === 'saveAs') isConfirmDisabled = !fileNameInput.trim();
-  else if (options.mode === 'multiFile') isConfirmDisabled = selectedPaths.size === 0;
-  else if (options.mode === 'file') isConfirmDisabled = selectedPaths.size === 0;
-  else if (options.mode === 'folder' && options.requiredFiles?.length) {
-    const hasRequired = allItems.some(i => !i.isDirectory && options.requiredFiles!.includes(i.name));
+  if (activeOptions.mode === 'saveAs') isConfirmDisabled = !fileNameInput.trim();
+  else if (activeOptions.mode === 'multiFile') isConfirmDisabled = selectedPaths.size === 0;
+  else if (activeOptions.mode === 'file') isConfirmDisabled = selectedPaths.size === 0;
+  else if (activeOptions.mode === 'folder' && activeOptions.requiredFiles?.length) {
+    const hasRequired = allItems.some(i => !i.isDirectory && activeOptions.requiredFiles!.includes(i.name));
     isConfirmDisabled = !hasRequired;
   }
 
   return (
     <>
       <Modal 
-      isOpen={isOpen}
+      isOpen={isOpen && Boolean(options)}
       type="page" 
-      title={options.title || (options.mode === 'saveAs' ? 'Save As...' : 'Select File')} 
-      iconName={options.icon || 'folder'}
+      title={activeOptions.title || (activeOptions.mode === 'saveAs' ? 'Save As...' : 'Select File')} 
+      iconName={activeOptions.icon || 'folder'}
       onClose={() => closePicker(null)}
     >
       <div className="ms-filepicker-layout">
@@ -669,11 +745,11 @@ export const FilePickerModal: React.FC = () => {
         {/* TOP TOOLBAR */}
         <FilePickerToolbar
           currentPath={currentPath}
-          allowCreate={options.mode !== 'file'}
+          allowCreate={activeOptions.mode !== 'file'}
           onGoUp={handleGoUp}
           onCreateFile={() => setInlineEdit({ isNew: true, isFolder: false, initialName: 'NewFile.txt', targetPath: currentPath })}
           onCreateFolder={() => setInlineEdit({ isNew: true, isFolder: true, initialName: 'NewFolder', targetPath: currentPath })}
-          onRefresh={refreshFiles}
+          onRefresh={() => refreshFiles(true)}
           onAddStorage={handleAddStorage}
           pathSegments={3}
           showHidden={showHidden}
@@ -764,10 +840,16 @@ export const FilePickerModal: React.FC = () => {
 
         {/* MAIN LIST */}
         <FilePickerList 
+          ref={listRef}
           items={visibleItems}
           currentPath={currentPath}
-          mode={options.mode}
+          itemsLoadedPath={loadedPath}
+          mode={activeOptions.mode}
           selectedPaths={selectedPaths}
+          lastReturnedPath={lastReturnedPath}
+          refreshVersion={refreshVersion}
+          pendingScrollTop={pendingScrollTop}
+          onScrollRestored={handleScrollRestored}
           inlineEdit={inlineEdit}
           onItemClick={handleItemClick}
           onItemDoubleClick={handleItemDoubleClick}
@@ -788,7 +870,7 @@ export const FilePickerModal: React.FC = () => {
 
         {/* FOOTER */}
         <FilePickerFooter 
-          options={options}
+          options={activeOptions}
           fileName={fileNameInput}
           setFileName={setFileNameInput}
           activeFilterIndex={activeFilterIndex}
@@ -807,7 +889,7 @@ export const FilePickerModal: React.FC = () => {
         onClose={() => setCompressOpen(false)}
         onComplete={async (_plan, exitCode) => {
           if (exitCode === 0) {
-            try { refreshFiles(); } catch {}
+            try { refreshFiles(true); } catch {}
           }
         }}
       />

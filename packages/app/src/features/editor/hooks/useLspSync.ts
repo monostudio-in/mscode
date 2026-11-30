@@ -409,7 +409,6 @@ export function useLspSync(editorInstance: any, tabId: string) {
       alignment: 'right',
       priority: 55,
       label: 'LSP: Off',
-      icon: 'check',
       when: "activeTabType == 'code'",
     });
   }, []);
@@ -490,15 +489,18 @@ export function useLspSync(editorInstance: any, tabId: string) {
     if (isEnabled) {
       useStatusBarStore.getState().updateItem('lsp-status', {
         label: `{${refractorLangId(langId)}}`,
-        icon: 'check',
+        icon: undefined,
         spin: false,
-        color: 'var(--vscode-testing-iconPassed, #73c991)',
+        color: undefined,
+        tooltip: `${refractorLangId(langId)} Language Features Active`,
       });
     } else {
       useStatusBarStore.getState().updateItem('lsp-status', {
         label: 'LSP: Off',
-        icon: 'check',
-        color: 'inherit',
+        icon: undefined,
+        spin: false,
+        color: undefined,
+        tooltip: 'Language Server Disabled',
       });
     }
 
@@ -592,8 +594,10 @@ export function useLspSync(editorInstance: any, tabId: string) {
       }
       useStatusBarStore.getState().updateItem('lsp-status', {
         label: 'LSP: Off',
-        icon: 'check',
-        color: 'inherit',
+        icon: undefined,
+        spin: false,
+        color: undefined,
+        tooltip: 'Language Server Disabled',
       });
       return;
     }
@@ -687,12 +691,14 @@ export function useLspSync(editorInstance: any, tabId: string) {
       activeLspService.registerModelUri(model, fileUri);
 
       useStatusBarStore.getState().updateItem('lsp-status', {
-        label: desiredMode === 'web-worker'
-          ? `{${refractorLangId(langId)} · Worker}`
-          : `{${refractorLangId(langId)}}`,
-        icon: 'check',
+        label: `{${refractorLangId(langId)}}`,
+        icon: undefined,
         spin: false,
-        color: 'var(--vscode-testing-iconPassed, #73c991)',
+        color: undefined,
+        tooltip:
+          desiredMode === 'web-worker'
+            ? `${refractorLangId(langId)} Language Server (Web Worker)`
+            : `${refractorLangId(langId)} Language Server`,
       });
 
       const syncTab = () => {
@@ -798,10 +804,11 @@ export function useLspSync(editorInstance: any, tabId: string) {
           );
 
           useStatusBarStore.getState().updateItem('lsp-status', {
-            label: `{${refractorLangId(langId)} · Worker}`,
-            icon: 'check',
+            label: `{${refractorLangId(langId)}}`,
+            icon: undefined,
             spin: false,
-            color: 'var(--vscode-testing-iconPassed, #73c991)',
+            color: undefined,
+            tooltip: `${refractorLangId(langId)} Language Server (Web Worker)`,
           });
 
           if (lastNotifiedLang !== `${langId}:worker`) {
@@ -987,9 +994,10 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
         useStatusBarStore.getState().updateItem('lsp-status', {
           label: `{${refractorLangId(langId)}}`,
-          icon: 'check',
+          icon: undefined,
           spin: false,
-          color: 'var(--vscode-testing-iconPassed, #73c991)',
+          color: undefined,
+          tooltip: `${refractorLangId(langId)} Language Server (Terminal)`,
         });
         useNotificationStore.getState().updateNotification(notifId, {
           type: 'info',

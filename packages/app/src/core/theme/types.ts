@@ -88,6 +88,8 @@ export interface MSCodeUIColors {
   'ms-statusbar-error-fg':      string;
   /** Warning-count item (icon + text). Default: same as `ms-statusbar-bar-fg`. */
   'ms-statusbar-warning-fg':    string;
+  /** Curly-brace accent colour for active LSP status bar item `{HTML}`. */
+  'ms-statusbar-lsp-brace-fg':  string;
 }
 
 // Editor typography CSS vars live on :root via editorCssVars.ts

@@ -47,7 +47,8 @@ export interface ModalProps {
   className?: string;
 }
 
-const EXIT_MS = 160;
+const PAGE_EXIT_MS = 210;
+const DIALOG_EXIT_MS = 180;
 
 /**
  * Native MS Code Modal / Page overlay.
@@ -74,12 +75,13 @@ export const Modal: React.FC<ModalProps> = ({
     }
     if (!mounted) return;
     setClosing(true);
+    const exitMs = type === 'page' ? PAGE_EXIT_MS : DIALOG_EXIT_MS;
     const t = setTimeout(() => {
       setMounted(false);
       setClosing(false);
-    }, EXIT_MS);
+    }, exitMs);
     return () => clearTimeout(t);
-  }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isOpen, type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {

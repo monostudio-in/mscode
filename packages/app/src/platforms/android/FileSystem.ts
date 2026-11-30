@@ -126,14 +126,30 @@ export class AndroidFileSystem implements IFileSystem {
       const { registerPlugin } = await import('@capacitor/core');
       const SafStorage = registerPlugin<{
         listChildren: (opts: { uri: string; childUri?: string }) => Promise<{
-          files: Array<{ name: string; isDirectory: boolean; uri: string; path: string }>;
+          files: Array<{
+            name: string;
+            isDirectory: boolean;
+            uri: string;
+            path: string;
+            size?: number;
+            lastModified?: number;
+            mtime?: number;
+            ctime?: number;
+          }>;
         }>;
       }>('SafStorage');
       const res = await SafStorage.listChildren({ uri, childUri });
-      const files = (res?.files || []).map((f) => ({
+      const normalizeEpochMs = (ts?: number): number | undefined => {
+        if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return undefined;
+        return ts < 1e12 ? ts * 1000 : ts;
+      };
+      const files: FileStat[] = (res?.files || []).map((f) => ({
         name: f.name,
         path: f.uri || f.path,
         isDirectory: !!f.isDirectory,
+        size: typeof f.size === 'number' && f.size >= 0 ? f.size : undefined,
+        mtime: normalizeEpochMs(f.lastModified ?? f.mtime),
+        ctime: normalizeEpochMs(f.ctime ?? f.lastModified ?? f.mtime),
       }));
       return files.sort((a, b) => {
         if (a.isDirectory === b.isDirectory) return a.name.localeCompare(b.name);
@@ -165,11 +181,23 @@ export class AndroidFileSystem implements IFileSystem {
       const actualPath = this.getFullPath(path);
       const result = await Filesystem.readdir({ path: actualPath });
       
-      const files: FileStat[] = result.files.map(file => ({
-        name: file.name,
-        path: actualPath === '/' ? `/${file.name}` : `${actualPath}/${file.name}`,
-        isDirectory: file.type === 'directory'
-      }));
+      const normalizeEpochMs = (ts?: number): number | undefined => {
+        if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return undefined;
+        return ts < 1e12 ? ts * 1000 : ts;
+      };
+
+      const files: FileStat[] = result.files.map((file) => {
+        const mtime = normalizeEpochMs(file.mtime);
+        const ctime = normalizeEpochMs(file.ctime) ?? mtime;
+        return {
+          name: file.name,
+          path: actualPath === '/' ? `/${file.name}` : `${actualPath}/${file.name}`,
+          isDirectory: file.type === 'directory',
+          size: typeof file.size === 'number' && file.size >= 0 ? file.size : undefined,
+          mtime,
+          ctime,
+        };
+      });
 
       // VS Code Layout Convention: Folders are sorted first, followed by files listed alphabetically
       return files.sort((a, b) => {

@@ -98,6 +98,37 @@
   opacity: 0.7;
 }
 
+/* LSP braced language indicator: normal label color + theme-accented curly braces */
+.ms-statusbar-braced {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.ms-statusbar-lsp-brace {
+  color: var(--ms-statusbar-lsp-brace-fg, var(--ms-statusbar-warning-fg, #ffd866));
+  font-weight: 600;
+}
+.ms-statusbar-lsp-lang {
+  color: var(--ms-statusbar-bar-fg, inherit);
+}
+
+/* Pinned far-right utility anchor (notification bell stays visible during horizontal scroll) */
+.ms-statusbar-pinned-right {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  flex-shrink: 0;
+  background-color: var(--ms-statusbar-bar-bg, var(--ms-accent, #007acc));
+  border-left: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  position: relative;
+  z-index: 2;
+}
+
+.ms-statusbar-label {
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ms-statusbar-item.clickable { transition: none; }
   .ms-statusbar-item.clickable:active { transform: none; }

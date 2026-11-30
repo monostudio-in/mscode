@@ -467,10 +467,49 @@ A powerful multi-language code editor.
   
 };
 
+function hashString(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+const WEB_BOOT_NOW = Date.now();
+
 export class WebFileSystem implements IFileSystem {
   async readDir(path: string): Promise<FileStat[]> {
-    console.log(`[Mock FS] Reading Directory: ${path}`);
-    return mockStorage[path] || [];
+    const raw = mockStorage[path] || [];
+    return raw.map((entry, idx) => {
+      const h = hashString(entry.path || entry.name);
+      // Mix recent (<24h) and older (>24h) timestamps so both relative and exact date/time formats are exercised
+      const isRecent = idx % 3 === 0;
+      const ageMs = isRecent
+        ? ((h % 18) + 1) * 35 * 60 * 1000 // 35m – ~10h ago
+        : ((h % 45) + 2) * 24 * 60 * 60 * 1000 + (h % 86_400_000); // 2 – 46 days ago
+      const mtime = entry.mtime ?? WEB_BOOT_NOW - ageMs;
+      const ctime = entry.ctime ?? mtime - ((h % 12) + 1) * 24 * 60 * 60 * 1000;
+
+      if (entry.isDirectory) {
+        return { ...entry, mtime, ctime };
+      }
+
+      const content = mockFileContents[entry.path];
+      const computedSize =
+        typeof entry.size === 'number'
+          ? entry.size
+          : content !== undefined
+            ? new TextEncoder().encode(content).byteLength
+            : 512 + (h % 48_000);
+
+      return {
+        ...entry,
+        size: computedSize,
+        mtime,
+        ctime,
+      };
+    });
   }
 
   async readFile(path: string): Promise<string> {

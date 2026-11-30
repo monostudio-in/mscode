@@ -62,6 +62,7 @@
   --ms-statusbar-item-hover-bg: rgba(255, 255, 255, 0.16);
   --ms-statusbar-error-fg: var(--ms-statusbar-bar-fg);
   --ms-statusbar-warning-fg: var(--ms-statusbar-bar-fg);
+  --ms-statusbar-lsp-brace-fg: #ffd866;
 }
 
 /* Global App Bold Control (excludes editor, file icons, collapsible chevrons, product icons) */

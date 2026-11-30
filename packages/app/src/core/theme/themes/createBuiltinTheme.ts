@@ -111,6 +111,10 @@ export function createBuiltinTheme(p: BuiltinThemePaletteSpec): ThemeDefinition 
     'ms-statusbar-item-hover-bg': statusBarFg === '#ffffff' ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.12)',
     'ms-statusbar-error-fg': statusBarFg,
     'ms-statusbar-warning-fg': statusBarFg,
+    'ms-statusbar-lsp-brace-fg':
+      statusBarFg === '#ffffff'
+        ? `color-mix(in srgb, ${b1} 65%, #ffffff)`
+        : `color-mix(in srgb, ${b1} 60%, #111111)`,
   };
 
   return {

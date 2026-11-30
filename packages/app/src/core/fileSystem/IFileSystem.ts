@@ -38,6 +38,12 @@ export interface FileStat {
   path: string;
   /** Flags whether the current node represents a container directory layout branch. */
   isDirectory: boolean;
+  /** File size in bytes (when available from platform filesystem). */
+  size?: number;
+  /** Last modified timestamp in epoch milliseconds. */
+  mtime?: number;
+  /** Creation / birth timestamp in epoch milliseconds (when supported by platform). */
+  ctime?: number;
 }
 
 /**

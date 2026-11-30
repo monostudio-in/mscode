@@ -19,6 +19,40 @@ interface SideWrapperProps {
   position: string;
 }
 
+const BRACED_LABEL_RE = /^\{(.+)\}$/;
+
+const renderStatusBarLabel = (item: StatusBarItem) => {
+  if (!item.label) return null;
+  const match = item.id === 'lsp-status' ? item.label.match(BRACED_LABEL_RE) : null;
+  if (match) {
+    return (
+      <span className="ms-statusbar-label ms-statusbar-braced">
+        <span className="ms-statusbar-lsp-brace">{'{'}</span>
+        <span className="ms-statusbar-lsp-lang">{match[1]}</span>
+        <span className="ms-statusbar-lsp-brace">{'}'}</span>
+      </span>
+    );
+  }
+  return <span className="ms-statusbar-label">{item.label}</span>;
+};
+
+const StatusBarItemView: React.FC<{ item: StatusBarItem }> = ({ item }) => (
+  <div
+    className={`ms-statusbar-item ${item.onClick ? 'clickable' : ''} ${item.className || ''}`}
+    onClick={item.onClick}
+    onPointerDown={item.onClick ? () => haptic('soft') : undefined}
+    title={item.tooltip}
+    style={{ color: item.color, ...item.style }}
+  >
+    {item.icon && (
+      <span className={`ms-statusbar-icon ${item.spin ? 'spin-animation' : ''}`}>
+        <Icon name={item.icon as any} size={14} />
+      </span>
+    )}
+    {renderStatusBarLabel(item)}
+  </div>
+);
+
 /**
  * Side container partition layout acting as a visual cluster wrapper for structural elements.
  * Employs resize triggers to optionally show ellipsis anchors when content overflows boundary edges.
@@ -60,21 +94,7 @@ const SideWrapper: React.FC<SideWrapperProps> = ({ items, alignment, overflowMod
     <div ref={containerRef} className={`ms-statusbar-side alignment-${alignment} mode-${overflowMode}`}>
       <div className="ms-statusbar-group">
         {items.map(item => (
-          <div 
-            key={item.id} 
-            className={`ms-statusbar-item ${item.onClick ? 'clickable' : ''} ${item.className || ''}`} 
-            onClick={item.onClick} 
-            onPointerDown={item.onClick ? () => haptic('soft') : undefined}
-            title={item.tooltip} 
-            style={{ color: item.color, ...item.style }} 
-          >
-            {item.icon && (
-              <span className={`ms-statusbar-icon ${item.spin ? 'spin-animation' : ''}`}>
-                <Icon name={item.icon as any} size={14} />
-              </span>
-            )}
-            {item.label && <span className="ms-statusbar-label">{item.label}</span>}
-          </div>
+          <StatusBarItemView key={item.id} item={item} />
         ))}
       </div>
       {overflowMode === 'more' && hasOverflow && (
@@ -130,7 +150,9 @@ export const StatusBar: React.FC = () => {
   });
 
   const leftItems = visibleItems.filter(i => i.alignment === 'left').sort((a, b) => b.priority - a.priority);
-  const rightItems = visibleItems.filter(i => i.alignment === 'right').sort((a, b) => b.priority - a.priority);
+  const allRightItems = visibleItems.filter(i => i.alignment === 'right').sort((a, b) => b.priority - a.priority);
+  const pinnedRightItems = allRightItems.filter(i => i.pinned || i.id === 'notif-bell');
+  const scrollableRightItems = allRightItems.filter(i => !(i.pinned || i.id === 'notif-bell'));
   
   const overflowMode = settings['workbench.statusBar.overflow'] || 'scroll';
   const position = settings['workbench.statusBar.position'] || 'bottom';
@@ -139,7 +161,14 @@ export const StatusBar: React.FC = () => {
     <div className={`ms-statusbar-container position-${position}`}>
       <SideWrapper items={leftItems} alignment="left" overflowMode={overflowMode} position={position} />
       <div className="ms-statusbar-partition" />
-      <SideWrapper items={[...rightItems].reverse()} alignment="right" overflowMode={overflowMode} position={position} />
+      <SideWrapper items={[...scrollableRightItems].reverse()} alignment="right" overflowMode={overflowMode} position={position} />
+      {pinnedRightItems.length > 0 && (
+        <div className="ms-statusbar-pinned-right">
+          {[...pinnedRightItems].reverse().map(item => (
+            <StatusBarItemView key={item.id} item={item} />
+          ))}
+        </div>
+      )}
     </div>
   );
 };

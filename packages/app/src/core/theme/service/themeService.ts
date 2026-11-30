@@ -64,6 +64,7 @@ const CSS_VAR_MAP: Record<keyof MSCodeUIColors, string> = {
   'ms-statusbar-item-hover-bg': '--ms-statusbar-item-hover-bg',
   'ms-statusbar-error-fg':      '--ms-statusbar-error-fg',
   'ms-statusbar-warning-fg':    '--ms-statusbar-warning-fg',
+  'ms-statusbar-lsp-brace-fg':  '--ms-statusbar-lsp-brace-fg',
 };
 
 /** Optional tokens — removed (falling back to theme.css defaults) when the active theme omits them. */
@@ -79,6 +80,7 @@ const OPTIONAL_UI_KEYS = new Set<string>([
   'ms-statusbar-item-hover-bg',
   'ms-statusbar-error-fg',
   'ms-statusbar-warning-fg',
+  'ms-statusbar-lsp-brace-fg',
 ]);
 
 /**

@@ -101,6 +101,7 @@ export const mscodeAmoledTheme: ThemeDefinition = {
     'ms-statusbar-item-hover-bg': 'rgba(255, 255, 255, 0.16)',
     'ms-statusbar-error-fg':      '#ff9d8f',
     'ms-statusbar-warning-fg':    '#f5d87a',
+    'ms-statusbar-lsp-brace-fg':  '#ffd866',
   },
 
   // ══════════════════════════════════════════════════════════════════════════
