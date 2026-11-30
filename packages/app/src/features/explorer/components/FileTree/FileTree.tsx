@@ -254,7 +254,7 @@ export const FileTree: React.FC = () => {
   return (
     <div
       ref={rootRef}
-      className={isRootDropTarget ? `ms-tree-root-drop${dragMode === 'copy' ? ' ms-tree-root-drop--copy' : ''}` : undefined}
+      className={`ms-file-tree-root${isRootDropTarget ? ` ms-tree-root-drop${dragMode === 'copy' ? ' ms-tree-root-drop--copy' : ''}` : ''}`}
       data-drop-dir={workspacePath || undefined}
       data-drop-is-dir="true"
       style={{ 
