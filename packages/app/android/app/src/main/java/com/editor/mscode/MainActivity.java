@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -51,6 +52,10 @@ public class MainActivity extends BridgeActivity {
     private View statusBarScrimView;
     private View navBarScrimView;
     private boolean systemBarInsetsHooked = false;
+    // Last insets seen by the content listener — re-used by the layout pass that follows a window resize.
+    private int lastBarsLeft, lastBarsTop, lastBarsRight, lastBarsBottom;
+    private boolean lastImeVisible = false;
+    private View imeContentView;
     private Dialog splashDialog;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean splashDismissed = false;
@@ -267,10 +272,17 @@ public class MainActivity extends BridgeActivity {
                     navBarScrimView.bringToFront();
                 }
                 if (Build.VERSION.SDK_INT >= 35 && content != null) {
-                    // Edge-to-edge on Android 15+: pad content cleanly beneath the scrims
-                    Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-                    int bottomPad = Math.max(bars.bottom, ime.bottom);
-                    content.setPadding(bars.left, bars.top, bars.right, bottomPad);
+                    // Edge-to-edge on Android 15+: pad content cleanly beneath the scrims.
+                    // The IME part is geometry-based (see applyContentInsets): with the edge-to-edge
+                    // opt-out the framework may already have resized the window above the keyboard,
+                    // and padding by the full IME height again left a keyboard-sized blank block.
+                    lastBarsLeft = bars.left;
+                    lastBarsTop = bars.top;
+                    lastBarsRight = bars.right;
+                    lastBarsBottom = bars.bottom;
+                    lastImeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+                    applyContentInsets(content);
+                    hookImeLayoutPass(content);
                     return WindowInsetsCompat.CONSUMED;
                 }
                 return windowInsets;
@@ -280,6 +292,40 @@ public class MainActivity extends BridgeActivity {
             if (statusBarScrimView != null) statusBarScrimView.bringToFront();
             if (navBarScrimView != null) navBarScrimView.bringToFront();
         }
+    }
+
+    /**
+     * Pads the content view for system bars and the soft keyboard.
+     * Keyboard padding = the part of the content that still extends below the keyboard top
+     * (0 when the window was already resized above it), so it is never counted twice.
+     */
+    private void applyContentInsets(View content) {
+        int bottomPad = lastBarsBottom;
+        if (lastImeVisible) {
+            View root = content.getRootView();
+            Rect visible = new Rect();
+            root.getWindowVisibleDisplayFrame(visible);
+            int[] loc = new int[2];
+            content.getLocationOnScreen(loc);
+            int contentBottom = loc[1] + content.getHeight(); // view bounds — independent of its own padding
+            bottomPad = Math.max(0, contentBottom - visible.bottom);
+        }
+        if (content.getPaddingLeft() != lastBarsLeft
+            || content.getPaddingTop() != lastBarsTop
+            || content.getPaddingRight() != lastBarsRight
+            || content.getPaddingBottom() != bottomPad) {
+            content.setPadding(lastBarsLeft, lastBarsTop, lastBarsRight, bottomPad);
+            android.util.Log.d("MsIme", "imeVisible=" + lastImeVisible + " bars=" + lastBarsBottom + " bottomPad=" + bottomPad + " contentH=" + content.getHeight());
+        }
+    }
+
+    /** The window resize (adjustResize) lands after the insets pass — re-evaluate once layout settles. */
+    private void hookImeLayoutPass(View content) {
+        if (imeContentView == content) return;
+        imeContentView = content;
+        content.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            if (Build.VERSION.SDK_INT >= 35) applyContentInsets(content);
+        });
     }
 
     /**
