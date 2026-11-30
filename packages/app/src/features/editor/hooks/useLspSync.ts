@@ -451,16 +451,31 @@ export function useLspSync(editorInstance: any, tabId: string) {
       settings[`${baseLang}.enable`] ??
       true;
 
-    // Wake HTML/CSS extension on language open so css/scss/less config is registered
+    // Wake HTML/CSS extension; if only html is registered, clone its config for css/scss/less
     if (WEB_FAMILY.has(langId)) {
       void (async () => {
         try {
           const { useExtensionStore } = await import('@/features/extensions/store/extensionStore');
           await useExtensionStore.getState().wakeUpByEvent(langId);
+          // Also try html in case the installed extension only activates on html
+          if (langId !== 'html') await useExtensionStore.getState().wakeUpByEvent('html');
         } catch (_) {}
       })();
     }
-    const dynamicConfig = getDynamicConfig(langId);
+    let dynamicConfig = getDynamicConfig(langId);
+    // Fallback: installed HTML extension registered only html — clone for css family
+    if (!dynamicConfig && WEB_FAMILY.has(langId) && langId !== 'html') {
+      const htmlCfg = getDynamicConfig('html');
+      if (htmlCfg) {
+        const cssCfg = { ...htmlCfg, serverCmd: 'vscode-css-language-server --stdio' };
+        try {
+          realProcessManager.registerDynamicConfig?.(langId, cssCfg);
+          (lspMockProcessManager as any).registerDynamicConfig?.(langId, cssCfg);
+          console.log(`[useLspSync] Cloned html config → ${langId}`);
+          dynamicConfig = cssCfg;
+        } catch (_) {}
+      }
+    }
     const preferExternal = !!dynamicConfig && isEnabled;
     const isMonacoOnly =
       MONACO_ONLY_LANGS.has(langId) ||
