@@ -126,8 +126,14 @@ export function htmlEmmetSuggestions(
   const out: EmmetSuggestion[] = [];
   for (const it of list?.items ?? []) {
     const te = it.textEdit as { range?: { start: { character: number }; end: { character: number } }; newText?: string } | undefined;
-    const insertText = te?.newText ?? it.insertText;
+    let insertText = te?.newText ?? it.insertText;
     if (!insertText) continue;
+    // Ensure cursor placeholder for property completions (background:|; )
+    if (!insertText.includes('$') && /:\s*$/.test(insertText.replace(/;$/, ''))) {
+      insertText = insertText.replace(/;\s*$/, '') + '${1};';
+    } else if (!insertText.includes('$') && insertText.endsWith(';')) {
+      insertText = insertText.slice(0, -1) + '${1};';
+    }
     out.push({
       label: typeof it.label === 'string' ? it.label : String(it.label),
       detail: it.detail ?? 'Emmet Abbreviation',
@@ -183,8 +189,14 @@ export function cssEmmetSuggestions(
   const out: EmmetSuggestion[] = [];
   for (const it of list?.items ?? []) {
     const te = it.textEdit as { range?: { start: { character: number }; end: { character: number } }; newText?: string } | undefined;
-    const insertText = te?.newText ?? it.insertText;
+    let insertText = te?.newText ?? it.insertText;
     if (!insertText) continue;
+    // Ensure cursor placeholder for property completions (background:|; )
+    if (!insertText.includes('$') && /:\s*$/.test(insertText.replace(/;$/, ''))) {
+      insertText = insertText.replace(/;\s*$/, '') + '${1};';
+    } else if (!insertText.includes('$') && insertText.endsWith(';')) {
+      insertText = insertText.slice(0, -1) + '${1};';
+    }
     out.push({
       label: typeof it.label === 'string' ? it.label : String(it.label),
       detail: it.detail ?? 'Emmet CSS Abbreviation',

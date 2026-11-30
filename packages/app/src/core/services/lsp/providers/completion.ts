@@ -235,10 +235,10 @@ export function registerCompletion(state: LspState): void {
 
           const suggestions = [...lspSuggestions];
 
-          // In external terminal mode (vscode-css-language-server), append local CSS Emmet
-          // abbreviations (m10 -> margin: 10px;, df -> display: flex;). In web-worker mode
-          // WebLspEngine already provides AST-aware CSS Emmet so we skip to avoid duplicates.
-          const inDeclaration = css && state.mode === 'terminal' &&
+          // Always append local CSS Emmet for .css/.scss/.less files (web-worker CSS LS
+          // does not reliably expand abbreviations like b -> bottom:, ba -> background-attachment:).
+          // HTML <style> works via embedded CSS in the HTML server; standalone CSS needs this.
+          const inDeclaration = css &&
             cssLocationAt(model.getValue() as string, offsetAt(model, model.getValue() as string, position.lineNumber, position.column)) === 'declaration';
           if (inDeclaration) {
             const emmetItems = cssEmmetSuggestions(
