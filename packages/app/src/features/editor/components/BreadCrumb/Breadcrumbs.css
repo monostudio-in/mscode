@@ -7,7 +7,7 @@
   min-height: 20px;
   background-color: var(--ms-editor-background, var(--ms-bg-main, #1e1e1e));
   background-clip: padding-box;
-  border-bottom: 1px solid var(--ms-breadcrumb-border-bottom, transparent);
+  border-bottom: 1px solid transparent;
   padding: 0 8px;
   font-family: var(--ms-editor-font-family, monospace);
   font-size: 12px;
@@ -21,6 +21,20 @@
   flex-shrink: 0;
   z-index: 12;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.ms-breadcrumbs-container,
+.ms-breadcrumbs-container * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Only MS Code Light keeps a visible divider. Every other theme stays transparent. */
+[data-theme='mscode-light'] .ms-breadcrumbs-container {
+  border-bottom-color: var(--ms-breadcrumb-border-bottom, #e4e4e4);
 }
 
 .ms-breadcrumbs-container::-webkit-scrollbar {

@@ -46,6 +46,15 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
     };
   }, [model, filePath]);
 
+  // Android WebView still starts a text selection on long-press unless the event is cancelled.
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const block = (e: Event) => e.preventDefault();
+    el.addEventListener('selectstart', block);
+    return () => el.removeEventListener('selectstart', block);
+  }, [showBreadcrumb, snapshot?.items.length]);
+
   // Keep active / focused segment scrolled into view + update anchor rect when picker is open
   useEffect(() => {
     if (!snapshot || snapshot.items.length === 0) return;

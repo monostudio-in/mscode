@@ -1,5 +1,6 @@
 // src/ui/components/Notification/NotificationUI.tsx
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useState, useLayoutEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useNotificationStore, type AppNotification } from '@/store/notificationStore';
 import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
@@ -239,6 +240,121 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
   );
 };
 
+const HOLD_MS = 30_000;
+
+function railKind(n: AppNotification): 'terminal' | 'bell' | 'info' | 'error' | 'success' | 'loading' {
+  const src = `${n.source} ${n.title}`.toLowerCase();
+  if (src.includes('terminal') || src.includes('output')) return 'terminal';
+  if (n.type === 'warning') return 'bell';
+  if (n.type === 'error') return 'error';
+  if (n.type === 'success') return 'success';
+  if (n.type === 'loading') return 'loading';
+  return 'info';
+}
+
+function railIcon(kind: ReturnType<typeof railKind>) {
+  if (kind === 'terminal') return <Icon name="terminal" size={15} color="#fff" />;
+  if (kind === 'bell') return <Icon name="bell" size={16} color="#e2b340" />;
+  if (kind === 'error') return <Icon name="error" size={16} color="var(--vscode-errorForeground, #f48771)" />;
+  if (kind === 'success') return <Icon name="check" size={16} color="var(--vscode-testing-iconPassed, #73c991)" />;
+  if (kind === 'loading') return <Icon name="sync" size={15} className="spin-animation" color="var(--vscode-textLink-foreground, #3794ff)" />;
+  return <Icon name="info" size={16} color="var(--vscode-textLink-foreground, #3794ff)" />;
+}
+
+/** Floating toasts: one card, older ones collapse into a top icon rail (not used in the sidebar). */
+const ToastStack: React.FC<{ toasts: AppNotification[] }> = ({ toasts }) => {
+  const { pauseToast, rescheduleToast, rescheduleAllToasts } = useNotificationStore();
+  const ordered = [...toasts].reverse();
+  const newestId = toasts[0]?.id ?? null;
+  const [focusedId, setFocusedId] = useState<string | null>(newestId);
+  const prevNewest = useRef<string | null>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const [arrowLeft, setArrowLeft] = useState(0);
+
+  useEffect(() => {
+    if (!newestId) return;
+    if (newestId !== prevNewest.current) {
+      prevNewest.current = newestId;
+      setFocusedId(newestId);
+    }
+  }, [newestId]);
+
+  useEffect(() => {
+    if (focusedId && ordered.some((n) => n.id === focusedId)) return;
+    setFocusedId(ordered[ordered.length - 1]?.id ?? null);
+  }, [ordered, focusedId]);
+
+  const active = ordered.find((n) => n.id === focusedId) ?? ordered[ordered.length - 1];
+  const showRail = ordered.length > 1;
+
+  useLayoutEffect(() => {
+    if (!showRail || !active) return;
+    const rail = railRef.current;
+    const btn = rail?.querySelector(`[data-toast-id="${active.id}"]`) as HTMLElement | null;
+    if (!rail || !btn) return;
+    setArrowLeft(btn.offsetLeft + btn.offsetWidth / 2);
+  }, [showRail, active, ordered.map((n) => n.id).join('|')]);
+
+  const keepAlive = (id: string) => {
+    const still = useNotificationStore.getState().notifications.find((x) => x.id === id);
+    if (still?.isToast) rescheduleToast(id, HOLD_MS);
+  };
+
+  return (
+    <div className="ms-toast-stack">
+      {showRail && (
+        <div className="ms-toast-rail" ref={railRef}>
+          <AnimatePresence initial={false}>
+            {ordered.map((n) => {
+              const kind = railKind(n);
+              const on = n.id === active?.id;
+              return (
+                <motion.button
+                  key={n.id}
+                  type="button"
+                  layout
+                  data-toast-id={n.id}
+                  className={`ms-toast-rail-btn is-${kind}${on ? ' is-active' : ''}`}
+                  title={n.title}
+                  initial={{ opacity: 0, scale: 0.7, x: 10 }}
+                  animate={{ opacity: 1, scale: 1, x: 0 }}
+                  exit={{ opacity: 0, scale: 0.55, x: -16 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                  onClick={() => {
+                    setFocusedId(n.id);
+                    rescheduleAllToasts(HOLD_MS);
+                  }}
+                >
+                  {n.iconUrl ? (
+                    <img src={n.iconUrl} alt="" />
+                  ) : (
+                    railIcon(kind)
+                  )}
+                  {!!n.count && n.count > 1 && <span className="ms-toast-rail-badge">{n.count}</span>}
+                </motion.button>
+              );
+            })}
+          </AnimatePresence>
+          <div className="ms-toast-caret" style={{ left: arrowLeft }} />
+        </div>
+      )}
+      {active && (
+        <div
+          className="ms-toast-card-slot"
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('button, .ms-notif-close')) return;
+            pauseToast(active.id);
+          }}
+          onPointerUp={() => keepAlive(active.id)}
+          onPointerCancel={() => keepAlive(active.id)}
+        >
+          <NotificationCard key={active.id} notif={active} isToast />
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const NotificationUI: React.FC = () => {
   const { notifications, isCenterOpen, toggleCenter, clearAll } = useNotificationStore();
   const activeToasts = notifications.filter(n => n.isToast);
@@ -285,7 +401,7 @@ export const NotificationUI: React.FC = () => {
   return (
     <>
       <div className="ms-toast-container">
-        {activeToasts.map(n => <NotificationCard key={n.id} notif={n} isToast={true} />)}
+        {activeToasts.length > 0 && <ToastStack toasts={activeToasts} />}
       </div>
 
       <div className={`ms-notif-center ${isCenterOpen ? 'open' : ''}`}>

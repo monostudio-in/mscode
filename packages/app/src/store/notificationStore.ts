@@ -45,6 +45,12 @@ interface NotificationState {
   addNotification: (n: Omit<AppNotification, 'id' | 'timestamp' | 'read' | 'collapsed' | 'isToast' | 'count'> & { id?: string }) => string;
   updateNotification: (id: string, updates: Partial<AppNotification>) => void;
   dismissToast: (id: string) => void;
+  /** Freeze a floating toast while the user is reading it. */
+  pauseToast: (id: string) => void;
+  /** Restart one toast's auto-dismiss timer. */
+  rescheduleToast: (id: string, ms: number) => void;
+  /** Restart every visible toast timer (icon tap). Loading/confirmation stay pinned. */
+  rescheduleAllToasts: (ms: number) => void;
   removeNotification: (id: string) => void;
   clearAll: () => void;
   markAllRead: () => void;
@@ -59,7 +65,25 @@ const toastTimeouts = new Map<string, NodeJS.Timeout>();
  * Global store handling system-wide notifications, toast lifecycle, 
  * and user interaction feedback.
  */
-export const useNotificationStore = create<NotificationState>((set, get) => ({
+export const useNotificationStore = create<NotificationState>((set, get) => {
+  const clearToastTimer = (id: string) => {
+    const existing = toastTimeouts.get(id);
+    if (existing) {
+      clearTimeout(existing);
+      toastTimeouts.delete(id);
+    }
+  };
+
+  const armToast = (id: string, ms: number) => {
+    clearToastTimer(id);
+    const timeoutId = setTimeout(() => {
+      get().dismissToast(id);
+      toastTimeouts.delete(id);
+    }, ms);
+    toastTimeouts.set(id, timeoutId);
+  };
+
+  return ({
   notifications: [],
   isCenterOpen: false,
 
@@ -137,16 +161,10 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       if (addedNotif && addedNotif.type !== 'loading' && addedNotif.type !== 'confirmation') {
         // Clear previous timeout if this is a grouped notification
         if (toastTimeouts.has(resolvedId!)) {
-          clearTimeout(toastTimeouts.get(resolvedId!)!);
+          clearToastTimer(resolvedId!);
         }
-        
-        // Set new 5-second timeout
-        const timeoutId = setTimeout(() => {
-          get().dismissToast(resolvedId!);
-          toastTimeouts.delete(resolvedId!);
-        }, 5000);
-        
-        toastTimeouts.set(resolvedId!, timeoutId);
+
+        armToast(resolvedId!, 5000);
       }
     }
 
@@ -157,16 +175,32 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     notifications: state.notifications.map(n => n.id === id ? { ...n, ...updates } : n)
   })),
 
-  dismissToast: (id) => set((state) => ({
-    notifications: state.notifications.map(n => n.id === id ? { ...n, isToast: false } : n)
-  })),
+  dismissToast: (id) => {
+    clearToastTimer(id);
+    set((state) => ({
+      notifications: state.notifications.map(n => n.id === id ? { ...n, isToast: false } : n)
+    }));
+  },
+
+  pauseToast: (id) => {
+    clearToastTimer(id);
+  },
+
+  rescheduleToast: (id, ms) => {
+    const n = get().notifications.find(x => x.id === id);
+    if (!n?.isToast || n.type === 'loading' || n.type === 'confirmation') return;
+    armToast(id, ms);
+  },
+
+  rescheduleAllToasts: (ms) => {
+    for (const n of get().notifications) {
+      if (!n.isToast || n.type === 'loading' || n.type === 'confirmation') continue;
+      armToast(n.id, ms);
+    }
+  },
 
   removeNotification: (id) => {
-    // Clear timeout if notification is manually closed
-    if (toastTimeouts.has(id)) {
-      clearTimeout(toastTimeouts.get(id)!);
-      toastTimeouts.delete(id);
-    }
+    clearToastTimer(id);
     set((state) => ({
       notifications: state.notifications.filter(n => n.id !== id)
     }));
@@ -190,4 +224,5 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   toggleCollapse: (id) => set((state) => ({
     notifications: state.notifications.map(n => n.id === id ? { ...n, collapsed: !n.collapsed } : n)
   })),
-}));
+});
+});

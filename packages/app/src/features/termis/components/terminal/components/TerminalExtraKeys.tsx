@@ -9,6 +9,7 @@
 // and Acode quickTools sticky modifiers for the UX pattern.
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { haptic } from '@mono/editor';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { terminalProcessRegistry } from '../core/TerminalRegistry';
 import './TerminalExtraKeys.css';
@@ -207,6 +208,7 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
                 onPointerDown={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
+                  haptic('soft');
                 }}
                 onMouseDown={(e) => {
                   e.preventDefault();

@@ -309,7 +309,9 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
           clearTimeout(selTimeout);
           selTimeout = setTimeout(() => {
             const text = adapter.getSelection();
-            if (!text || text.trim() === '') {
+            // Blank cells still select (spaces / empty lines). Don't drop the menu —
+            // Paste and Select All have to be reachable there.
+            if (text == null || text.length === 0) {
               anchorRef.current = null;
               setSelection(null);
               isSelectingRef.current = false;

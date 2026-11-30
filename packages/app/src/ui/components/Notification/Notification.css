@@ -8,6 +8,108 @@
   gap: 10px;
   z-index: 100002;
   pointer-events: none; /* Let clicks pass through empty space */
+  width: 280px;
+}
+
+.ms-toast-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 280px;
+  pointer-events: none;
+}
+
+.ms-toast-rail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+  padding: 2px 2px 12px;
+  min-height: 40px;
+}
+
+.ms-toast-rail-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+  color: var(--vscode-textLink-foreground, #3794ff);
+}
+
+.ms-toast-rail-btn img {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.ms-toast-rail-btn.is-terminal {
+  background: #2f6feb;
+  border-radius: 7px;
+  color: #fff;
+}
+
+.ms-toast-rail-btn.is-active {
+  border-color: #4c8dff;
+  box-shadow: 0 0 0 2px rgba(76, 141, 255, 0.28);
+}
+
+.ms-toast-rail-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: #4c8dff;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+.ms-toast-caret {
+  position: absolute;
+  bottom: 1px;
+  width: 14px;
+  height: 8px;
+  transform: translateX(-50%);
+  transition: left 0.32s cubic-bezier(0.22, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+
+.ms-toast-caret::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 8px solid var(--ms-border-color, #454545);
+}
+
+.ms-toast-caret::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  bottom: -1px;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 7px solid var(--ms-bg-side, #252526);
+}
+
+.ms-toast-card-slot {
+  pointer-events: auto;
 }
 
 /* Notification Center */
