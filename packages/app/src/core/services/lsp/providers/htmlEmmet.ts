@@ -123,7 +123,33 @@ export function htmlEmmetSuggestions(
   } catch {
     return [];
   }
+  const CSS_PROPS = [
+    'display','flex-direction','justify-content','align-items','flex-wrap','gap',
+    'grid-template-columns','grid-template-rows','position','top','right','bottom','left',
+    'z-index','width','height','min-width','max-width','min-height','max-height',
+    'margin','padding','border','border-radius','outline','box-sizing','box-shadow',
+    'background','background-color','background-image','background-attachment','background-repeat',
+    'color','opacity','overflow','font-family','font-size','font-weight','line-height',
+    'letter-spacing','text-align','text-decoration','white-space','cursor','pointer-events',
+    'transition','transform','animation','backdrop-filter','filter',
+  ];
   const out: EmmetSuggestion[] = [];
+  // Prefix property matches (bac → background, background-color, background-attachment)
+  const prefix = tok[1].toLowerCase();
+  for (const prop of CSS_PROPS) {
+    if (prop.startsWith(prefix) && prop !== prefix) {
+      out.push({
+        label: prop,
+        detail: 'CSS property',
+        documentation: '',
+        insertText: prop + ': ${1};',
+        startColumn: before.length - tok[1].length + 1,
+        endColumn: before.length + 1,
+        sortText: '0_' + prop,
+        filterText: prefix,
+      });
+    }
+  }
   for (const it of list?.items ?? []) {
     const te = it.textEdit as { range?: { start: { character: number }; end: { character: number } }; newText?: string } | undefined;
     let insertText = te?.newText ?? it.insertText;
@@ -187,7 +213,33 @@ export function cssEmmetSuggestions(
     return [];
   }
 
+  const CSS_PROPS = [
+    'display','flex-direction','justify-content','align-items','flex-wrap','gap',
+    'grid-template-columns','grid-template-rows','position','top','right','bottom','left',
+    'z-index','width','height','min-width','max-width','min-height','max-height',
+    'margin','padding','border','border-radius','outline','box-sizing','box-shadow',
+    'background','background-color','background-image','background-attachment','background-repeat',
+    'color','opacity','overflow','font-family','font-size','font-weight','line-height',
+    'letter-spacing','text-align','text-decoration','white-space','cursor','pointer-events',
+    'transition','transform','animation','backdrop-filter','filter',
+  ];
   const out: EmmetSuggestion[] = [];
+  // Prefix property matches (bac → background, background-color, background-attachment)
+  const prefix = tok[1].toLowerCase();
+  for (const prop of CSS_PROPS) {
+    if (prop.startsWith(prefix) && prop !== prefix) {
+      out.push({
+        label: prop,
+        detail: 'CSS property',
+        documentation: '',
+        insertText: prop + ': ${1};',
+        startColumn: before.length - tok[1].length + 1,
+        endColumn: before.length + 1,
+        sortText: '0_' + prop,
+        filterText: prefix,
+      });
+    }
+  }
   for (const it of list?.items ?? []) {
     const te = it.textEdit as { range?: { start: { character: number }; end: { character: number } }; newText?: string } | undefined;
     let insertText = te?.newText ?? it.insertText;

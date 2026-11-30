@@ -464,14 +464,20 @@ export function useLspSync(editorInstance: any, tabId: string) {
     }
     let dynamicConfig = getDynamicConfig(langId);
     // Fallback: installed HTML extension registered only html — clone for css family
+    // Force web-worker so CSS uses the same HTML/CSS worker (full property completion)
     if (!dynamicConfig && WEB_FAMILY.has(langId) && langId !== 'html') {
       const htmlCfg = getDynamicConfig('html');
       if (htmlCfg) {
-        const cssCfg = { ...htmlCfg, serverCmd: 'vscode-css-language-server --stdio' };
+        const cssCfg = {
+          ...htmlCfg,
+          workerId: htmlCfg.workerId || 'html-css',
+          defaultMode: 'web-worker',
+          serverModeSetting: 'html.server.mode',
+        };
         try {
           realProcessManager.registerDynamicConfig?.(langId, cssCfg);
           (lspMockProcessManager as any).registerDynamicConfig?.(langId, cssCfg);
-          console.log(`[useLspSync] Cloned html config → ${langId}`);
+          console.log(`[useLspSync] Cloned html config → ${langId} (web-worker)`);
           dynamicConfig = cssCfg;
         } catch (_) {}
       }
