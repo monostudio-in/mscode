@@ -58,6 +58,9 @@ public class MainActivity extends BridgeActivity {
     private View imeContentView;
     private boolean insetsPassPending = false;
     private int lastContentHeight = -1;
+    private View pendingContent;
+    private Boolean decorFitsApplied = null;
+    private final Runnable commitZeroBars = () -> commitBarInsets(0, 0, 0, 0, pendingContent);
     private Dialog splashDialog;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean splashDismissed = false;
@@ -255,35 +258,21 @@ public class MainActivity extends BridgeActivity {
             View target = content != null ? content : decor;
             ViewCompat.setOnApplyWindowInsetsListener(target, (v, windowInsets) -> {
                 Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-                if (statusBarScrimView != null) {
-                    ViewGroup.LayoutParams lp = statusBarScrimView.getLayoutParams();
-                    if (lp != null && lp.height != bars.top) {
-                        lp.height = bars.top;
-                        statusBarScrimView.setLayoutParams(lp);
-                    }
-                    statusBarScrimView.setVisibility(bars.top > 0 ? View.VISIBLE : View.GONE);
-                    statusBarScrimView.bringToFront();
-                }
-                if (navBarScrimView != null) {
-                    ViewGroup.LayoutParams lp = navBarScrimView.getLayoutParams();
-                    if (lp != null && lp.height != bars.bottom) {
-                        lp.height = bars.bottom;
-                        navBarScrimView.setLayoutParams(lp);
-                    }
-                    navBarScrimView.setVisibility(bars.bottom > 0 ? View.VISIBLE : View.GONE);
-                    navBarScrimView.bringToFront();
+                lastImeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+
+                // Re-applying window flags (resume, theme sync, splash hand-over) briefly dispatches
+                // all-zero bar insets. Committing them makes the content jump under the status/nav bar
+                // for a few frames, so a sudden "no bars at all" is only believed if it persists.
+                boolean allZero = bars.left == 0 && bars.top == 0 && bars.right == 0 && bars.bottom == 0;
+                boolean hadBars = lastBarsLeft != 0 || lastBarsTop != 0 || lastBarsRight != 0 || lastBarsBottom != 0;
+                mainHandler.removeCallbacks(commitZeroBars);
+                if (allZero && hadBars) {
+                    pendingContent = content;
+                    mainHandler.postDelayed(commitZeroBars, 250);
+                } else {
+                    commitBarInsets(bars.left, bars.top, bars.right, bars.bottom, content);
                 }
                 if (Build.VERSION.SDK_INT >= 35 && content != null) {
-                    // Edge-to-edge on Android 15+: pad content cleanly beneath the scrims.
-                    // The IME part is geometry-based (see applyContentInsets): with the edge-to-edge
-                    // opt-out the framework may already have resized the window above the keyboard,
-                    // and padding by the full IME height again left a keyboard-sized blank block.
-                    lastBarsLeft = bars.left;
-                    lastBarsTop = bars.top;
-                    lastBarsRight = bars.right;
-                    lastBarsBottom = bars.bottom;
-                    lastImeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
-                    scheduleContentInsets(content);
                     return WindowInsetsCompat.CONSUMED;
                 }
                 return windowInsets;
@@ -293,6 +282,34 @@ public class MainActivity extends BridgeActivity {
             if (statusBarScrimView != null) statusBarScrimView.bringToFront();
             if (navBarScrimView != null) navBarScrimView.bringToFront();
         }
+    }
+
+    /** Single place that applies (stable) system-bar insets to the scrims and the content padding. */
+    private void commitBarInsets(int left, int top, int right, int bottom, View content) {
+        lastBarsLeft = left;
+        lastBarsTop = top;
+        lastBarsRight = right;
+        lastBarsBottom = bottom;
+        if (statusBarScrimView != null) {
+            ViewGroup.LayoutParams lp = statusBarScrimView.getLayoutParams();
+            if (lp != null && lp.height != top) {
+                lp.height = top;
+                statusBarScrimView.setLayoutParams(lp);
+            }
+            statusBarScrimView.setVisibility(top > 0 ? View.VISIBLE : View.GONE);
+            statusBarScrimView.bringToFront();
+        }
+        if (navBarScrimView != null) {
+            ViewGroup.LayoutParams lp = navBarScrimView.getLayoutParams();
+            if (lp != null && lp.height != bottom) {
+                lp.height = bottom;
+                navBarScrimView.setLayoutParams(lp);
+            }
+            navBarScrimView.setVisibility(bottom > 0 ? View.VISIBLE : View.GONE);
+            navBarScrimView.bringToFront();
+        }
+        // Edge-to-edge on Android 15+: pad content beneath the scrims (geometry based, see applyContentInsets).
+        if (Build.VERSION.SDK_INT >= 35 && content != null) scheduleContentInsets(content);
     }
 
     /**
@@ -378,10 +395,11 @@ public class MainActivity extends BridgeActivity {
 
             int opaque = colorArgb | 0xFF000000;
 
-            if (Build.VERSION.SDK_INT < 35) {
-                WindowCompat.setDecorFitsSystemWindows(window, true);
-            } else {
-                WindowCompat.setDecorFitsSystemWindows(window, false);
+            // Only on change: every call re-dispatches window insets (visible as a flash on resume).
+            final boolean decorFits = Build.VERSION.SDK_INT < 35;
+            if (decorFitsApplied == null || decorFitsApplied != decorFits) {
+                WindowCompat.setDecorFitsSystemWindows(window, decorFits);
+                decorFitsApplied = decorFits;
             }
 
             window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
