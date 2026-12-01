@@ -25,7 +25,18 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode = 'panel' }) => {
-  const { isOpen, panelHeight, activeView, setActiveView, closePanel } = useTermisStore();
+  const {
+    isOpen,
+    location,
+    panelHeight,
+    activeView,
+    setActiveView,
+    closePanel,
+    setPanelHeight,
+    openInTab,
+    openInBottomBar,
+  } = useTermisStore();
+  const [isResizing, setIsResizing] = useState(false);
 
   const {
     instances,
@@ -68,7 +79,33 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     }
   }, [editingId]);
 
-  if (!isOpen && mode === 'panel') return null;
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (mode !== 'panel') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startY = e.clientY;
+    const startHeight = panelHeight;
+    setIsResizing(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const delta = startY - ev.clientY;
+      setPanelHeight(startHeight + delta);
+    };
+
+    const onUp = () => {
+      setIsResizing(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.dispatchEvent(new Event('resize'));
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  if (mode === 'panel' && (!isOpen || location !== 'bottom')) return null;
 
   const spawnOpts = () => ({
     workingDir: workspacePath || '/storage/emulated/0',
@@ -199,10 +236,20 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
   return (
     <div
-      className={`ms-termis-panel ${mode}`}
+      className={`ms-termis-panel ${mode}${isResizing ? ' is-resizing' : ''}`}
       style={mode === 'panel' ? { height: panelHeight } : { height: '100%' }}
     >
-      {mode === 'panel' && <div className="ms-panel-resizer" />}
+      {mode === 'panel' && (
+        <div
+          className="ms-panel-resizer"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize Termis panel"
+          onPointerDown={handleResizePointerDown}
+        >
+          <span className="ms-panel-resizer-grip" aria-hidden="true" />
+        </div>
+      )}
 
       <div className="ms-panel-header">
         <div className="ms-panel-tabs">
@@ -256,14 +303,31 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
               </button>
             </>
           )}
-          {mode === 'panel' && (
+          {mode === 'panel' ? (
+            <>
+              <button
+                type="button"
+                title="Open Termis in Tab"
+                onClick={() => openInTab(activeView)}
+              >
+                <Icon name="screen-full" size={14} />
+              </button>
+              <button
+                type="button"
+                title="Close Panel"
+                onClick={closePanel}
+                style={{ marginLeft: '2px' }}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </>
+          ) : (
             <button
               type="button"
-              title="Close Panel"
-              onClick={closePanel}
-              style={{ marginLeft: '8px' }}
+              title="Dock Termis to Bottom Bar"
+              onClick={() => openInBottomBar(activeView)}
             >
-              <Icon name="close" size={14} />
+              <Icon name="layout-panel" size={14} />
             </button>
           )}
         </div>

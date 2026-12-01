@@ -17,6 +17,15 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { fs } from '@/core/fileSystem';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
+import {
+  clearExternalConflictForTab,
+  getDiskBaseline,
+  isTrackableDiskFile,
+  promptSaveConflictConfirmation,
+  reportExternalConflict,
+  setDiskBaseline,
+  useExternalConflictStore,
+} from '@/core/services/externalFileSyncService';
 
 async function handlePostSaveSideEffects(
   savedPath: string,
@@ -61,6 +70,8 @@ export interface SaveTabOptions {
   isAutoSave?: boolean;
   /** Skip formatOnSave (e.g. when saving silently or already formatted). */
   skipFormat?: boolean;
+  /** Bypass external-change overwrite confirmation (user explicitly confirmed overwrite). */
+  forceOverwrite?: boolean;
 }
 
 /**
@@ -126,6 +137,9 @@ export async function saveTabById(
       }
 
       await fs.writeFile(newPath, content);
+      setDiskBaseline(newPath, content);
+      useExternalConflictStore.getState().clearConflict(tabId);
+      useExternalConflictStore.getState().clearConflict(newPath);
       recordFileEdited(newPath, workspacePath);
 
       const finalFileName = newPath.split('/').pop() || defaultFileName;
@@ -168,9 +182,44 @@ export async function saveTabById(
       return true;
     }
 
+    // Helper: detect if disk content changed externally before writing
+    const checkPreSaveConflict = async (contentToWrite: string): Promise<string | null> => {
+      if (options.forceOverwrite || !isTrackableDiskFile(tab.filePath)) return null;
+      const existingConflict = useExternalConflictStore.getState().conflicts[tabId];
+      const baseline = getDiskBaseline(tab.filePath);
+      let currentDisk: string | null = null;
+      try {
+        currentDisk = await fs.readFile(tab.filePath);
+      } catch {
+        currentDisk = existingConflict?.diskContent ?? null;
+      }
+      if (currentDisk === null) return null;
+      if (currentDisk === contentToWrite) return null;
+      if (existingConflict || (baseline !== undefined && currentDisk !== baseline)) {
+        return currentDisk;
+      }
+      return null;
+    };
+
     // 2. Real file backed by a mounted MonoEditor instance
     const monoEditor = useActiveEditorStore.getState().getEditorForTab(tabId);
     if (monoEditor) {
+      const preFormatContent = monoEditor.getValue();
+      const conflictDisk = await checkPreSaveConflict(preFormatContent);
+      if (conflictDisk !== null) {
+        if (options.isAutoSave) {
+          reportExternalConflict(tabId, tab.filePath, conflictDisk, 'watch');
+          return false;
+        }
+        savingTabLocks.delete(tabId);
+        return await promptSaveConflictConfirmation(
+          tabId,
+          tab.filePath,
+          conflictDisk,
+          () => saveTabById(tabId, { ...options, forceOverwrite: true }),
+        );
+      }
+
       if (!options.skipFormat && !tab.readOnly) {
         await runFormatOnSave(monoEditor, tab.filePath, settings, async (p) => {
           try {
@@ -195,6 +244,8 @@ export async function saveTabById(
       }
 
       await fs.writeFile(tab.filePath, latestContent);
+      clearExternalConflictForTab(tabId);
+      setDiskBaseline(tab.filePath, latestContent);
       useEditorViewStateStore.getState().updateViewState(tabId, {
         content: latestContent,
         isDirty: false,
@@ -217,7 +268,25 @@ export async function saveTabById(
       const contentToWrite = settings['files.trimTrailingWhitespace']
         ? trimTrailingWhitespaceText(cachedContent)
         : cachedContent;
+
+      const conflictDisk = await checkPreSaveConflict(contentToWrite);
+      if (conflictDisk !== null) {
+        if (options.isAutoSave) {
+          reportExternalConflict(tabId, tab.filePath, conflictDisk, 'watch');
+          return false;
+        }
+        savingTabLocks.delete(tabId);
+        return await promptSaveConflictConfirmation(
+          tabId,
+          tab.filePath,
+          conflictDisk,
+          () => saveTabById(tabId, { ...options, forceOverwrite: true }),
+        );
+      }
+
       await fs.writeFile(tab.filePath, contentToWrite);
+      clearExternalConflictForTab(tabId);
+      setDiskBaseline(tab.filePath, contentToWrite);
       useEditorViewStateStore.getState().updateViewState(tabId, {
         content: contentToWrite,
         isDirty: false,

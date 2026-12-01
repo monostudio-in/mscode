@@ -1,7 +1,7 @@
 import type { WidgetBoxRect } from '../../browser/editor/editorTypes';
 import type { ViewController } from '../../browser/view/ViewController';
 import type { SelectionState } from '../../common/core/SelectionState';
-import { analyzeCallContext } from '../../common/languages/callContext';
+import { analyzeCallContext, isPositionInComment } from '../../common/languages/callContext';
 import { languageFeatures } from '../../common/languages/languageFeaturesService';
 import type {
   ModelLike,
@@ -20,6 +20,7 @@ export interface SignatureHelpControllerOptions {
   fontSize?: number;
   fontFamily?: string;
   getLanguageIdAtPosition?: (lineNumber: number, column: number) => string;
+  getTokenTypeAt?: (lineNumber: number, column: number) => string | null;
   getModelLike?: (effectiveLang?: string) => ModelLike;
   getAvoidRect?: () => WidgetBoxRect | null;
   isSuggestVisible?: () => boolean;
@@ -45,6 +46,7 @@ export class SignatureHelpController {
   private triggerMode: 'auto' | 'manual' = 'auto';
   private cycle = false;
   private getLanguageIdAtPosition?: (lineNumber: number, column: number) => string;
+  private getTokenTypeAt?: (lineNumber: number, column: number) => string | null;
   private getModelLike?: (effectiveLang?: string) => ModelLike;
   private getAvoidRect?: () => WidgetBoxRect | null;
   private isSuggestVisible?: () => boolean;
@@ -87,6 +89,7 @@ export class SignatureHelpController {
       this.widget.setOptions({ fontSize: opts.fontSize, fontFamily: opts.fontFamily });
     }
     if (opts.getLanguageIdAtPosition !== undefined) this.getLanguageIdAtPosition = opts.getLanguageIdAtPosition;
+    if (opts.getTokenTypeAt !== undefined) this.getTokenTypeAt = opts.getTokenTypeAt;
     if (opts.getModelLike !== undefined) this.getModelLike = opts.getModelLike;
     if (opts.getAvoidRect !== undefined) this.getAvoidRect = opts.getAvoidRect;
     if (opts.isSuggestVisible !== undefined) this.isSuggestVisible = opts.isSuggestVisible;
@@ -121,13 +124,18 @@ export class SignatureHelpController {
       column: this.selection.active.column,
     };
     const lang = this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId();
+    const modelLike = this.buildModelLike(lang);
+    if (isPositionInComment(modelLike, pos, this.getTokenTypeAt)) {
+      this.hide();
+      return false;
+    }
+
     const providers = languageFeatures.getSignatureHelpProviders(lang);
     if (!providers.length) {
       this.hide();
       return false;
     }
 
-    const modelLike = this.buildModelLike(lang);
     const callCtx = analyzeCallContext(modelLike, pos);
 
     const context: SignatureHelpContext = {
@@ -168,10 +176,16 @@ export class SignatureHelpController {
 
   async onType(typedText: string): Promise<void> {
     if (this.disposed || !typedText) return;
+    const pos = this.selection.active;
+    const lang = this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId();
+    const modelLikeForComment = this.buildModelLike(lang);
+    if (isPositionInComment(modelLikeForComment, pos, this.getTokenTypeAt)) {
+      this.hide();
+      return;
+    }
     const ch = typedText[typedText.length - 1]!;
     if (ch === ')') {
-      const modelLike = this.buildModelLike(this.model.getLanguageId());
-      const outer = analyzeCallContext(modelLike, this.selection.active);
+      const outer = analyzeCallContext(modelLikeForComment, pos);
       if (outer && (this.isOpen() || (this.enabled && this.triggerMode === 'auto'))) {
         await this.trigger(undefined, false);
       } else {
@@ -231,8 +245,14 @@ export class SignatureHelpController {
 
   syncCursor(): void {
     if (!this.isOpen()) return;
-    const modelLike = this.buildModelLike(this.model.getLanguageId());
-    const callCtx = analyzeCallContext(modelLike, this.selection.active);
+    const pos = this.selection.active;
+    const lang = this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId();
+    const modelLike = this.buildModelLike(lang);
+    if (isPositionInComment(modelLike, pos, this.getTokenTypeAt)) {
+      this.hide();
+      return;
+    }
+    const callCtx = analyzeCallContext(modelLike, pos);
     if (!callCtx) {
       this.hide();
       return;

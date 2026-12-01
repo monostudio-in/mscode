@@ -10,6 +10,24 @@ export const terminalSection: IConfigurationSection = {
   title: 'Terminal',
   order: 25,
   properties: {
+    // ── Termis Layout ────────────────────────────────────────────────────────
+    'termis.defaultLocation': {
+      title: 'Termis Default Location',
+      subCategory: 'Layout',
+      type: 'image_select_option',
+      defaultValue: 'tab',
+      order: 0,
+      tags: ['terminal', 'termis', 'layout', 'bottom', 'panel'],
+      enum: ['tab', 'bottom'],
+      enumItemLabels: ['Editor Tab (Default)', 'Resizable Bottom Bar'],
+      enumDescriptions: [
+        'Open Terminal, Output, and Problems as a full editor tab (default).',
+        'Open Terminal, Output, and Problems in a vertically resizable bottom bar below the editor.',
+      ],
+      markdownDescription:
+        'Choose where Termis (Terminal, Output, Problems) opens by default. You can always switch between Tab and Bottom Bar from the Termis header or commands.',
+    },
+
     // ── Prompt / identity ────────────────────────────────────────────────────
     'terminal.integrated.username': {
       title: 'Terminal Username',
@@ -82,7 +100,7 @@ export const terminalSection: IConfigurationSection = {
 
     'terminal.integrated.theme': {
       title: 'Terminal Theme',
-      type: 'select',
+      type: 'image_select_option',
       subCategory: 'Appearance',
       defaultValue: 'mscode',
       order: 15,
@@ -91,7 +109,7 @@ export const terminalSection: IConfigurationSection = {
         'Color theme for the integrated terminal.\n\n**MS Code Dark** is the default polished look. Other built-in themes: VS Code Dark, Light, Dracula, Nord, One Dark, Solarized Dark.',
       enum: ['mscode', 'vscode', 'light', 'dracula', 'nord', 'onedark', 'solarized'],
       enumItemLabels: [
-        'MS Code Dark (default)',
+        'MS Code Dark',
         'VS Code Dark',
         'Light',
         'Dracula',
@@ -125,7 +143,7 @@ export const terminalSection: IConfigurationSection = {
 
     'terminal.integrated.cursorStyle': {
       title: 'Cursor Style',
-      type: 'select',
+      type: 'image_select_option',
       subCategory: 'Cursor',
       defaultValue: 'bar',
       order: 20,
@@ -133,6 +151,11 @@ export const terminalSection: IConfigurationSection = {
       markdownDescription: 'Style of the terminal cursor: block / underline / bar.',
       enum: ['block', 'underline', 'bar'],
       enumItemLabels: ['Block', 'Underline', 'Bar'],
+      enumDescriptions: [
+        'Solid filled block cursor covering the active character.',
+        'Horizontal underline bar beneath the active character.',
+        'Thin vertical bar cursor (I-beam) before the character.',
+      ],
     },
 
     'terminal.integrated.cursorBlink': {

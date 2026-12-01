@@ -14,6 +14,8 @@ import { ModalEditor } from '@/ui/components/ModalEditor/ModalEditor';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
 import { getSettingOptionSvg } from './settingOptionSvgs';
 import {
+  CursorWidthLivePreview,
+  EditorFontSizeLivePreview,
   LineHeightLivePreview,
   TabSizeLivePreview,
   TerminalFontSizePreview,
@@ -475,8 +477,13 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         case 'string':
           return (
             <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {setting.id === 'editor.fontSize' && <EditorFontSizeLivePreview fontSize={value} />}
+              {setting.id === 'editor.fontFamily' && <EditorFontSizeLivePreview fontFamily={value} />}
               {setting.id === 'editor.lineHeight' && <LineHeightLivePreview value={value} />}
               {setting.id === 'editor.tabSize' && <TabSizeLivePreview value={value} />}
+              {(setting.id === 'editor.cursorWidth' || setting.id === 'terminal.integrated.cursorWidth') && (
+                <CursorWidthLivePreview value={value} />
+              )}
               {setting.id === 'terminal.integrated.fontSize' && (
                 <TerminalFontSizePreview fontSize={value} />
               )}

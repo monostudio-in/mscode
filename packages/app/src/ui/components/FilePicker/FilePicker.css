@@ -197,7 +197,12 @@
   min-width: 0;
 }
 
-.ms-filepicker-meta-time {
+.ms-filepicker-item-meta--inline {
+  justify-content: flex-start;
+}
+
+.ms-filepicker-meta-time,
+.ms-filepicker-meta-inline {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

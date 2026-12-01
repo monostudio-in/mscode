@@ -11,6 +11,7 @@ import type {
 } from '../../common/config/editorOptions';
 import type { SelectionState } from '../../common/core/SelectionState';
 import type { SnippetSession } from '../../common/editOperations/SnippetSession';
+import { isPositionInComment } from '../../common/languages/callContext';
 import { completionOptions, languageFeatures } from '../../common/languages/languageFeaturesService';
 import {
   CompletionItemKind,
@@ -218,6 +219,10 @@ export class SuggestController {
     this.clearQuickTimer();
     const my = ++this.seq;
     const pos = { lineNumber: this.selection.active.lineNumber, column: this.selection.active.column };
+    if (isPositionInComment(this.model, pos, this.getTokenTypeAt)) {
+      this.cancel();
+      return;
+    }
     const lang = this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId();
     const prefix = this.currentPrefix();
 
@@ -270,6 +275,11 @@ export class SuggestController {
     if (isSuppressedSuggestOpenBracket(typedText) || isSuppressedSuggestOpenBracket(ch)) { this.cancel(); return; }
     const pos = this.selection.active;
     const lang = (this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId()).toLowerCase();
+    // Never show completion popups inside comments
+    if (isPositionInComment(this.model, pos, this.getTokenTypeAt)) {
+      this.cancel();
+      return;
+    }
     const isMarkupOrStyle = lang === 'html' || lang === 'handlebars' || lang === 'razor' || lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'xml' || lang === 'svg';
     const triggers = this.collectTriggerCharacters();
     const isTrigger = this.suggestOnTriggerCharacters && triggers.has(ch);
@@ -427,6 +437,10 @@ export class SuggestController {
     if (this.disposed) return;
     const my = ++this.seq;
     const pos = { lineNumber: this.selection.active.lineNumber, column: this.selection.active.column };
+    if (isPositionInComment(this.model, pos, this.getTokenTypeAt)) {
+      this.cancel();
+      return;
+    }
     const lang = this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId();
     const unique = await this.collectCompletions(lang, pos, prefix, undefined, my);
     if (!unique || my !== this.seq || this.disposed) return;

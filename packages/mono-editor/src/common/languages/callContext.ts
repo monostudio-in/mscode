@@ -14,6 +14,136 @@ export interface ActiveCallContext {
 
 const MAX_SCAN_LINES = 40;
 
+const HASH_COMMENT_LANGS = new Set([
+  'python', 'py', 'shellscript', 'shell', 'sh', 'bash', 'zsh',
+  'yaml', 'yml', 'toml', 'ruby', 'rb', 'perl', 'r', 'dockerfile', 'makefile', 'ini', 'coffeescript',
+]);
+const DASH_COMMENT_LANGS = new Set(['sql', 'lua', 'haskell', 'hs', 'elm']);
+const HTML_COMMENT_LANGS = new Set(['html', 'htm', 'xml', 'svg', 'markdown', 'md', 'vue', 'svelte', 'handlebars', 'php']);
+
+/**
+ * Pure scanner returning `true` when `position` sits inside a line or block comment
+ * (handling `//`, `/* ... *\/`, `#` for Python/Shell/YAML, `--` for SQL/Lua, and `<!-- ... -->` for HTML/XML).
+ * Optionally consults `getTokenTypeAt` from the active syntax tokenizer for even deeper multi-line coverage.
+ */
+export function isPositionInComment(
+  model: Pick<ModelLike, 'getLineContent' | 'getLanguageId'>,
+  position: IPosition,
+  getTokenTypeAt?: (lineNumber: number, column: number) => string | null,
+): boolean {
+  const lineNumber = Math.max(1, position.lineNumber);
+  const col = Math.max(1, position.column);
+  const rawCurrLine = model.getLineContent(lineNumber) ?? '';
+  const beforeCaretCurr = rawCurrLine.slice(0, Math.max(0, col - 1));
+
+  if (getTokenTypeAt) {
+    const tokAt = getTokenTypeAt(lineNumber, col);
+    if (tokAt === 'comment') return true;
+    if (col > 1) {
+      const tokPrev = getTokenTypeAt(lineNumber, col - 1);
+      if (tokPrev === 'comment') {
+        const trimmedBefore = beforeCaretCurr.trimEnd();
+        const justClosedBlock =
+          trimmedBefore.endsWith('*/') || trimmedBefore.endsWith('-->');
+        if (!justClosedBlock) return true;
+      }
+    }
+  }
+
+  const lang = (model.getLanguageId?.() ?? '').toLowerCase();
+  const supportsHash = HASH_COMMENT_LANGS.has(lang);
+  const supportsDash = DASH_COMMENT_LANGS.has(lang);
+  const supportsHtml = HTML_COMMENT_LANGS.has(lang);
+
+  const minLine = Math.max(1, lineNumber - 80);
+  let inBlockComment = false;
+  let inHtmlComment = false;
+  let inTemplate = false;
+
+  for (let ln = minLine; ln <= lineNumber; ln++) {
+    const raw = model.getLineContent(ln) ?? '';
+    const s = ln === lineNumber ? raw.slice(0, Math.max(0, col - 1)) : raw;
+    let inQuote: string | null = null;
+    let inLineComment = false;
+
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i]!;
+      const next = s[i + 1] ?? '';
+
+      if (inBlockComment) {
+        if (ch === '*' && next === '/') {
+          inBlockComment = false;
+          i++;
+        }
+        continue;
+      }
+
+      if (inHtmlComment) {
+        if (ch === '-' && next === '-' && s[i + 2] === '>') {
+          inHtmlComment = false;
+          i += 2;
+        }
+        continue;
+      }
+
+      if (inQuote) {
+        if (ch === '\\' && i + 1 < s.length) {
+          i++;
+        } else if (ch === inQuote) {
+          inQuote = null;
+        }
+        continue;
+      }
+
+      if (inTemplate) {
+        if (ch === '\\' && i + 1 < s.length) {
+          i++;
+        } else if (ch === '`') {
+          inTemplate = false;
+        }
+        continue;
+      }
+
+      if (supportsHtml && ch === '<' && s.slice(i, i + 4) === '<!--') {
+        inHtmlComment = true;
+        i += 3;
+        continue;
+      }
+      if (!supportsHtml && ch === '/' && next === '/') {
+        inLineComment = true;
+        break;
+      }
+      if (!supportsHtml && ch === '/' && next === '*') {
+        inBlockComment = true;
+        i++;
+        continue;
+      }
+      if (supportsHash && ch === '#') {
+        inLineComment = true;
+        break;
+      }
+      if (supportsDash && ch === '-' && next === '-') {
+        inLineComment = true;
+        break;
+      }
+      if (ch === '"' || ch === "'") {
+        inQuote = ch;
+        continue;
+      }
+      if (!supportsHtml && ch === '`') {
+        inTemplate = true;
+        continue;
+      }
+    }
+
+    if (ln === lineNumber) {
+      return inLineComment || inBlockComment || inHtmlComment;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Pure multi-line balanced-parenthesis call analyzer for live Signature Help.
  * Walks backward from `position` across up to 40 lines, ignoring quoted strings,
@@ -24,6 +154,8 @@ export function analyzeCallContext(
   model: ModelLike,
   position: IPosition,
 ): ActiveCallContext | null {
+  if (isPositionInComment(model, position)) return null;
+
   const startLine = Math.max(1, position.lineNumber);
   const minLine = Math.max(1, startLine - MAX_SCAN_LINES);
 

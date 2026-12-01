@@ -2,6 +2,7 @@ import type { ViewController } from '../../browser/view/ViewController';
 import type { SelectionState } from '../../common/core/SelectionState';
 import type { IRange } from '../../common/core/types';
 import type { IMarker } from '../../common/decorations/types';
+import { isPositionInComment } from '../../common/languages/callContext';
 import { languageFeatures } from '../../common/languages/languageFeaturesService';
 import type { ModelLike } from '../../common/languages/providers/types';
 import type { TextModel } from '../../common/model/TextModel';
@@ -204,6 +205,12 @@ export class HoverController {
           getWordUntilPosition: (p) => this.model.getWordUntilPosition(p),
         };
     this.autoHideOnMouseLeave = scope?.autoHideOnMouseLeave ?? true;
+
+    // 0. Never show hover docs or diagnostic popups inside comments
+    if (isPositionInComment(modelLike, { lineNumber: line, column }, this.cb.getTokenTypeAt)) {
+      this.hide();
+      return false;
+    }
 
     // 1. Collect overlapping diagnostics at (line, column) if enabled for this trigger
     const markers = includeDiagnostics ? (this.cb.getMarkers?.() ?? []) : [];

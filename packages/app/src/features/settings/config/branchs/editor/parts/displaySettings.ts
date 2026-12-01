@@ -73,7 +73,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.wrappingIndent': {
     title: 'Wrapping Indent',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'same',
     order: 12,
     tags: ['display', 'wrap', 'mono'],
@@ -218,12 +218,16 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.errorLens.enabled': {
     title: 'Error Lens Enabled',
-    type: 'boolean',
+    type: 'image_select_option',
     defaultValue: false,
     order: 28,
     subCategory: 'Diagnostics',
     tags: ['display', 'diagnostics', 'errorLens', 'mono'],
     description: 'Render inline diagnostic messages (errors and warnings) at the end of affected lines.',
+    options: [
+      { value: true, label: 'Inline Lens On', description: 'Show error & warning text directly at the end of lines.' },
+      { value: false, label: 'Squiggles Only', description: 'Keep lines clean and show errors on tap/hover or in Problems.' },
+    ],
   },
 
   'editor.errorLens.maxLength': {
@@ -254,7 +258,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.renderLineHighlight': {
     title: 'Render Line Highlight',
-    type: 'select',
+    type: 'image_select_option',
     subCategory: 'Highlighting',
     defaultValue: 'line',
     order: 31,
@@ -398,12 +402,16 @@ export const displayProperties: IConfigurationSection['properties'] = {
 
   'editor.guides.indentation': {
     title: 'Indentation Guides',
-    type: 'boolean',
+    type: 'image_select_option',
     defaultValue: true,
     order: 50,
     subCategory: 'Guides',
     tags: ['display', 'indent', 'mono'],
-    description: 'Controls whether the editor should render indent guides.',
+    description: 'Controls whether the editor should render vertical indent guides.',
+    options: [
+      { value: true, label: 'Show Guides', description: 'Render subtle vertical guides at each indentation level.' },
+      { value: false, label: 'Hide Guides', description: 'Keep indentation columns blank without vertical lines.' },
+    ],
   },
 
   'editor.guides.highlightActiveIndentation': {

@@ -167,7 +167,9 @@ public class SafStoragePlugin extends Plugin {
             String[] projection = new String[] {
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED
             };
 
             JSArray files = new JSArray();
@@ -177,6 +179,8 @@ public class SafStoragePlugin extends Plugin {
                     int idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
                     int nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
                     int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+                    int sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
+                    int modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
                     while (cursor.moveToNext()) {
                         String childDocId = idIdx >= 0 ? cursor.getString(idIdx) : null;
                         String displayName = nameIdx >= 0 ? cursor.getString(nameIdx) : "unnamed";
@@ -193,6 +197,13 @@ public class SafStoragePlugin extends Plugin {
                         String u = childUri != null ? childUri.toString() : "";
                         f.put("uri", u);
                         f.put("path", u);
+                        if (!isDir && sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            f.put("size", cursor.getLong(sizeIdx));
+                        }
+                        if (modIdx >= 0 && !cursor.isNull(modIdx)) {
+                            long lm = cursor.getLong(modIdx);
+                            if (lm > 0) f.put("lastModified", lm);
+                        }
                         files.put(f);
                     }
                 } finally {
@@ -227,6 +238,347 @@ public class SafStoragePlugin extends Plugin {
             }
         }
         return null;
+    }
+
+    /**
+     * Resolve or create a SAF child document when caller passes `<parentContentUri>/<childName>`
+     * (e.g., New File, Save As, or mkdir inside a Termux/SAF directory).
+     */
+    private Uri resolveParentDocumentUri(Uri input) {
+        Uri treeUri = findTreeUri(input);
+        if (treeUri == null) treeUri = input;
+        String docId = extractDocumentId(input);
+        if (docId == null && DocumentsContract.isTreeUri(input)) {
+            docId = DocumentsContract.getTreeDocumentId(input);
+        }
+        if (docId == null) return null;
+        return DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+    }
+
+    private Uri findChildByName(ContentResolver resolver, Uri parentUri, String targetName) {
+        try {
+            Uri treeUri = findTreeUri(parentUri);
+            if (treeUri == null) treeUri = parentUri;
+            String parentDocId = extractDocumentId(parentUri);
+            if (parentDocId == null && DocumentsContract.isTreeUri(parentUri)) {
+                parentDocId = DocumentsContract.getTreeDocumentId(parentUri);
+            }
+            if (parentDocId == null) return null;
+
+            Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId);
+            Cursor cursor = resolver.query(
+                childrenUri,
+                new String[]{
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                },
+                null, null, null
+            );
+            if (cursor != null) {
+                try {
+                    int idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+                    int nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                    while (cursor.moveToNext()) {
+                        String n = nameIdx >= 0 ? cursor.getString(nameIdx) : null;
+                        if (targetName.equals(n)) {
+                            String cid = idIdx >= 0 ? cursor.getString(idIdx) : null;
+                            if (cid != null) {
+                                return DocumentsContract.buildDocumentUriUsingTree(treeUri, cid);
+                            }
+                        }
+                    }
+                } finally {
+                    cursor.close();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    /**
+     * Split a synthetic `<parentContentUri>/<relativePath>` into `{ parentUriStr, childName }`.
+     * Returns null if `uriStr` is already a canonical SAF document URI.
+     */
+    private String[] splitSyntheticSafChild(String uriStr) {
+        if (uriStr == null) return null;
+        int docMarker = uriStr.indexOf("/document/");
+        if (docMarker >= 0) {
+            int afterDoc = docMarker + "/document/".length();
+            int extraSlash = uriStr.indexOf('/', afterDoc);
+            if (extraSlash > afterDoc && extraSlash < uriStr.length() - 1) {
+                return new String[]{
+                    uriStr.substring(0, extraSlash),
+                    uriStr.substring(extraSlash + 1)
+                };
+            }
+            return null;
+        }
+        int treeMarker = uriStr.indexOf("/tree/");
+        if (treeMarker >= 0) {
+            int afterTree = treeMarker + "/tree/".length();
+            int extraSlash = uriStr.indexOf('/', afterTree);
+            if (extraSlash > afterTree && extraSlash < uriStr.length() - 1) {
+                return new String[]{
+                    uriStr.substring(0, extraSlash),
+                    uriStr.substring(extraSlash + 1)
+                };
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Read text or base64 content directly from a content:// document URI.
+     */
+    @PluginMethod
+    public void readFile(PluginCall call) {
+        String uriStr = call.getString("uri");
+        boolean isBase64 = Boolean.TRUE.equals(call.getBoolean("isBase64", false));
+        if (uriStr == null || uriStr.isEmpty()) {
+            call.reject("uri required");
+            return;
+        }
+        java.io.InputStream in = null;
+        try {
+            ContentResolver resolver = getContext().getContentResolver();
+            Uri targetUri = Uri.parse(uriStr);
+
+            String[] synthetic = splitSyntheticSafChild(uriStr);
+            if (synthetic != null) {
+                Uri curParent = Uri.parse(synthetic[0]);
+                String[] parts = synthetic[1].split("/");
+                for (String seg : parts) {
+                    if (seg == null || seg.isEmpty()) continue;
+                    Uri found = findChildByName(resolver, curParent, seg);
+                    if (found == null) {
+                        call.reject("file_not_found: " + seg);
+                        return;
+                    }
+                    curParent = found;
+                }
+                targetUri = curParent;
+            }
+
+            in = resolver.openInputStream(targetUri);
+            if (in == null) {
+                call.reject("openInputStream returned null for " + targetUri);
+                return;
+            }
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[32 * 1024];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                baos.write(buf, 0, n);
+            }
+            byte[] bytes = baos.toByteArray();
+            String data = isBase64
+                ? android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                : new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+
+            JSObject ret = new JSObject();
+            ret.put("data", data);
+            ret.put("uri", targetUri.toString());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "saf_read_failed");
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /**
+     * Write UTF-8 text or base64 bytes directly to a content:// document URI (Termux / SAF).
+     * Supports both existing document URIs and synthetic `<parentContentUri>/<childName>` paths.
+     */
+    @PluginMethod
+    public void writeFile(PluginCall call) {
+        String uriStr = call.getString("uri");
+        String data = call.getString("data");
+        boolean isBase64 = Boolean.TRUE.equals(call.getBoolean("isBase64", false));
+        if (uriStr == null || uriStr.isEmpty()) {
+            call.reject("uri required");
+            return;
+        }
+        if (data == null) data = "";
+
+        java.io.OutputStream out = null;
+        try {
+            ContentResolver resolver = getContext().getContentResolver();
+            Uri targetUri = Uri.parse(uriStr);
+
+            // Handle `<parentContentUri>/<nested/file.ext>` by ensuring intermediate dirs & creating doc
+            String[] synthetic = splitSyntheticSafChild(uriStr);
+            if (synthetic != null) {
+                Uri curParent = resolveParentDocumentUri(Uri.parse(synthetic[0]));
+                if (curParent == null) {
+                    call.reject("invalid_saf_parent: " + synthetic[0]);
+                    return;
+                }
+                String[] parts = synthetic[1].split("/");
+                for (int i = 0; i < parts.length; i++) {
+                    String seg = parts[i];
+                    if (seg == null || seg.isEmpty()) continue;
+                    boolean isLast = (i == parts.length - 1);
+                    Uri existing = findChildByName(resolver, curParent, seg);
+                    if (existing != null) {
+                        curParent = existing;
+                    } else if (!isLast) {
+                        Uri createdDir = DocumentsContract.createDocument(
+                            resolver, curParent, DocumentsContract.Document.MIME_TYPE_DIR, seg
+                        );
+                        if (createdDir == null) {
+                            call.reject("failed_to_create_dir: " + seg);
+                            return;
+                        }
+                        curParent = createdDir;
+                    } else {
+                        String mime = mimeFromName(seg);
+                        if ("*/*".equals(mime)) mime = "application/octet-stream";
+                        Uri createdFile = DocumentsContract.createDocument(resolver, curParent, mime, seg);
+                        if (createdFile == null) {
+                            call.reject("failed_to_create_file: " + seg);
+                            return;
+                        }
+                        curParent = createdFile;
+                    }
+                }
+                targetUri = curParent;
+            }
+
+            // Prefer "wt" (write + truncate) so shorter edits don't leave trailing bytes;
+            // fall back to "rwt" or "w" for providers that restrict mode flags.
+            Exception lastOpenErr = null;
+            for (String mode : new String[]{"wt", "rwt", "w"}) {
+                try {
+                    out = resolver.openOutputStream(targetUri, mode);
+                    if (out != null) break;
+                } catch (Exception e) {
+                    lastOpenErr = e;
+                }
+            }
+            if (out == null) {
+                throw new Exception(
+                    lastOpenErr != null && lastOpenErr.getMessage() != null
+                        ? lastOpenErr.getMessage()
+                        : ("Cannot open output stream for " + targetUri)
+                );
+            }
+
+            byte[] bytes = isBase64
+                ? android.util.Base64.decode(data, android.util.Base64.DEFAULT)
+                : data.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            out.write(bytes);
+            out.flush();
+
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("uri", targetUri.toString());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "saf_write_failed");
+        } finally {
+            try { if (out != null) out.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /**
+     * Create a directory (recursively) inside a SAF tree/document URI.
+     */
+    @PluginMethod
+    public void createDirectory(PluginCall call) {
+        String uriStr = call.getString("uri");
+        if (uriStr == null || uriStr.isEmpty()) {
+            call.reject("uri required");
+            return;
+        }
+        try {
+            ContentResolver resolver = getContext().getContentResolver();
+            String[] synthetic = splitSyntheticSafChild(uriStr);
+            if (synthetic == null) {
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("uri", uriStr);
+                call.resolve(ret);
+                return;
+            }
+            Uri curParent = resolveParentDocumentUri(Uri.parse(synthetic[0]));
+            if (curParent == null) {
+                call.reject("invalid_saf_parent");
+                return;
+            }
+            String[] parts = synthetic[1].split("/");
+            for (String seg : parts) {
+                if (seg == null || seg.isEmpty()) continue;
+                Uri existing = findChildByName(resolver, curParent, seg);
+                if (existing != null) {
+                    curParent = existing;
+                } else {
+                    Uri created = DocumentsContract.createDocument(
+                        resolver, curParent, DocumentsContract.Document.MIME_TYPE_DIR, seg
+                    );
+                    if (created == null) {
+                        call.reject("mkdir_failed: " + seg);
+                        return;
+                    }
+                    curParent = created;
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("uri", curParent.toString());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "saf_mkdir_failed");
+        }
+    }
+
+    /**
+     * Delete a SAF document or folder URI.
+     */
+    @PluginMethod
+    public void deleteDocument(PluginCall call) {
+        String uriStr = call.getString("uri");
+        if (uriStr == null || uriStr.isEmpty()) {
+            call.reject("uri required");
+            return;
+        }
+        try {
+            ContentResolver resolver = getContext().getContentResolver();
+            boolean deleted = DocumentsContract.deleteDocument(resolver, Uri.parse(uriStr));
+            if (!deleted) {
+                call.reject("delete_returned_false");
+                return;
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "saf_delete_failed");
+        }
+    }
+
+    /**
+     * Rename a SAF document or folder URI.
+     */
+    @PluginMethod
+    public void renameDocument(PluginCall call) {
+        String uriStr = call.getString("uri");
+        String newName = call.getString("newName");
+        if (uriStr == null || uriStr.isEmpty() || newName == null || newName.isEmpty()) {
+            call.reject("uri and newName required");
+            return;
+        }
+        try {
+            ContentResolver resolver = getContext().getContentResolver();
+            Uri renamed = DocumentsContract.renameDocument(resolver, Uri.parse(uriStr), newName);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("uri", renamed != null ? renamed.toString() : uriStr);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "saf_rename_failed");
+        }
     }
 
     private String extractDocumentId(Uri uri) {

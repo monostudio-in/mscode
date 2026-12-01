@@ -5,6 +5,7 @@ import {
 } from '../../browser/editor/editorTypes';
 import type { InputChangeEvent } from '../../browser/input/InputController';
 import type { MonoEditorOptions } from '../../common/config/editorOptions';
+import { isPositionInComment } from '../../common/languages/callContext';
 import { languageFeatures } from '../../common/languages/languageFeaturesService';
 import {
   InlineCompletionTriggerKind,
@@ -183,12 +184,17 @@ export class InlineSuggestController implements IInlineSuggestContribution {
   async trigger(kind: InlineCompletionTriggerKind = InlineCompletionTriggerKind.Automatic): Promise<boolean> {
     if (!this.enabled || this.host.isReadOnly() || this.host.isDisposed()) return false;
     const pos = this.host.getPosition();
+    const modelLike = this.host.modelAsFeatureLike();
+    if (isPositionInComment(modelLike, pos, (ln, col) => this.host.getTokenTypeAt(ln, col))) {
+      this.ghost.clearGhostTexts('__inlineCompletions__');
+      this.refreshView();
+      return false;
+    }
     const langId = this.host.getLanguageIdAtPosition(pos.lineNumber, pos.column);
     const providers = languageFeatures.getInlineCompletionsProviders(langId);
     if (!providers.length) return false;
 
     const my = ++this.seq;
-    const modelLike = this.host.modelAsFeatureLike();
     const token = { isCancellationRequested: false };
     const collected: InlineCompletionItem[] = [];
 

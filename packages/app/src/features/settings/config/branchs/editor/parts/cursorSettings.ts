@@ -16,7 +16,7 @@ export const cursorProperties: IConfigurationSection['properties'] = {
 
   'editor.cursorBlinking': {
     title: 'Cursor Blinking',
-    type: 'select',
+    type: 'image_select_option',
     subCategory: 'Cursor',
     defaultValue: 'blink',
     order: 2,

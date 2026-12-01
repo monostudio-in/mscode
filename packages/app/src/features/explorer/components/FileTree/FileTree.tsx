@@ -23,6 +23,87 @@ import {
 
 import './FileTree.css';
 
+function decodeSafPath(rawPath: string): string {
+  let out = rawPath;
+  if (out.startsWith('content://')) {
+    const docMatch = out.match(/\/document\/([^?#]+)/);
+    const treeMatch = out.match(/\/tree\/([^/?#]+)/);
+    const encoded = docMatch?.[1] ?? treeMatch?.[1] ?? '';
+    if (encoded) {
+      let decoded = encoded;
+      for (let i = 0; i < 2; i++) {
+        try {
+          const next = decodeURIComponent(decoded);
+          if (next === decoded) break;
+          decoded = next;
+        } catch {
+          break;
+        }
+      }
+      if (decoded.startsWith('primary:')) {
+        const rel = decoded.slice('primary:'.length);
+        out = rel ? `/storage/emulated/0/${rel}` : '/storage/emulated/0';
+      } else if (decoded.startsWith('raw:')) {
+        out = decoded.slice(4);
+      } else if (/^[A-Fa-f0-9-]+:/.test(decoded)) {
+        const idx = decoded.indexOf(':');
+        const vol = decoded.slice(0, idx);
+        const rel = decoded.slice(idx + 1);
+        out = rel ? `/storage/${vol}/${rel}` : `/storage/${vol}`;
+      } else {
+        out = decoded;
+      }
+    }
+  } else if (out.includes('%2F') || out.includes('%2f')) {
+    try {
+      out = decodeURIComponent(out);
+    } catch {
+      /* ignore */
+    }
+  }
+  return out;
+}
+
+function formatWorkspaceHeader(
+  workspacePath: string | null,
+  workspaceName: string | null,
+): { folderName: string; pathHint: string } {
+  const decoded = workspacePath ? decodeSafPath(workspacePath) : '';
+  const segments = decoded.split('/').filter(Boolean);
+
+  const rawNameClean = (() => {
+    if (!workspaceName) return '';
+    let n = workspaceName;
+    if (n.includes('%2F') || n.includes('%2f')) {
+      try {
+        n = decodeURIComponent(n);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (n.includes('/')) {
+      return n.split('/').filter(Boolean).pop() || n;
+    }
+    return n;
+  })();
+
+  const folderName = segments.length > 0 ? segments[segments.length - 1]! : rawNameClean || 'PROJECT';
+
+  let pathHint = '';
+  if (segments.length > 1) {
+    const parentSegs = segments.slice(0, -1);
+    if (parentSegs.length > 3) {
+      pathHint = `${parentSegs.slice(0, 3).join('/')}/..`;
+    } else if (segments.length > 3) {
+      pathHint = `${segments.slice(0, 3).join('/')}/..`;
+    } else {
+      pathHint = parentSegs.join('/');
+    }
+  }
+
+  return { folderName, pathHint };
+}
+
 function parseDraggedPaths(e: React.DragEvent, fallbackPaths: string[]): string[] {
   if (fallbackPaths.length > 0) return fallbackPaths;
   try {
@@ -250,6 +331,10 @@ export const FileTree: React.FC = () => {
 
   const isRootDropTarget = Boolean(workspacePath && dragOverPath === workspacePath);
   const isRootHasOpenFile = Boolean(workspacePath && openDirAncestors.has(normalizePath(workspacePath)));
+  const { folderName: displayWorkspaceName, pathHint: workspacePathHint } = useMemo(
+    () => formatWorkspaceHeader(workspacePath, workspaceName),
+    [workspacePath, workspaceName],
+  );
 
   return (
     <div
@@ -297,18 +382,52 @@ export const FileTree: React.FC = () => {
               'data-drop-is-dir': 'true',
             }}
             title={
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                {showFolderIcon && (
-                  <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                    <FileIcon name={workspaceName || 'PROJECT'} isDir={true} isOpen={true} />
-                  </div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  fontSize: '13px',
+                  width: '100%',
+                  minWidth: 0,
+                  paddingRight: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: '0 1 auto' }}>
+                  {showFolderIcon && (
+                    <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
+                      <FileIcon name={displayWorkspaceName} isDir={true} isOpen={true} />
+                    </div>
+                  )}
+                  <span
+                    className={isRootHasOpenFile ? 'ms-tree-label--open' : undefined}
+                    style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 600 }}
+                    title={displayWorkspaceName}
+                  >
+                    {displayWorkspaceName}
+                  </span>
+                </div>
+                {workspacePathHint && (
+                  <span
+                    style={{
+                      fontSize: '10.5px',
+                      color: 'var(--ms-text-faded)',
+                      opacity: 0.72,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      maxWidth: '58%',
+                      flexShrink: 1,
+                      fontWeight: 400,
+                      textTransform: 'none',
+                      letterSpacing: 0,
+                    }}
+                    title={workspacePath}
+                  >
+                    {workspacePathHint}
+                  </span>
                 )}
-                <span
-                  className={isRootHasOpenFile ? 'ms-tree-label--open' : undefined}
-                  style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                >
-                  {workspaceName || 'PROJECT'}
-                </span>
               </div>
             }
             onHeaderClick={e => {
@@ -317,7 +436,7 @@ export const FileTree: React.FC = () => {
             }}
             onHeaderContextMenu={e => {
               setSelectedItem({ path: workspacePath, isDirectory: true });
-              handleContextMenu(e, { path: workspacePath, isDirectory: true, name: workspaceName || 'PROJECT' } as FileStat, workspacePath);
+              handleContextMenu(e, { path: workspacePath, isDirectory: true, name: displayWorkspaceName } as FileStat, workspacePath);
             }}
             onHeaderDragOver={handleRootDragOver}
             onHeaderDragLeave={handleRootDragLeave}

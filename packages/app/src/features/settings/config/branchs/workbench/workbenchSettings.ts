@@ -133,13 +133,13 @@ export const workbenchSection: IConfigurationSection = {
     'workbench.sidebar.clickOutsideAction': {
       title: 'Click Outside Action',
       subCategory: 'Sidebar',
-      type: 'select',
+      type: 'image_select_option',
       defaultValue: 'hide',
       markdownDescription: 'What happens when you click outside the sidebar in the editor area.',
       options: [
-        { label: 'Hide sidebar', value: 'hide' },
-        { label: 'Icon only sidebar', value: 'collapse' },
-        { label: 'Nothing', value: 'none' }
+        { label: 'Hide Sidebar', value: 'hide', description: 'Completely hide the sidebar when tapping the editor.' },
+        { label: 'Icon Only', value: 'collapse', description: 'Collapse to the slim icon rail when tapping the editor.' },
+        { label: 'Keep Open', value: 'none', description: 'Leave the sidebar open until manually closed.' }
       ]
     },
 
@@ -232,10 +232,14 @@ export const workbenchSection: IConfigurationSection = {
   'workbench.statusBar.position': {
     title: 'Status Bar Position',
     subCategory: 'Status Bar',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'bottom',
     enum: ['bottom', 'top'],
     enumItemLabels: ['Bottom', 'Top'],
+    enumDescriptions: [
+      'Dock the status bar along the bottom edge of the workbench.',
+      'Dock the status bar near the top of the workbench.',
+    ],
     order: 2,
     tags: ['workbench', 'layout'],
     markdownDescription: 'Controls where the status bar should be displayed.',
@@ -266,17 +270,88 @@ Each entry can be:
  
 Order numbers control position. Leave gaps (10, 20, 30 …) so other items can insert between.`,
     defaultValue: [
-      // 'workbench.action.files.save',
-      // 'termis.open.terminal',
-      // 'editor.wordWrap', 
-      // 'editor.stickyScroll.enabled',
       { "id": "title.actions.save_file", "label": "Save", "icon": "save", "command": "workbench.action.files.save", "order": 9, "when": "activeTabType == 'code'" },
       { "id": "title.actions.rename_file", "label": "Rename", "icon": "edit", "command": "workbench.action.renameActiveFile", "order": 10, "when": "activeTabType == 'code'" },
       { "id": "title.actions.open_terminal", "label": "Terminal", "icon": "terminal", "command": "termis.open.terminal", "order": 11 },
       { "id": "title.actions.word_wrap", "label": "Word Wrap", "icon": "word-wrap", "setting": "editor.wordWrap", "order": 12 },
-      { "id": "title.actions.sticky_scroll", "label": "Sticky Scroll", "icon": "", "setting": "editor.stickyScroll.enabled", "order": 13 },
+      { "id": "title.actions.sticky_scroll", "label": "Sticky Scroll", "icon": "pin", "setting": "editor.stickyScroll.enabled", "order": 13 },
+      { "id": "title.actions.settings", "label": "Settings", "icon": "settings", "command": "workbench.action.openSettings", "order": 14 },
       { "id": "sep1", "type": "separator", "order": 30 }
     ]
+  },
+
+  // --- File Picker ---
+  'workbench.filePicker.rememberLastDirectory': {
+    title: 'Remember Last Directory',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 1,
+    tags: ['filePicker', 'files', 'navigation'],
+    markdownDescription: 'Reopen the File Picker in the last directory you browsed instead of resetting to Storage Locations.',
+  },
+  'workbench.filePicker.showHiddenFiles': {
+    title: 'Show Hidden Files',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 2,
+    tags: ['filePicker', 'files', 'hidden'],
+    markdownDescription: 'Display dotfiles and hidden folders (such as `.git` or `.env`) in the File Picker by default.',
+  },
+  'workbench.filePicker.showFileSize': {
+    title: 'Show File Sizes',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 3,
+    tags: ['filePicker', 'files', 'metadata'],
+    markdownDescription: 'Display each file’s size on the right side of rows in the File Picker.',
+  },
+  'workbench.filePicker.showTimestamps': {
+    title: 'Show Modified / Created Time',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 4,
+    tags: ['filePicker', 'files', 'metadata', 'time'],
+    markdownDescription: 'Display last modified time under files and creation/modified time under folders in the File Picker.',
+  },
+  'workbench.filePicker.showFolderCounts': {
+    title: 'Show Folder Item Counts',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 5,
+    tags: ['filePicker', 'folders', 'metadata'],
+    markdownDescription: 'Display direct folder and file counts on the right side of folder rows in the File Picker.',
+  },
+  'workbench.filePicker.showFolderSize': {
+    title: 'Show Folder Sizes',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 6,
+    tags: ['filePicker', 'folders', 'metadata', 'performance'],
+    markdownDescription: 'Calculate and display folder sizes next to folder counts. Turn off on very large storage trees for faster browsing.',
+  },
+  'workbench.filePicker.showBookmarksBar': {
+    title: 'Show Bookmarks Bar',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 7,
+    tags: ['filePicker', 'bookmarks'],
+    markdownDescription: 'Show the horizontal quick-access bookmarks strip inside the File Picker.',
+  },
+  'workbench.filePicker.showRecentTab': {
+    title: 'Show Recent Tab',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 8,
+    tags: ['filePicker', 'recent'],
+    markdownDescription: 'Show the Recent tab next to Storage Locations on the File Picker root page.',
   },
   
   // --- Explorer ---

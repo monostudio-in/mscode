@@ -10,6 +10,13 @@ import { useEditorViewStateStore } from '@/features/editor/store/editorViewState
 import { userKeybindingStore } from '@/core/keybindings/userKeybindingStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { recordFileEdited, recordFileOpened } from '@/core/services/fileMetadataService';
+import {
+  clearExternalConflictForTab,
+  isTabReloadingFromDisk,
+  isTrackableDiskFile,
+  reportExternalConflict,
+  setDiskBaseline,
+} from '@/core/services/externalFileSyncService';
 
 interface UseFileLoaderOptions {
   tabId:    string;
@@ -28,6 +35,7 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
     const isUntitled =
       !filePath ||
       filePath.startsWith('untitled');
+    const isRealDiskFile = isTrackableDiskFile(filePath) && filePath !== 'mscode://internal/keybindings.json';
 
     if (!isUntitled) {
       recordFileOpened(filePath, useExplorerStore.getState().workspacePath);
@@ -57,11 +65,35 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
             content = '';
           } else {
             content = await fs.readFile(filePath);
+            setDiskBaseline(filePath, content);
           }
         } catch {
           content = isUntitled ? '' : '// File not found.';
         }
-        if (mounted) updateViewState(tabId, { content, isDirty: false });
+        if (mounted) {
+          updateViewState(tabId, { content, isDirty: false });
+          if (isRealDiskFile) {
+            clearExternalConflictForTab(tabId);
+            if (content !== '// File not found.') setDiskBaseline(filePath, content);
+          }
+        }
+      } else if (isRealDiskFile) {
+        // Cached content exists (e.g. after app restart / session restore):
+        // Verify against disk immediately so external updates never go unnoticed.
+        try {
+          const diskContent = await fs.readFile(filePath);
+          if (!mounted) return;
+          if (diskContent === content) {
+            setDiskBaseline(filePath, diskContent);
+            clearExternalConflictForTab(tabId);
+          } else {
+            // Disk differs from cached buffer: mark tab dirty & warn with Diff/Reload options
+            updateViewState(tabId, { isDirty: true });
+            reportExternalConflict(tabId, filePath, diskContent, 'startup');
+          }
+        } catch {
+          // File may not exist on disk yet — keep cached buffer safely
+        }
       }
 
       if (mounted) {
@@ -75,6 +107,10 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
 
   const handleEditorChange = (value: string | undefined) => {
     if (value !== undefined) {
+      if (isTabReloadingFromDisk(tabId)) {
+        updateViewState(tabId, { content: value, isDirty: false });
+        return;
+      }
       updateViewState(tabId, { content: value, isDirty: true });
       const now = Date.now();
       if (now - lastEditRecordRef.current >= 1500) {

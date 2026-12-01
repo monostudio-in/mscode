@@ -168,6 +168,86 @@ export const TerminalFontSizePreview: React.FC<{ fontSize: unknown }> = ({ fontS
   );
 };
 
+// ─── Live Editor Typography Preview (Font Size / Family) ───────────────────
+
+export const EditorFontSizeLivePreview: React.FC<{ fontSize?: unknown; fontFamily?: unknown }> = ({
+  fontSize,
+  fontFamily,
+}) => {
+  const storeFontSize = useSettingsStore((s) => s.settings['editor.fontSize']);
+  const storeFontFamily = useSettingsStore((s) => s.settings['editor.fontFamily']);
+  const storeFontWeight = useSettingsStore((s) => s.settings['editor.fontWeight']);
+  const storeLigatures = useSettingsStore((s) => s.settings['editor.fontLigatures']);
+
+  const resolvedSize = Math.max(8, Math.min(36, Number(fontSize ?? storeFontSize) || 13));
+  const resolvedFamily =
+    (typeof (fontFamily ?? storeFontFamily) === 'string' && String(fontFamily ?? storeFontFamily).trim()) ||
+    "'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  const resolvedWeight = String(storeFontWeight || '500');
+
+  return (
+    <div className="ms-terminal-preview-box">
+      <div className="ms-terminal-preview-header">
+        <span>Live Code Typography</span>
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{resolvedSize}px · {resolvedWeight}</span>
+      </div>
+      <div
+        className="ms-terminal-preview-body"
+        style={{
+          fontFamily: resolvedFamily,
+          fontSize: `${resolvedSize}px`,
+          fontWeight: resolvedWeight as any,
+          fontVariantLigatures: storeLigatures !== false ? 'normal' : 'none',
+          lineHeight: 1.45,
+          overflowX: 'auto',
+          whiteSpace: 'pre',
+        }}
+      >
+        <div>
+          <span style={{ color: '#c586c0' }}>const</span>{' '}
+          <span style={{ color: '#9cdcfe' }}>greet</span>{' '}
+          <span style={{ color: 'var(--ms-accent)' }}>=</span>{' '}
+          <span style={{ color: '#dcdcaa' }}>(name)</span>{' '}
+          <span style={{ color: '#569cd6' }}>{'=>'}</span>{' '}
+          <span style={{ color: '#ce9178' }}>{"`Hello ${name}!`"}</span>;
+        </div>
+        <div>
+          <span style={{ color: '#c586c0' }}>if</span> (count{' '}
+          <span style={{ color: '#569cd6' }}>{'!=='}</span>{' '}
+          <span style={{ color: '#b5cea8' }}>0</span>) console.
+          <span style={{ color: '#dcdcaa' }}>log</span>(
+          <span style={{ color: '#dcdcaa' }}>greet</span>(
+          <span style={{ color: '#ce9178' }}>"MS Code"</span>));
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ─── Live Cursor Width Preview ──────────────────────────────────────────────
+
+export const CursorWidthLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const width = Math.max(1, Math.min(10, Math.round(Number(value) || 2)));
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Caret width</span>
+        <strong>{width}px</strong>
+      </div>
+      <svg
+        viewBox="0 0 240 44"
+        style={{ width: '100%', maxWidth: '280px', height: '44px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="240" height="44" rx="4" fill={SVG_BG} />
+        <text x="16" y="28" fill={SVG_TEXT} fontSize="15" fontFamily="monospace">const val</text>
+        <rect x="102" y="10" width={width} height="24" rx="0.5" fill={SVG_ACCENT} />
+        <text x={106 + width} y="28" fill={SVG_FADED} fontSize="15" fontFamily="monospace">= 42;</text>
+      </svg>
+    </div>
+  );
+};
+
 // ─── Top Bar Actions Visual Preset Strip + JSON Modal Trigger ───────────────
 
 const TOPBAR_ACTION_PRESETS: Array<{
@@ -179,13 +259,14 @@ const TOPBAR_ACTION_PRESETS: Array<{
   {
     id: 'full',
     label: 'Standard',
-    description: 'Save, Rename, Terminal, Word Wrap, Sticky Scroll.',
+    description: 'Save, Rename, Terminal, Word Wrap, Sticky Scroll, Settings.',
     actions: [
       { id: 'title.actions.save_file', label: 'Save', icon: 'save', command: 'workbench.action.files.save', order: 9, when: "activeTabType == 'code'" },
       { id: 'title.actions.rename_file', label: 'Rename', icon: 'edit', command: 'workbench.action.renameActiveFile', order: 10, when: "activeTabType == 'code'" },
       { id: 'title.actions.open_terminal', label: 'Terminal', icon: 'terminal', command: 'termis.open.terminal', order: 11 },
       { id: 'title.actions.word_wrap', label: 'Word Wrap', icon: 'word-wrap', setting: 'editor.wordWrap', order: 12 },
-      { id: 'title.actions.sticky_scroll', label: 'Sticky Scroll', icon: '', setting: 'editor.stickyScroll.enabled', order: 13 },
+      { id: 'title.actions.sticky_scroll', label: 'Sticky Scroll', icon: 'pin', setting: 'editor.stickyScroll.enabled', order: 13 },
+      { id: 'title.actions.settings', label: 'Settings', icon: 'settings', command: 'workbench.action.openSettings', order: 14 },
       { id: 'sep1', type: 'separator', order: 30 },
     ],
   },

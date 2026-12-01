@@ -18,6 +18,8 @@ import { CommandPalette } from '@/ui/components/CommandPalette';
 import { NotificationUI } from '@/ui/components/Notification/NotificationUI';
 import { QuickKeyboardBar } from '@/ui/components/QuickKeyboard/QuickKeyboardBar';
 import { StatusBar } from '@/features/statusbar/StatusBar';
+import { TermisPanel } from '@/features/termis/TermisPanel';
+import { useTermisStore } from '@/features/termis/store/termisStore';
 
 import { tabRegistry } from '@/core/extensionAPI/registry/tabRegistry'; 
 import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
@@ -38,6 +40,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const { openPalette, openQuickPick } = usePaletteStore();
   const { workspacePath } = useExplorerStore();
   const { settings } = useSettingsStore();
+  const isBottomTermisOpen = useTermisStore((s) => s.isOpen && s.location === 'bottom');
 
   const currentTheme = settings['workbench.theme'] || 'dracula';
   const maxCachedTabs = settings['workbench.editor.maxCachedTabs'] ?? 10;
@@ -224,6 +227,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
             )}
             {children}
           </article>
+          {isBottomTermisOpen && <TermisPanel mode="panel" />}
           <QuickKeyboardBar />
         </div>
       </div>

@@ -5,6 +5,7 @@ import { accessLRUItem, removeLRUItem } from '@/utils/lruUtils';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { recordFileOpened } from '@/core/services/fileMetadataService';
+import { clearExternalConflictForTab } from '@/core/services/externalFileSyncService';
 
 /**
  * Defines the schema for a workspace tab.
@@ -93,6 +94,7 @@ export const useTabStore = create<TabState>((set, get) => ({
 
   closeTab: (id) => {
     const { tabs, activeTabId, recentTabIds, saveTabsToStorage } = get();
+    const closingTab = tabs.find(t => t.id === id);
     const newTabs = tabs.filter(t => t.id !== id);
     const newRecentIds = removeLRUItem(recentTabIds, id); 
     
@@ -105,13 +107,15 @@ export const useTabStore = create<TabState>((set, get) => ({
     msEvents.emit('onDidCloseTab', id);
     saveTabsToStorage();
 
-    // Drop editor buffer cache so a later Untitled-N does not resurrect
-    // the closed buffer's text (viewStates are keyed by tab id).
+    // Drop editor buffer cache & conflict baseline so closing without saving
+    // and reopening always loads fresh content from disk.
+    clearExternalConflictForTab(id, closingTab?.filePath);
     const vs = useEditorViewStateStore.getState().viewStates;
     if (vs[id] !== undefined) {
       const next = { ...vs };
       delete next[id];
       useEditorViewStateStore.setState({ viewStates: next });
+      void useEditorViewStateStore.getState().saveToStorage();
     }
   },
 

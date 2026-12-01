@@ -25,6 +25,14 @@ import { Breadcrumbs } from './components/BreadCrumb/Breadcrumbs';
 import { useTermisStore } from '@/features/termis/store/termisStore';
 import { useQuickKeyboardStore } from '@/store/quickKeyboardStore';
 import { ensureHtmlEmmetRegistered } from '@/core/services/lsp/providers/completion';
+import { Icon } from '@/ui/components/Icon/IconRegistry';
+import {
+  checkTabExternalChange,
+  openExternalChangeDiff,
+  reloadTabFromDisk,
+  useExternalConflictStore,
+} from '@/core/services/externalFileSyncService';
+import { saveTabById } from '@/core/services/fileSaveService';
 import './CodeEditor.css';
 
 interface CodeEditorProps {
@@ -58,6 +66,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
   );
   const updateViewState = useEditorViewStateStore((s) => s.updateViewState);
   const { initialContent, isLoading, handleEditorChange } = useFileLoader({ tabId, filePath });
+  const externalConflict = useExternalConflictStore((s) => s.conflicts[tabId]);
+  const [bannerDismissedAt, setBannerDismissedAt] = useState<number>(0);
 
   useTerminalBoot();
   useMonoPaletteProviders(activeTabId === tabId ? paletteHost : null);
@@ -81,6 +91,30 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
       (window as any).__monoEditor = editorRef.current;
     }
   }, [activeTabId, tabId, paletteHost]);
+
+  // Detect external disk changes on tab activation, window focus, visibility return, and gentle poll
+  useEffect(() => {
+    if (isLoading || activeTabId !== tabId || !filePath) return;
+
+    const runCheck = () => {
+      if (document.visibilityState === 'hidden') return;
+      void checkTabExternalChange(tabId, filePath, 'watch');
+    };
+
+    runCheck();
+    window.addEventListener('focus', runCheck);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') runCheck();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    const timer = window.setInterval(runCheck, 4000);
+
+    return () => {
+      window.removeEventListener('focus', runCheck);
+      document.removeEventListener('visibilitychange', onVis);
+      window.clearInterval(timer);
+    };
+  }, [activeTabId, tabId, filePath, isLoading]);
 
   // Create / dispose editor
   useEffect(() => {
@@ -128,7 +162,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
 
     // Open MS Code's Problems panel from hover footer "View Problem" action
     const subViewProblems = editor.registerCommand('workbench.actions.view.problems', () => {
-      useTermisStore.getState().setActiveView('problems');
+      void commands.executeCommand('termis.open.problems');
     });
 
     // Delegate editor.action.save (e.g., QuickKeyboardBar) to workbench save (runs formatOnSave)
@@ -251,6 +285,45 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
         filePath={filePath}
         showBreadcrumb={tab?.showBreadcrumb !== false}
       />
+      {externalConflict && externalConflict.detectedAt !== bannerDismissedAt && (
+        <div className="ms-external-conflict-banner" role="alert">
+          <div className="ms-external-conflict-info">
+            <Icon name="warning" size={14} color="#e5b822" />
+            <span>File changed on disk. Editor holds an older/local version.</span>
+          </div>
+          <div className="ms-external-conflict-actions">
+            <button
+              type="button"
+              className="ms-external-conflict-btn ms-external-conflict-btn--primary"
+              onClick={() => openExternalChangeDiff(tabId, filePath, externalConflict.diskContent)}
+            >
+              Show Changes
+            </button>
+            <button
+              type="button"
+              className="ms-external-conflict-btn"
+              onClick={() => void reloadTabFromDisk(tabId, filePath, externalConflict.diskContent)}
+            >
+              Reload New
+            </button>
+            <button
+              type="button"
+              className="ms-external-conflict-btn"
+              onClick={() => void saveTabById(tabId, { forceOverwrite: true })}
+            >
+              Keep Mine
+            </button>
+            <button
+              type="button"
+              className="ms-external-conflict-close"
+              title="Dismiss banner"
+              onClick={() => setBannerDismissedAt(externalConflict.detectedAt)}
+            >
+              <Icon name="close" size={13} />
+            </button>
+          </div>
+        </div>
+      )}
       {isLoading && (
         <div style={{ padding: 20, color: 'var(--ms-text-faded)', fontStyle: 'italic' }}>
           Loading…

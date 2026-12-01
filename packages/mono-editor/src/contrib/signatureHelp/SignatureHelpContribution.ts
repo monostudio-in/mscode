@@ -31,6 +31,7 @@ export class SignatureHelpContribution implements IEditorContribution {
         fontSize: host.getFontSize(),
         fontFamily: host.getFontFamily(),
         getLanguageIdAtPosition: (ln, col) => host.getLanguageIdAtPosition(ln, col),
+        getTokenTypeAt: (ln, col) => host.getTokenTypeAt(ln, col),
         getModelLike:
           typeof host.modelAsFeatureLike === 'function'
             ? (effectiveLang) => {

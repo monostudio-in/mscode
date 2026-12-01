@@ -395,6 +395,240 @@ export function getSettingOptionSvg(
       );
     }
 
+    case 'termis.defaultLocation': {
+      const isBottom = val === 'bottom';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="0" y="0" width="120" height="18" fill={SVG_SIDE} />
+          <rect x="6" y="4" width="32" height="10" rx="2" fill={isBottom ? SVG_ACCENT : SVG_FADED} opacity={isBottom ? 0.35 : 0.22} />
+          <rect x="42" y="4" width="36" height="10" rx="2" fill={!isBottom ? SVG_ACCENT : SVG_FADED} opacity={!isBottom ? 0.85 : 0.22} />
+          {!isBottom ? (
+            <>
+              <rect x="6" y="24" width="108" height="88" rx="4" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" />
+              <text x="14" y="42" fill={SVG_ACCENT} fontSize="9.5" fontWeight="700" fontFamily="monospace">$ npm run dev</text>
+              <rect x="14" y="50" width="70" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
+              <rect x="14" y="61" width="52" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.45" />
+              <rect x="14" y="72" width="64" height="5" rx="1.5" fill="#4ec9b0" opacity="0.8" />
+            </>
+          ) : (
+            <>
+              {[26, 37, 48].map((y, i) => (
+                <rect key={y} x="10" y={y} width={66 - i * 10} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.55" />
+              ))}
+              <rect x="0" y="62" width="120" height="58" fill={SVG_SIDE} />
+              <line x1="0" y1="62" x2="120" y2="62" stroke={SVG_ACCENT} strokeWidth="1.5" />
+              <rect x="48" y="64" width="24" height="3" rx="1.5" fill={SVG_ACCENT} opacity="0.85" />
+              <text x="10" y="82" fill={SVG_ACCENT} fontSize="9" fontWeight="700" fontFamily="monospace">$ ls -la</text>
+              <rect x="10" y="90" width="62" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
+              <rect x="10" y="100" width="46" height="5" rx="1.5" fill="#4ec9b0" opacity="0.8" />
+            </>
+          )}
+        </svg>
+      );
+    }
+
+    case 'terminal.integrated.theme': {
+      const palettes: Record<string, { bg: string; bar: string; prompt: string; fg: string; ok: string; err: string }> = {
+        mscode:    { bg: '#14161c', bar: '#1c1f28', prompt: '#569cd6', fg: '#d4d4d4', ok: '#4ec9b0', err: '#f14c4c' },
+        vscode:    { bg: '#1e1e1e', bar: '#252526', prompt: '#3b8eea', fg: '#cccccc', ok: '#23d18b', err: '#f14c4c' },
+        light:     { bg: '#ffffff', bar: '#f3f3f3', prompt: '#0451a5', fg: '#333333', ok: '#008000', err: '#cd3131' },
+        dracula:   { bg: '#282a36', bar: '#21222c', prompt: '#bd93f9', fg: '#f8f8f2', ok: '#50fa7b', err: '#ff5555' },
+        nord:      { bg: '#2e3440', bar: '#3b4252', prompt: '#88c0d0', fg: '#d8dee9', ok: '#a3be8c', err: '#bf616a' },
+        onedark:   { bg: '#282c34', bar: '#21252b', prompt: '#61afef', fg: '#abb2bf', ok: '#98c379', err: '#e06c75' },
+        solarized: { bg: '#002b36', bar: '#073642', prompt: '#268bd2', fg: '#839496', ok: '#859900', err: '#dc322f' },
+      };
+      const p = palettes[val] ?? palettes.mscode!;
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={p.bg} />
+          <rect x="0" y="0" width="120" height="20" fill={p.bar} />
+          <circle cx="12" cy="10" r="3" fill={p.err} opacity="0.85" />
+          <circle cx="22" cy="10" r="3" fill="#e5b822" opacity="0.85" />
+          <circle cx="32" cy="10" r="3" fill={p.ok} opacity="0.85" />
+          <text x="10" y="40" fill={p.prompt} fontSize="10" fontWeight="700" fontFamily="monospace">~$</text>
+          <text x="27" y="40" fill={p.fg} fontSize="10" fontFamily="monospace">git status</text>
+          <rect x="10" y="50" width="62" height="6" rx="2" fill={p.ok} opacity="0.88" />
+          <rect x="10" y="62" width="48" height="6" rx="2" fill={p.fg} opacity="0.55" />
+          <rect x="10" y="74" width="38" height="6" rx="2" fill={p.err} opacity="0.85" />
+          <text x="10" y="98" fill={p.prompt} fontSize="10" fontWeight="700" fontFamily="monospace">~$</text>
+          <rect x="27" y="88" width="6" height="12" fill={p.prompt} />
+        </svg>
+      );
+    }
+
+    case 'terminal.integrated.cursorStyle': {
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="0" y="0" width="120" height="18" fill={SVG_SIDE} />
+          <text x="10" y="56" fill={SVG_ACCENT} fontSize="14" fontWeight="700" fontFamily="monospace">$</text>
+          <text x="24" y="56" fill={SVG_TEXT} fontSize="14" fontFamily="monospace">ls </text>
+          {val === 'block' && <rect x="52" y="40" width="12" height="22" fill={SVG_ACCENT} opacity="0.88" />}
+          {val === 'underline' && <rect x="52" y="59" width="12" height="3.2" fill={SVG_ACCENT} />}
+          {val === 'bar' && <rect x="52" y="40" width="3" height="22" fill={SVG_ACCENT} />}
+          <text x="54" y="56" fill={val === 'block' ? '#ffffff' : SVG_BRIGHT} fontSize="14" fontFamily="monospace">-</text>
+          <text x="66" y="56" fill={SVG_TEXT} fontSize="14" fontFamily="monospace">la</text>
+          <text x="10" y="96" fill={SVG_FADED} fontSize="10" fontFamily="monospace">{val}</text>
+        </svg>
+      );
+    }
+
+    case 'workbench.statusBar.position': {
+      const isTop = val === 'top';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="0" y="0" width="120" height="18" fill={SVG_SIDE} />
+          <rect x="0" y={isTop ? 19 : 102} width="120" height="18" fill={SVG_ACCENT} opacity="0.9" />
+          <circle cx="12" cy={isTop ? 28 : 111} r="3" fill="#ffffff" />
+          <rect x="20" y={isTop ? 26 : 109} width="26" height="4" rx="1.5" fill="#ffffff" />
+          <rect x="88" y={isTop ? 26 : 109} width="22" height="4" rx="1.5" fill="#ffffff" opacity="0.85" />
+          {[isTop ? 50 : 32, isTop ? 66 : 48, isTop ? 82 : 64].map((y, i) => (
+            <rect key={y} x="12" y={y} width={68 - i * 10} height="6" rx="2" fill={SVG_TEXT} opacity="0.55" />
+          ))}
+        </svg>
+      );
+    }
+
+    case 'workbench.sidebar.clickOutsideAction': {
+      const rail = val === 'collapse';
+      const keep = val === 'none';
+      const sideW = keep ? 44 : rail ? 16 : 0;
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          {sideW > 0 && <rect x="0" y="0" width={sideW} height="120" fill={SVG_SIDE} />}
+          {keep && (
+            <>
+              <rect x="6" y="18" width="28" height="5" rx="1.5" fill={SVG_ACCENT} opacity="0.8" />
+              <rect x="6" y="30" width="22" height="5" rx="1.5" fill={SVG_FADED} opacity="0.6" />
+              <rect x="6" y="42" width="26" height="5" rx="1.5" fill={SVG_FADED} opacity="0.6" />
+            </>
+          )}
+          {rail && (
+            <>
+              <rect x="4" y="18" width="8" height="8" rx="2" fill={SVG_ACCENT} opacity="0.85" />
+              <rect x="4" y="32" width="8" height="8" rx="2" fill={SVG_FADED} opacity="0.6" />
+              <rect x="4" y="46" width="8" height="8" rx="2" fill={SVG_FADED} opacity="0.6" />
+            </>
+          )}
+          {[22, 38, 54, 70].map((y, i) => (
+            <rect key={y} x={sideW + 10} y={y} width={Math.max(24, 92 - sideW - i * 8)} height="6" rx="2" fill={SVG_TEXT} opacity="0.6" />
+          ))}
+          <circle cx={sideW + 46} cy="88" r="7" fill={SVG_ACCENT} opacity="0.22" stroke={SVG_ACCENT} strokeWidth="1.2" />
+          <circle cx={sideW + 46} cy="88" r="2.2" fill={SVG_ACCENT} />
+        </svg>
+      );
+    }
+
+    case 'editor.cursorBlinking': {
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="56" y="22" width="4" height="32" rx="1" fill={SVG_ACCENT} />
+          {val === 'expand' && (
+            <>
+              <rect x="46" y="28" width="3" height="20" rx="1" fill={SVG_ACCENT} opacity="0.35" />
+              <rect x="67" y="28" width="3" height="20" rx="1" fill={SVG_ACCENT} opacity="0.35" />
+            </>
+          )}
+          {val === 'blink' && (
+            <path d="M16 82 L36 82 L36 66 L58 66 L58 82 L80 82 L80 66 L104 66" fill="none" stroke={SVG_ACCENT} strokeWidth="2" />
+          )}
+          {val === 'smooth' && (
+            <path d="M16 82 C30 82, 34 66, 48 66 C62 66, 66 82, 80 82 C94 82, 96 66, 104 66" fill="none" stroke={SVG_ACCENT} strokeWidth="2" />
+          )}
+          {val === 'phase' && (
+            <path d="M16 82 L28 82 C36 82, 40 66, 48 66 L68 66 C76 66, 80 82, 88 82 L104 82" fill="none" stroke={SVG_ACCENT} strokeWidth="2" />
+          )}
+          {val === 'expand' && (
+            <path d="M16 74 L38 64 L60 74 L82 84 L104 74" fill="none" stroke={SVG_ACCENT} strokeWidth="2" />
+          )}
+          {val === 'solid' && (
+            <line x1="16" y1="68" x2="104" y2="68" stroke={SVG_ACCENT} strokeWidth="2.4" />
+          )}
+          <text x="60" y="106" textAnchor="middle" fill={SVG_FADED} fontSize="10" fontFamily="monospace">{val}</text>
+        </svg>
+      );
+    }
+
+    case 'editor.renderLineHighlight': {
+      const hlGutter = val === 'gutter' || val === 'all';
+      const hlLine = val === 'line' || val === 'all';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="0" y="0" width="24" height="120" fill={SVG_SIDE} />
+          {hlGutter && <rect x="0" y="45" width="24" height="18" fill={SVG_ACCENT} opacity="0.28" />}
+          {hlLine && <rect x="24" y="45" width="96" height="18" fill={SVG_ACCENT} opacity="0.18" />}
+          {hlLine && <line x1="24" y1="45" x2="120" y2="45" stroke={SVG_ACCENT} strokeWidth="0.9" opacity="0.6" />}
+          {hlLine && <line x1="24" y1="63" x2="120" y2="63" stroke={SVG_ACCENT} strokeWidth="0.9" opacity="0.6" />}
+          {[28, 57, 86].map((y, idx) => (
+            <text key={y} x="12" y={y} textAnchor="middle" fill={idx === 1 && hlGutter ? SVG_BRIGHT : SVG_FADED} fontSize="9.5" fontFamily="monospace">
+              {idx + 1}
+            </text>
+          ))}
+          {[21, 50, 79].map((y, idx) => (
+            <rect key={y} x="32" y={y} width={idx === 1 ? 74 : 52} height="7" rx="2" fill={idx === 1 ? SVG_BRIGHT : SVG_TEXT} opacity={idx === 1 ? 0.9 : 0.6} />
+          ))}
+        </svg>
+      );
+    }
+
+    case 'editor.guides.indentation': {
+      const on = val === 'true';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="12" y="16" width="56" height="7" rx="2" fill={SVG_ACCENT} opacity="0.85" />
+          {on && (
+            <>
+              <line x1="16" y1="26" x2="16" y2="94" stroke={SVG_FADED} strokeWidth="1" opacity="0.55" />
+              <line x1="34" y1="42" x2="34" y2="80" stroke={SVG_ACCENT} strokeWidth="1.4" opacity="0.85" />
+            </>
+          )}
+          <rect x="28" y="32" width="58" height="7" rx="2" fill={SVG_TEXT} opacity="0.85" />
+          <rect x="44" y="48" width="54" height="7" rx="2" fill={SVG_TEXT} opacity="0.7" />
+          <rect x="44" y="64" width="42" height="7" rx="2" fill={SVG_TEXT} opacity="0.7" />
+          <rect x="28" y="80" width="28" height="7" rx="2" fill={SVG_TEXT} opacity="0.85" />
+          <rect x="12" y="96" width="18" height="7" rx="2" fill={SVG_ACCENT} opacity="0.85" />
+        </svg>
+      );
+    }
+
+    case 'editor.errorLens.enabled': {
+      const on = val === 'true';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          {on && <rect x="0" y="42" width="120" height="22" fill="#e51400" opacity="0.16" />}
+          <rect x="10" y="24" width="56" height="6" rx="2" fill={SVG_TEXT} opacity="0.6" />
+          <rect x="10" y="48" width="38" height="7" rx="2" fill={SVG_BRIGHT} opacity="0.9" />
+          <path d="M10 58 Q14 55 18 58 T26 58 T34 58 T42 58 T48 58" fill="none" stroke="#f14c4c" strokeWidth="1.5" />
+          {on && (
+            <text x="53" y="56" fill="#ff7b72" fontSize="8.5" fontFamily="monospace">Missing ';'</text>
+          )}
+          <rect x="10" y="74" width="64" height="6" rx="2" fill={SVG_TEXT} opacity="0.55" />
+        </svg>
+      );
+    }
+
+    case 'editor.wrappingIndent': {
+      const wrapX = val === 'none' ? 12 : val === 'same' ? 28 : 44;
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="12" y="18" width="44" height="6" rx="2" fill={SVG_FADED} opacity="0.6" />
+          <rect x="28" y="34" width="80" height="7" rx="2" fill={SVG_ACCENT} opacity="0.9" />
+          <rect x={wrapX} y="49" width={Math.max(36, 104 - wrapX)} height="7" rx="2" fill={SVG_TEXT} opacity="0.8" />
+          <rect x={wrapX} y="64" width="46" height="7" rx="2" fill={SVG_TEXT} opacity="0.65" />
+          <line x1={wrapX} y1="45" x2={wrapX} y2="75" stroke={SVG_ACCENT} strokeWidth="1.2" strokeDasharray="2 2" />
+          <text x="12" y="102" fill={SVG_FADED} fontSize="10" fontFamily="monospace">{val}</text>
+        </svg>
+      );
+    }
+
     default:
       return null;
   }

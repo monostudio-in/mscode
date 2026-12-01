@@ -196,12 +196,15 @@ function resolveEntry(
     }
   }
 
-  // Normalize legacy persisted topBar Rename entry (missing icon key / broad when clause)
+  // Normalize legacy persisted topBar entries (missing icons / broad when clause)
   let resolvedIcon = entry.icon;
   let resolvedWhen = entry.when;
   if (entry.id === 'title.actions.rename_file') {
     if (!resolvedIcon) resolvedIcon = (entry as any).edit || 'edit';
     if (resolvedWhen === 'activeTabType' || !resolvedWhen) resolvedWhen = "activeTabType == 'code'";
+  }
+  if (entry.id === 'title.actions.sticky_scroll' || entry.setting === 'editor.stickyScroll.enabled') {
+    if (!resolvedIcon) resolvedIcon = 'pin';
   }
 
   return {
@@ -250,11 +253,32 @@ export const TopTitle: React.FC = () => {
   const dynamicItems = useMemo((): MenuItem[] => {
     const raw: (string | ActionEntry)[] = settings['workbench.topBar.actions'] ?? [];
 
-    return raw
+    const items = raw
       .map((entry, idx) =>
         resolveEntry(entry, idx, settings, updateSetting, setModalSettingId)
       )
       .filter((x): x is MenuItem => x !== null);
+
+    // Ensure Settings is always available in the Top Title menu even with legacy persisted configs
+    const hasSettings = raw.some(
+      (entry) =>
+        entry === 'workbench.action.openSettings' ||
+        (typeof entry === 'object' &&
+          entry !== null &&
+          (entry.id === 'title.actions.settings' || entry.command === 'workbench.action.openSettings')),
+    );
+    if (!hasSettings) {
+      items.push({
+        id: 'title.actions.settings',
+        label: 'Settings',
+        icon: 'settings',
+        shortcut: 'Ctrl+,',
+        order: 990,
+        onClick: () => commands.executeCommand('workbench.action.openSettings'),
+      });
+    }
+
+    return items;
   }, [settings, updateSetting]);
   
   

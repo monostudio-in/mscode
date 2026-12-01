@@ -34,11 +34,29 @@ export interface FilePickerListHandle {
   setScrollTop: (top: number) => void;
 }
 
+export interface FilePickerDisplayOptions {
+  showFileSize: boolean;
+  showTimestamps: boolean;
+  showFolderCounts: boolean;
+  showFolderSize: boolean;
+}
+
+const DEFAULT_DISPLAY_OPTIONS: FilePickerDisplayOptions = {
+  showFileSize: true,
+  showTimestamps: true,
+  showFolderCounts: true,
+  showFolderSize: true,
+};
+
 interface FileListProps {
   items: FileStat[];
   currentPath: string;
   /** Directory path that `items` currently belong to (ensures async back-scroll restores accurately). */
   itemsLoadedPath?: string;
+  /** True when showing the top-level Storage Locations root page. */
+  isStorageRootView?: boolean;
+  /** User settings controlling which metadata pieces are shown. */
+  displayOptions?: FilePickerDisplayOptions;
   mode: 'file' | 'folder' | 'saveAs' | 'multiFile';
   selectedPaths: Set<string>;
   /** Folder path the user just navigated back from — receives a subtle highlight. */
@@ -80,6 +98,8 @@ interface RowProps {
   item: FileStat;
   topPx: number;
   isRoot: boolean;
+  isStorageRootView: boolean;
+  displayOptions: FilePickerDisplayOptions;
   isSelected: boolean;
   isLastReturned: boolean;
   isDisabled: boolean;
@@ -104,6 +124,8 @@ const FilePickerRow = React.memo<RowProps>(
     item,
     topPx,
     isRoot,
+    isStorageRootView,
+    displayOptions,
     isSelected,
     isLastReturned,
     isDisabled,
@@ -122,21 +144,40 @@ const FilePickerRow = React.memo<RowProps>(
     onRowTouchEnd,
     onToggleSelect,
   }) => {
-    const timestampLabel = item.isDirectory
-      ? formatSmartTimestamp(item.ctime ?? item.mtime, nowMs)
-      : formatSmartTimestamp(item.mtime, nowMs);
+    const timestampLabel = displayOptions.showTimestamps
+      ? item.isDirectory
+        ? formatSmartTimestamp(item.ctime ?? item.mtime, nowMs)
+        : formatSmartTimestamp(item.mtime, nowMs)
+      : '';
 
-    const fileSizeLabel = !item.isDirectory ? formatByteSize(item.size) : '';
+    const fileSizeLabel =
+      !item.isDirectory && displayOptions.showFileSize ? formatByteSize(item.size) : '';
     const folderCountsLabel =
-      item.isDirectory && folderMeta
+      item.isDirectory && folderMeta && displayOptions.showFolderCounts
         ? formatFolderCounts(folderMeta.folderCount, folderMeta.fileCount)
         : '';
     const folderSizeLabel =
-      item.isDirectory && folderMeta
+      item.isDirectory && folderMeta && displayOptions.showFolderSize
         ? formatByteSize(folderMeta.sizeBytes, folderMeta.truncated)
         : '';
 
-    const hasSubRow = Boolean(timestampLabel || fileSizeLabel || folderMeta);
+    const storageInlineParts: string[] = [];
+    if (isStorageRootView) {
+      if (folderCountsLabel) storageInlineParts.push(folderCountsLabel);
+      if (folderSizeLabel) storageInlineParts.push(folderSizeLabel);
+      if (timestampLabel) storageInlineParts.push(timestampLabel);
+      if (storageInlineParts.length === 0 && item.path) {
+        storageInlineParts.push(
+          item.path.startsWith('content://')
+            ? decodeURIComponent(item.path.split('/tree/')[1]?.split('/document/')[0] || item.path)
+            : item.path,
+        );
+      }
+    }
+
+    const hasSubRow = isStorageRootView
+      ? storageInlineParts.length > 0
+      : Boolean(timestampLabel || fileSizeLabel || folderCountsLabel || folderSizeLabel);
 
     return (
       <div
@@ -205,27 +246,41 @@ const FilePickerRow = React.memo<RowProps>(
           ) : (
             <div className="ms-filepicker-item-body">
               <div className="ms-filepicker-item-name">{item.name}</div>
-              {hasSubRow && (
-                <div className="ms-filepicker-item-meta">
-                  <span className="ms-filepicker-meta-time">{timestampLabel}</span>
-                  {item.isDirectory ? (
-                    folderMeta && (
-                      <span className="ms-filepicker-meta-right">
-                        <span className="ms-filepicker-meta-counts">{folderCountsLabel}</span>
-                        <span className="ms-filepicker-meta-sep" aria-hidden="true">
-                          |
-                        </span>
-                        <span className="ms-filepicker-meta-size">{folderSizeLabel}</span>
-                      </span>
-                    )
-                  ) : (
-                    fileSizeLabel && (
-                      <span className="ms-filepicker-meta-right">
-                        <span className="ms-filepicker-meta-size">{fileSizeLabel}</span>
-                      </span>
-                    )
-                  )}
+              {hasSubRow && isStorageRootView ? (
+                <div className="ms-filepicker-item-meta ms-filepicker-item-meta--inline">
+                  <span className="ms-filepicker-meta-inline">
+                    {storageInlineParts.join(' · ')}
+                  </span>
                 </div>
+              ) : (
+                hasSubRow && (
+                  <div className="ms-filepicker-item-meta">
+                    <span className="ms-filepicker-meta-time">{timestampLabel}</span>
+                    {item.isDirectory ? (
+                      (folderCountsLabel || folderSizeLabel) && (
+                        <span className="ms-filepicker-meta-right">
+                          {folderCountsLabel && (
+                            <span className="ms-filepicker-meta-counts">{folderCountsLabel}</span>
+                          )}
+                          {folderCountsLabel && folderSizeLabel && (
+                            <span className="ms-filepicker-meta-sep" aria-hidden="true">
+                              |
+                            </span>
+                          )}
+                          {folderSizeLabel && (
+                            <span className="ms-filepicker-meta-size">{folderSizeLabel}</span>
+                          )}
+                        </span>
+                      )
+                    ) : (
+                      fileSizeLabel && (
+                        <span className="ms-filepicker-meta-right">
+                          <span className="ms-filepicker-meta-size">{fileSizeLabel}</span>
+                        </span>
+                      )
+                    )}
+                  </div>
+                )
               )}
             </div>
           )}
@@ -243,6 +298,8 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       items,
       currentPath,
       itemsLoadedPath,
+      isStorageRootView = false,
+      displayOptions = DEFAULT_DISPLAY_OPTIONS,
       mode,
       selectedPaths,
       lastReturnedPath = null,
@@ -481,15 +538,17 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
     const visibleSlots = Math.ceil(viewportHeight / ROW_HEIGHT) + OVERSCAN * 2;
     const endIndex = Math.min(totalCount, startIndex + visibleSlots);
 
-    // Queue lazy folder stats ONLY for currently visible / overscanned folders
+    // Queue lazy folder stats ONLY for currently visible / overscanned folders (when enabled by settings)
+    const needFolderScan = displayOptions.showFolderCounts || displayOptions.showFolderSize;
     const visibleFolderKey = useMemo(() => {
+      if (!needFolderScan) return '';
       const paths: string[] = [];
       for (let i = startIndex; i < endIndex; i++) {
         const it = items[i];
         if (it?.isDirectory && it.path) paths.push(it.path);
       }
       return paths.join('\0');
-    }, [items, startIndex, endIndex]);
+    }, [items, startIndex, endIndex, needFolderScan]);
 
     useEffect(() => {
       if (!visibleFolderKey) return;
@@ -511,7 +570,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       const isSelected = selectedPaths.has(item.path);
       const isLastReturned = Boolean(lastReturnedPath && item.path === lastReturnedPath);
       const isDisabled = mode === 'folder' && !item.isDirectory;
-      const folderMeta = item.isDirectory ? folderMetaCache.get(item.path) : undefined;
+      const folderMeta = item.isDirectory && needFolderScan ? folderMetaCache.get(item.path) : undefined;
 
       renderedRows.push(
         <FilePickerRow
@@ -519,6 +578,8 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
           item={item}
           topPx={idx * ROW_HEIGHT}
           isRoot={isRoot}
+          isStorageRootView={isStorageRootView}
+          displayOptions={displayOptions}
           isSelected={isSelected}
           isLastReturned={isLastReturned}
           isDisabled={isDisabled}

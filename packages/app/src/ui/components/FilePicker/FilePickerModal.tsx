@@ -19,6 +19,36 @@ import './FilePicker.css';
 import { CompressModal } from './compress';
 import type { CompressSource } from './compress';
 
+const LAST_DIR_STORAGE_KEY = 'mscode.filePicker.lastDir';
+const LAST_STACK_STORAGE_KEY = 'mscode.filePicker.lastNavStack';
+
+function readSavedLastDir(): { path: string; stack: string[] } | null {
+  try {
+    const savedPath = localStorage.getItem(LAST_DIR_STORAGE_KEY);
+    if (!savedPath || savedPath === 'ROOT') return null;
+    let stack: string[] = ['ROOT', savedPath];
+    const rawStack = localStorage.getItem(LAST_STACK_STORAGE_KEY);
+    if (rawStack) {
+      const parsed = JSON.parse(rawStack);
+      if (Array.isArray(parsed) && parsed.length > 0 && parsed[parsed.length - 1] === savedPath) {
+        stack = parsed.filter((s): s is string => typeof s === 'string' && s.length > 0);
+      }
+    }
+    return { path: savedPath, stack };
+  } catch {
+    return null;
+  }
+}
+
+function saveLastDir(path: string, stack: string[]): void {
+  try {
+    localStorage.setItem(LAST_DIR_STORAGE_KEY, path);
+    localStorage.setItem(LAST_STACK_STORAGE_KEY, JSON.stringify(stack));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const FilePickerModal: React.FC = () => {
   const { isOpen, options, closePicker } = useFilePickerStore();
   // Preserve last options during close so <Modal> plays its full Material 3 exit animation
@@ -28,7 +58,17 @@ export const FilePickerModal: React.FC = () => {
   }
   const activeOptions = options ?? cachedOptionsRef.current;
 
-  const openMode = useSettingsStore(s => s.settings['workbench.explorer.openMode']) ?? 'singleClick';
+  const settings = useSettingsStore(s => s.settings);
+  const openMode = settings['workbench.explorer.openMode'] ?? 'singleClick';
+  const rememberLastDirectory = settings['workbench.filePicker.rememberLastDirectory'] ?? true;
+  const defaultShowHidden = settings['workbench.filePicker.showHiddenFiles'] ?? true;
+  const showFileSize = settings['workbench.filePicker.showFileSize'] ?? true;
+  const showTimestamps = settings['workbench.filePicker.showTimestamps'] ?? true;
+  const showFolderCounts = settings['workbench.filePicker.showFolderCounts'] ?? true;
+  const showFolderSize = settings['workbench.filePicker.showFolderSize'] ?? true;
+  const showBookmarksBar = settings['workbench.filePicker.showBookmarksBar'] ?? true;
+  const showRecentTab = settings['workbench.filePicker.showRecentTab'] ?? true;
+
   const { openMenu } = useMenuStore(); 
   
   //  BOOKMARKS & RECENT STATE
@@ -50,7 +90,7 @@ export const FilePickerModal: React.FC = () => {
 
   /** Navigation stack — reliable back for content:// SAF paths */
   const [navStack, setNavStack] = useState<string[]>(['ROOT']);
-  const [showHidden, setShowHidden] = useState(true);
+  const [showHidden, setShowHidden] = useState<boolean>(Boolean(defaultShowHidden));
   const [sortMode, setSortMode] = useState<SortMode>('type');
   const [searchQuery, setSearchQuery] = useState('');
   const [markMode, setMarkMode] = useState(false);
@@ -78,11 +118,18 @@ export const FilePickerModal: React.FC = () => {
   // ── 1. Init & Reset ──
   useEffect(() => {
     if (isOpen && options) {
-      const start = options.defaultPath || 'ROOT';
+      const saved = rememberLastDirectory ? readSavedLastDir() : null;
+      const start = saved?.path || options.defaultPath || 'ROOT';
+      const initialStack = saved?.path
+        ? saved.stack
+        : start === 'ROOT'
+          ? ['ROOT']
+          : ['ROOT', start];
       scrollPositionsRef.current.clear();
       setLastReturnedPath(null);
       setCurrentPath(start);
-      setNavStack(start === 'ROOT' ? ['ROOT'] : ['ROOT', start]);
+      setNavStack(initialStack);
+      setShowHidden(Boolean(defaultShowHidden));
       setFileNameInput(options.defaultName || '');
       setSelectedPaths(new Set());
       setActiveFilterIndex(0);
@@ -101,7 +148,13 @@ export const FilePickerModal: React.FC = () => {
       }, 260);
       return () => clearTimeout(t);
     }
-  }, [isOpen, options, scheduleScroll]);
+  }, [isOpen, options, rememberLastDirectory, defaultShowHidden, scheduleScroll]);
+
+  // Persist last visited directory so the File Picker reopens in the same location by default
+  useEffect(() => {
+    if (!isOpen || !rememberLastDirectory) return;
+    saveLastDir(currentPath, navStack);
+  }, [isOpen, rememberLastDirectory, currentPath, navStack]);
 
 
   const BUILTIN_ROOT_NAMES = new Set(['Internal Storage', 'MS Projects', 'MS System (Data)']);
@@ -586,14 +639,21 @@ export const FilePickerModal: React.FC = () => {
         }
       }
       const canCompress = markMode && selectedPaths.size > 0;
+      const isItemMarked = selectedPaths.has(item.path);
 
       itemsMenu.push(
-        { id: 'mark-this', label: markMode ? 'Unmark this' : 'Mark this', icon: 'check', onClick: () => {
-          setMarkMode(true);
+        { id: 'mark-this', label: isItemMarked ? 'Unmark this' : 'Mark this', icon: 'check', onClick: () => {
           setSelectedPaths((prev) => {
             const next = new Set(prev);
-            if (next.has(item.path)) next.delete(item.path);
-            else next.add(item.path);
+            if (next.has(item.path)) {
+              next.delete(item.path);
+              if (next.size === 0 && options?.mode !== 'multiFile') {
+                setMarkMode(false);
+              }
+            } else {
+              setMarkMode(true);
+              next.add(item.path);
+            }
             return next;
           });
         }},
@@ -779,7 +839,7 @@ export const FilePickerModal: React.FC = () => {
         />
 
         {/*  BOOKMARKS BAR */}
-        {bookmarks.length > 0 && (
+        {showBookmarksBar && bookmarks.length > 0 && (
           <div style={{ 
             display: 'flex', alignItems: 'center', overflowX: 'auto', gap: '6px', 
             padding: '0', backgroundColor: 'var(--ms-bg-base)', borderBottom: '1px solid var(--ms-border-light)'
@@ -825,16 +885,18 @@ export const FilePickerModal: React.FC = () => {
             >
               Storage Locations
             </div>
-            <div 
-              onClick={() => setRootView('recent')}
-              style={{
-                padding: '2px 12px', fontSize: '11px', textTransform: 'uppercase', fontWeight: 'bold', cursor: 'pointer',
-                color: rootView === 'recent' ? 'var(--ms-text-bright)' : 'var(--ms-text-faded)',
-                borderBottom: rootView === 'recent' ? '2px solid var(--ms-accent-color)' : '2px solid transparent'
-              }}
-            >
-              Recent Workspaces
-            </div>
+            {showRecentTab && (
+              <div 
+                onClick={() => setRootView('recent')}
+                style={{
+                  padding: '2px 12px', fontSize: '11px', textTransform: 'uppercase', fontWeight: 'bold', cursor: 'pointer',
+                  color: rootView === 'recent' ? 'var(--ms-text-bright)' : 'var(--ms-text-faded)',
+                  borderBottom: rootView === 'recent' ? '2px solid var(--ms-accent-color)' : '2px solid transparent'
+                }}
+              >
+                Recent Workspaces
+              </div>
+            )}
           </div>
         )}
 
@@ -844,6 +906,13 @@ export const FilePickerModal: React.FC = () => {
           items={visibleItems}
           currentPath={currentPath}
           itemsLoadedPath={loadedPath}
+          isStorageRootView={currentPath === 'ROOT' && rootView === 'storage'}
+          displayOptions={{
+            showFileSize: Boolean(showFileSize),
+            showTimestamps: Boolean(showTimestamps),
+            showFolderCounts: Boolean(showFolderCounts),
+            showFolderSize: Boolean(showFolderSize),
+          }}
           mode={activeOptions.mode}
           selectedPaths={selectedPaths}
           lastReturnedPath={lastReturnedPath}
@@ -856,11 +925,17 @@ export const FilePickerModal: React.FC = () => {
           onContextMenu={handleContextMenu}
           markMode={markMode}
           onToggleSelect={(item) => {
-            setMarkMode(true);
             setSelectedPaths((prev) => {
               const next = new Set(prev);
-              if (next.has(item.path)) next.delete(item.path);
-              else next.add(item.path);
+              if (next.has(item.path)) {
+                next.delete(item.path);
+                if (next.size === 0 && options?.mode !== 'multiFile') {
+                  setMarkMode(false);
+                }
+              } else {
+                setMarkMode(true);
+                next.add(item.path);
+              }
               return next;
             });
           }}

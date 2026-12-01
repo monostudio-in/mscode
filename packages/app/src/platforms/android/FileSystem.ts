@@ -241,6 +241,28 @@ export class AndroidFileSystem implements IFileSystem {
         path,
       );
 
+    // SAF content:// URIs (Termux, SD/USB document trees)
+    if (path.startsWith('content://')) {
+      try {
+        const { registerPlugin } = await import('@capacitor/core');
+        const SafStorage = registerPlugin<{
+          readFile: (opts: { uri: string; isBase64?: boolean }) => Promise<{ data: string; uri?: string }>;
+        }>('SafStorage');
+        const res = await SafStorage.readFile({ uri: path, isBase64: isBinary });
+        return res?.data ?? '';
+      } catch (safErr) {
+        // Fallback to Capacitor Filesystem for read if SafStorage.readFile is unavailable
+        try {
+          const fallbackOpts: any = { path };
+          if (!isBinary) fallbackOpts.encoding = Encoding.UTF8;
+          const result = await Filesystem.readFile(fallbackOpts);
+          return result.data as string;
+        } catch {
+          throw safErr;
+        }
+      }
+    }
+
     const options: any = {
       path: this.isInternal(path) ? this.getInternalPath(path) : this.getFullPath(path),
     };
@@ -257,40 +279,28 @@ export class AndroidFileSystem implements IFileSystem {
     const result = await Filesystem.readFile(options);
     return result.data as string;
   }
-  
 
-  /**
-   * Commits binary raw characters text data streams back down into targeted hardware file structures.
-   * Automatically evaluates routing layers and provisions parent path directories recursively.
-   * * @param {string} path Absolute path tracking target file destination.
-   * @param {string} content Clean code layout syntax text to be saved.
-   */
-  // async writeFile(path: string, content: string): Promise<void> {
-  //   if (this.isInternal(path)) {
-  //     await Filesystem.writeFile({
-  //       path: this.getInternalPath(path),
-  //       data: content,
-  //       directory: Directory.Data,
-  //       encoding: Encoding.UTF8,
-  //       recursive: true
-  //     });
-  //     return;
-  //   }
-
-  //   await Filesystem.writeFile({
-  //     path: this.getFullPath(path),
-  //     data: content,
-  //     encoding: Encoding.UTF8,
-  //     recursive: true
-  //   });
-  // }
-  
   async writeFile(path: string, content: string): Promise<void> {
     // Same binary list as readFile (images, archives, audio, video)
     const isBinary =
       /\.(png|jpe?g|gif|webp|ico|bmp|svg|msxt|zip|gz|7z|rar|tar|bin|pdf|mp3|wav|ogg|opus|m4a|aac|flac|mp4|webm|ogv|mov|mkv|m4v|avi|wmv|3gp)$/i.test(
         path,
       );
+
+    // SAF content:// URIs (Termux, SD/USB document trees) — Capacitor Filesystem throws
+    // "'writeFile' not supported for content:// URIs", so route through native SafStoragePlugin.
+    if (path.startsWith('content://')) {
+      const { registerPlugin } = await import('@capacitor/core');
+      const SafStorage = registerPlugin<{
+        writeFile: (opts: { uri: string; data: string; isBase64?: boolean }) => Promise<{ ok: boolean; uri?: string }>;
+      }>('SafStorage');
+      await SafStorage.writeFile({
+        uri: path,
+        data: content,
+        isBase64: isBinary,
+      });
+      return;
+    }
 
     const options: any = {
       path: this.isInternal(path) ? this.getInternalPath(path) : this.getFullPath(path),
@@ -316,6 +326,14 @@ export class AndroidFileSystem implements IFileSystem {
    * * @param {string} path Target structural path sequence to compile.
    */
   async mkdir(path: string): Promise<void> {
+    if (path.startsWith('content://')) {
+      const { registerPlugin } = await import('@capacitor/core');
+      const SafStorage = registerPlugin<{
+        createDirectory: (opts: { uri: string }) => Promise<{ ok: boolean; uri?: string }>;
+      }>('SafStorage');
+      await SafStorage.createDirectory({ uri: path });
+      return;
+    }
     await Filesystem.mkdir({ path: this.getFullPath(path), recursive: true });
   }
 
@@ -325,6 +343,14 @@ export class AndroidFileSystem implements IFileSystem {
    * * @param {string} path Target location variable node to destroy.
    */
   async delete(path: string): Promise<void> {
+    if (path.startsWith('content://')) {
+      const { registerPlugin } = await import('@capacitor/core');
+      const SafStorage = registerPlugin<{
+        deleteDocument: (opts: { uri: string }) => Promise<{ ok: boolean }>;
+      }>('SafStorage');
+      await SafStorage.deleteDocument({ uri: path });
+      return;
+    }
     const fullPath = this.getFullPath(path);
     const stat = await Filesystem.stat({ path: fullPath });
     
@@ -348,6 +374,16 @@ export class AndroidFileSystem implements IFileSystem {
    * @param {string} newPath Destination target modification track link mapping labels.
    */
   async rename(oldPath: string, newPath: string): Promise<void> {
+    if (oldPath.startsWith('content://')) {
+      const decodedTail = decodeURIComponent(newPath.split('/').filter(Boolean).pop() || '');
+      const newName = decodedTail.split('/').filter(Boolean).pop() || decodedTail;
+      const { registerPlugin } = await import('@capacitor/core');
+      const SafStorage = registerPlugin<{
+        renameDocument: (opts: { uri: string; newName: string }) => Promise<{ ok: boolean; uri?: string }>;
+      }>('SafStorage');
+      await SafStorage.renameDocument({ uri: oldPath, newName });
+      return;
+    }
     await Filesystem.rename({
       from: this.getFullPath(oldPath),
       to: this.getFullPath(newPath),

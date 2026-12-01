@@ -4,18 +4,22 @@
 
 import { useTermisStore }   from '@/features/termis/store/termisStore';
 import { useTerminalStore } from '@/features/termis/components/terminal/store/terminalStore';
-import { useTabStore }      from '@/store/tabStore';
 import { msEvents }         from '@/core/extensionAPI/events/EventManager';
-import type { TermisView }  from '@/features/termis/store/termisStore';
+import type { TermisLocation, TermisView } from '@/features/termis/store/termisStore';
 
-export const ensureTermisTabOpen = (): void => {
-  const tabStore = useTabStore.getState();
-  tabStore.addTab({
-    id:    'terminal-main',
-    type:  'termis',
-    title: 'Termis',
-    icon:  'terminal',
-  });
+export const ensureTermisTabOpen = (view?: TermisView): void => {
+  useTermisStore.getState().openInTab(view);
+};
+
+export const ensureTermisBottomBarOpen = (view?: TermisView): void => {
+  useTermisStore.getState().openInBottomBar(view);
+};
+
+const ensureTerminalInstanceIfNeeded = (targetView: TermisView): void => {
+  if (targetView === 'terminal') {
+    const store = useTerminalStore.getState();
+    if (store.instances.length === 0) store.createInstance();
+  }
 };
 
 export const createTermisModule = (_extId: string) => ({
@@ -27,27 +31,48 @@ export const createTermisModule = (_extId: string) => ({
     return useTermisStore.getState().activeView;
   },
 
-  // Panel Opening (Respects user's current view or accepts a target view)
-  openPanel: (view?: TermisView): void => {
+  get location(): TermisLocation {
+    return useTermisStore.getState().location;
+  },
+
+  // Panel Opening (Respects settings default location unless options.location is specified)
+  openPanel: (view?: TermisView, options?: { location?: TermisLocation | 'auto' }): void => {
     const targetView = view || useTermisStore.getState().activeView;
-    
-    // Only create a terminal instance if the target view is actually 'terminal'
-    if (targetView === 'terminal') {
-      const store = useTerminalStore.getState();
-      if (store.instances.length === 0) store.createInstance();
+    ensureTerminalInstanceIfNeeded(targetView);
+    useTermisStore.getState().openTermis(targetView, options?.location ?? 'auto');
+  },
+
+  openInTab: (view?: TermisView): void => {
+    const targetView = view || useTermisStore.getState().activeView;
+    ensureTerminalInstanceIfNeeded(targetView);
+    useTermisStore.getState().openInTab(targetView);
+  },
+
+  openInBottomBar: (view?: TermisView): void => {
+    const targetView = view || useTermisStore.getState().activeView;
+    ensureTerminalInstanceIfNeeded(targetView);
+    useTermisStore.getState().openInBottomBar(targetView);
+  },
+
+  toggleBottomBar: (view?: TermisView): void => {
+    const targetView = view || useTermisStore.getState().activeView;
+    if (!useTermisStore.getState().isOpen || useTermisStore.getState().location !== 'bottom') {
+      ensureTerminalInstanceIfNeeded(targetView);
     }
-    
-    useTermisStore.getState().setActiveView(targetView);
-    ensureTermisTabOpen();
+    useTermisStore.getState().toggleBottomBar(targetView);
+  },
+
+  setBottomHeight: (height: number): void => {
+    useTermisStore.getState().setPanelHeight(height);
   },
 
   closePanel: (): void => {
     useTermisStore.getState().closePanel();
   },
 
-  setActiveView: (view: TermisView): void => {
-    useTermisStore.getState().setActiveView(view);
-    ensureTermisTabOpen();
+  setActiveView: (view: TermisView, options?: { location?: TermisLocation | 'auto' }): void => {
+    ensureTerminalInstanceIfNeeded(view);
+    useTermisStore.getState().openTermis(view, options?.location ?? 'auto');
   },
 
   // ────────────────────────────────────────────────────────
