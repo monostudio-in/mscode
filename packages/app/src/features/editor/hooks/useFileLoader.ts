@@ -14,6 +14,7 @@ import {
   clearExternalConflictForTab,
   isTabReloadingFromDisk,
   isTrackableDiskFile,
+  markEditorBufferModified,
   reportExternalConflict,
   setDiskBaseline,
 } from '@/core/services/externalFileSyncService';
@@ -111,8 +112,9 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
         updateViewState(tabId, { content: value, isDirty: false });
         return;
       }
-      updateViewState(tabId, { content: value, isDirty: true });
       const now = Date.now();
+      markEditorBufferModified(tabId, now);
+      updateViewState(tabId, { content: value, isDirty: true, lastModifiedAt: now });
       if (now - lastEditRecordRef.current >= 1500) {
         lastEditRecordRef.current = now;
         recordFileEdited(filePath, useExplorerStore.getState().workspacePath);

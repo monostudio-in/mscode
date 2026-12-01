@@ -14,8 +14,12 @@ import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore'
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useModalStore } from '@/store/modalStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { getFileMetadata } from '@/core/services/fileMetadataService';
 import { markMonoEditorSaved } from '@/features/editor/hooks/useMonoEditorBridge';
 import { deleteFileBackup } from '@/core/services/storageService';
+
+export type ExternalChangeDiffBase = 'editor' | 'disk' | 'timestamp';
 
 export interface ExternalFileConflict {
   tabId: string;
@@ -60,6 +64,13 @@ const reloadingTabs = new Set<string>();
 /** Avoid overlapping async disk reads for the same tab. */
 const checkingTabs = new Set<string>();
 
+/** Exact epoch ms of the latest user edit in the editor buffer per tabId. */
+const editorModifiedAtByTab = new Map<string, number>();
+
+export function markEditorBufferModified(tabId: string, timestamp: number = Date.now()): void {
+  editorModifiedAtByTab.set(tabId, timestamp);
+}
+
 export function isTrackableDiskFile(filePath?: string | null): boolean {
   if (!filePath) return false;
   const trimmed = filePath.trim();
@@ -91,6 +102,7 @@ export function clearDiskBaseline(filePath?: string | null): void {
 export function clearExternalConflictForTab(tabId: string, filePath?: string | null): void {
   useExternalConflictStore.getState().clearConflict(tabId);
   lastNotifiedDiskByTab.delete(tabId);
+  editorModifiedAtByTab.delete(tabId);
   if (filePath) {
     diskBaselineByPath.delete(filePath);
   }
@@ -122,16 +134,70 @@ function getDisplayFileName(filePath: string): string {
   return parts[parts.length - 1] || filePath;
 }
 
+function getParentPathForStat(filePath: string): string | null {
+  if (!filePath) return null;
+  if (filePath.startsWith('content://')) {
+    const docIdx = filePath.indexOf('/document/');
+    if (docIdx < 0) return null;
+    const prefix = filePath.slice(0, docIdx + '/document/'.length);
+    const encodedDoc = filePath.slice(docIdx + '/document/'.length);
+    let decoded = encodedDoc;
+    try {
+      decoded = decodeURIComponent(encodedDoc);
+    } catch {
+      /* ignore */
+    }
+    const lastSlash = decoded.lastIndexOf('/');
+    if (lastSlash <= 0) return null;
+    const parentDecoded = decoded.slice(0, lastSlash);
+    return `${prefix}${encodeURIComponent(parentDecoded)}`;
+  }
+  const normalized = filePath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const idx = normalized.lastIndexOf('/');
+  if (idx < 0) return null;
+  return idx === 0 ? '/' : normalized.slice(0, idx);
+}
+
+async function resolveDiskMtimeMs(filePath: string, fallbackMs: number): Promise<number> {
+  try {
+    const parentPath = getParentPathForStat(filePath);
+    if (!parentPath) return fallbackMs;
+    const entries = await fs.readDir(parentPath);
+    const fileName = getDisplayFileName(filePath);
+    const match =
+      entries.find((e) => e.path === filePath) ??
+      entries.find((e) => !e.isDirectory && e.name === fileName);
+    if (match?.mtime && Number.isFinite(match.mtime) && match.mtime > 0) {
+      return match.mtime;
+    }
+  } catch {
+    /* fallback to detectedAt */
+  }
+  return fallbackMs;
+}
+
+function getEditorLastModifiedMs(tabId: string, filePath: string): number {
+  const inMem = editorModifiedAtByTab.get(tabId);
+  if (inMem && inMem > 0) return inMem;
+  const viewStateTime = useEditorViewStateStore.getState().viewStates[tabId]?.lastModifiedAt;
+  if (viewStateTime && viewStateTime > 0) return viewStateTime;
+  const metaTime = getFileMetadata(filePath)?.lastEdited;
+  if (metaTime && metaTime > 0) return metaTime;
+  return 0;
+}
+
 /**
- * Opens MS Code's native DiffEditor comparing:
- *  - Original (left/top): Latest content on disk
- *  - Modified (right/bottom): Current editor buffer
+ * Opens MS Code's native DiffEditor comparing the open editor buffer and the
+ * external on-disk file, respecting `#files.externalChangeDiffBase#`:
+ *  - `'editor'` (default): Base = Editor, Updated = Disk
+ *  - `'disk'`: Base = Disk, Updated = Editor
+ *  - `'timestamp'`: Older version = Base, Most recently modified = Updated
  */
-export function openExternalChangeDiff(
+export async function openExternalChangeDiff(
   tabId: string,
   filePath: string,
   diskContentOverride?: string,
-): void {
+): Promise<void> {
   const conflict = useExternalConflictStore.getState().conflicts[tabId];
   const diskContent = diskContentOverride ?? conflict?.diskContent;
   if (diskContent === undefined) return;
@@ -142,17 +208,37 @@ export function openExternalChangeDiff(
     useEditorViewStateStore.getState().viewStates[tabId]?.content ??
     '';
 
+  const mode =
+    (useSettingsStore.getState().settings['files.externalChangeDiffBase'] as ExternalChangeDiffBase) ||
+    'editor';
+
+  let useDiskAsBase = false;
+  if (mode === 'disk') {
+    useDiskAsBase = true;
+  } else if (mode === 'timestamp') {
+    const editorMs = getEditorLastModifiedMs(tabId, filePath);
+    const diskMs = await resolveDiskMtimeMs(filePath, conflict?.detectedAt ?? Date.now());
+    // Whichever was updated most recently must NOT be the base:
+    // if editor is strictly newer than disk → disk is base, editor is updated.
+    // if disk is newer or equal → editor is base, disk is updated.
+    useDiskAsBase = editorMs > diskMs;
+  }
+
+  const originalContent = useDiskAsBase ? diskContent : localContent;
+  const modifiedContent = useDiskAsBase ? localContent : diskContent;
+  const directionLabel = useDiskAsBase ? 'Disk → Editor' : 'Editor → Disk';
+
   const fileName = getDisplayFileName(filePath);
   useTabStore.getState().addTab({
     id: `diff-external:${filePath}`,
     type: 'diff',
-    title: `Disk ↔ Editor: ${fileName}`,
+    title: `${directionLabel}: ${fileName}`,
     filePath,
     icon: 'diff',
     showBreadcrumb: false,
     diffData: {
-      originalContent: diskContent,
-      modifiedContent: localContent,
+      originalContent,
+      modifiedContent,
       readOnly: true,
       filePath,
     },

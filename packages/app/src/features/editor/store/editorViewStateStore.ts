@@ -14,6 +14,7 @@ export interface EditorViewState {
   encoding?: string;
   tabSize?: number;
   insertSpaces?: boolean;
+  lastModifiedAt?: number;
 }
 
 interface EditorViewStateStore {

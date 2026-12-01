@@ -396,32 +396,117 @@ export function getSettingOptionSvg(
     }
 
     case 'termis.defaultLocation': {
-      const isBottom = val === 'bottom';
+      if (val === 'bottom-floating') {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <rect x="0" y="0" width="120" height="16" fill={SVG_SIDE} />
+            <rect x="6" y="4" width="32" height="8" rx="2" fill={SVG_ACCENT} opacity="0.4" />
+            {[24, 36, 48, 60, 72, 84].map((y, i) => (
+              <rect key={y} x="10" y={y} width={78 - (i % 3) * 14} height="5" rx="1.5" fill={SVG_TEXT} opacity={y >= 60 ? 0.25 : 0.55} />
+            ))}
+            <rect x="6" y="64" width="108" height="52" rx="6" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.4" />
+            <rect x="48" y="68" width="24" height="3" rx="1.5" fill={SVG_ACCENT} opacity="0.9" />
+            <text x="14" y="86" fill={SVG_ACCENT} fontSize="8.5" fontWeight="700" fontFamily="monospace">$ float</text>
+            <rect x="14" y="94" width="60" height="4.5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
+            <rect x="14" y="103" width="44" height="4.5" rx="1.5" fill="#4ec9b0" opacity="0.8" />
+          </svg>
+        );
+      }
+      if (val === 'bottom') {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <rect x="0" y="0" width="120" height="16" fill={SVG_SIDE} />
+            <rect x="6" y="4" width="32" height="8" rx="2" fill={SVG_ACCENT} opacity="0.4" />
+            {[24, 34, 44].map((y, i) => (
+              <rect key={y} x="10" y={y} width={70 - i * 12} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.6" />
+            ))}
+            <rect x="0" y="60" width="120" height="60" fill={SVG_SIDE} />
+            <line x1="0" y1="60" x2="120" y2="60" stroke={SVG_ACCENT} strokeWidth="1.6" />
+            <rect x="48" y="63" width="24" height="3" rx="1.5" fill={SVG_ACCENT} opacity="0.9" />
+            <text x="10" y="82" fill={SVG_ACCENT} fontSize="8.5" fontWeight="700" fontFamily="monospace">$ dock</text>
+            <rect x="10" y="91" width="62" height="4.5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
+            <rect x="10" y="101" width="46" height="4.5" rx="1.5" fill="#4ec9b0" opacity="0.8" />
+          </svg>
+        );
+      }
+      if (val === 'top') {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <rect x="0" y="0" width="120" height="16" fill={SVG_SIDE} />
+            <rect x="6" y="4" width="32" height="8" rx="2" fill={SVG_ACCENT} opacity="0.4" />
+            <rect x="0" y="16" width="120" height="52" fill={SVG_SIDE} />
+            <text x="10" y="34" fill={SVG_ACCENT} fontSize="8.5" fontWeight="700" fontFamily="monospace">$ top</text>
+            <rect x="10" y="42" width="62" height="4.5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
+            <rect x="10" y="51" width="46" height="4.5" rx="1.5" fill="#4ec9b0" opacity="0.8" />
+            <line x1="0" y1="68" x2="120" y2="68" stroke={SVG_ACCENT} strokeWidth="1.6" />
+            <rect x="48" y="63" width="24" height="3" rx="1.5" fill={SVG_ACCENT} opacity="0.9" />
+            {[78, 90, 102].map((y, i) => (
+              <rect key={y} x="10" y={y} width={72 - i * 12} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.6" />
+            ))}
+          </svg>
+        );
+      }
+      if (val === 'right') {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <rect x="0" y="0" width="68" height="16" fill={SVG_SIDE} />
+            <rect x="6" y="4" width="28" height="8" rx="2" fill={SVG_ACCENT} opacity="0.4" />
+            {[26, 38, 50, 62, 74, 86].map((y, i) => (
+              <rect key={y} x="8" y={y} width={48 - (i % 3) * 10} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.58" />
+            ))}
+            <rect x="68" y="0" width="52" height="120" fill={SVG_SIDE} />
+            <line x1="68" y1="0" x2="68" y2="120" stroke={SVG_ACCENT} strokeWidth="1.6" />
+            <rect x="70" y="48" width="3" height="24" rx="1.5" fill={SVG_ACCENT} opacity="0.9" />
+            <text x="77" y="26" fill={SVG_ACCENT} fontSize="8" fontWeight="700" fontFamily="monospace">$ ide</text>
+            <rect x="77" y="36" width="34" height="4.5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
+            <rect x="77" y="46" width="26" height="4.5" rx="1.5" fill="#4ec9b0" opacity="0.8" />
+            <rect x="77" y="56" width="30" height="4.5" rx="1.5" fill={SVG_TEXT} opacity="0.45" />
+          </svg>
+        );
+      }
       return (
         <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
           <rect width="120" height="120" fill={SVG_BG} />
           <rect x="0" y="0" width="120" height="18" fill={SVG_SIDE} />
-          <rect x="6" y="4" width="32" height="10" rx="2" fill={isBottom ? SVG_ACCENT : SVG_FADED} opacity={isBottom ? 0.35 : 0.22} />
-          <rect x="42" y="4" width="36" height="10" rx="2" fill={!isBottom ? SVG_ACCENT : SVG_FADED} opacity={!isBottom ? 0.85 : 0.22} />
-          {!isBottom ? (
+          <rect x="6" y="4" width="32" height="10" rx="2" fill={SVG_FADED} opacity="0.22" />
+          <rect x="42" y="4" width="36" height="10" rx="2" fill={SVG_ACCENT} opacity="0.85" />
+          <rect x="6" y="24" width="108" height="88" rx="4" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" />
+          <text x="14" y="42" fill={SVG_ACCENT} fontSize="9.5" fontWeight="700" fontFamily="monospace">$ npm run dev</text>
+          <rect x="14" y="50" width="70" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
+          <rect x="14" y="61" width="52" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.45" />
+          <rect x="14" y="72" width="64" height="5" rx="1.5" fill="#4ec9b0" opacity="0.8" />
+        </svg>
+      );
+    }
+
+    case 'termis.minimizeMode': {
+      const isFloating = val === 'floating';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="0" y="0" width="120" height="16" fill={SVG_SIDE} />
+          {[24, 38, 52, 66, 80].map((y, i) => (
+            <rect key={y} x="10" y={y} width={72 - (i % 3) * 14} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.52" />
+          ))}
+          {!isFloating ? (
             <>
-              <rect x="6" y="24" width="108" height="88" rx="4" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" />
-              <text x="14" y="42" fill={SVG_ACCENT} fontSize="9.5" fontWeight="700" fontFamily="monospace">$ npm run dev</text>
-              <rect x="14" y="50" width="70" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
-              <rect x="14" y="61" width="52" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.45" />
-              <rect x="14" y="72" width="64" height="5" rx="1.5" fill="#4ec9b0" opacity="0.8" />
+              <rect x="0" y="96" width="120" height="24" fill={SVG_SIDE} />
+              <line x1="0" y1="96" x2="120" y2="96" stroke={SVG_ACCENT} strokeWidth="1.4" />
+              <text x="8" y="111" fill={SVG_FADED} fontSize="7" fontFamily="monospace">PROB</text>
+              <text x="33" y="111" fill={SVG_FADED} fontSize="7" fontFamily="monospace">OUT</text>
+              <text x="54" y="111" fill={SVG_BRIGHT} fontSize="7" fontWeight="700" fontFamily="monospace">TERM</text>
+              <line x1="53" y1="115" x2="74" y2="115" stroke={SVG_ACCENT} strokeWidth="1.5" />
+              <path d="M104 110 L108 106 L112 110" fill="none" stroke={SVG_ACCENT} strokeWidth="1.5" strokeLinecap="round" />
             </>
           ) : (
             <>
-              {[26, 37, 48].map((y, i) => (
-                <rect key={y} x="10" y={y} width={66 - i * 10} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.55" />
-              ))}
-              <rect x="0" y="62" width="120" height="58" fill={SVG_SIDE} />
-              <line x1="0" y1="62" x2="120" y2="62" stroke={SVG_ACCENT} strokeWidth="1.5" />
-              <rect x="48" y="64" width="24" height="3" rx="1.5" fill={SVG_ACCENT} opacity="0.85" />
-              <text x="10" y="82" fill={SVG_ACCENT} fontSize="9" fontWeight="700" fontFamily="monospace">$ ls -la</text>
-              <rect x="10" y="90" width="62" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
-              <rect x="10" y="100" width="46" height="5" rx="1.5" fill="#4ec9b0" opacity="0.8" />
+              <rect x="78" y="76" width="32" height="32" rx="10" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.6" />
+              <text x="86" y="96" fill={SVG_ACCENT} fontSize="13" fontWeight="700" fontFamily="monospace">&gt;_</text>
+              <circle cx="104" cy="82" r="2.5" fill="#4ec9b0" />
             </>
           )}
         </svg>
@@ -625,6 +710,62 @@ export function getSettingOptionSvg(
           <rect x={wrapX} y="64" width="46" height="7" rx="2" fill={SVG_TEXT} opacity="0.65" />
           <line x1={wrapX} y1="45" x2={wrapX} y2="75" stroke={SVG_ACCENT} strokeWidth="1.2" strokeDasharray="2 2" />
           <text x="12" y="102" fill={SVG_FADED} fontSize="10" fontFamily="monospace">{val}</text>
+        </svg>
+      );
+    }
+
+    case 'files.externalChangeDiffBase': {
+      if (val === 'disk') {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <rect x="8" y="14" width="104" height="28" rx="4" fill={SVG_SIDE} stroke={SVG_BORDER} strokeWidth="1" />
+            <text x="14" y="25" fill={SVG_FADED} fontSize="8" fontFamily="monospace">BASE: DISK</text>
+            <text x="14" y="37" fill={SVG_TEXT} fontSize="11" fontFamily="monospace">abc</text>
+            <path d="M60 45 L60 55 M56 51 L60 56 L64 51" fill="none" stroke={SVG_ACCENT} strokeWidth="1.5" strokeLinecap="round" />
+            <rect x="8" y="60" width="104" height="32" rx="4" fill={SVG_SIDE} stroke="#3fb950" strokeWidth="1.2" />
+            <text x="14" y="72" fill="#3fb950" fontSize="8" fontWeight="700" fontFamily="monospace">UPDATED: EDITOR</text>
+            <text x="14" y="85" fill={SVG_TEXT} fontSize="11" fontFamily="monospace">abc</text>
+            <rect x="35" y="74" width="14" height="14" rx="2" fill="#3fb950" opacity="0.28" />
+            <text x="38" y="85" fill="#56d364" fontSize="11" fontWeight="700" fontFamily="monospace">+d</text>
+            <text x="60" y="109" textAnchor="middle" fill={SVG_FADED} fontSize="9" fontFamily="monospace">Disk → Editor</text>
+          </svg>
+        );
+      }
+      if (val === 'timestamp') {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <circle cx="60" cy="34" r="18" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.6" />
+            <line x1="60" y1="34" x2="60" y2="23" stroke={SVG_BRIGHT} strokeWidth="1.8" strokeLinecap="round" />
+            <line x1="60" y1="34" x2="69" y2="38" stroke={SVG_ACCENT} strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx="60" cy="34" r="2" fill={SVG_ACCENT} />
+            <rect x="8" y="62" width="44" height="26" rx="4" fill={SVG_SIDE} stroke={SVG_BORDER} strokeWidth="1" />
+            <text x="30" y="73" textAnchor="middle" fill={SVG_FADED} fontSize="7.5" fontFamily="monospace">OLDER</text>
+            <text x="30" y="83" textAnchor="middle" fill={SVG_TEXT} fontSize="8.5" fontWeight="700" fontFamily="monospace">BASE</text>
+            <path d="M55 75 L64 75 M61 71 L65 75 L61 79" fill="none" stroke={SVG_ACCENT} strokeWidth="1.5" strokeLinecap="round" />
+            <rect x="68" y="62" width="44" height="26" rx="4" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" />
+            <text x="90" y="73" textAnchor="middle" fill={SVG_ACCENT} fontSize="7.5" fontWeight="700" fontFamily="monospace">LATEST</text>
+            <text x="90" y="83" textAnchor="middle" fill={SVG_BRIGHT} fontSize="8.5" fontWeight="700" fontFamily="monospace">NEW</text>
+            <text x="60" y="109" textAnchor="middle" fill={SVG_FADED} fontSize="9" fontFamily="monospace">by mtime</text>
+          </svg>
+        );
+      }
+      // Default: 'editor' (Editor as Base, Disk as Updated)
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="8" y="14" width="104" height="28" rx="4" fill={SVG_SIDE} stroke={SVG_BORDER} strokeWidth="1" />
+          <text x="14" y="25" fill={SVG_FADED} fontSize="8" fontFamily="monospace">BASE: EDITOR</text>
+          <text x="14" y="37" fill={SVG_TEXT} fontSize="11" fontFamily="monospace">abcd</text>
+          <path d="M60 45 L60 55 M56 51 L60 56 L64 51" fill="none" stroke={SVG_ACCENT} strokeWidth="1.5" strokeLinecap="round" />
+          <rect x="8" y="60" width="104" height="32" rx="4" fill={SVG_SIDE} stroke="#f14c4c" strokeWidth="1.2" />
+          <text x="14" y="72" fill="#f48771" fontSize="8" fontWeight="700" fontFamily="monospace">UPDATED: DISK</text>
+          <text x="14" y="85" fill={SVG_TEXT} fontSize="11" fontFamily="monospace">ab</text>
+          <rect x="30" y="74" width="14" height="14" rx="2" fill="#f14c4c" opacity="0.28" />
+          <text x="33" y="85" fill="#ff7b72" fontSize="11" fontWeight="700" fontFamily="monospace">-c</text>
+          <text x="47" y="85" fill={SVG_TEXT} fontSize="11" fontFamily="monospace">d</text>
+          <text x="60" y="109" textAnchor="middle" fill={SVG_FADED} fontSize="9" fontFamily="monospace">Editor → Disk</text>
         </svg>
       );
     }

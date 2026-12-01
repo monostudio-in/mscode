@@ -17,15 +17,41 @@ export const terminalSection: IConfigurationSection = {
       type: 'image_select_option',
       defaultValue: 'tab',
       order: 0,
-      tags: ['terminal', 'termis', 'layout', 'bottom', 'panel'],
-      enum: ['tab', 'bottom'],
-      enumItemLabels: ['Editor Tab (Default)', 'Resizable Bottom Bar'],
+      tags: ['terminal', 'termis', 'layout', 'bottom', 'top', 'right', 'floating', 'dock', 'panel', 'tablet', 'desktop'],
+      enum: ['tab', 'bottom-floating', 'bottom', 'top', 'right'],
+      enumItemLabels: [
+        'Editor Tab (Default)',
+        'Bottom Floating',
+        'Bottom Docked (Space)',
+        'Top Docked (Space)',
+        'Right Side Panel',
+      ],
       enumDescriptions: [
         'Open Terminal, Output, and Problems as a full editor tab (default).',
-        'Open Terminal, Output, and Problems in a vertically resizable bottom bar below the editor.',
+        'Float a resizable bottom panel over the editor without resizing or reflowing editor content.',
+        'Dock Termis below the editor with dedicated space so the editor resizes cleanly above it (great for tablets & desktops).',
+        'Dock Termis at the top below the tab bar with a bottom resizer, taking real layout space above the editor (great for tablets & desktops).',
+        'Dock Termis on the right side of the IDE with left/right resizing alongside the editor (great for tablets & desktops).',
       ],
       markdownDescription:
-        'Choose where Termis (Terminal, Output, Problems) opens by default. You can always switch between Tab and Bottom Bar from the Termis header or commands.',
+        'Choose where Termis (Terminal, Output, Problems) opens by default. You can switch between Editor Tab, Bottom Floating, Bottom Docked, Top Docked, and Right Side Panel anytime from the Termis header or Command Palette.',
+    },
+
+    'termis.minimizeMode': {
+      title: 'Termis Minimize Style',
+      subCategory: 'Layout',
+      type: 'image_select_option',
+      defaultValue: 'bar',
+      order: 0.5,
+      tags: ['terminal', 'termis', 'minimize', 'collapse', 'floating', 'layout'],
+      enum: ['bar', 'floating'],
+      enumItemLabels: ['Bottom Tab Bar (Default)', 'Draggable Floating Icon'],
+      enumDescriptions: [
+        'Collapse Termis to a slim bottom header bar showing PROBLEMS / OUTPUT / TERMINAL. Tap anywhere on the bar to restore its previous height.',
+        'Hide the bottom bar completely and show a tiny draggable floating icon. Drag it anywhere on screen and tap to restore Termis.',
+      ],
+      markdownDescription:
+        'Controls what appears when you minimize the bottom resizable Termis panel using the Collapse button.',
     },
 
     // ── Prompt / identity ────────────────────────────────────────────────────

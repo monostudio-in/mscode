@@ -1,7 +1,13 @@
 // src/features/termis/TermisPanel.tsx
 
 import React, { useEffect, useRef, useState } from 'react';
-import { useTermisStore } from './store/termisStore';
+import { createPortal } from 'react-dom';
+import { haptic } from '@mono/editor';
+import {
+  isDockedLocation,
+  useTermisStore,
+  type TermisLocation,
+} from './store/termisStore';
 import { useTerminalStore } from './components/terminal/store/terminalStore';
 import type { ExecMode } from './components/terminal';
 import { applyTerminalPolicy, TERMINAL_CONFIG } from './components/terminal';
@@ -24,19 +30,57 @@ const STATUS_COLOR: Record<string, string> = {
   error:        '#f44747',
 };
 
+const FLOATING_BTN_SIZE = 40;
+const FLOATING_MARGIN = 10;
+const FLOATING_POS_STORAGE_KEY = 'mscode.termis.floatingPos';
+
+function clampFloatingPos(x: number, y: number): { x: number; y: number } {
+  const maxX = Math.max(FLOATING_MARGIN, window.innerWidth - FLOATING_BTN_SIZE - FLOATING_MARGIN);
+  const maxY = Math.max(FLOATING_MARGIN, window.innerHeight - FLOATING_BTN_SIZE - FLOATING_MARGIN);
+  return {
+    x: Math.min(Math.max(FLOATING_MARGIN, Math.round(x)), maxX),
+    y: Math.min(Math.max(FLOATING_MARGIN, Math.round(y)), maxY),
+  };
+}
+
+function loadFloatingPos(): { x: number; y: number } {
+  try {
+    const raw = localStorage.getItem(FLOATING_POS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
+        return clampFloatingPos(parsed.x, parsed.y);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return clampFloatingPos(
+    window.innerWidth - FLOATING_BTN_SIZE - 14,
+    window.innerHeight - FLOATING_BTN_SIZE - 56,
+  );
+}
+
 export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode = 'panel' }) => {
   const {
     isOpen,
     location,
     panelHeight,
+    panelWidth,
+    isMinimized,
     activeView,
     setActiveView,
     closePanel,
     setPanelHeight,
+    setPanelWidth,
+    minimizePanel,
+    restorePanel,
+    openTermis,
     openInTab,
-    openInBottomBar,
   } = useTermisStore();
   const [isResizing, setIsResizing] = useState(false);
+  const [floatingPos, setFloatingPos] = useState<{ x: number; y: number }>(() => loadFloatingPos());
+  const [isDraggingFloating, setIsDraggingFloating] = useState(false);
 
   const {
     instances,
@@ -53,10 +97,27 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   const workspacePath = useExplorerStore(s => s.workspacePath);
   const settings = useSettingsStore(s => s.settings);
 
+  const minimizeMode = settings['termis.minimizeMode'] === 'floating' ? 'floating' : 'bar';
+  const isPanelMinimized = mode === 'panel' && isMinimized;
+  const isMinimizedBar = isPanelMinimized && minimizeMode === 'bar';
+  const isMinimizedFloating = isPanelMinimized && minimizeMode === 'floating';
+  const isRightDock = mode === 'panel' && location === 'right';
+  const isTopDock = mode === 'panel' && location === 'top';
+  const isBottomFloatingDock = mode === 'panel' && location === 'bottom-floating';
+
   // Keep runtime TERMINAL_CONFIG in sync with Settings → Terminal → Backend
   useEffect(() => {
     applyTerminalPolicy(settings);
   }, [settings]);
+
+  // Keep draggable floating button within viewport bounds on resize / rotation
+  useEffect(() => {
+    const onResize = () => {
+      setFloatingPos(prev => clampFloatingPos(prev.x, prev.y));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const exclusiveMode = TERMINAL_CONFIG.EXCLUSIVE_MODE;
   const defaultExecMode = TERMINAL_CONFIG.DEFAULT_EXEC_MODE;
@@ -80,19 +141,47 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   }, [editingId]);
 
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (mode !== 'panel') return;
+    if (mode !== 'panel' || isMinimized) return;
     e.preventDefault();
     e.stopPropagation();
+
+    const startX = e.clientX;
     const startY = e.clientY;
     const startHeight = panelHeight;
+    const startWidth = panelWidth;
+    const dockAtStart = location;
+    let rafId = 0;
+
     setIsResizing(true);
 
+    const scheduleResizeNotify = () => {
+      if (dockAtStart === 'bottom-floating') return;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        window.dispatchEvent(new Event('resize'));
+      });
+    };
+
     const onMove = (ev: PointerEvent) => {
-      const delta = startY - ev.clientY;
-      setPanelHeight(startHeight + delta);
+      if (dockAtStart === 'right') {
+        const deltaX = startX - ev.clientX;
+        setPanelWidth(startWidth + deltaX);
+      } else if (dockAtStart === 'top') {
+        const deltaY = ev.clientY - startY;
+        setPanelHeight(startHeight + deltaY);
+      } else {
+        const deltaY = startY - ev.clientY;
+        setPanelHeight(startHeight + deltaY);
+      }
+      scheduleResizeNotify();
     };
 
     const onUp = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       setIsResizing(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
@@ -105,7 +194,62 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     window.addEventListener('pointercancel', onUp);
   };
 
-  if (mode === 'panel' && (!isOpen || location !== 'bottom')) return null;
+  const handleFloatingPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const originX = floatingPos.x;
+    const originY = floatingPos.y;
+    let moved = false;
+    let latestPos = { x: originX, y: originY };
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > 6) {
+        moved = true;
+        setIsDraggingFloating(true);
+      }
+      if (moved) {
+        latestPos = clampFloatingPos(originX + dx, originY + dy);
+        setFloatingPos(latestPos);
+      }
+    };
+
+    const cleanup = () => {
+      setIsDraggingFloating(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+
+    const onUp = () => {
+      cleanup();
+      if (moved) {
+        try {
+          localStorage.setItem(FLOATING_POS_STORAGE_KEY, JSON.stringify(latestPos));
+        } catch {
+          // ignore storage errors
+        }
+      } else {
+        haptic('soft');
+        restorePanel();
+      }
+    };
+
+    const onCancel = () => {
+      cleanup();
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  };
+
+  if (mode === 'panel' && (!isOpen || !isDockedLocation(location))) return null;
 
   const spawnOpts = () => ({
     workingDir: workspacePath || '/storage/emulated/0',
@@ -113,13 +257,13 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   });
 
   /** Picker result → exclusive plan → spawn or confirm. */
-  const openNewTerminal = async (mode: ExecMode) => {
+  const openNewTerminal = async (execMode: ExecMode) => {
     if (isSwitchingMode) {
       setStatusToast('Cleaning up other sessions… please wait.');
       return;
     }
 
-    const result = requestSpawn(mode, spawnOpts());
+    const result = requestSpawn(execMode, spawnOpts());
 
     if (result.blocked) {
       setStatusToast(result.blocked);
@@ -134,14 +278,14 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     const plan = result.plan;
     if (plan && plan.toKill.length > 0) {
       if (plan.needsConfirm) {
-        setPendingMode(mode);
+        setPendingMode(execMode);
         setConfirmMsg(plan.confirmMessage);
         setConfirmOpen(true);
         return;
       }
       // Auto-kill without confirm (idle + SKIP_CONFIRM_IF_IDLE)
       setStatusToast('Closing other sessions…');
-      const r = await confirmExclusiveSpawn(mode, spawnOpts());
+      const r = await confirmExclusiveSpawn(execMode, spawnOpts());
       setStatusToast(r.ok ? null : r.error || null);
       if (r.ok) setActiveView('terminal');
       return;
@@ -179,6 +323,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   const handlePlusClick = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    haptic('soft');
     if (isSwitchingMode) {
       setStatusToast('Cleaning up other sessions… please wait.');
       return;
@@ -215,7 +360,68 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     openMenuDirect(x, y, items);
   };
 
-  const handleClear = () => {
+  const handleDockPositionClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    haptic('soft');
+
+    const currentLoc: TermisLocation = mode === 'fullscreen' ? 'tab' : location;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const openUpward = rect.bottom > window.innerHeight * 0.58;
+    const x = Math.max(8, Math.round(rect.right - 220));
+    const y = openUpward
+      ? Math.max(12, Math.round(rect.top - 220))
+      : Math.round(rect.bottom + 4);
+
+    const selectDock = (target: TermisLocation) => {
+      haptic('soft');
+      openTermis(activeView, target);
+    };
+
+    const items: MenuItem[] = [
+      {
+        id: 'termis.dock.tab',
+        label: 'Editor Tab',
+        description: currentLoc === 'tab' ? 'Active' : 'Full tab view',
+        icon: currentLoc === 'tab' ? 'check' : 'screen-full',
+        onClick: () => selectDock('tab'),
+      },
+      {
+        id: 'termis.dock.bottom-floating',
+        label: 'Bottom Floating',
+        description: currentLoc === 'bottom-floating' ? 'Active' : 'Overlay over editor',
+        icon: currentLoc === 'bottom-floating' ? 'check' : 'window',
+        onClick: () => selectDock('bottom-floating'),
+      },
+      {
+        id: 'termis.dock.bottom',
+        label: 'Bottom Docked',
+        description: currentLoc === 'bottom' ? 'Active' : 'Resizes editor (space)',
+        icon: currentLoc === 'bottom' ? 'check' : 'layout-panel',
+        onClick: () => selectDock('bottom'),
+      },
+      {
+        id: 'termis.dock.top',
+        label: 'Top Docked',
+        description: currentLoc === 'top' ? 'Active' : 'Bottom resizer, resizes editor',
+        icon: currentLoc === 'top' ? 'check' : 'arrow-up',
+        onClick: () => selectDock('top'),
+      },
+      {
+        id: 'termis.dock.right',
+        label: 'Right Side Panel',
+        description: currentLoc === 'right' ? 'Active' : 'IDE right, left-right resize',
+        icon: currentLoc === 'right' ? 'check' : 'layout-sidebar-right',
+        onClick: () => selectDock('right'),
+      },
+    ];
+
+    openMenuDirect(x, y, items, openUpward ? 'bottom-right' : 'top-right');
+  };
+
+  const handleClear = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    haptic('soft');
     if (!activeId) return;
     terminalProcessRegistry.get(activeId)?.clear?.();
   };
@@ -234,235 +440,450 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
   const cancelRename = () => setEditingId(null);
 
-  return (
-    <div
-      className={`ms-termis-panel ${mode}${isResizing ? ' is-resizing' : ''}`}
-      style={mode === 'panel' ? { height: panelHeight } : { height: '100%' }}
-    >
-      {mode === 'panel' && (
-        <div
-          className="ms-panel-resizer"
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Resize Termis panel"
-          onPointerDown={handleResizePointerDown}
-        >
-          <span className="ms-panel-resizer-grip" aria-hidden="true" />
-        </div>
-      )}
+  const floatingIconName =
+    activeView === 'problems' ? 'error' : activeView === 'output' ? 'output' : 'terminal';
 
-      <div className="ms-panel-header">
-        <div className="ms-panel-tabs">
+  const collapseIcon = isTopDock
+    ? isMinimized
+      ? 'chevron-down'
+      : 'chevron-up'
+    : isRightDock
+      ? isMinimized
+        ? 'chevron-left'
+        : 'chevron-right'
+      : isMinimized
+        ? 'chevron-up'
+        : 'chevron-down';
+
+  const panelStyle: React.CSSProperties | undefined =
+    mode === 'fullscreen'
+      ? { height: '100%' }
+      : isRightDock
+        ? isMinimizedFloating
+          ? { width: 0, height: '100%' }
+          : isMinimizedBar
+            ? { height: '100%' }
+            : { width: panelWidth, height: '100%' }
+        : isMinimizedFloating
+          ? { height: 0 }
+          : isMinimizedBar
+            ? undefined
+            : { height: panelHeight };
+
+  const dockClass = mode === 'panel' ? ` dock-${location}` : '';
+
+  const resizerElement =
+    mode === 'panel' && !isPanelMinimized ? (
+      <div
+        className={`ms-panel-resizer${isRightDock ? ' is-vertical' : isTopDock ? ' is-bottom' : ' is-top'}`}
+        role="separator"
+        aria-orientation={isRightDock ? 'vertical' : 'horizontal'}
+        aria-label="Resize Termis panel"
+        onPointerDown={handleResizePointerDown}
+      >
+        <span className="ms-panel-resizer-grip" aria-hidden="true" />
+      </div>
+    ) : null;
+
+  return (
+    <>
+      <div
+        className={`ms-termis-panel ${mode}${dockClass}${isResizing ? ' is-resizing' : ''}${isMinimizedBar ? ' is-minimized-bar' : ''}${isMinimizedFloating ? ' is-minimized-floating' : ''}`}
+        style={panelStyle}
+      >
+        {!isTopDock && resizerElement}
+
+        {isRightDock && isMinimizedBar ? (
           <div
-            className={`ms-panel-tab ${activeView === 'problems' ? 'active' : ''}`}
-            onClick={() => setActiveView('problems')}
-          >
-            PROBLEMS
-          </div>
-          <div
-            className={`ms-panel-tab ${activeView === 'output' ? 'active' : ''}`}
-            onClick={() => setActiveView('output')}
-          >
-            OUTPUT
-          </div>
-          <div
-            className={`ms-panel-tab ${activeView === 'terminal' ? 'active' : ''}`}
+            className="ms-panel-right-minimized-rail"
+            title="Click to restore Termis"
             onClick={() => {
-              if (instances.length === 0) handleNewTerminal();
-              setActiveView('terminal');
+              haptic('soft');
+              restorePanel();
             }}
           >
-            TERMINAL
-          </div>
-        </div>
-
-        <div className="ms-panel-actions">
-          {activeView === 'terminal' && (
-            <>
-              <button
-                type="button"
-                title={
-                  exclusiveMode
-                    ? `New Terminal (${defaultExecMode === 'proot' ? 'Linux proot' : 'Android bionic'})`
-                    : 'New Terminal — choose backend'
-                }
-                disabled={isSwitchingMode}
-                onClick={handlePlusClick}
-              >
-                <Icon name="add" size={14} />
-              </button>
-              <button type="button" title="Clear Terminal" onClick={handleClear}>
-                <Icon name="clear-all" size={14} />
-              </button>
-              <button
-                type="button"
-                title="Toggle Terminal Sidebar"
-                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              >
-                <Icon name="menu" size={14} />
-              </button>
-            </>
-          )}
-          {mode === 'panel' ? (
-            <>
-              <button
-                type="button"
-                title="Open Termis in Tab"
-                onClick={() => openInTab(activeView)}
-              >
-                <Icon name="screen-full" size={14} />
-              </button>
-              <button
-                type="button"
-                title="Close Panel"
-                onClick={closePanel}
-                style={{ marginLeft: '2px' }}
-              >
-                <Icon name="close" size={14} />
-              </button>
-            </>
-          ) : (
             <button
               type="button"
-              title="Dock Termis to Bottom Bar"
-              onClick={() => openInBottomBar(activeView)}
+              className="ms-panel-right-rail-btn"
+              title="Restore Termis"
+              aria-label="Restore Termis"
+              onClick={e => {
+                e.stopPropagation();
+                haptic('soft');
+                restorePanel();
+              }}
             >
-              <Icon name="layout-panel" size={14} />
+              <Icon name="chevron-left" size={15} />
             </button>
-          )}
-        </div>
-      </div>
+            <div className="ms-panel-right-rail-label">
+              <Icon name={floatingIconName} size={14} />
+              <span>TERMIS</span>
+            </div>
+            <div className="ms-panel-right-rail-footer">
+              <button
+                type="button"
+                className="ms-panel-right-rail-btn"
+                title="Open Termis in Tab"
+                onClick={e => {
+                  e.stopPropagation();
+                  haptic('soft');
+                  openInTab(activeView);
+                }}
+              >
+                <Icon name="screen-full" size={13} />
+              </button>
+              <button
+                type="button"
+                className="ms-panel-right-rail-btn"
+                title="Close Panel"
+                onClick={e => {
+                  e.stopPropagation();
+                  haptic('soft');
+                  closePanel();
+                }}
+              >
+                <Icon name="close" size={13} />
+              </button>
+            </div>
+          </div>
+        ) : null}
 
-      {(isSwitchingMode || statusToast) && (
-        <div className="ms-termis-status-bar">
-          {isSwitchingMode ? 'Cleaning up…' : statusToast}
-          {statusToast && !isSwitchingMode && (
-            <button type="button" onClick={() => setStatusToast(null)}>
-              <Icon name="close" size={12} />
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className="ms-panel-body">
         <div
-          style={{
-            display: activeView === 'terminal' ? 'flex' : 'none',
-            width: '100%',
-            height: '100%',
-          }}
+          className="ms-panel-content"
+          style={isRightDock && isMinimizedBar ? { display: 'none' } : undefined}
         >
           <div
-            className="ms-terminal-instances-container"
-            style={{ flexGrow: 1, position: 'relative' }}
+            className={`ms-panel-header${isMinimizedBar ? ' is-minimized' : ''}${isBottomFloatingDock ? ' is-floating-dock' : ''}`}
+            title={isMinimizedBar ? 'Click anywhere to restore Termis' : undefined}
+            onClick={
+              isMinimizedBar
+                ? () => {
+                    haptic('soft');
+                    restorePanel();
+                  }
+                : undefined
+            }
           >
-            {instances.length === 0 && <EmptyTerminalState onNew={handleNewTerminal} />}
-            {instances.map(inst => (
-              <TerminalInstance
-                key={inst.id}
-                terminalId={inst.id}
-                isActive={inst.id === activeId}
-              />
-            ))}
-          </div>
+            <div className="ms-panel-tabs">
+              <div
+                className={`ms-panel-tab ${activeView === 'problems' ? 'active' : ''}`}
+                onClick={e => {
+                  e.stopPropagation();
+                  haptic('soft');
+                  if (isMinimizedBar) {
+                    restorePanel('problems');
+                  } else {
+                    setActiveView('problems');
+                  }
+                }}
+              >
+                PROBLEMS
+              </div>
+              <div
+                className={`ms-panel-tab ${activeView === 'output' ? 'active' : ''}`}
+                onClick={e => {
+                  e.stopPropagation();
+                  haptic('soft');
+                  if (isMinimizedBar) {
+                    restorePanel('output');
+                  } else {
+                    setActiveView('output');
+                  }
+                }}
+              >
+                OUTPUT
+              </div>
+              <div
+                className={`ms-panel-tab ${activeView === 'terminal' ? 'active' : ''}`}
+                onClick={e => {
+                  e.stopPropagation();
+                  haptic('soft');
+                  if (instances.length === 0) handleNewTerminal();
+                  if (isMinimizedBar) {
+                    restorePanel('terminal');
+                  } else {
+                    setActiveView('terminal');
+                  }
+                }}
+              >
+                TERMINAL
+              </div>
+            </div>
 
-          {isSidebarOpen && instances.length > 0 && (
-            <div className="ms-terminal-inner-sidebar">
-              {instances.map(inst => {
-                const badge = inst.execMode === 'proot' ? 'linux' : 'native';
-                const isEditing = editingId === inst.id;
-                return (
-                  <div
-                    key={inst.id}
-                    className={`ms-terminal-sidebar-item ${inst.id === activeId ? 'active' : ''}`}
-                    onClick={() => {
-                      if (!isEditing) setActive(inst.id);
+            <div className="ms-panel-actions">
+              {activeView === 'terminal' && !isMinimizedBar && (
+                <>
+                  <button
+                    type="button"
+                    title={
+                      exclusiveMode
+                        ? `New Terminal (${defaultExecMode === 'proot' ? 'Linux proot' : 'Android bionic'})`
+                        : 'New Terminal — choose backend'
+                    }
+                    disabled={isSwitchingMode}
+                    onClick={handlePlusClick}
+                  >
+                    <Icon name="add" size={14} />
+                  </button>
+                  <button type="button" title="Clear Terminal" onClick={handleClear}>
+                    <Icon name="clear-all" size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    title="Toggle Terminal Sidebar"
+                    onClick={e => {
+                      e.stopPropagation();
+                      haptic('soft');
+                      setIsSidebarOpen(!isSidebarOpen);
                     }}
                   >
-                    <div className="ms-terminal-sidebar-item-left">
-                      <div
-                        className="ms-terminal-status-dot"
-                        style={{ backgroundColor: STATUS_COLOR[inst.status] ?? '#888' }}
-                      />
-                      <Icon name="terminal" size={14} />
-                      <div className="ms-terminal-sidebar-title-block">
-                        {isEditing ? (
-                          <input
-                            ref={renameInputRef}
-                            className="ms-terminal-rename-input"
-                            value={editTitle}
-                            onChange={e => setEditTitle(e.target.value)}
-                            onClick={e => e.stopPropagation()}
-                            onKeyDown={e => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                commitRename();
-                              } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                cancelRename();
-                              }
-                            }}
-                            onBlur={commitRename}
-                          />
-                        ) : (
-                          <span
-                            className="ms-terminal-sidebar-title"
-                            title="Double-click to rename"
-                            onDoubleClick={e => {
-                              e.stopPropagation();
-                              startRename(inst.id, inst.title);
-                            }}
-                          >
-                            {inst.title}
-                          </span>
-                        )}
-                        <span className="ms-terminal-runtime-badge">{badge}</span>
-                      </div>
-                    </div>
-                    <div className="ms-terminal-sidebar-item-actions">
-                      <button
-                        type="button"
-                        title="Close"
-                        onClick={e => {
-                          e.stopPropagation();
-                          removeInstance(inst.id);
-                        }}
-                      >
-                        <Icon name="close" size={12} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                    <Icon name="menu" size={14} />
+                  </button>
+                </>
+              )}
+              {mode === 'panel' ? (
+                <>
+                  {!isMinimizedBar && (
+                    <button
+                      type="button"
+                      title="Change Termis Dock Position"
+                      aria-label="Change Termis Dock Position"
+                      onClick={handleDockPositionClick}
+                    >
+                      <Icon name="layout-panel" size={14} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ms-panel-collapse-btn"
+                    title={isMinimized ? 'Restore Termis' : 'Collapse Termis'}
+                    aria-label={isMinimized ? 'Restore Termis' : 'Collapse Termis'}
+                    onClick={e => {
+                      e.stopPropagation();
+                      haptic('soft');
+                      if (isMinimized) {
+                        restorePanel();
+                      } else {
+                        minimizePanel();
+                      }
+                    }}
+                  >
+                    <Icon name={collapseIcon} size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    title="Open Termis in Tab"
+                    onClick={e => {
+                      e.stopPropagation();
+                      haptic('soft');
+                      openInTab(activeView);
+                    }}
+                  >
+                    <Icon name="screen-full" size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    title="Close Panel"
+                    onClick={e => {
+                      e.stopPropagation();
+                      haptic('soft');
+                      closePanel();
+                    }}
+                    style={{ marginLeft: '2px' }}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  title="Dock Termis (Bottom / Top / Right)"
+                  aria-label="Dock Termis"
+                  onClick={handleDockPositionClick}
+                >
+                  <Icon name="layout-panel" size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!isPanelMinimized && (isSwitchingMode || statusToast) && (
+            <div className="ms-termis-status-bar">
+              {isSwitchingMode ? 'Cleaning up…' : statusToast}
+              {statusToast && !isSwitchingMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic('soft');
+                    setStatusToast(null);
+                  }}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              )}
             </div>
           )}
+
+          <div className="ms-panel-body" style={isPanelMinimized ? { display: 'none' } : undefined}>
+            <div
+              style={{
+                display: activeView === 'terminal' ? 'flex' : 'none',
+                width: '100%',
+                height: '100%',
+              }}
+            >
+              <div
+                className="ms-terminal-instances-container"
+                style={{ flexGrow: 1, position: 'relative' }}
+              >
+                {instances.length === 0 && (
+                  <EmptyTerminalState
+                    onNew={() => {
+                      haptic('soft');
+                      handleNewTerminal();
+                    }}
+                  />
+                )}
+                {instances.map(inst => (
+                  <TerminalInstance
+                    key={inst.id}
+                    terminalId={inst.id}
+                    isActive={inst.id === activeId}
+                  />
+                ))}
+              </div>
+
+              {isSidebarOpen && instances.length > 0 && (
+                <div className="ms-terminal-inner-sidebar">
+                  {instances.map(inst => {
+                    const badge = inst.execMode === 'proot' ? 'linux' : 'native';
+                    const isEditing = editingId === inst.id;
+                    return (
+                      <div
+                        key={inst.id}
+                        className={`ms-terminal-sidebar-item ${inst.id === activeId ? 'active' : ''}`}
+                        onClick={() => {
+                          if (!isEditing) {
+                            haptic('soft');
+                            setActive(inst.id);
+                          }
+                        }}
+                      >
+                        <div className="ms-terminal-sidebar-item-left">
+                          <div
+                            className="ms-terminal-status-dot"
+                            style={{ backgroundColor: STATUS_COLOR[inst.status] ?? '#888' }}
+                          />
+                          <Icon name="terminal" size={14} />
+                          <div className="ms-terminal-sidebar-title-block">
+                            {isEditing ? (
+                              <input
+                                ref={renameInputRef}
+                                className="ms-terminal-rename-input"
+                                value={editTitle}
+                                onChange={e => setEditTitle(e.target.value)}
+                                onClick={e => e.stopPropagation()}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    commitRename();
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    cancelRename();
+                                  }
+                                }}
+                                onBlur={commitRename}
+                              />
+                            ) : (
+                              <span
+                                className="ms-terminal-sidebar-title"
+                                title="Double-click to rename"
+                                onDoubleClick={e => {
+                                  e.stopPropagation();
+                                  startRename(inst.id, inst.title);
+                                }}
+                              >
+                                {inst.title}
+                              </span>
+                            )}
+                            <span className="ms-terminal-runtime-badge">{badge}</span>
+                          </div>
+                        </div>
+                        <div className="ms-terminal-sidebar-item-actions">
+                          <button
+                            type="button"
+                            title="Close"
+                            onClick={e => {
+                              e.stopPropagation();
+                              haptic('soft');
+                              removeInstance(inst.id);
+                            }}
+                          >
+                            <Icon name="close" size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {activeView === 'output' && <OutputPanel />}
+            {activeView === 'problems' && <ProblemsPanel />}
+          </div>
         </div>
 
-        {activeView === 'output' && <OutputPanel />}
-        {activeView === 'problems' && <ProblemsPanel />}
+        {isTopDock && resizerElement}
+
+        <Modal
+          isOpen={confirmOpen}
+          title="Switch terminal type"
+          iconName="warning"
+          onClose={handleConfirmNo}
+          footerActions={
+            <>
+              <button type="button" className="ms-termis-modal-btn secondary" onClick={handleConfirmNo}>
+                Cancel
+              </button>
+              <button type="button" className="ms-termis-modal-btn primary" onClick={() => { void handleConfirmYes(); }}>
+                Continue
+              </button>
+            </>
+          }
+        >
+          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: 'var(--ms-text-main)' }}>
+            {confirmMsg}
+          </p>
+        </Modal>
       </div>
 
-      <Modal
-        isOpen={confirmOpen}
-        title="Switch terminal type"
-        iconName="warning"
-        onClose={handleConfirmNo}
-        footerActions={
-          <>
-            <button type="button" className="ms-termis-modal-btn secondary" onClick={handleConfirmNo}>
-              Cancel
-            </button>
-            <button type="button" className="ms-termis-modal-btn primary" onClick={() => { void handleConfirmYes(); }}>
-              Continue
-            </button>
-          </>
-        }
-      >
-        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: 'var(--ms-text-main)' }}>
-          {confirmMsg}
-        </p>
-      </Modal>
-</div>
+      {isMinimizedFloating &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <button
+            type="button"
+            className={`ms-termis-floating-btn${isDraggingFloating ? ' is-dragging' : ''}`}
+            style={{
+              left: `${floatingPos.x}px`,
+              top: `${floatingPos.y}px`,
+            }}
+            title="Restore Termis (drag to move)"
+            aria-label="Restore Termis"
+            onPointerDown={handleFloatingPointerDown}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                haptic('soft');
+                restorePanel();
+              }
+            }}
+          >
+            <Icon name={floatingIconName} size={18} />
+          </button>,
+          document.body,
+        )}
+    </>
   );
 };
 

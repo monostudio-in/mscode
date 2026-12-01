@@ -91,6 +91,18 @@ export const workbenchSection: IConfigurationSection = {
       ],
     },
 
+    // --- Interaction & Haptics ---
+    'workbench.haptics.enabled': {
+      title: 'Use Haptic Feedback',
+      subCategory: 'Haptics',
+      type: 'boolean',
+      defaultValue: true,
+      order: 1,
+      tags: ['haptic', 'haptics', 'vibration', 'touch', 'feedback'],
+      markdownDescription:
+        'Enable subtle haptic vibration feedback for buttons, Termis controls, tabs, file picker, and editor touch interactions. Disable to turn off all app haptic vibrations.',
+    },
+
     // --- Editor Management ---
     'workbench.editor.maxCachedTabs': {
       title: 'Max Cached Tabs',

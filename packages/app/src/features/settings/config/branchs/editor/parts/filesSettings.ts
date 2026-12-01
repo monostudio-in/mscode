@@ -83,5 +83,26 @@ export const filesProperties: IConfigurationSection['properties'] = {
     order: 5,
     tags: ['files', 'format', 'whitespace'],
     markdownDescription: 'When enabled, will trim trailing whitespace when saving a file.',
-  }
+  },
+
+  'files.externalChangeDiffBase': {
+    title: 'External File Change Diff Base',
+    type: 'image_select_option',
+    subCategory: 'Files',
+    defaultValue: 'editor',
+    order: 6,
+    tags: ['files', 'diff', 'external', 'sync', 'conflict'],
+    markdownDescription:
+      'Controls which version is treated as the **Base (Original)** when showing the diff for a file modified outside MS Code.\n\n' +
+      '- **Editor as Base (Default):** Treats the open editor buffer as Base and the external disk file as Updated (e.g. editor `abcd` → disk `abd` shows `d` removed).\n' +
+      '- **Disk (External) as Base:** Treats the external disk file as Base and the editor buffer as Updated (e.g. disk `abc` → editor `abcd` shows `d` added).\n' +
+      '- **Auto by Modified Time:** Uses the older version as Base and the most recently updated version as Updated.',
+    enum: ['editor', 'disk', 'timestamp'],
+    enumItemLabels: ['Editor as Base (Default)', 'Disk as Base', 'Auto by Time'],
+    enumDescriptions: [
+      'Editor is Base and external disk file is Updated (e.g. abcd → abd shows removed text).',
+      'External disk file is Base and editor buffer is Updated (e.g. abc → abcd shows added text).',
+      'Automatically uses whichever side was updated earlier as Base, and the latest update as Updated.',
+    ],
+  },
 };

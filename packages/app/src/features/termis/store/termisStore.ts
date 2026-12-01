@@ -6,9 +6,30 @@ import { useTabStore } from '@/store/tabStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 
 export type TermisView = 'terminal' | 'output' | 'problems';
-export type TermisLocation = 'tab' | 'bottom';
+export type TermisLocation = 'tab' | 'bottom-floating' | 'bottom' | 'top' | 'right';
+export type TermisDockedLocation = Exclude<TermisLocation, 'tab'>;
+
+const VALID_LOCATIONS: ReadonlySet<string> = new Set([
+  'tab',
+  'bottom-floating',
+  'bottom',
+  'top',
+  'right',
+]);
+
+export function isDockedLocation(loc: TermisLocation): loc is TermisDockedLocation {
+  return loc !== 'tab';
+}
 
 const TERMIS_HEIGHT_KEY = 'mscode.termis.bottomHeight';
+const TERMIS_WIDTH_KEY = 'mscode.termis.rightWidth';
+const TERMIS_LAST_DOCK_KEY = 'mscode.termis.lastDockedLocation';
+
+function notifyLayoutResize(): void {
+  if (typeof window !== 'undefined') {
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  }
+}
 
 function loadSavedBottomHeight(): number {
   try {
@@ -21,38 +42,80 @@ function loadSavedBottomHeight(): number {
   return 260;
 }
 
+function loadSavedRightWidth(): number {
+  try {
+    const raw = localStorage.getItem(TERMIS_WIDTH_KEY);
+    const n = raw ? Number(raw) : NaN;
+    if (Number.isFinite(n) && n >= 220 && n <= 1200) return Math.round(n);
+  } catch {
+    /* ignore */
+  }
+  return 380;
+}
+
+function loadSavedLastDockedLocation(): TermisDockedLocation {
+  try {
+    const raw = localStorage.getItem(TERMIS_LAST_DOCK_KEY);
+    if (raw === 'bottom-floating' || raw === 'bottom' || raw === 'top' || raw === 'right') {
+      return raw;
+    }
+  } catch {
+    /* ignore */
+  }
+  return 'bottom-floating';
+}
+
 function getDefaultTermisLocation(): TermisLocation {
   const pref = useSettingsStore.getState().settings['termis.defaultLocation'];
-  return pref === 'bottom' ? 'bottom' : 'tab';
+  if (typeof pref === 'string' && VALID_LOCATIONS.has(pref)) {
+    return pref as TermisLocation;
+  }
+  return 'tab';
 }
 
 interface TermisState {
-  /** Whether the bottom resizable Termis panel is currently open. */
+  /** Whether a docked Termis panel (bottom-floating, bottom, top, or right) is currently open. */
   isOpen: boolean;
-  /** Current host location of Termis ('tab' or 'bottom'). */
+  /** Whether the docked Termis panel is currently minimized (collapsed bar or floating icon). */
+  isMinimized: boolean;
+  /** Current host location of Termis. */
   location: TermisLocation;
-  /** Resizable bottom panel height in px. */
+  /** Last non-tab docked location used when toggling or docking from Tab. */
+  lastDockedLocation: TermisDockedLocation;
+  /** Resizable vertical panel height in px (for bottom-floating, bottom, and top). */
   panelHeight: number;
+  /** Resizable horizontal panel width in px (for right panel). */
+  panelWidth: number;
   activeView: TermisView;
 
   // ── Actions ──
   openPanel: () => void;
   closePanel: () => void;
   togglePanel: () => void;
+  minimizePanel: () => void;
+  restorePanel: (view?: TermisView) => void;
+  toggleMinimize: () => void;
   setPanelHeight: (height: number) => void;
+  setPanelWidth: (width: number) => void;
   setActiveView: (view: TermisView) => void;
 
-  /** Open Termis in 'tab', 'bottom', or 'auto' (reads `termis.defaultLocation` setting, default 'tab'). */
+  /** Open Termis in a specific location or 'auto' (reads `termis.defaultLocation` setting, default 'tab'). */
   openTermis: (view?: TermisView, targetLocation?: TermisLocation | 'auto') => void;
   openInTab: (view?: TermisView) => void;
+  openInBottomFloating: (view?: TermisView) => void;
   openInBottomBar: (view?: TermisView) => void;
+  openInTopBar: (view?: TermisView) => void;
+  openInRightPanel: (view?: TermisView) => void;
   toggleBottomBar: (view?: TermisView) => void;
 }
 
 export const useTermisStore = create<TermisState>((set, get) => ({
   isOpen: false,
+  isMinimized: false,
   location: 'tab',
+  lastDockedLocation: loadSavedLastDockedLocation(),
   panelHeight: loadSavedBottomHeight(),
+  panelWidth: loadSavedRightWidth(),
   activeView: 'terminal',
 
   openPanel: () => {
@@ -60,19 +123,42 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   },
 
   closePanel: () => {
-    if (get().isOpen) {
-      set({ isOpen: false });
+    if (get().isOpen || get().isMinimized) {
+      set({ isOpen: false, isMinimized: false });
       msEvents.emit('onDidCloseTermisPanel');
+      notifyLayoutResize();
     }
   },
 
   togglePanel: () => {
-    const { isOpen, location } = get();
-    if (isOpen && location === 'bottom') {
+    const { isOpen, location, lastDockedLocation } = get();
+    if (isOpen && isDockedLocation(location)) {
       get().closePanel();
     } else {
-      get().openInBottomBar(get().activeView);
+      get().openTermis(get().activeView, lastDockedLocation);
     }
+  },
+
+  minimizePanel: () => {
+    const { isOpen, location } = get();
+    if (isOpen && isDockedLocation(location)) {
+      set({ isMinimized: true });
+      notifyLayoutResize();
+    }
+  },
+
+  restorePanel: (view) => {
+    const { activeView: oldView, location, lastDockedLocation } = get();
+    const nextView = view ?? oldView;
+    const targetDock: TermisDockedLocation = isDockedLocation(location) ? location : lastDockedLocation;
+    set({ isOpen: true, location: targetDock, isMinimized: false, activeView: nextView });
+    if (oldView !== nextView) msEvents.emit('onDidChangeTermisActiveView', nextView);
+    notifyLayoutResize();
+  },
+
+  toggleMinimize: () => {
+    if (get().isMinimized) get().restorePanel();
+    else get().minimizePanel();
   },
 
   setPanelHeight: (height) => {
@@ -81,6 +167,17 @@ export const useTermisStore = create<TermisState>((set, get) => ({
     set({ panelHeight: clamped });
     try {
       localStorage.setItem(TERMIS_HEIGHT_KEY, String(clamped));
+    } catch {
+      /* ignore */
+    }
+  },
+
+  setPanelWidth: (width) => {
+    const maxW = typeof window !== 'undefined' ? Math.max(240, Math.floor(window.innerWidth * 0.68)) : 800;
+    const clamped = Math.max(220, Math.min(maxW, Math.round(width)));
+    set({ panelWidth: clamped });
+    try {
+      localStorage.setItem(TERMIS_WIDTH_KEY, String(clamped));
     } catch {
       /* ignore */
     }
@@ -97,23 +194,36 @@ export const useTermisStore = create<TermisState>((set, get) => ({
       targetLocation === 'auto' ? getDefaultTermisLocation() : targetLocation;
     const targetView = view ?? get().activeView;
     const oldView = get().activeView;
-    const wasBottomOpen = get().isOpen && get().location === 'bottom';
+    const wasDockedOpen = get().isOpen && isDockedLocation(get().location);
 
     const tabStore = useTabStore.getState();
 
-    if (resolvedLocation === 'bottom') {
+    if (isDockedLocation(resolvedLocation)) {
       // Ensure Termis isn't mounted simultaneously as a tab (prevents duplicate xterm attach)
       if (tabStore.tabs.some((t) => t.id === 'terminal-main')) {
         tabStore.closeTab('terminal-main');
       }
-      set({ isOpen: true, location: 'bottom', activeView: targetView });
-      if (!wasBottomOpen) msEvents.emit('onDidOpenTermisPanel');
+      try {
+        localStorage.setItem(TERMIS_LAST_DOCK_KEY, resolvedLocation);
+      } catch {
+        /* ignore */
+      }
+      set({
+        isOpen: true,
+        isMinimized: false,
+        location: resolvedLocation,
+        lastDockedLocation: resolvedLocation,
+        activeView: targetView,
+      });
+      if (!wasDockedOpen) msEvents.emit('onDidOpenTermisPanel');
+      notifyLayoutResize();
     } else {
-      // Close bottom dock if open, then open/focus the Termis tab
-      if (wasBottomOpen) {
-        set({ isOpen: false, location: 'tab', activeView: targetView });
+      // Close docked panel if open, then open/focus the Termis tab
+      if (wasDockedOpen) {
+        set({ isOpen: false, isMinimized: false, location: 'tab', activeView: targetView });
+        notifyLayoutResize();
       } else {
-        set({ location: 'tab', activeView: targetView });
+        set({ isMinimized: false, location: 'tab', activeView: targetView });
       }
       tabStore.addTab({
         id: 'terminal-main',
@@ -133,16 +243,28 @@ export const useTermisStore = create<TermisState>((set, get) => ({
     get().openTermis(view, 'tab');
   },
 
+  openInBottomFloating: (view) => {
+    get().openTermis(view, 'bottom-floating');
+  },
+
   openInBottomBar: (view) => {
     get().openTermis(view, 'bottom');
   },
 
+  openInTopBar: (view) => {
+    get().openTermis(view, 'top');
+  },
+
+  openInRightPanel: (view) => {
+    get().openTermis(view, 'right');
+  },
+
   toggleBottomBar: (view) => {
-    const { isOpen, location } = get();
-    if (isOpen && location === 'bottom') {
+    const { isOpen, location, lastDockedLocation } = get();
+    if (isOpen && isDockedLocation(location)) {
       get().closePanel();
     } else {
-      get().openInBottomBar(view);
+      get().openTermis(view, lastDockedLocation);
     }
   },
 }));

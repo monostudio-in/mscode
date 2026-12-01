@@ -33,15 +33,33 @@ export function registerTermisActions(): void {
   );
 
   commands.registerCommand(
+    'termis.openInBottomFloating',
+    (view?: TermisView) => useTermisStore.getState().openInBottomFloating(view),
+    { title: 'Termis: Open in Bottom Floating Overlay', category: 'View', icon: 'layout-panel' },
+  );
+
+  commands.registerCommand(
     'termis.openInBottomBar',
     (view?: TermisView) => useTermisStore.getState().openInBottomBar(view),
-    { title: 'Termis: Open in Bottom Bar', category: 'View', icon: 'layout-panel' },
+    { title: 'Termis: Open in Bottom Docked (Resize Editor)', category: 'View', icon: 'layout-panel' },
+  );
+
+  commands.registerCommand(
+    'termis.openInTopBar',
+    (view?: TermisView) => useTermisStore.getState().openInTopBar(view),
+    { title: 'Termis: Open in Top Docked (Resize Editor)', category: 'View', icon: 'layout-panel' },
+  );
+
+  commands.registerCommand(
+    'termis.openInRightPanel',
+    (view?: TermisView) => useTermisStore.getState().openInRightPanel(view),
+    { title: 'Termis: Open in Right Side Panel', category: 'View', icon: 'layout-sidebar-right' },
   );
 
   commands.registerCommand(
     'termis.toggleBottomBar',
     (view?: TermisView) => useTermisStore.getState().toggleBottomBar(view),
-    { title: 'Termis: Toggle Bottom Bar', category: 'View', icon: 'layout-panel', shortcut: 'Ctrl+J' },
+    { title: 'Termis: Toggle Docked Panel', category: 'View', icon: 'layout-panel', shortcut: 'Ctrl+J' },
   );
 
   commands.registerCommand(
@@ -51,9 +69,27 @@ export function registerTermisActions(): void {
   );
 
   commands.registerCommand(
+    'termis.open.terminal.bottomFloating',
+    () => openTermisView('terminal', 'bottom-floating'),
+    { title: 'Terminal: Open in Bottom Floating Overlay', category: 'Terminal', icon: 'layout-panel' },
+  );
+
+  commands.registerCommand(
     'termis.open.terminal.bottom',
     () => openTermisView('terminal', 'bottom'),
-    { title: 'Terminal: Open in Bottom Bar', category: 'Terminal', icon: 'layout-panel' },
+    { title: 'Terminal: Open in Bottom Docked', category: 'Terminal', icon: 'layout-panel' },
+  );
+
+  commands.registerCommand(
+    'termis.open.terminal.top',
+    () => openTermisView('terminal', 'top'),
+    { title: 'Terminal: Open in Top Docked', category: 'Terminal', icon: 'layout-panel' },
+  );
+
+  commands.registerCommand(
+    'termis.open.terminal.right',
+    () => openTermisView('terminal', 'right'),
+    { title: 'Terminal: Open in Right Side Panel', category: 'Terminal', icon: 'layout-sidebar-right' },
   );
 
   commands.registerCommand(
@@ -65,7 +101,7 @@ export function registerTermisActions(): void {
   commands.registerCommand(
     'termis.open.problems.bottom',
     () => openTermisView('problems', 'bottom'),
-    { title: 'Problems: Open in Bottom Bar', category: 'View', icon: 'layout-panel' },
+    { title: 'Problems: Open in Bottom Docked', category: 'View', icon: 'layout-panel' },
   );
 
   commands.registerCommand(
@@ -77,6 +113,6 @@ export function registerTermisActions(): void {
   commands.registerCommand(
     'termis.open.output.bottom',
     () => openTermisView('output', 'bottom'),
-    { title: 'Output: Open in Bottom Bar', category: 'View', icon: 'layout-panel' },
+    { title: 'Output: Open in Bottom Docked', category: 'View', icon: 'layout-panel' },
   );
 }

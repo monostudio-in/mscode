@@ -11,8 +11,20 @@ export const ensureTermisTabOpen = (view?: TermisView): void => {
   useTermisStore.getState().openInTab(view);
 };
 
+export const ensureTermisBottomFloatingOpen = (view?: TermisView): void => {
+  useTermisStore.getState().openInBottomFloating(view);
+};
+
 export const ensureTermisBottomBarOpen = (view?: TermisView): void => {
   useTermisStore.getState().openInBottomBar(view);
+};
+
+export const ensureTermisTopBarOpen = (view?: TermisView): void => {
+  useTermisStore.getState().openInTopBar(view);
+};
+
+export const ensureTermisRightPanelOpen = (view?: TermisView): void => {
+  useTermisStore.getState().openInRightPanel(view);
 };
 
 const ensureTerminalInstanceIfNeeded = (targetView: TermisView): void => {
@@ -35,6 +47,10 @@ export const createTermisModule = (_extId: string) => ({
     return useTermisStore.getState().location;
   },
 
+  get isMinimized(): boolean {
+    return useTermisStore.getState().isMinimized;
+  },
+
   // Panel Opening (Respects settings default location unless options.location is specified)
   openPanel: (view?: TermisView, options?: { location?: TermisLocation | 'auto' }): void => {
     const targetView = view || useTermisStore.getState().activeView;
@@ -48,22 +64,53 @@ export const createTermisModule = (_extId: string) => ({
     useTermisStore.getState().openInTab(targetView);
   },
 
+  openInBottomFloating: (view?: TermisView): void => {
+    const targetView = view || useTermisStore.getState().activeView;
+    ensureTerminalInstanceIfNeeded(targetView);
+    useTermisStore.getState().openInBottomFloating(targetView);
+  },
+
   openInBottomBar: (view?: TermisView): void => {
     const targetView = view || useTermisStore.getState().activeView;
     ensureTerminalInstanceIfNeeded(targetView);
     useTermisStore.getState().openInBottomBar(targetView);
   },
 
+  openInTopBar: (view?: TermisView): void => {
+    const targetView = view || useTermisStore.getState().activeView;
+    ensureTerminalInstanceIfNeeded(targetView);
+    useTermisStore.getState().openInTopBar(targetView);
+  },
+
+  openInRightPanel: (view?: TermisView): void => {
+    const targetView = view || useTermisStore.getState().activeView;
+    ensureTerminalInstanceIfNeeded(targetView);
+    useTermisStore.getState().openInRightPanel(targetView);
+  },
+
   toggleBottomBar: (view?: TermisView): void => {
     const targetView = view || useTermisStore.getState().activeView;
-    if (!useTermisStore.getState().isOpen || useTermisStore.getState().location !== 'bottom') {
+    const state = useTermisStore.getState();
+    if (!state.isOpen || state.location === 'tab') {
       ensureTerminalInstanceIfNeeded(targetView);
     }
-    useTermisStore.getState().toggleBottomBar(targetView);
+    state.toggleBottomBar(targetView);
+  },
+
+  minimizePanel: (): void => {
+    useTermisStore.getState().minimizePanel();
+  },
+
+  restorePanel: (view?: TermisView): void => {
+    useTermisStore.getState().restorePanel(view);
   },
 
   setBottomHeight: (height: number): void => {
     useTermisStore.getState().setPanelHeight(height);
+  },
+
+  setRightWidth: (width: number): void => {
+    useTermisStore.getState().setPanelWidth(width);
   },
 
   closePanel: (): void => {

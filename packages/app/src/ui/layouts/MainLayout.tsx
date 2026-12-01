@@ -40,7 +40,8 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const { openPalette, openQuickPick } = usePaletteStore();
   const { workspacePath } = useExplorerStore();
   const { settings } = useSettingsStore();
-  const isBottomTermisOpen = useTermisStore((s) => s.isOpen && s.location === 'bottom');
+  const termisIsOpen = useTermisStore((s) => s.isOpen);
+  const termisLocation = useTermisStore((s) => s.location);
 
   const currentTheme = settings['workbench.theme'] || 'dracula';
   const maxCachedTabs = settings['workbench.editor.maxCachedTabs'] ?? 10;
@@ -158,7 +159,9 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
 
         <div className="content-area" style={{ position: 'relative', zIndex: 1 }} onClick={handleEditorClick}>
           <TopBar />
-          <article className="editor-view">
+          {termisIsOpen && termisLocation === 'top' && <TermisPanel mode="panel" />}
+          <div className="ms-editor-stage">
+            <article className="editor-view">
             {tabs.length > 0 ? (
               // Iterate in FIXED mount order (append-only). Tab-bar order / LRU
               // must never reshuffle these children — Monaco cannot survive DOM moves.
@@ -226,10 +229,13 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
               <StartPage />
             )}
             {children}
-          </article>
-          {isBottomTermisOpen && <TermisPanel mode="panel" />}
+            </article>
+            {termisIsOpen && termisLocation === 'bottom-floating' && <TermisPanel mode="panel" />}
+          </div>
+          {termisIsOpen && termisLocation === 'bottom' && <TermisPanel mode="panel" />}
           <QuickKeyboardBar />
         </div>
+        {termisIsOpen && termisLocation === 'right' && <TermisPanel mode="panel" />}
       </div>
       
       <NotificationUI />

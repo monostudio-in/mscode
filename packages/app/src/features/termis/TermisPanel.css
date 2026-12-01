@@ -15,10 +15,87 @@
   border-top: 1px solid var(--ms-border-dark);
 }
 
+/* ── Dock Variants ──────────────────────────────────────────────────────── */
+
+/* Bottom Floating Overlay (sits over editor stage without resizing editor) */
+.ms-termis-panel.dock-bottom-floating {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  border-top: 1px solid var(--ms-border-light);
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.36);
+}
+
+/* Bottom Docked (takes real flex space below editor) */
+.ms-termis-panel.dock-bottom {
+  position: relative;
+  border-top: 1px solid var(--ms-border-dark);
+}
+
+/* Top Docked (takes real flex space above editor, resizer on bottom) */
+.ms-termis-panel.dock-top {
+  position: relative;
+  border-top: none;
+  border-bottom: 1px solid var(--ms-border-dark);
+}
+
+/* Right Side Panel (IDE right dock, left-right resizable) */
+.ms-termis-panel.dock-right {
+  position: relative;
+  flex-direction: row;
+  width: auto;
+  height: 100%;
+  border-top: none;
+  border-left: 1px solid var(--ms-border-dark);
+  z-index: 2;
+}
+
+.ms-termis-panel.is-minimized-bar {
+  height: auto;
+}
+
+.ms-termis-panel.dock-right.is-minimized-bar {
+  width: 34px;
+  height: 100%;
+}
+
+.ms-termis-panel.is-minimized-floating {
+  height: 0 !important;
+  min-height: 0;
+  border: none;
+  box-shadow: none;
+}
+
+.ms-termis-panel.dock-right.is-minimized-floating {
+  width: 0 !important;
+  min-width: 0;
+  height: 100% !important;
+  border: none;
+}
+
+.ms-termis-panel.is-minimized-floating .ms-panel-content,
+.ms-termis-panel.is-minimized-floating .ms-panel-header {
+  display: none;
+}
+
 .ms-termis-panel.is-resizing {
   user-select: none;
 }
 
+.ms-panel-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+}
+
+/* ── Resizers (Top / Bottom / Vertical Left) ────────────────────────────── */
 .ms-panel-resizer {
   height: 10px;
   width: 100%;
@@ -32,7 +109,17 @@
   transition: background-color 120ms ease;
 }
 
-.ms-panel-resizer:hover,
+.ms-panel-resizer.is-vertical {
+  width: 10px;
+  height: 100%;
+  cursor: ew-resize;
+  border-right: 1px solid var(--ms-border-dark);
+}
+
+.ms-panel-resizer.is-bottom {
+  border-top: 1px solid var(--ms-border-dark);
+}
+
 .ms-termis-panel.is-resizing .ms-panel-resizer {
   background: color-mix(in srgb, var(--ms-accent) 18%, var(--ms-bg-side));
 }
@@ -43,13 +130,80 @@
   border-radius: 999px;
   background: var(--ms-border-light);
   opacity: 0.85;
-  transition: background-color 120ms ease, width 120ms ease;
+  transition: background-color 120ms ease, width 120ms ease, height 120ms ease;
 }
 
-.ms-panel-resizer:hover .ms-panel-resizer-grip,
+.ms-panel-resizer.is-vertical .ms-panel-resizer-grip {
+  width: 3px;
+  height: 36px;
+}
+
 .ms-termis-panel.is-resizing .ms-panel-resizer-grip {
   background: var(--ms-accent);
   width: 48px;
+}
+
+.ms-termis-panel.is-resizing .ms-panel-resizer.is-vertical .ms-panel-resizer-grip {
+  width: 3px;
+  height: 48px;
+}
+
+/* ── Minimized Right Panel Restore Rail ─────────────────────────────────── */
+.ms-panel-right-minimized-rail {
+  width: 100%;
+  height: 100%;
+  background: var(--ms-bg-side);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ms-panel-right-rail-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--ms-text-main);
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  font-weight: 600;
+}
+
+.ms-panel-right-rail-label span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.ms-panel-right-rail-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-panel-right-rail-btn {
+  background: none;
+  border: none;
+  color: var(--ms-text-faded);
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.ms-panel-right-rail-btn:active {
+  transform: scale(1.16);
 }
 
 .ms-termis-panel.fullscreen {
@@ -66,11 +220,25 @@
   border-bottom: 1px solid var(--ms-border-dark);
   padding: 0 10px 0 0;
   flex-shrink: 0;
+  min-width: 0;
+}
+
+.ms-panel-header.is-minimized {
+  cursor: pointer;
+  border-bottom: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .ms-panel-tabs {
   display: flex;
   height: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ms-panel-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .ms-panel-tab {
@@ -84,6 +252,14 @@
   border-bottom: 1px solid transparent;
   user-select: none;
   letter-spacing: 0.5px;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.ms-termis-panel.dock-right .ms-panel-tab {
+  padding: 0 9px;
+  font-size: 10px;
 }
 
 .ms-panel-tab.active {
@@ -91,8 +267,8 @@
   border-bottom: 1px solid var(--ms-accent);
 }
 
-.ms-panel-tab:hover:not(.active) {
-  color: var(--ms-text-bright);
+.ms-panel-tab:active {
+  transform: scale(1.08);
 }
 
 /* Actions */
@@ -100,6 +276,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  flex-shrink: 0;
 }
 
 .ms-panel-actions button {
@@ -107,21 +284,66 @@
   border: none;
   color: var(--ms-text-faded);
   cursor: pointer;
+  min-width: 24px;
+  height: 24px;
   padding: 4px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 4px;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
-.ms-panel-actions button:hover {
+.ms-panel-actions button:active:not(:disabled) {
+  transform: scale(1.16);
+}
+
+.ms-panel-actions button.ms-panel-collapse-btn {
+  min-width: 38px;
+  padding: 0 10px;
   color: var(--ms-text-main);
-  background-color: var(--ms-icon-hover-bg);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--ms-accent) 55%, var(--ms-border-light));
+  border-radius: 4px 4px 2px 2px;
+  margin-right: 2px;
+}
+
+/* Draggable Floating Restore Button */
+.ms-termis-floating-btn {
+  position: fixed;
+  z-index: 950;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--ms-accent) 60%, var(--ms-border-light));
+  background: var(--ms-bg-side);
+  color: var(--ms-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.ms-termis-floating-btn:active,
+.ms-termis-floating-btn.is-dragging {
+  transform: scale(1.14);
+}
+
+.ms-termis-floating-btn.is-dragging {
+  cursor: grabbing;
 }
 
 /* Body */
 .ms-panel-body {
   flex: 1;
+  min-height: 0;
+  min-width: 0;
   display: flex;
   overflow: hidden;
   position: relative;
@@ -129,6 +351,7 @@
 
 .ms-terminal-instances-container {
   flex: 1;
+  min-width: 0;
   position: relative;
   overflow: hidden;
 }
@@ -144,6 +367,10 @@
   flex-shrink: 0;
 }
 
+.ms-termis-panel.dock-right .ms-terminal-inner-sidebar {
+  width: 132px;
+}
+
 .ms-terminal-sidebar-item {
   display: flex;
   align-items: center;
@@ -154,16 +381,13 @@
   color: var(--ms-text-faded);
   user-select: none;
   border-left: 2px solid transparent;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .ms-terminal-sidebar-item.active {
   background-color: var(--ms-menu-hover-bg);
   color: var(--ms-text-main);
   border-left: 2px solid var(--ms-accent);
-}
-
-.ms-terminal-sidebar-item:hover:not(.active) {
-  background-color: var(--ms-bg-activity);
 }
 
 .ms-terminal-sidebar-item-left {
@@ -227,19 +451,16 @@
   border: none;
   color: inherit;
   cursor: pointer;
-  opacity: 0;
+  opacity: 0.7;
   padding: 2px;
   border-radius: 3px;
   display: flex;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
-.ms-terminal-sidebar-item:hover .ms-terminal-sidebar-item-actions button {
-  opacity: 0.7;
-}
-
-.ms-terminal-sidebar-item-actions button:hover {
-  opacity: 1 !important;
-  background-color: var(--ms-icon-hover-bg);
+.ms-terminal-sidebar-item-actions button:active {
+  transform: scale(1.16);
 }
 
 .ms-termis-status-bar {
@@ -262,6 +483,12 @@
   cursor: pointer;
   padding: 2px;
   display: flex;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.ms-termis-status-bar button:active {
+  transform: scale(1.16);
 }
 
 .ms-termis-modal-btn {
@@ -270,6 +497,12 @@
   border-radius: 4px;
   border: none;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.ms-termis-modal-btn:active {
+  transform: scale(1.06);
 }
 
 .ms-termis-modal-btn.primary {
@@ -303,10 +536,12 @@
   border: none;
   border-radius: 4px;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
-.ms-empty-terminal button:hover {
-  opacity: 0.9;
+.ms-empty-terminal button:active {
+  transform: scale(1.08);
 }
 
 .ms-panel-placeholder {

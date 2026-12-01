@@ -116,8 +116,18 @@
   background: var(--ms-icon-hover-bg); 
 }
 
+.ms-editor-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .editor-view {
   flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 
