@@ -497,8 +497,8 @@ export function buildFrameContext(
 
   const segXInternal = (content: string, seg: VisualLine, col: number, includeGhostAtSame: boolean | VirtualSide): number => {
     const vels = virtualElementsForLine(seg.modelLine);
-    const colAdv = virtualAdvanceBeforeColumn(vels, col, includeGhostAtSame);
-    const originAdv = seg.startCol === 1 ? 0 : virtualAdvanceBeforeColumn(vels, seg.startCol, true);
+    const colAdv = virtualAdvanceBeforeColumn(vels, col, !seg.isLastSegment && col >= seg.endCol ? 'before' : includeGhostAtSame);
+    const originAdv = seg.startCol === 1 ? 0 : virtualAdvanceBeforeColumn(vels, seg.startCol, 'before');
     if (seg.startCol === 1 && seg.wrapIndentPx === 0) {
       return textX0 + measureColumnX(content, col) + colAdv;
     }
@@ -519,7 +519,7 @@ export function buildFrameContext(
   };
   const segVirtualX = (content: string, seg: VisualLine, col: number, order: number, idx = 0): number => {
     const vels = virtualElementsForLine(seg.modelLine);
-    const originAdv = seg.startCol === 1 ? 0 : virtualAdvanceBeforeColumn(vels, seg.startCol, true);
+    const originAdv = seg.startCol === 1 ? 0 : virtualAdvanceBeforeColumn(vels, seg.startCol, 'before');
     const originPx = seg.startCol === 1 ? 0 : measureColumnX(content, seg.startCol);
     const baseRealX = measureColumnX(content, col);
     return textX0 + seg.wrapIndentPx + virtualElementStartX(baseRealX, vels, col, order, idx) - originPx - originAdv;

@@ -2,6 +2,11 @@ import type { TextModel } from '../model/TextModel';
 import { nextGraphemeOffset } from '../util/grapheme';
 
 import type { VirtualGhostRow } from '../virtualText/ghostTextTypes';
+import {
+  EMPTY_VIRTUAL_ELEMENTS,
+  virtualAdvanceBeforeColumn,
+  type InlineVirtualElement,
+} from '../virtualText/InlineVirtualLayout';
 
 export type WordWrapMode = 'off' | 'on' | 'wordWrapColumn' | 'bounded';
 export type WrappingIndentMode = 'none' | 'same' | 'indent';
@@ -55,6 +60,10 @@ export interface ProjectionParams {
     wrapWidthPx: number,
     effectiveWrap: boolean,
   ) => readonly VirtualGhostRow[];
+  /** Monotonic version counter for inline virtual elements (inlay hints, color swatches, inline ghost runs). */
+  virtualVersion?: number;
+  /** Returns sorted inline virtual elements anchored on 1-based `lineNumber`. */
+  getLineVirtualElements?: (lineNumber: number) => readonly InlineVirtualElement[];
 }
 
 function leadingWhitespaceCols(line: string, tabSize: number): number {
@@ -100,6 +109,8 @@ export class ViewLineProjection {
       ghostVersion = 0,
       hasGhostRows = false,
       getLineGhostRows,
+      virtualVersion = 0,
+      getLineVirtualElements,
     } = params;
 
     this.lastModel = model;
@@ -114,7 +125,7 @@ export class ViewLineProjection {
       effectiveWrapWidthPx = Math.min(wrapWidthPx, colWidthPx);
     }
     const effectiveWrap = wordWrap !== 'off' && effectiveWrapWidthPx > minWrapPx;
-    const key = `${modelVersion}|${foldVersion}|${hasFolds ? 1 : 0}|${wordWrap}|${effectiveWrap ? 1 : 0}|${wrappingIndent}|${Math.floor(effectiveWrapWidthPx)}|${tabSize}|${Math.round(charWidth * 10)}|${ghostVersion}|${hasGhostRows ? 1 : 0}`;
+    const key = `${modelVersion}|${foldVersion}|${hasFolds ? 1 : 0}|${wordWrap}|${effectiveWrap ? 1 : 0}|${wrappingIndent}|${Math.floor(effectiveWrapWidthPx)}|${tabSize}|${Math.round(charWidth * 10)}|${ghostVersion}|${hasGhostRows ? 1 : 0}|${virtualVersion}`;
     if (key === this.cacheKey) return;
     this.cacheKey = key;
 
@@ -172,8 +183,14 @@ export class ViewLineProjection {
         continue;
       }
 
-      // Quick ASCII width check: if entire line fits in effectiveWrapWidthPx, 1 segment!
-      const totalPx = measureColumnX(text, len + 1);
+      const vels = getLineVirtualElements ? getLineVirtualElements(ln) : EMPTY_VIRTUAL_ELEMENTS;
+      let virtualTotalPx = 0;
+      if (vels.length) {
+        for (const el of vels) virtualTotalPx += el.widthPx;
+      }
+
+      // Quick full-line width check (including inlay hints / swatches / inline ghost text)
+      const totalPx = measureColumnX(text, len + 1) + virtualTotalPx;
       if (totalPx <= effectiveWrapWidthPx) {
         out.push({
           visualRow: out.length,
@@ -203,8 +220,22 @@ export class ViewLineProjection {
         const indentPx = isFirst ? 0 : contIndentPx;
         const availW = Math.max(charWidth * 2, effectiveWrapWidthPx - indentPx);
         const startX = measureColumnX(text, segStartOff + 1);
+        const originAdv =
+          segStartOff === 0 || !vels.length
+            ? 0
+            : virtualAdvanceBeforeColumn(vels, segStartOff + 1, 'before');
 
-        // Find largest grapheme-aligned offset whose width fits in availW
+        const segmentVisualWidth = (endOff: number): number => {
+          const realW = measureColumnX(text, endOff + 1) - startX;
+          if (!vels.length) return realW;
+          const virtAfter =
+            endOff >= len
+              ? virtualTotalPx
+              : virtualAdvanceBeforeColumn(vels, endOff + 1, 'before');
+          return realW + (virtAfter - originAdv);
+        };
+
+        // Find largest grapheme-aligned offset whose visual width (including inline virtual elements) fits in availW
         let lo = segStartOff;
         let hi = len;
         let bestBreak = -1;
@@ -212,8 +243,7 @@ export class ViewLineProjection {
         // Binary search on character offset first for speed on long lines
         while (lo < hi) {
           const mid = (lo + hi + 1) >> 1;
-          const segW = measureColumnX(text, mid + 1) - startX;
-          if (segW <= availW) lo = mid;
+          if (segmentVisualWidth(mid) <= availW) lo = mid;
           else hi = mid - 1;
         }
 

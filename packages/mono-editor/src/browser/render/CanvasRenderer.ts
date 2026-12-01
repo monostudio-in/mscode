@@ -1,4 +1,4 @@
-import { buildCanvasFont, type RenderMetrics } from '../../common/config/editorOptions';
+import { buildCanvasFont, withEmojiFontFallback, type RenderMetrics } from '../../common/config/editorOptions';
 import {
   buildFrameContext,
   colorAdvanceBefore,
@@ -131,6 +131,13 @@ export class CanvasRenderer {
     const font = fontOverride ?? buildCanvasFont(metrics.fontSize, metrics.fontFamily, metrics.fontWeight);
     if (this.ctx.font !== font) this.ctx.font = font;
     return this.ctx.measureText(text).width || text.length * metrics.charWidth;
+  }
+
+  measureInlayTextWidth(text: string, metrics: RenderMetrics): number {
+    const hintFontSize = Math.max(10, Math.round(metrics.fontSize * 0.86));
+    const hintFont = `${hintFontSize}px ${withEmojiFontFallback(metrics.fontFamily)}`;
+    if (this.ctx.font !== hintFont) this.ctx.font = hintFont;
+    return this.ctx.measureText(text).width || text.length * metrics.charWidth * (hintFontSize / Math.max(1, metrics.fontSize));
   }
 
   paint(opts: PaintOptions): void {

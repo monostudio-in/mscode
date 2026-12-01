@@ -71,7 +71,7 @@ export function measureLineColumnX(
   col: number,
   getLineInlayHints?: ((ln: number) => readonly ResolvedInlayHint[]) | null,
   getLineGhostInline?: ((ln: number) => readonly InlineGhostRun[]) | null,
-  includeGhostAtSameColumn = true,
+  includeGhostAtSameColumn: boolean | VirtualSide = true,
 ): number {
   const line = Math.max(1, Math.min(model.getLineCount(), lineNumber));
   const content = model.getLineContent(line);
@@ -130,7 +130,7 @@ function resolveHit(
   localX: number,
   localY: number,
   round: boolean,
-): { lineNumber: number; column: number; side?: VirtualSide } {
+): { lineNumber: number; column: number; side?: VirtualSide; seg: ReturnType<ViewLineProjection['getVisualLine']> } {
   const {
     model,
     renderer,
@@ -159,20 +159,20 @@ function resolveHit(
   if (rawRow >= totalRows) {
     const lastSeg = projection.getVisualLine(totalRows - 1);
     const lastLine = model.getLineContent(lastSeg.modelLine);
-    return { lineNumber: lastSeg.modelLine, column: lastLine.length + 1 };
+    return { lineNumber: lastSeg.modelLine, column: lastLine.length + 1, seg: lastSeg };
   }
   const row = Math.max(0, rawRow);
   const seg = projection.getVisualLine(row);
   if (seg.isVirtualGhost) {
     const anchorContent = model.getLineContent(seg.modelLine);
-    return { lineNumber: seg.modelLine, column: Math.min(anchorContent.length + 1, Math.max(1, seg.endCol)) };
+    return { lineNumber: seg.modelLine, column: Math.min(anchorContent.length + 1, Math.max(1, seg.endCol)), seg };
   }
   const textX = localX + scrollLeft - contentLeft - metrics.paddingLeft;
   const originPx =
     seg.startCol === 1
       ? 0
       : measureLineColumnX(
-          model, renderer, metrics, getLineColors, seg.modelLine, seg.startCol, getLineInlayHints, getLineGhostInline,
+          model, renderer, metrics, getLineColors, seg.modelLine, seg.startCol, getLineInlayHints, getLineGhostInline, 'before',
         );
   const effectiveX = Math.max(0, textX - seg.wrapIndentPx) + originPx;
   let col = lineColumnAtX(
@@ -184,7 +184,7 @@ function resolveHit(
   const side = elems.length
     ? virtualSideAtX(model.getLineContent(seg.modelLine), effectiveX, elems, col, (c, cc) => renderer.measureColumnX(c, cc, metrics))
     : undefined;
-  return { lineNumber: seg.modelLine, column: col, side };
+  return { lineNumber: seg.modelLine, column: col, side, seg };
 }
 
 export function computeTargetAtLocalPoint(
@@ -204,7 +204,8 @@ export function computeTargetAtLocalPoint(
       range: null,
     };
   }
-  const pos = hitTestPosition(ctx, localX, localY, true);
+  const resolved = resolveHit(ctx, localX, localY, true);
+  const pos = { lineNumber: resolved.lineNumber, column: resolved.column };
   const range = {
     startLineNumber: pos.lineNumber,
     startColumn: pos.column,
@@ -224,15 +225,22 @@ export function computeTargetAtLocalPoint(
     return { element, type: MouseTargetType.GUTTER_LINE_NUMBERS, position: pos, mouseColumn: 1, range };
   }
 
-  const lineLen = ctx.model.getLineContent(pos.lineNumber).length;
+  const seg = resolved.seg;
+  const segOriginPx =
+    seg.startCol === 1
+      ? 0
+      : measureLineColumnX(
+          ctx.model, ctx.renderer, ctx.metrics, ctx.getLineColors, pos.lineNumber, seg.startCol,
+          ctx.getLineInlayHints, ctx.getLineGhostInline, 'before',
+        );
+  const segEndPx = seg.isVirtualGhost
+    ? segOriginPx + (seg.ghostText ? ctx.renderer.measureTextWidth(seg.ghostText, ctx.metrics) : 0)
+    : measureLineColumnX(
+        ctx.model, ctx.renderer, ctx.metrics, ctx.getLineColors, pos.lineNumber, seg.endCol,
+        ctx.getLineInlayHints, ctx.getLineGhostInline, seg.isLastSegment ? true : 'before',
+      );
   const lineEndX =
-    ctx.contentLeft +
-    ctx.metrics.paddingLeft +
-    measureLineColumnX(
-      ctx.model, ctx.renderer, ctx.metrics, ctx.getLineColors, pos.lineNumber, lineLen + 1,
-      ctx.getLineInlayHints, ctx.getLineGhostInline,
-    ) -
-    ctx.scrollLeft;
+    ctx.contentLeft + ctx.metrics.paddingLeft + seg.wrapIndentPx + (segEndPx - segOriginPx) - ctx.scrollLeft;
 
   const type = localX <= lineEndX + 2 ? MouseTargetType.CONTENT_TEXT : MouseTargetType.CONTENT_EMPTY;
   return { element, type, position: pos, mouseColumn: pos.column, range };
@@ -242,6 +250,7 @@ export function computeScreenPosOf(
   ctx: HitTestContext,
   line: number,
   col: number,
+  side?: VirtualSide,
 ): { x: number; y: number; h: number } {
   const {
     model, renderer, projection, metrics, contentLeft, scrollTop, scrollLeft,
@@ -254,10 +263,11 @@ export function computeScreenPosOf(
     seg.startCol === 1
       ? 0
       : measureLineColumnX(
-          model, renderer, metrics, getLineColors, clampedLine, seg.startCol, getLineInlayHints, getLineGhostInline, true,
+          model, renderer, metrics, getLineColors, clampedLine, seg.startCol, getLineInlayHints, getLineGhostInline, 'before',
         );
+  const inc: boolean | VirtualSide = !seg.isLastSegment && col >= seg.endCol ? 'before' : (side ?? false);
   const colPx = measureLineColumnX(
-    model, renderer, metrics, getLineColors, clampedLine, col, getLineInlayHints, getLineGhostInline, false,
+    model, renderer, metrics, getLineColors, clampedLine, col, getLineInlayHints, getLineGhostInline, inc,
   );
   const x = contentLeft + metrics.paddingLeft + seg.wrapIndentPx + (colPx - originPx) - scrollLeft;
   const afterRow = resolveViewZoneAfterRow(viewZone, model, projection);

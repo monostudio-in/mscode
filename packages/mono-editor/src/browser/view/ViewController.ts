@@ -48,16 +48,9 @@ import {
 import { computeCenterReveal, quantizeStickyScrollTop } from './scrollReveal';
 import { StickyScrollController, type StickyComputeArgs } from './stickyScrollController';
 import {
-  computeLineVirtualWidthPx,
-  computeMaxContentWidthPx,
-  computeScrollHeight,
-  createRowGeometry,
-  resolveAllViewZones,
-  resolveViewZoneAfterRow,
-  type MaxCharsCache,
-  type ResolvedViewZone,
-  type RowGeometry,
-  type ViewZoneSpec,
+  collectProjectionVirtualElements, computeLineVirtualWidthPx, computeMaxContentWidthPx,
+  computeScrollHeight, createRowGeometry, resolveAllViewZones, resolveViewZoneAfterRow,
+  type MaxCharsCache, type ResolvedViewZone, type RowGeometry, type ViewZoneSpec,
 } from './viewLayout';
 import { CursorAnimationController, type CaretMotionHint } from './cursorAnimation';
 import { createDefaultViewDisplayState, type ViewDisplayPatch, type ViewDisplayState } from './viewDisplayConfig';
@@ -98,7 +91,7 @@ export class ViewController {
   private dynamicCaretColor = true;
   private disp: ViewDisplayState = createDefaultViewDisplayState();
   private hiddenAreas: IRange[] = [];
-  private hiddenAreasVersion = 0;
+  private hiddenAreasVersion = 0; private virtualVersion = 0;
   private topInsetPx = 0;
   private rightInsetPx = 0;
   private bottomInsetPx = 0;
@@ -109,8 +102,7 @@ export class ViewController {
   private onPaintCb: (() => void) | null = null;
   private paintRaf = 0;
   private maxCharsCache: MaxCharsCache | null = null;
-  // The controller already waits for a rAF before calling this, so paint right away: going through
-  // schedulePaint() would add a second rAF per glide frame (≈30 fps → visibly choppy caret).
+  // Controller already waited for rAF; paint directly to avoid double-rAF choppiness.
   private readonly cursorAnim = new CursorAnimationController(() => {
     if (this.paintRaf) { cancelAnimationFrame(this.paintRaf); this.paintRaf = 0; }
     this.paint();
@@ -139,13 +131,13 @@ export class ViewController {
   setOnPaint(cb: (() => void) | null): void { this.onPaintCb = cb; }
   setMarkersProvider(fn: (() => readonly IMarker[]) | null): void { this.markersProvider = fn; }
   setTokenTypeProvider(fn: ((lineNumber: number, column: number) => string | null) | null): void { this.providers.getTokenTypeAt = fn; }
-  setLineColorsProvider(fn: ((lineNumber: number) => readonly ColorMatch[]) | null): void { this.providers.getLineColors = fn; }
+  setLineColorsProvider(fn: ((lineNumber: number) => readonly ColorMatch[]) | null): void { this.providers.getLineColors = fn; this.virtualVersion++; }
   setLineBracketsProvider(get: ((ln: number) => readonly LineBracketColor[]) | null, resolve: ((e: LineBracketColor) => string) | null): void {
     this.providers.getLineBrackets = get; this.providers.resolveBracketColor = resolve;
   }
   setDecorationRenderProvider(fn: (() => DecorationRenderItem[]) | null): void { this.providers.getDecorationRender = fn; }
   setFindDecorationsProvider(fn: ViewDataProviders['getFindDecorations']): void { this.providers.getFindDecorations = fn; }
-  setLineInlayHintsProvider(fn: ((ln: number) => readonly ResolvedInlayHint[]) | null): void { this.providers.getLineInlayHints = fn; }
+  setLineInlayHintsProvider(fn: ((ln: number) => readonly ResolvedInlayHint[]) | null): void { this.providers.getLineInlayHints = fn; this.virtualVersion++; }
   setLineSemanticTokensProvider(fn: ((ln: number) => readonly SemanticTokenSpan[]) | null): void { this.providers.getLineSemanticTokens = fn; }
   setLineLinksProvider(fn: ((ln: number) => readonly ILink[]) | null): void { this.providers.getLineLinks = fn; }
   setHoverRangeProvider(fn: (() => IRange | null) | null): void { this.providers.getHoverRange = fn; }
@@ -162,7 +154,7 @@ export class ViewController {
     this.providers.hasGhostRows = opts.hasGhostRows ?? null;
     this.providers.getLineGhostRows = opts.getLineGhostRows ?? null;
     this.providers.getGhostTextItalic = opts.getGhostTextItalic ?? null;
-    this.projection.invalidate();
+    this.virtualVersion++; this.projection.invalidate();
   }
 
   setDisplayOptions(patch: ViewDisplayPatch): void {
@@ -210,6 +202,8 @@ export class ViewController {
   isLineHidden(ln: number): boolean { return (this.foldingEnabled && (this.foldingModel?.isLineHidden(ln) ?? false)) || this.isLineInHiddenArea(ln); }
 
   measureTextWidth(text: string): number { return this.renderer.measureTextWidth(text, this.getMetrics()); }
+  measureInlayTextWidth(text: string): number { return this.renderer.measureInlayTextWidth(text, this.getMetrics()); }
+  invalidateVirtualLayout(): void { this.virtualVersion++; this.projection.invalidate(); this.clampScroll(); this.schedulePaint(); }
   setFoldingModel(folding: FoldingModel | null): void { this.foldingModel = folding; this.projection.invalidate(); }
   setFoldingEnabled(enabled: boolean): void {
     if (this.foldingEnabled === enabled) return;
@@ -303,8 +297,7 @@ export class ViewController {
   getColorHits(): ColorHit[] { return this.renderer.lastColorHits; }
   getStickyColorHits(): ColorHit[] { return this.renderer.lastStickyColorHits; }
   getFoldHits(): FoldHit[] { return this.renderer.lastFoldHits; }
-  getInlayHits(): InlayHintHit[] { return this.renderer.lastInlayHits; }
-  getLinkHits(): LinkHit[] { return this.renderer.lastLinkHits; }
+  getInlayHits(): InlayHintHit[] { return this.renderer.lastInlayHits; } getLinkHits(): LinkHit[] { return this.renderer.lastLinkHits; }
 
   getVisibleLineRange(): { startLineNumber: number; endLineNumber: number } {
     this.syncProjection();
@@ -341,7 +334,7 @@ export class ViewController {
   }
 
   setModel(model: TextModel): void {
-    this.model = model; this.maxCharsCache = null; this.viewZone = null; this.hiddenAreas = [];
+    this.model = model; this.maxCharsCache = null; this.viewZone = null; this.hiddenAreas = []; this.virtualVersion++;
     this.cursorAnim.resetTracking(model.getVersionId());
     this.sticky.setModel(model, this.tabSize); this.projection.invalidate();
   }
@@ -350,16 +343,16 @@ export class ViewController {
     const m = this.getMetrics();
     const wrapWidthPx = Math.max(0, this.cssWidth - this.contentLeft - this.rightInsetPx - m.paddingLeft - 16);
     const hasFolds = Boolean((this.foldingEnabled && this.foldingModel?.hasCollapsed()) || this.hiddenAreas.length > 0);
+    const hasVirtual = Boolean(this.providers.getLineInlayHints || this.providers.getLineColors || this.providers.getLineGhostInline);
     this.projection.sync({
       model: this.model, modelVersion: this.model.getVersionId(),
       foldVersion: (this.foldingModel?.getVersion() ?? 0) * 31 + this.hiddenAreasVersion,
-      hasFolds,
-      isLineHidden: (ln) => (this.foldingModel?.isLineHidden(ln) ?? false) || this.isLineInHiddenArea(ln),
+      hasFolds, isLineHidden: (ln) => (this.foldingModel?.isLineHidden(ln) ?? false) || this.isLineInHiddenArea(ln),
       wordWrap: this.wordWrap, wordWrapColumn: this.disp.wordWrapColumn, wrappingIndent: this.wrappingIndent, wrapWidthPx, tabSize: this.tabSize,
       charWidth: m.charWidth, measureColumnX: (text, col) => this.renderer.measureColumnX(text, col, m),
-      ghostVersion: this.providers.getGhostVersion?.() ?? 0,
-      hasGhostRows: this.providers.hasGhostRows?.() ?? false,
-      getLineGhostRows: this.providers.getLineGhostRows ?? undefined,
+      ghostVersion: this.providers.getGhostVersion?.() ?? 0, hasGhostRows: this.providers.hasGhostRows?.() ?? false,
+      getLineGhostRows: this.providers.getLineGhostRows ?? undefined, virtualVersion: this.virtualVersion,
+      getLineVirtualElements: hasVirtual ? (ln) => collectProjectionVirtualElements(ln, m, this.renderer, this.providers) : undefined,
     });
   }
 
@@ -403,8 +396,8 @@ export class ViewController {
     this.syncProjection(); return hitTestPosition(this.buildHitContext(), localX, localY, round);
   }
   virtualSideAtPoint(localX: number, localY: number): VirtualSide | undefined { this.syncProjection(); return hitTestVirtualSide(this.buildHitContext(), localX, localY); }
-  screenPosOf(line: number, col: number): { x: number; y: number; h: number } {
-    this.syncProjection(); return computeScreenPosOf(this.buildHitContext(), line, col);
+  screenPosOf(line: number, col: number, side?: VirtualSide): { x: number; y: number; h: number } {
+    this.syncProjection(); return computeScreenPosOf(this.buildHitContext(), line, col, side);
   }
   isLineInView(line: number): boolean {
     this.syncProjection();
@@ -414,7 +407,7 @@ export class ViewController {
     const visibleBottom = this.cssHeight - this.bottomInsetPx - (this.lastBottomSticky ? m.lineHeight : 0);
     return top + m.lineHeight > visibleTop && top < visibleBottom;
   }
-  caretScreenPos(): { x: number; y: number; h: number } { return this.screenPosOf(this.selection.active.lineNumber, this.selection.active.column); }
+  caretScreenPos(): { x: number; y: number; h: number } { return this.screenPosOf(this.selection.active.lineNumber, this.selection.active.column, this.selection.active.virtualSide); }
   setStickyScroll(opts: MonoStickyScrollOptions): void { this.sticky.setOptions(opts); this.schedulePaint(); }
   invalidateScopes(): void { this.sticky.invalidate(); this.projection.invalidate(); }
   getStickyScrollOptions(): Required<MonoStickyScrollOptions> { return this.sticky.getOptions(); }
@@ -507,7 +500,7 @@ export class ViewController {
 
     const p = this.providers;
     const act = this.selection.active;
-    const screen = computeScreenPosOf(this.buildHitContext(), act.lineNumber, act.column);
+    const screen = computeScreenPosOf(this.buildHitContext(), act.lineNumber, act.column, act.virtualSide);
     const cursor = this.cursorAnim.preparePaint({
       hasSelection: !this.selection.isEmpty, hasMultipleCursors: this.selection.hasMultipleCursors,
       freeHandleActive: this.freeHandle !== null, caretLine: act.lineNumber, caretCol: act.column,

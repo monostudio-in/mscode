@@ -70,7 +70,7 @@ export function revealPositionImpl(ctx: CursorRevealContext, position: IPosition
   const col = Math.max(1, Math.min(maxCol, position.column));
   const topInset = ctx.view.getTopInset();
   const availH = Math.max(m.lineHeight, ctx.view.cssHeight - topInset - ctx.view.getBottomInset());
-  const docY = ctx.view.getTopForLineNumber(line);
+  const docY = ctx.view.screenPosOf(line, col).y + ctx.view.scrollTop;
   const prevTop = ctx.view.scrollTop;
   const prevLeft = ctx.view.scrollLeft;
 
@@ -80,7 +80,8 @@ export function revealPositionImpl(ctx: CursorRevealContext, position: IPosition
     ctx.view.scrollTop = docY + m.lineHeight - availH;
   }
 
-  if (ctx.view.getWordWrap() === 'on') {
+  const wrapMode = ctx.view.getWordWrap();
+  if (wrapMode === 'on' || wrapMode === 'bounded') {
     ctx.view.scrollLeft = 0;
   } else {
     const contentLeft = ctx.view.contentLeft;

@@ -256,7 +256,7 @@ export class InlineSuggestController implements IInlineSuggestContribution {
     if (this.ghost.hasAny()) {
       this.ghost.onDocumentEdit(this.host.getPosition().lineNumber, delta);
       this.syncBar();
-      this.host.view.projection.invalidate();
+      this.host.view.invalidateVirtualLayout();
     }
   }
 
@@ -359,7 +359,7 @@ export class InlineSuggestController implements IInlineSuggestContribution {
       this.ghost.clearGhostTexts('suggest-ghost');
     }
     this.host.commands.setContext('inlineSuggestionVisible', this.ghost.hasAny());
-    this.host.view.projection.invalidate();
+    this.host.view.invalidateVirtualLayout();
     this.host.view.paint();
     this.syncBar();
   }

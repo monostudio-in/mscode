@@ -517,10 +517,11 @@ export const textPass: RenderPass = {
         ctx.strokeStyle = linkFg;
         ctx.lineWidth = 1;
         for (const lk of lineLinks) {
-          const c1 = Math.max(seg.startCol, lk.range.startLineNumber === line ? lk.range.startColumn : 1);
+          const fromCol = lk.range.startLineNumber === line ? lk.range.startColumn : 1;
+          const c1 = Math.max(seg.startCol, fromCol);
           const c2 = Math.min(seg.endCol, lk.range.endLineNumber === line ? lk.range.endColumn : content.length + 1);
           if (c2 <= c1) continue;
-          const x1 = f.segX(content, seg, c1);
+          const x1 = f.segX(content, seg, c1, fromCol < seg.startCol ? 'before' : undefined);
           const x2 = f.segX(content, seg, c2);
           ctx.beginPath();
           ctx.moveTo(x1, ulY);

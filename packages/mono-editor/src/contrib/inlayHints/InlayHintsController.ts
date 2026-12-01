@@ -116,6 +116,13 @@ export class InlayHintsController implements IEditorContribution {
     }
   }
 
+  onScroll(): void {
+    const stickies = this.host.view.lastSticky;
+    if (stickies?.some((s) => !this.byLine.has(s.lineNumber))) {
+      this.scheduleFetch(90);
+    }
+  }
+
   onScrollEnd(): void {
     this.scheduleFetch(90);
   }
@@ -132,7 +139,7 @@ export class InlayHintsController implements IEditorContribution {
         this.byLine.clear();
         this.liftState.clear();
         this.stopLiftAnim();
-        this.host.view.schedulePaint();
+        this.host.view.invalidateVirtualLayout();
       } else {
         this.bindProviderEmitters();
         this.scheduleFetch(30);
@@ -225,7 +232,11 @@ export class InlayHintsController implements IEditorContribution {
     let relX = localX - (hit.x + INLAY_CHIP_PAD_X);
     if (relX <= 0) return parts[0];
     for (const p of parts) {
-      const w = Math.max(4, this.host.view.measureTextWidth(p.label) * 0.92);
+      const measured =
+        typeof this.host.view.measureInlayTextWidth === 'function'
+          ? this.host.view.measureInlayTextWidth(p.label)
+          : this.host.view.measureTextWidth(p.label) * 0.86;
+      const w = Math.max(4, measured);
       if (relX <= w) return p;
       relX -= w;
     }
@@ -382,7 +393,7 @@ export class InlayHintsController implements IEditorContribution {
       if (this.byLine.size > 0) {
         this.byLine.clear();
         this.liftState.clear();
-        this.host.view.schedulePaint();
+        this.host.view.invalidateVirtualLayout();
       }
       return;
     }
@@ -402,39 +413,81 @@ export class InlayHintsController implements IEditorContribution {
     const token = { isCancellationRequested: false };
     const nextMap = new Map<number, ResolvedInlayHint[]>();
 
+    const resolveHint = (h: InlayHint, ln: number): ResolvedInlayHint | null => {
+      const text = flattenHintLabel(h);
+      if (!text) return null;
+      const parts = typeof h.label === 'string' ? [{ label: h.label }] : h.label;
+      const textW = Math.ceil(
+        typeof this.host.view.measureInlayTextWidth === 'function'
+          ? this.host.view.measureInlayTextWidth(text)
+          : this.host.view.measureTextWidth(text) * 0.86,
+      );
+      const chipW = textW + INLAY_CHIP_PAD_X * 2;
+      const padLeft = h.paddingLeft ? INLAY_OUTER_MARGIN : 2;
+      const padRight = h.paddingRight ? INLAY_OUTER_MARGIN : 2;
+      const tooltip = typeof h.tooltip === 'string' ? h.tooltip : h.tooltip?.value;
+      return {
+        lineNumber: ln,
+        column: Math.max(1, h.position.column),
+        text,
+        parts,
+        kind: h.kind,
+        tooltip,
+        paddingLeft: Boolean(h.paddingLeft),
+        paddingRight: Boolean(h.paddingRight),
+        marginLeftPx: padLeft,
+        chipWidthPx: chipW,
+        totalAdvancePx: padLeft + chipW + padRight,
+        rawHint: h,
+      };
+    };
+
+    const stickyCandidates: number[] = [];
+    for (const s of this.host.view.lastSticky ?? []) stickyCandidates.push(s.lineNumber);
+    if (this.host.view.lastBottomSticky?.lineNumber) stickyCandidates.push(this.host.view.lastBottomSticky.lineNumber);
+    const uncoveredStickyLines = [...new Set(stickyCandidates)]
+      .filter((ln) => ln >= 1 && ln <= model.getLineCount() && (ln < startLine || ln > endLine))
+      .sort((a, b) => a - b);
+
     for (const p of providers) {
       try {
+        const coveredByPrimary = new Set<number>();
         const res = await Promise.resolve(p.provideInlayHints(modelLike, range, token));
         if (my !== this.seq || this.host.isDisposed()) return;
         const hints = Array.isArray(res) ? res : (res?.hints ?? []);
         for (const h of hints) {
           const ln = h.position.lineNumber;
           if (ln < 1 || ln > model.getLineCount()) continue;
-          const text = flattenHintLabel(h);
-          if (!text) continue;
-          const parts = typeof h.label === 'string' ? [{ label: h.label }] : h.label;
-          const textW = Math.ceil(this.host.view.measureTextWidth(text) * 0.92);
-          const chipW = textW + INLAY_CHIP_PAD_X * 2;
-          const padLeft = h.paddingLeft ? INLAY_OUTER_MARGIN : 2;
-          const padRight = h.paddingRight ? INLAY_OUTER_MARGIN : 2;
-          const tooltip = typeof h.tooltip === 'string' ? h.tooltip : h.tooltip?.value;
-          const resolved: ResolvedInlayHint = {
-            lineNumber: ln,
-            column: Math.max(1, h.position.column),
-            text,
-            parts,
-            kind: h.kind,
-            tooltip,
-            paddingLeft: Boolean(h.paddingLeft),
-            paddingRight: Boolean(h.paddingRight),
-            marginLeftPx: padLeft,
-            chipWidthPx: chipW,
-            totalAdvancePx: padLeft + chipW + padRight,
-            rawHint: h,
-          };
+          const resolved = resolveHint(h, ln);
+          if (!resolved) continue;
+          coveredByPrimary.add(ln);
           const arr = nextMap.get(ln) ?? [];
           arr.push(resolved);
           nextMap.set(ln, arr);
+        }
+
+        const remainingSticky = uncoveredStickyLines.filter((ln) => !coveredByPrimary.has(ln));
+        if (remainingSticky.length) {
+          for (const sln of remainingSticky) {
+            const sRange = {
+              startLineNumber: sln,
+              startColumn: 1,
+              endLineNumber: sln,
+              endColumn: model.getLineContent(sln).length + 1,
+            };
+            const sRes = await Promise.resolve(p.provideInlayHints(modelLike, sRange, token));
+            if (my !== this.seq || this.host.isDisposed()) return;
+            const sHints = Array.isArray(sRes) ? sRes : (sRes?.hints ?? []);
+            for (const h of sHints) {
+              const ln = h.position.lineNumber;
+              if (ln !== sln) continue;
+              const resolved = resolveHint(h, ln);
+              if (!resolved) continue;
+              const arr = nextMap.get(ln) ?? [];
+              arr.push(resolved);
+              nextMap.set(ln, arr);
+            }
+          }
         }
       } catch (e) {
         console.warn('[mono inlay hints]', e);
@@ -447,10 +500,9 @@ export class InlayHintsController implements IEditorContribution {
 
     if (my !== this.seq || this.host.isDisposed()) return;
     this.byLine = nextMap;
+    this.host.view.invalidateVirtualLayout();
     if (this.onClickMode === 'bubble') {
       this.syncBubbleTargets(false);
-    } else {
-      this.host.view.schedulePaint();
     }
   }
 }

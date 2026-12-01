@@ -201,6 +201,7 @@ export class ColorDecoratorController implements IEditorContribution {
   private invalidateCache(): void {
     this.lineCache.clear();
     this.providerColorsByLine.clear();
+    this.host.view.invalidateVirtualLayout();
     this.scheduleProviderColors();
   }
 
@@ -275,6 +276,7 @@ export class ColorDecoratorController implements IEditorContribution {
         if (this.host.isDisposed()) return;
         this.providerColorsByLine = nextMap;
         this.lineCache.clear();
+        this.host.view.invalidateVirtualLayout();
         this.host.view.paint();
       })();
     }, 120);

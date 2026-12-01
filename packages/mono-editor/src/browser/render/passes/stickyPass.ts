@@ -1,6 +1,8 @@
+import { buildCanvasFont, withEmojiFontFallback } from '../../../common/config/editorOptions';
 import { rgbaToCss } from '../../../common/color/colorFormat';
 import {
   collectInlineVirtualElements,
+  INLAY_OUTER_MARGIN,
   virtualAdvanceBeforeColumn,
   virtualElementStartX,
 } from '../../../common/virtualText';
@@ -9,13 +11,14 @@ import {
   type FrameContext,
   type RenderPass,
 } from '../frameContext';
+import { paintInlayChip } from './inlayBubblePass';
 import { coalesceStyledSpans, resolveLineSpans } from './textPass';
 
 /**
- * Paints a sticky line using the same swatch-only inline layout as the real line (Track F):
- * inlay hints and ghost text are intentionally excluded from sticky headers (VS Code behaviour),
- * while inline color swatches are drawn at identical X coordinates and recorded in `stickyColorHits`
- * so tapping a sticky swatch opens the color picker for that line.
+ * Paints a sticky line using the same inline virtual layout as the real line:
+ * both inline color swatches and inlay hints are laid out and painted at identical X
+ * coordinates (excluding inline ghost text), while color swatches are recorded in
+ * `stickyColorHits` so tapping a sticky swatch opens the color picker.
  */
 function paintStickyLineContent(
   ctx: CanvasRenderingContext2D,
@@ -31,21 +34,43 @@ function paintStickyLineContent(
   const { theme, getLineTokens, cssWidth, metrics } = opts;
   const swatch = getColorSwatchMetrics(metrics.fontSize);
   const lineColors = frame.colorsForLine(line);
-  const swatchEls = lineColors.length
-    ? collectInlineVirtualElements({
-        colors: lineColors,
-        swatchAdvancePx: swatch.advance,
-        measureText,
-      })
-    : [];
-  const swatchAdvanceAt = (col: number): number =>
-    swatchEls.length ? virtualAdvanceBeforeColumn(swatchEls, col, false) : 0;
+  const rawInlays = frame.inlayHintsForLine(line);
+  const lineInlays = rawInlays.some((h) => (h.liftProgress ?? 0) > 0)
+    ? rawInlays.map((h) =>
+        (h.liftProgress ?? 0) > 0
+          ? {
+              ...h,
+              totalAdvancePx: h.marginLeftPx + h.chipWidthPx + (h.paddingRight ? INLAY_OUTER_MARGIN : 2),
+              liftProgress: 0,
+            }
+          : h,
+      )
+    : rawInlays;
 
-  const splitCols = lineColors.map((c) => c.startColumn);
+  const inlineEls =
+    lineColors.length || lineInlays.length
+      ? collectInlineVirtualElements({
+          colors: lineColors,
+          inlayHints: lineInlays,
+          swatchAdvancePx: swatch.advance,
+          measureText,
+        })
+      : [];
+  const swatchAdvanceAt = (col: number): number =>
+    inlineEls.length ? virtualAdvanceBeforeColumn(inlineEls, col, false) : 0;
+
+  const splitCols: number[] = [];
+  for (const cm of lineColors) splitCols.push(cm.startColumn);
+  for (const h of lineInlays) splitCols.push(h.column);
   if (splitCols.length > 1) splitCols.sort((a, b) => a - b);
 
-  const drawSlice = (from: number, to: number, color: string) => {
+  const baseFont = buildCanvasFont(metrics.fontSize, metrics.fontFamily, metrics.fontWeight);
+  const drawSlice = (from: number, to: number, color: string, italic?: boolean, bold?: boolean) => {
     if (to <= from) return;
+    const customFont = italic || bold;
+    if (customFont) {
+      ctx.font = buildCanvasFont(metrics.fontSize, metrics.fontFamily, metrics.fontWeight, italic, bold);
+    }
     const emitRun = (a: number, b: number) => {
       const slice = content.slice(a - 1, b - 1);
       if (!slice) return;
@@ -54,24 +79,26 @@ function paintStickyLineContent(
     };
     if (!splitCols.length) {
       emitRun(from, to);
-      return;
-    }
-    let cur = from;
-    for (const sc of splitCols) {
-      if (sc > cur && sc < to) {
-        emitRun(cur, sc);
-        cur = sc;
+    } else {
+      let cur = from;
+      for (const sc of splitCols) {
+        if (sc > cur && sc < to) {
+          emitRun(cur, sc);
+          cur = sc;
+        }
       }
+      if (cur < to) emitRun(cur, to);
     }
-    if (cur < to) emitRun(cur, to);
+    if (customFont) ctx.font = baseFont;
   };
 
   const tokens = getLineTokens?.(line) ?? [];
+  const semantics = frame.semanticTokensForLine(line);
   const spans = coalesceStyledSpans(
-    resolveLineSpans(content.length, tokens, [], tokenColors, theme.foreground),
+    resolveLineSpans(content.length, tokens, semantics, tokenColors, theme.foreground),
   );
   for (const sp of spans) {
-    drawSlice(sp.start, sp.end, sp.color);
+    drawSlice(sp.start, sp.end, sp.color, sp.italic, sp.bold);
   }
 
   // Paint inline color swatches in sticky header (aligned identically with real line)
@@ -80,7 +107,7 @@ function paintStickyLineContent(
     const swatchY = Math.round(y + (lineHeight - swatchSize) / 2);
     for (const cm of lineColors) {
       const baseRealX = measureColumnX(content, cm.startColumn);
-      const sx = Math.round(textX0 + virtualElementStartX(baseRealX, swatchEls, cm.startColumn, 0) + 1);
+      const sx = Math.round(textX0 + virtualElementStartX(baseRealX, inlineEls, cm.startColumn, 0) + 1);
       if (sx + swatchSize < frame.contentLeft || sx > cssWidth) continue;
 
       if (cm.rgba.a < 0.999) {
@@ -106,6 +133,33 @@ function paintStickyLineContent(
         h: lineHeight,
       });
     }
+  }
+
+  // Paint inline inlay hint chips in sticky header (aligned identically with real line)
+  if (lineInlays.length) {
+    const resolvedFontFamily = withEmojiFontFallback(metrics.fontFamily);
+    const hintFontSize = Math.max(10, Math.round(metrics.fontSize * 0.86));
+    const hintFont = `${hintFontSize}px ${resolvedFontFamily}`;
+    const chipH = Math.max(14, lineHeight - 4);
+    const chipY = Math.round(y + (lineHeight - chipH) / 2);
+    const hintTextY = Math.round(y + (lineHeight - hintFontSize) / 2);
+    const inlayFg = theme.inlayHintForeground ?? (frame.dark ? '#969696' : '#64748b');
+    const inlayBg =
+      theme.inlayHintBackground ?? (frame.dark ? 'rgba(128,128,128,0.15)' : 'rgba(100,116,139,0.10)');
+    ctx.font = hintFont;
+
+    const sameColCount = new Map<number, number>();
+    for (const hint of lineInlays) {
+      const idx = sameColCount.get(hint.column) ?? 0;
+      sameColCount.set(hint.column, idx + 1);
+      const baseRealX = measureColumnX(content, hint.column);
+      const startX = Math.round(
+        textX0 + virtualElementStartX(baseRealX, inlineEls, hint.column, 1, idx) + hint.marginLeftPx,
+      );
+      if (startX + hint.chipWidthPx < frame.contentLeft || startX > cssWidth) continue;
+      paintInlayChip(ctx, startX, chipY, hint.chipWidthPx, chipH, hint.text, hintTextY, inlayBg, inlayFg);
+    }
+    ctx.font = baseFont;
   }
 
   return { swatchAdvanceAt };

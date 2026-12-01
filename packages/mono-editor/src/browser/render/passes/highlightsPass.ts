@@ -43,7 +43,7 @@ export const highlightsPass: RenderPass = {
         const c1 = Math.max(seg.startCol, fromCol);
         const c2 = Math.min(seg.endCol, toCol);
         if (c2 > c1) {
-          const x1 = f.segX(content, seg, c1);
+          const x1 = f.segX(content, seg, c1, fromCol < seg.startCol ? 'before' : undefined);
           const x2 = f.segX(content, seg, c2);
           ctx.fillStyle = theme.hoverRangeBackground ?? (f.dark ? 'rgba(38, 79, 120, 0.34)' : 'rgba(37, 99, 235, 0.12)');
           ctx.fillRect(x1, y + 1, Math.max(2, x2 - x1), lineHeight - 2);
@@ -60,7 +60,7 @@ export const highlightsPass: RenderPass = {
           const c1 = Math.max(seg.startCol, fromCol);
           const c2 = Math.min(seg.endCol, toCol);
           if (c2 <= c1) continue;
-          const x1 = f.segX(content, seg, c1);
+          const x1 = f.segX(content, seg, c1, fromCol < seg.startCol ? 'before' : undefined);
           const x2 = f.segX(content, seg, c2);
           ctx.fillStyle = dh.kind === 2 ? writeFill : readFill;
           ctx.fillRect(x1, y + 1, Math.max(2, x2 - x1), lineHeight - 2);
@@ -74,7 +74,7 @@ export const highlightsPass: RenderPass = {
           const c1 = Math.max(seg.startCol, occ.startColumn);
           const c2 = Math.min(seg.endCol, occ.endColumn);
           if (c2 <= c1) continue;
-          const x1 = f.segX(content, seg, c1);
+          const x1 = f.segX(content, seg, c1, occ.startColumn < seg.startCol ? 'before' : undefined);
           const x2 = f.segX(content, seg, c2);
           ctx.fillStyle = occFill;
           ctx.fillRect(x1, y + 1, Math.max(2, x2 - x1), lineHeight - 2);
@@ -93,7 +93,7 @@ export const highlightsPass: RenderPass = {
           const c1 = Math.max(seg.startCol, fromCol);
           const c2 = Math.min(seg.endCol, toCol);
           if (c2 <= c1) continue;
-          const x1 = f.segX(content, seg, c1);
+          const x1 = f.segX(content, seg, c1, fromCol < seg.startCol ? 'before' : undefined);
           const x2 = f.segX(content, seg, c2);
           ctx.fillStyle =
             mi === findCurrentIndex
@@ -123,7 +123,7 @@ export const highlightsPass: RenderPass = {
           const c2 = Math.min(seg.endCol, toCol);
           if (c2 < c1) continue;
           if (c2 === c1 && !seg.isLastSegment) continue;
-          const x1 = f.segX(content, seg, c1);
+          const x1 = f.segX(content, seg, c1, fromCol < seg.startCol ? 'before' : undefined);
           const x2 = c2 > c1 ? f.segX(content, seg, c2) : x1 + metrics.charWidth;
           const w = Math.max(4, x2 - x1);
           if (d.isDiagnostic) {
@@ -153,7 +153,7 @@ export const highlightsPass: RenderPass = {
         const c2 = Math.min(seg.endCol, toCol);
         const extendsPastLine = line < os.endLine && seg.isLastSegment;
         if (c2 > c1 || (extendsPastLine && fromCol <= seg.endCol)) {
-          const x1 = f.segX(content, seg, c1, line === os.startLine && c1 === fromCol ? sides.start : undefined);
+          const x1 = f.segX(content, seg, c1, line === os.startLine && c1 === fromCol ? sides.start : (c1 > fromCol || line > os.startLine ? 'before' : undefined));
           const x2 = f.segX(content, seg, Math.max(c1, c2), line === os.endLine && c2 === toCol ? sides.end : undefined);
           const w = Math.max(x2 - x1, extendsPastLine ? 6 : (line === os.endLine ? 2 : 0));
           ctx.fillStyle = theme.selection;
@@ -169,7 +169,7 @@ export const highlightsPass: RenderPass = {
           const c1 = Math.max(seg.startCol, occ.startColumn);
           const c2 = Math.min(seg.endCol, occ.endColumn);
           if (c2 <= c1) continue;
-          const x1 = f.segX(content, seg, c1);
+          const x1 = f.segX(content, seg, c1, occ.startColumn < seg.startCol ? 'before' : undefined);
           const x2 = f.segX(content, seg, c2);
           ctx.strokeStyle = occStroke;
           ctx.lineWidth = 1;

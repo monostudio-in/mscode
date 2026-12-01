@@ -5,6 +5,7 @@ import type { InlineGhostRun, ResolvedInlayHint, VirtualGhostRow } from './ghost
 
 export const INLAY_CHIP_PAD_X = 4;
 export const INLAY_OUTER_MARGIN = 4;
+export const EMPTY_VIRTUAL_ELEMENTS: readonly InlineVirtualElement[] = Object.freeze([]);
 
 export interface InlineVirtualElement {
   /** 1-based column at which this virtual element is anchored */

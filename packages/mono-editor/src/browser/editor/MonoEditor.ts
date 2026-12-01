@@ -99,7 +99,7 @@ export class MonoEditor implements IMonoEditor {
       folding: this.folding, decorations: this.decorations, markers: this.markers, contributions: this.contributions,
       getMetrics: (r) => this.metrics(r),
       onScrollCommit: (t, l) => { this.lastScrollTop = this.view.scrollTop; this.lastScrollLeft = this.view.scrollLeft; this.emitScrollEvent(t, l); },
-      onSyncScrollbar: (active) => this.syncScrollbar(active),
+      onSyncScrollbar: (active) => { this.syncScrollbar(active); if (!active) this.checkContentSizeChanged(); },
       onCompositionStart: () => this.events.emitCompositionStart(), onCompositionEnd: () => this.events.emitCompositionEnd(),
       onDidPaste: onPasteDone, onKeyDownEvent: (e) => this.events.emitKeyDown(e), onKeyUpEvent: (e) => this.events.emitKeyUp(e),
       onTextFocus: () => { this.commands.setContext('editorFocus', true); this.commands.setContext('editorTextFocus', true); this.commands.setContext('textInputFocus', true); this.events.emitFocus(); },

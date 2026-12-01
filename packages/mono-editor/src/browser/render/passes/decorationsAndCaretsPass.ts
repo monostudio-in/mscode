@@ -87,7 +87,7 @@ export const decorationsAndCaretsPass: RenderPass = {
           const c2 = Math.min(seg.endCol, toCol);
           if (c2 < c1) continue;
           if (c2 === c1 && !seg.isLastSegment) continue;
-          const x1 = f.segX(content, seg, c1);
+          const x1 = f.segX(content, seg, c1, fromCol < seg.startCol ? 'before' : undefined);
           const x2 = c2 > c1 ? f.segX(content, seg, c2) : x1 + charWidth;
           const spanEnd = Math.max(x1 + 3, x2);
           const baseY = y + lineHeight - 3;
@@ -161,7 +161,7 @@ export const decorationsAndCaretsPass: RenderPass = {
         const c1 = Math.max(seg.startCol, fromCol);
         const c2 = Math.min(seg.endCol, toCol);
         if (c2 > c1) {
-          const x1 = f.segX(content, seg, c1);
+          const x1 = f.segX(content, seg, c1, fromCol < seg.startCol ? 'before' : undefined);
           const x2 = f.segX(content, seg, c2);
           const baseY = y + lineHeight - 2;
           ctx.save();

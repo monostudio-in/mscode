@@ -1,6 +1,11 @@
 import type { RenderMetrics } from '../../common/config/editorOptions';
 import type { TextModel } from '../../common/model/TextModel';
 import type { ViewLineProjection, WordWrapMode } from '../../common/viewModel/ViewLineProjection';
+import {
+  collectInlineVirtualElements,
+  EMPTY_VIRTUAL_ELEMENTS,
+  type InlineVirtualElement,
+} from '../../common/virtualText/InlineVirtualLayout';
 import { getColorSwatchMetrics, type CanvasRenderer } from '../render/CanvasRenderer';
 import type { ViewDataProviders } from './viewProviders';
 
@@ -254,6 +259,31 @@ export function computeLineVirtualWidthPx(
     }
   }
   return extra;
+}
+
+/**
+ * Collects sorted inline virtual elements (color swatches, inlay hints, inline ghost runs)
+ * for a single 1-based line without allocating when none are active.
+ */
+export function collectProjectionVirtualElements(
+  lineNumber: number,
+  metrics: RenderMetrics,
+  renderer: CanvasRenderer,
+  providers: Pick<ViewDataProviders, 'getLineInlayHints' | 'getLineColors' | 'getLineGhostInline'>,
+): readonly InlineVirtualElement[] {
+  const colors = providers.getLineColors?.(lineNumber);
+  const inlayHints = providers.getLineInlayHints?.(lineNumber);
+  const ghostRuns = providers.getLineGhostInline?.(lineNumber);
+  if (!colors?.length && !inlayHints?.length && !ghostRuns?.length) {
+    return EMPTY_VIRTUAL_ELEMENTS;
+  }
+  return collectInlineVirtualElements({
+    colors,
+    inlayHints,
+    ghostRuns,
+    swatchAdvancePx: getColorSwatchMetrics(metrics.fontSize).advance,
+    measureText: (t) => renderer.measureTextWidth(t, metrics),
+  });
 }
 
 export function computeMaxContentWidthPx(
