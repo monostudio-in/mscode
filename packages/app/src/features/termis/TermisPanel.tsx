@@ -78,6 +78,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     openTermis,
     openInTab,
   } = useTermisStore();
+  const panelRef = useRef<HTMLDivElement>(null);
   const [isResizing, setIsResizing] = useState(false);
   const [floatingPos, setFloatingPos] = useState<{ x: number; y: number }>(() => loadFloatingPos());
   const [isDraggingFloating, setIsDraggingFloating] = useState(false);
@@ -142,20 +143,29 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (mode !== 'panel' || isMinimized) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     e.stopPropagation();
 
+    const handleEl = e.currentTarget;
+    const activePointerId = e.pointerId;
+    try {
+      handleEl.setPointerCapture?.(activePointerId);
+    } catch {
+      /* ignore unsupported pointer capture */
+    }
+
+    const rect = panelRef.current?.getBoundingClientRect();
     const startX = e.clientX;
     const startY = e.clientY;
-    const startHeight = panelHeight;
-    const startWidth = panelWidth;
+    const startHeight = rect && rect.height > 0 ? rect.height : panelHeight;
+    const startWidth = rect && rect.width > 0 ? rect.width : panelWidth;
     const dockAtStart = location;
     let rafId = 0;
 
     setIsResizing(true);
 
     const scheduleResizeNotify = () => {
-      if (dockAtStart === 'bottom-floating') return;
       if (rafId) return;
       rafId = requestAnimationFrame(() => {
         rafId = 0;
@@ -163,7 +173,13 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
       });
     };
 
+    const preventTouchScroll = (ev: TouchEvent) => {
+      if (ev.cancelable) ev.preventDefault();
+    };
+
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== activePointerId) return;
+      if (ev.cancelable) ev.preventDefault();
       if (dockAtStart === 'right') {
         const deltaX = startX - ev.clientX;
         setPanelWidth(startWidth + deltaX);
@@ -177,21 +193,29 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
       scheduleResizeNotify();
     };
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== activePointerId) return;
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
+      }
+      try {
+        handleEl.releasePointerCapture?.(activePointerId);
+      } catch {
+        /* ignore */
       }
       setIsResizing(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('touchmove', preventTouchScroll);
       window.dispatchEvent(new Event('resize'));
     };
 
-    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointermove', onMove, { passive: false });
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    window.addEventListener('touchmove', preventTouchScroll, { passive: false });
   };
 
   const handleFloatingPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -488,6 +512,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   return (
     <>
       <div
+        ref={panelRef}
         className={`ms-termis-panel ${mode}${dockClass}${isResizing ? ' is-resizing' : ''}${isMinimizedBar ? ' is-minimized-bar' : ''}${isMinimizedFloating ? ' is-minimized-floating' : ''}`}
         style={panelStyle}
       >

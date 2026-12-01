@@ -30,19 +30,6 @@ export const displayProperties: IConfigurationSection['properties'] = {
     description: 'Minimum number of digit columns reserved for the line numbers gutter.',
   },
 
-  'editor.lineDecorationsWidth': {
-    title: 'Line Decorations Width',
-    type: 'number',
-    defaultValue: 4.5,
-    minimum: 0,
-    maximum: 1000,
-    order: 3,
-    tags: ['display', 'gutter'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco CSS gutter spacing option — Mono Editor computes gutter layout automatically.',
-    markdownDescription: 'Controls the width of the space reserved for decorations in the gutter (in pixels).',
-  },
-
   // ── Word Wrap ────────────────────────────────────────────────────────────
 
   'editor.wordWrap': {
@@ -87,17 +74,6 @@ export const displayProperties: IConfigurationSection['properties'] = {
     ],
   },
 
-  'editor.wordWrapBreakAfterCharacters': {
-    title: 'Word Wrap Break After Characters',
-    type: 'string',
-    defaultValue: ' \t})]?|/&.,;¢°′″‰℃、。｡､￠，．：；？！％・･ゝゞヽヾーァィゥェォッャュョ・。',
-    order: 13,
-    tags: ['wrap'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco-specific CJK wrap break rule string — not used in Mono Editor.',
-    description: 'Configure word wrapping characters. A break will be introduced after these characters.',
-  },
-
   // ── Rulers ───────────────────────────────────────────────────────────────
 
   'editor.rulers': {
@@ -130,19 +106,6 @@ export const displayProperties: IConfigurationSection['properties'] = {
       'Trailing whitespace characters are rendered.',
       'All whitespace characters are rendered.',
     ],
-  },
-
-  'editor.experimentalWhitespaceRendering': {
-    title: 'Experimental Whitespace Rendering',
-    type: 'select',
-    defaultValue: 'svg',
-    order: 21,
-    tags: ['display', 'whitespace'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco DOM/SVG whitespace experiment — Mono Editor draws whitespace natively on Canvas.',
-    markdownDescription: 'Legacy Monaco whitespace rendering backend selector.',
-    enum: ['svg', 'font', 'off'],
-    enumItemLabels: ['SVG', 'Font', 'Off'],
   },
 
   'editor.renderControlCharacters': {
@@ -252,6 +215,35 @@ export const displayProperties: IConfigurationSection['properties'] = {
     description: 'Controls how diagnostic error/warning popups are triggered in Mono Editor.',
     enum: ['hover', 'click', 'off'],
     enumItemLabels: ['Hover / Auto', 'Click / Tap', 'Off'],
+  },
+
+  'editor.diagnostics.underlineStyle': {
+    title: 'Diagnostics Underline Style',
+    type: 'image_select_option',
+    defaultValue: 'squiggle',
+    order: 30.5,
+    subCategory: 'Diagnostics',
+    tags: ['display', 'diagnostics', 'underline', 'squiggle', 'highlight', 'mono'],
+    description: 'Controls how error and warning diagnostic ranges are underlined or highlighted in the editor.',
+    enum: ['squiggle-xs', 'squiggle-sm', 'squiggle', 'solid', 'double', 'dashed', 'highlight'],
+    enumItemLabels: [
+      'Tiny Squiggle',
+      'Small Squiggle',
+      'Medium Squiggle',
+      'Red Line',
+      'Double Line (=)',
+      'Dashed (----)',
+      'Red Highlight',
+    ],
+    enumDescriptions: [
+      'Extra-fine tight red/yellow zig-zag underline.',
+      'Compact small squiggle underline.',
+      'Standard medium wavy squiggle underline (default).',
+      'Clean single solid horizontal line beneath the range.',
+      'Double parallel red line (=) beneath the range.',
+      'Dashed underline (----) beneath the range.',
+      'Soft tinted range highlight around the diagnostic span.',
+    ],
   },
 
   // ── Line Highlight ───────────────────────────────────────────────────────
@@ -490,40 +482,20 @@ export const displayProperties: IConfigurationSection['properties'] = {
     description: 'Controls whether the editor automatically collapses import ranges.',
   },
 
-  'editor.foldingMaximumRegions': {
-    title: 'Folding Maximum Regions',
-    type: 'number',
-    defaultValue: 5000,
-    minimum: 10,
-    maximum: 65000,
-    order: 64,
-    tags: ['folding', 'performance'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco internal folding region cap — not needed in Mono Editor.',
-    markdownDescription: 'Controls the maximum number of foldable regions.',
-  },
-
   'editor.showFoldingControls': {
     title: 'Show Folding Controls',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'always',
     order: 65,
     tags: ['folding', 'gutter', 'mono'],
     description: 'Controls when the folding controls on the gutter are shown.',
     enum: ['always', 'never', 'mouseover'],
     enumItemLabels: ['Always', 'Never', 'Mouse Over'],
-  },
-
-  'editor.foldingPosition': {
-    title: 'Folding Icon Position',
-    type: 'select',
-    order: 66,
-    enum: ['left', 'right'],
-    enumItemLabels: ['Left', 'Right'],
-    defaultValue: 'right',
-    supportStatus: 'removed',
-    supportNote: 'Legacy Monaco CSS gutter override — Mono Canvas gutter positions fold chevrons natively.',
-    markdownDescription: 'Show folding controls on the left or right of the line numbers.',
+    enumDescriptions: [
+      'Keep fold chevrons visible in the gutter at all times.',
+      'Hide gutter fold chevrons completely.',
+      'Reveal gutter fold chevrons only when hovering or interacting with the gutter.',
+    ],
   },
 
   // ── Glyph Margin ─────────────────────────────────────────────────────────
@@ -777,6 +749,19 @@ export const displayProperties: IConfigurationSection['properties'] = {
     enumItemLabels: ['Auto', 'Visible', 'Hidden'],
   },
 
+  'editor.scrollbar.verticalMinLines': {
+    title: "Don't Show Vertical Scrollbar When Line Is Under",
+    type: 'number',
+    defaultValue: 50,
+    minimum: 0,
+    maximum: 10000,
+    order: 121.5,
+    subCategory: 'Scrollbar',
+    tags: ['scroll', 'scrollbar', 'lines', 'threshold', 'mono'],
+    markdownDescription:
+      'Hide the vertical overlay scrollbar when the document has fewer lines than this threshold (default `50`). Set to `0` to follow normal visibility.',
+  },
+
   'editor.scrollbar.verticalScrollbarSize': {
     title: 'Vertical Scrollbar Width',
     type: 'number',
@@ -917,123 +902,6 @@ export const displayProperties: IConfigurationSection['properties'] = {
     markdownDescription: 'Controls the number of extra characters beyond which the editor will scroll horizontally.',
   },
 
-  // Removed legacy Monaco / old custom scrollbar settings
-  'editor.scrollbar.alwaysConsumeMouseWheel': {
-    title: 'Always Consume Mouse Wheel',
-    type: 'boolean',
-    defaultValue: true,
-    order: 133,
-    subCategory: 'Scrollbar',
-    tags: ['scroll'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco DOM wheel quirk — Mono Editor handles viewport scroll natively.',
-    description: 'Always consume mouse wheel events.',
-  },
-
-  'editor.scrollbar.useShadows': {
-    title: 'Scrollbar Use Shadows',
-    type: 'boolean',
-    defaultValue: true,
-    order: 134,
-    subCategory: 'Scrollbar',
-    tags: ['scroll', 'display'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco DOM scroll shadow — not used in Mono Editor.',
-    markdownDescription: 'Controls whether the scrollbar casts a shadow where the content is scrolled.',
-  },
-
-  'editor.scrollbar.verticalHasArrows': {
-    title: 'Vertical Scrollbar Has Arrows',
-    type: 'boolean',
-    defaultValue: false,
-    order: 135,
-    subCategory: 'Scrollbar',
-    tags: ['scroll'],
-    supportStatus: 'removed',
-    supportNote: 'Legacy desktop scrollbar arrows — not needed in Mono Editor.',
-    markdownDescription: 'Controls whether the vertical scrollbar has arrow buttons.',
-  },
-
-  'editor.scrollbar.horizontalHasArrows': {
-    title: 'Horizontal Scrollbar Has Arrows',
-    type: 'boolean',
-    defaultValue: false,
-    order: 136,
-    subCategory: 'Scrollbar',
-    tags: ['scroll'],
-    supportStatus: 'removed',
-    supportNote: 'Legacy desktop scrollbar arrows — not needed in Mono Editor.',
-    markdownDescription: 'Controls whether the horizontal scrollbar has arrow buttons.',
-  },
-
-  'editor.scrollbar.arrowSize': {
-    title: 'Scrollbar Arrow Size',
-    type: 'number',
-    defaultValue: 11,
-    minimum: 0,
-    maximum: 100,
-    order: 137,
-    subCategory: 'Scrollbar',
-    tags: ['scroll'],
-    supportStatus: 'removed',
-    supportNote: 'Legacy desktop scrollbar arrows — not needed in Mono Editor.',
-    markdownDescription: 'Controls the size of the scrollbar arrow buttons in pixels.',
-  },
-
-  'editor.scrollPredominantAxis': {
-    title: 'Scroll Predominant Axis',
-    type: 'boolean',
-    defaultValue: true,
-    order: 138,
-    subCategory: 'Scrollbar',
-    tags: ['scroll'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco trackpad axis lock — not needed in Mono Editor.',
-    markdownDescription: 'Scroll only along the predominant axis when scrolling both vertically and horizontally.',
-  },
-
-  'editor.scrollbar.thumbWidth': {
-    title: 'Scrollbar Thumb Width (Legacy)',
-    type: 'number',
-    defaultValue: 15,
-    minimum: 2,
-    maximum: 50,
-    order: 139,
-    subCategory: 'Scrollbar',
-    tags: ['scroll', 'mobile'],
-    supportStatus: 'removed',
-    supportNote: 'Old custom Monaco scrollbar overlay — use editor.scrollbar.verticalScrollbarSize instead.',
-    markdownDescription: 'Legacy mobile custom scrollbar thumb width.',
-  },
-
-  'editor.scrollbar.trackWidth': {
-    title: 'Scrollbar Hit Track Width (Legacy)',
-    type: 'number',
-    defaultValue: 32,
-    minimum: 10,
-    maximum: 100,
-    order: 140,
-    subCategory: 'Scrollbar',
-    tags: ['scroll', 'touch'],
-    supportStatus: 'removed',
-    supportNote: 'Old custom Monaco scrollbar overlay — Mono overlay scrollbar handles touch hits natively.',
-    markdownDescription: 'Legacy mobile custom scrollbar touch target width.',
-  },
-
-  'editor.scrollbar.thumbFixedSize': {
-    title: 'Scrollbar Thumb Fixed Height (Legacy)',
-    type: 'number',
-    defaultValue: 50,
-    minimum: 10,
-    maximum: 200,
-    order: 141,
-    subCategory: 'Scrollbar',
-    tags: ['scroll', 'mobile'],
-    supportStatus: 'removed',
-    supportNote: 'Old custom Monaco scrollbar overlay — replaced by Mono native overlay scrollbar.',
-    markdownDescription: 'Legacy static height for custom scrollbar thumb.',
-  },
-
   // ── Performance & Accessibility ──────────────────────────────────────────
 
   'editor.overscan': {
@@ -1081,19 +949,5 @@ export const displayProperties: IConfigurationSection['properties'] = {
     tags: ['performance'],
     supportStatus: 'not-available',
     markdownDescription: 'Special handling for very large files to disable expensive features automatically.',
-  },
-
-  'editor.stopRenderingLineAfter': {
-    title: 'Stop Rendering Line After',
-    type: 'number',
-    defaultValue: 10000,
-    minimum: -1,
-    maximum: 999999,
-    order: 149,
-    subCategory: 'Performance',
-    tags: ['performance'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco DOM span limit — Mono Canvas only paints visible viewport columns.',
-    markdownDescription: 'Legacy Monaco guard to stop rendering DOM spans after N characters.',
   },
 };

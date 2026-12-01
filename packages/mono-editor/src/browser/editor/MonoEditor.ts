@@ -113,7 +113,7 @@ export class MonoEditor implements IMonoEditor {
     });
     this.renderer = sub.renderer; this.view = sub.view; this.widgets = sub.widgets;
     this.scrollbar = sub.scrollbar; this.minimap = sub.minimap; this.handleVis = sub.handleVis;
-    this.input = sub.input; this.bracketColorizer = sub.bracketColorizer; this.readOnlyFeedback = sub.readOnlyFeedback; this.readOnlyFeedback = sub.readOnlyFeedback;
+    this.input = sub.input; this.bracketColorizer = sub.bracketColorizer; this.readOnlyFeedback = sub.readOnlyFeedback;
     this.input.setKeybindingService(this.keybindings);
     const tryPaste = async (text: string) => (await this.getContribution<IPasteEditContribution>(ContributionIds.PasteEdit)?.tryHandlePaste(text)) ?? false;
     this.input.setPasteInterceptor(tryPaste);

@@ -3,7 +3,7 @@ import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
 import { flushDocumentSync } from '../LspDocumentManager';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { completionKind } from './helpers';
 import { cssLocationAt } from './cssContext';
 import {
@@ -75,6 +75,7 @@ export function ensureHtmlEmmetRegistered(langId = 'html'): void {
     monaco.languages.registerCompletionItemProvider(id, {
       triggerCharacters: [...HTML_EMMET_TRIGGER_CHARACTERS],
       provideCompletionItems: (model, position) => {
+        if (isNonLspModel(model)) return { suggestions: [] };
         try {
           const text = model.getValue() as string;
           const offset = offsetAt(model, text, position.lineNumber, position.column);
@@ -120,7 +121,7 @@ export function registerCompletion(state: LspState): void {
       triggerCharacters: serverTriggerCharacters(state, html, css),
 
       provideCompletionItems: async (model, position, context) => {
-        if (!state.initialized) return { suggestions: [] };
+        if (!state.initialized || isNonLspModel(model)) return { suggestions: [] };
 
         try {
           const line = model.getLineContent(position.lineNumber);

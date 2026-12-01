@@ -9,7 +9,7 @@ import * as monaco from '@/core/mono';
 import type { ILspService } from '../ILspService';
 import type { LspOptions } from './types';
 import { createInitialState } from './types';
-import { toLspUri, getDocUri } from './utils/uriHelpers';
+import { toLspUri, getDocUri, isNonLspModel } from './utils/uriHelpers';
 import {
   sendNotify,
   sendRequest,
@@ -86,6 +86,7 @@ export class LspService implements ILspService {
   }
 
   getDocUriForModel(model: monaco.editor.ITextModel): string {
+    if (isNonLspModel(model)) return '';
     return getDocUri(model, this.state);
   }
 
@@ -165,7 +166,9 @@ export class LspService implements ILspService {
       const triggerDocumentSymbolsSync = () => {
         try {
           for (const ed of monaco.editor.getEditors()) {
-            const lang = ed.getModel?.()?.getLanguageId?.();
+            const m = ed.getModel?.();
+            if (!m || isNonLspModel(m)) continue;
+            const lang = m.getLanguageId?.();
             const match =
               !lang ||
               lang === languageId ||
@@ -185,6 +188,8 @@ export class LspService implements ILspService {
         const { refreshInlayHints } = await import('./providers/inlayHints');
         for (const ed of monaco.editor.getEditors()) {
           try {
+            const m = ed.getModel?.();
+            if (!m || isNonLspModel(m)) continue;
             if (options.inlayHints !== false) {
               ed.updateOptions({ inlayHints: { enabled: 'on' } } as any);
             }

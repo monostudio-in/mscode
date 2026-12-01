@@ -88,6 +88,7 @@ export interface DecorationRenderItem {
   color: string;
   background?: string;
   isWholeLine?: boolean;
+  isDiagnostic?: boolean;
   severity?: MarkerSeverity;
   tags?: MarkerTag[];
   glyphMarginColor?: string;

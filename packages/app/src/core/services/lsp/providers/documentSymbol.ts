@@ -3,7 +3,7 @@ import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
 import { flushDocumentSync } from '../LspDocumentManager';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { toMonacoRange, mapDocumentSymbol, mapSymbolKind } from './helpers';
 
 function rangeContains(
@@ -66,7 +66,7 @@ export function registerDocumentSymbol(state: LspState): void {
   state.disposables.push(
     monaco.languages.registerDocumentSymbolProvider(state.languageId, {
       provideDocumentSymbols: async (model) => {
-        if (!state.initialized) return [];
+        if (!state.initialized || isNonLspModel(model)) return [];
         try {
           flushDocumentSync(state, model);
           const result: any = await sendRequest(state, 'textDocument/documentSymbol', {

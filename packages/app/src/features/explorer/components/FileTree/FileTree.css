@@ -146,6 +146,13 @@
   text-underline-offset: 2px;
 }
 
+.ms-tree-label--binary-warning {
+  text-decoration: underline;
+  text-decoration-color: var(--vscode-errorForeground, #f14c4c);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+
 /* ── Right-aligned Last Edited Timestamp ─────────────────────────────────── */
 
 .ms-tree-last-edited {

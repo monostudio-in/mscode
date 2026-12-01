@@ -770,6 +770,341 @@ export function getSettingOptionSvg(
       );
     }
 
+    case 'editor.diagnostics.underlineStyle': {
+      const errColor = '#f14c4c';
+      const warnColor = '#cca700';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect width="18" height="120" fill={SVG_SIDE} />
+          <text x="9" y="28" textAnchor="middle" fill={SVG_FADED} fontSize="8" fontFamily="monospace">1</text>
+          <text x="9" y="54" textAnchor="middle" fill={SVG_FADED} fontSize="8" fontFamily="monospace">2</text>
+          <text x="9" y="80" textAnchor="middle" fill={SVG_FADED} fontSize="8" fontFamily="monospace">3</text>
+          <text x="26" y="28" fill={SVG_FADED} fontSize="9.5" fontFamily="monospace">let ok = 1;</text>
+
+          {val === 'highlight' && (
+            <>
+              <rect x="24" y="42" width="76" height="16" rx="2.5" fill={errColor} opacity="0.22" stroke={errColor} strokeWidth="0.9" strokeOpacity="0.65" />
+              <rect x="24" y="68" width="56" height="16" rx="2.5" fill={warnColor} opacity="0.18" stroke={warnColor} strokeWidth="0.8" strokeOpacity="0.6" />
+            </>
+          )}
+
+          <text x="26" y="54" fill={SVG_BRIGHT} fontSize="10.5" fontFamily="monospace">badToken()</text>
+          <text x="26" y="80" fill={SVG_TEXT} fontSize="10" fontFamily="monospace">unusedVar</text>
+
+          {val === 'squiggle-xs' && (
+            <>
+              <path
+                d="M26 58 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2 l2 -2 l2 2"
+                fill="none"
+                stroke={errColor}
+                strokeWidth="1.25"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M26 84 l2 -1.8 l2 1.8 l2 -1.8 l2 1.8 l2 -1.8 l2 1.8 l2 -1.8 l2 1.8 l2 -1.8 l2 1.8 l2 -1.8 l2 1.8 l2 -1.8 l2 1.8 l2 -1.8 l2 1.8 l2 -1.8 l2 1.8 l2 -1.8 l2 1.8 l2 -1.8 l2 1.8 l2 -1.8"
+                fill="none"
+                stroke={warnColor}
+                strokeWidth="1.15"
+              />
+            </>
+          )}
+
+          {val === 'squiggle-sm' && (
+            <>
+              <path
+                d="M26 58 q2 -2.5 4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0"
+                fill="none"
+                stroke={errColor}
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+              <path
+                d="M26 84 q2 -2 4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0"
+                fill="none"
+                stroke={warnColor}
+                strokeWidth="1.35"
+              />
+            </>
+          )}
+
+          {val === 'squiggle' && (
+            <>
+              <path
+                d="M26 58 Q30 54 34 58 T42 58 T50 58 T58 58 T66 58 T74 58 T82 58 T90 58 T98 58"
+                fill="none"
+                stroke={errColor}
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              <path
+                d="M26 84 Q30 81 34 84 T42 84 T50 84 T58 84 T66 84 T74 84 T82 84"
+                fill="none"
+                stroke={warnColor}
+                strokeWidth="1.6"
+              />
+            </>
+          )}
+
+          {val === 'solid' && (
+            <>
+              <line x1="26" y1="58" x2="98" y2="58" stroke={errColor} strokeWidth="2.1" strokeLinecap="round" />
+              <line x1="26" y1="84" x2="82" y2="84" stroke={warnColor} strokeWidth="1.8" strokeLinecap="round" />
+            </>
+          )}
+
+          {val === 'double' && (
+            <>
+              <line x1="26" y1="57" x2="98" y2="57" stroke={errColor} strokeWidth="1.45" />
+              <line x1="26" y1="60.5" x2="98" y2="60.5" stroke={errColor} strokeWidth="1.45" />
+              <line x1="26" y1="83" x2="82" y2="83" stroke={warnColor} strokeWidth="1.3" />
+              <line x1="26" y1="86" x2="82" y2="86" stroke={warnColor} strokeWidth="1.3" />
+            </>
+          )}
+
+          {val === 'dashed' && (
+            <>
+              <line x1="26" y1="58" x2="98" y2="58" stroke={errColor} strokeWidth="2" strokeDasharray="6 3.5" />
+              <line x1="26" y1="84" x2="82" y2="84" stroke={warnColor} strokeWidth="1.8" strokeDasharray="5 3" />
+            </>
+          )}
+
+          <text x="60" y="106" textAnchor="middle" fill={SVG_FADED} fontSize="8.5" fontFamily="monospace">
+            {val}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'editor.showFoldingControls': {
+      const never = val === 'never';
+      const hover = val === 'mouseover';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect width="28" height="120" fill={SVG_SIDE} />
+          {[24, 48, 72, 96].map((y, idx) => (
+            <g key={y}>
+              <text x="9" y={y + 4} textAnchor="middle" fill={SVG_FADED} fontSize="8.5" fontFamily="monospace">
+                {idx + 1}
+              </text>
+              {!never && (idx === 0 || !hover) && (
+                <path
+                  d={idx === 0 ? `M18 ${y - 2} l3 4 l3 -4` : `M19 ${y - 3} l3 3 l-3 3`}
+                  fill="none"
+                  stroke={idx === 0 ? SVG_ACCENT : SVG_FADED}
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  opacity={hover ? 0.95 : 0.85}
+                />
+              )}
+              <rect x="34" y={y - 3} width={idx === 1 ? 58 : idx === 2 ? 48 : 66} height="6" rx="2" fill={SVG_TEXT} opacity="0.7" />
+            </g>
+          ))}
+          {hover && (
+            <circle cx="21" cy="24" r="8" fill={SVG_ACCENT} opacity="0.16" />
+          )}
+        </svg>
+      );
+    }
+
+    case 'editor.cursorSurroundingLinesStyle': {
+      const isAll = val === 'all';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="8" y="12" width="104" height="22" rx="3" fill={SVG_ACCENT} opacity={isAll ? 0.2 : 0.1} />
+          <rect x="8" y="86" width="104" height="22" rx="3" fill={SVG_ACCENT} opacity={isAll ? 0.2 : 0.1} />
+          <rect x="14" y="49" width="92" height="22" rx="3" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" />
+          <rect x="20" y="55" width="2.2" height="10" fill={SVG_ACCENT} />
+          <rect x="26" y="57" width="54" height="6" rx="2" fill={SVG_TEXT} opacity="0.85" />
+          <text x="60" y="26" textAnchor="middle" fill={SVG_ACCENT} fontSize="8" fontFamily="monospace">
+            {isAll ? 'ALWAYS BUFFER' : 'CMD BUFFER'}
+          </text>
+          <text x="60" y="100" textAnchor="middle" fill={SVG_FADED} fontSize="8" fontFamily="monospace">
+            {isAll ? 'scroll & keys' : 'keys only'}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'editor.cursorSmoothCaretAnimation': {
+      const isOff = val === 'off';
+      const isExplicit = val === 'explicit';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="12" y="42" width="96" height="28" rx="4" fill={SVG_SIDE} stroke={SVG_BORDER} strokeWidth="1" />
+          {!isOff && (
+            <>
+              <rect x="28" y="48" width="2" height="16" fill={SVG_ACCENT} opacity="0.22" />
+              <rect x="46" y="48" width="2" height="16" fill={SVG_ACCENT} opacity="0.48" />
+              <path
+                d={isExplicit ? 'M32 56 H64' : 'M26 56 Q46 46 66 56'}
+                fill="none"
+                stroke={SVG_ACCENT}
+                strokeWidth="1.3"
+                strokeDasharray="2.5 2"
+              />
+            </>
+          )}
+          <rect x="68" y="47" width="3" height="18" rx="1" fill={SVG_ACCENT} />
+          <text x="60" y="94" textAnchor="middle" fill={SVG_FADED} fontSize="9" fontFamily="monospace">
+            {val}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'editor.minimap.side': {
+      const left = val === 'left';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x={left ? 6 : 94} y="6" width="20" height="108" rx="3" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" />
+          <rect x={left ? 8 : 96} y="24" width="16" height="24" rx="2" fill={SVG_ACCENT} opacity="0.28" />
+          {[18, 30, 42, 54, 66, 78].map((y, idx) => (
+            <rect
+              key={y}
+              x={left ? 34 : 12}
+              y={y}
+              width={idx % 2 === 0 ? 58 : 42}
+              height="5.5"
+              rx="2"
+              fill={SVG_TEXT}
+              opacity="0.65"
+            />
+          ))}
+        </svg>
+      );
+    }
+
+    case 'editor.minimap.showSlider': {
+      const always = val === 'always';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="86" y="6" width="28" height="108" rx="3" fill={SVG_SIDE} />
+          <rect
+            x="88"
+            y="28"
+            width="24"
+            height="34"
+            rx="3"
+            fill={SVG_ACCENT}
+            opacity={always ? 0.42 : 0.16}
+            stroke={SVG_ACCENT}
+            strokeWidth={always ? 1.4 : 0.8}
+            strokeDasharray={always ? undefined : '2.5 2'}
+          />
+          {[18, 32, 46, 60, 74, 88].map((y) => (
+            <rect key={y} x="12" y={y} width="62" height="5.5" rx="2" fill={SVG_TEXT} opacity="0.55" />
+          ))}
+          <text x="43" y="108" textAnchor="middle" fill={SVG_FADED} fontSize="8.5" fontFamily="monospace">
+            {always ? 'always' : 'hover'}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'terminal.integrated.cursorBlink': {
+      const blinking = val === 'true';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="8" y="18" width="104" height="84" rx="5" fill={SVG_SIDE} stroke={SVG_BORDER} strokeWidth="1" />
+          <text x="16" y="42" fill={SVG_ACCENT} fontSize="10" fontFamily="monospace">~/app $</text>
+          <text x="16" y="66" fill={SVG_BRIGHT} fontSize="11" fontFamily="monospace">$ dev</text>
+          <rect x="54" y="54" width="8" height="14" rx="1" fill={SVG_ACCENT} opacity={blinking ? 0.55 : 0.95} />
+          {blinking && (
+            <rect x="52" y="52" width="12" height="18" rx="2" fill="none" stroke={SVG_ACCENT} strokeWidth="1" strokeDasharray="2 2" />
+          )}
+          <text x="60" y="90" textAnchor="middle" fill={SVG_FADED} fontSize="8.5" fontFamily="monospace">
+            {blinking ? 'blinking' : 'steady solid'}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'workbench.statusBar.overflow': {
+      const more = val === 'more';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="8" y="76" width="104" height="22" rx="3" fill={SVG_ACCENT} opacity="0.9" />
+          <rect x="14" y="83" width="24" height="8" rx="2" fill="#ffffff" opacity="0.85" />
+          <rect x="44" y="83" width="22" height="8" rx="2" fill="#ffffff" opacity="0.65" />
+          {more ? (
+            <>
+              <circle cx="92" cy="87" r="1.8" fill="#ffffff" />
+              <circle cx="98" cy="87" r="1.8" fill="#ffffff" />
+              <circle cx="104" cy="87" r="1.8" fill="#ffffff" />
+              <rect x="66" y="40" width="44" height="32" rx="3" fill={SVG_SIDE} stroke={SVG_BORDER} strokeWidth="1" />
+              <rect x="72" y="48" width="32" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.7" />
+              <rect x="72" y="59" width="24" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.7" />
+            </>
+          ) : (
+            <>
+              <rect x="72" y="83" width="22" height="8" rx="2" fill="#ffffff" opacity="0.55" />
+              <path d="M98 87 H108 M104 83 l4 4 l-4 4" fill="none" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
+              <text x="60" y="52" textAnchor="middle" fill={SVG_FADED} fontSize="9" fontFamily="monospace">← scroll →</text>
+            </>
+          )}
+        </svg>
+      );
+    }
+
+    case 'workbench.explorer.dragAndDropWithoutSelection': {
+      const direct = val === 'true';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="8" y="10" width="104" height="100" rx="5" fill={SVG_SIDE} stroke={SVG_BORDER} strokeWidth="1" />
+          {/* Folder destination */}
+          <rect x="14" y="18" width="92" height="22" rx="3" fill={SVG_BG} stroke={SVG_ACCENT} strokeOpacity="0.45" strokeDasharray="3 2" />
+          <path d="M22 25 h7 l2 2 h9 v9 h-18 z" fill={SVG_ACCENT} opacity="0.7" />
+          <rect x="46" y="27" width="34" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.75" />
+
+          {/* Source file row */}
+          <rect
+            x="14"
+            y="48"
+            width="92"
+            height="24"
+            rx="3"
+            fill={direct ? SVG_BG : SVG_ACCENT}
+            fillOpacity={direct ? 1 : 0.2}
+            stroke={SVG_ACCENT}
+            strokeWidth={direct ? 1 : 1.4}
+          />
+          {!direct ? (
+            <>
+              <rect x="20" y="54" width="11" height="11" rx="2" fill={SVG_ACCENT} />
+              <path d="M22.5 59.5 l2 2 l4 -4.5" fill="none" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </>
+          ) : (
+            <>
+              <circle cx="23" cy="57" r="1.3" fill={SVG_ACCENT} />
+              <circle cx="27" cy="57" r="1.3" fill={SVG_ACCENT} />
+              <circle cx="23" cy="62" r="1.3" fill={SVG_ACCENT} />
+              <circle cx="27" cy="62" r="1.3" fill={SVG_ACCENT} />
+            </>
+          )}
+          <rect x="37" y="57" width="44" height="6" rx="1.5" fill={SVG_BRIGHT} opacity="0.9" />
+          {/* Move arrow up to folder */}
+          <path d="M94 56 V31 M90 35 l4 -4 l4 4" fill="none" stroke={SVG_ACCENT} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+
+          {/* Second idle row */}
+          <rect x="14" y="78" width="92" height="18" rx="3" fill={SVG_BG} opacity="0.65" />
+          <rect x="22" y="85" width="48" height="5" rx="1.5" fill={SVG_FADED} opacity="0.6" />
+          <text x="60" y="106" textAnchor="middle" fill={SVG_FADED} fontSize="8" fontFamily="monospace">
+            {direct ? 'drag any item' : 'select first'}
+          </text>
+        </svg>
+      );
+    }
+
     default:
       return null;
   }

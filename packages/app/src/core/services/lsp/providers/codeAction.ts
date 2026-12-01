@@ -2,13 +2,13 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { toLspRange, workspaceEditToMonaco } from './helpers';
 export function registerCodeAction(state: LspState): void {
   state.disposables.push(
     monaco.languages.registerCodeActionProvider(state.languageId, {
       provideCodeActions: async (model, range, context) => {
-        if (!state.initialized) return { actions: [], dispose: () => {} };
+        if (!state.initialized || isNonLspModel(model)) return { actions: [], dispose: () => {} };
         try {
           const diagnostics = (context.markers || []).map((m: monaco.editor.IMarkerData) => ({
             range: {

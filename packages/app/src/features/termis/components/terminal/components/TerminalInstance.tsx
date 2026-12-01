@@ -233,6 +233,25 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
     };
   }, [isActive, pinchEnabled, containerRef]);
 
+  React.useEffect(() => {
+    if (!isActive) return;
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let rafId = 0;
+    const ro = new ResizeObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        fit();
+      });
+    });
+    ro.observe(el);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [isActive, fit, containerRef]);
+
   return (
     <div
       style={{

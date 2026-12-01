@@ -2,12 +2,12 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest, sendNotify } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 export function registerDocumentFormatting(state: LspState): void {
   state.disposables.push(
     monaco.languages.registerDocumentFormattingEditProvider(state.languageId, {
       provideDocumentFormattingEdits: async (model, options) => {
-        if (!state.initialized) return [];
+        if (!state.initialized || isNonLspModel(model)) return [];
 
         try {
           // Push latest content so the server formats what the user actually sees
@@ -47,7 +47,7 @@ export function registerDocumentFormatting(state: LspState): void {
   state.disposables.push(
     monaco.languages.registerDocumentRangeFormattingEditProvider(state.languageId, {
       provideDocumentRangeFormattingEdits: async (model, range, options) => {
-        if (!state.initialized) return [];
+        if (!state.initialized || isNonLspModel(model)) return [];
 
         try {
           sendNotify(state, 'textDocument/didChange', {

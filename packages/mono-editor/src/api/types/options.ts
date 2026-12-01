@@ -3,6 +3,7 @@ export type {
   CursorSmoothCaretAnimationMode,
   CursorStyleMode,
   CursorSurroundingLinesStyleMode,
+  DiagnosticUnderlineStyle,
   MonoEditorOptions,
   MonoErrorLensOptions,
   MonoLineNumbers,

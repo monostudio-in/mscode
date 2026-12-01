@@ -104,7 +104,9 @@ export const highlightsPass: RenderPass = {
       }
 
       if (decorations.length) {
+        const diagStyle = f.opts.diagnosticUnderlineStyle ?? 'squiggle';
         for (const d of decorations) {
+          if (d.isDiagnostic && diagStyle !== 'highlight') continue;
           if (!d.background && !d.isWholeLine) continue;
           if (line < d.range.startLineNumber || line > d.range.endLineNumber) continue;
           if (d.isWholeLine && d.background) {
@@ -119,11 +121,23 @@ export const highlightsPass: RenderPass = {
           if (line === d.range.endLineNumber) toCol = d.range.endColumn;
           const c1 = Math.max(seg.startCol, fromCol);
           const c2 = Math.min(seg.endCol, toCol);
-          if (c2 <= c1) continue;
+          if (c2 < c1) continue;
+          if (c2 === c1 && !seg.isLastSegment) continue;
           const x1 = f.segX(content, seg, c1);
-          const x2 = f.segX(content, seg, c2);
-          ctx.fillStyle = d.background;
-          ctx.fillRect(x1, y, Math.max(2, x2 - x1), lineHeight);
+          const x2 = c2 > c1 ? f.segX(content, seg, c2) : x1 + metrics.charWidth;
+          const w = Math.max(4, x2 - x1);
+          if (d.isDiagnostic) {
+            ctx.fillStyle = d.background;
+            ctx.fillRect(x1 - 1, y + 1, w + 2, lineHeight - 2);
+            ctx.strokeStyle = d.color;
+            ctx.globalAlpha = 0.7;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x1 - 0.5, y + 1.5, Math.max(2, w + 1), lineHeight - 3);
+            ctx.globalAlpha = 1;
+          } else {
+            ctx.fillStyle = d.background;
+            ctx.fillRect(x1, y, Math.max(2, x2 - x1), lineHeight);
+          }
         }
       }
 

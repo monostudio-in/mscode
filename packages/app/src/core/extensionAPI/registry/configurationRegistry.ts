@@ -87,8 +87,8 @@ export interface SettingDefinition {
   scope?: 'application' | 'machine' | 'window' | 'resource' | 'language-overridable' | 'workspace';
 
   // ─── Deprecation & Mono Migration Status ─────────────────────
-  /** Mono Editor availability badge: 'not-available' (planned) or 'removed' (obsolete legacy Monaco option) */
-  supportStatus?: 'not-available' | 'removed';
+  /** Mono Editor availability badge: 'not-available' (planned) */
+  supportStatus?: 'not-available';
   /** Optional short explanation shown alongside the status badge */
   supportNote?: string;
   /** Standard warning banner string indicating alternative configuration paths */

@@ -71,6 +71,7 @@ export type {
   CursorSmoothCaretAnimationMode,
   CursorStyleMode,
   CursorSurroundingLinesStyleMode,
+  DiagnosticUnderlineStyle,
   ICursorPositionChangedEvent,
   ICursorSelectionChangedEvent,
   IEditorContribution,

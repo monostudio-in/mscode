@@ -2,13 +2,13 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
-import { getDocUri, fromLspUri } from '../utils/uriHelpers';
+import { getDocUri, fromLspUri, isNonLspModel } from '../utils/uriHelpers';
 import { asLocationArray, toMonacoRange, toLspPosition } from './helpers';
 export function registerReferences(state: LspState): void {
   state.disposables.push(
     monaco.languages.registerReferenceProvider(state.languageId, {
       provideReferences: async (model, position, context) => {
-        if (!state.initialized) return [];
+        if (!state.initialized || isNonLspModel(model)) return [];
         try {
           const result: any = await sendRequest(state, 'textDocument/references', {
             textDocument: { uri: getDocUri(model, state) },

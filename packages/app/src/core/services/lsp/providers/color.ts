@@ -3,7 +3,7 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { toMonacoRange, toLspRange } from './helpers';
 
 type ColorProviderFn = (
@@ -44,7 +44,7 @@ export function registerColorProvider(state: LspState): void {
       provideDocumentColors: async (
         model: monaco.editor.ITextModel,
       ): Promise<monaco.languages.IColorInformation[]> => {
-        if (!state.initialized) return [];
+        if (!state.initialized || isNonLspModel(model)) return [];
         try {
           const result: any = await sendRequest(state, 'textDocument/documentColor', {
             textDocument: { uri: getDocUri(model, state) },
@@ -68,7 +68,7 @@ export function registerColorProvider(state: LspState): void {
         model: monaco.editor.ITextModel,
         colorInfo: monaco.languages.IColorInformation,
       ): Promise<monaco.languages.IColorPresentation[]> => {
-        if (!state.initialized) return [];
+        if (!state.initialized || isNonLspModel(model)) return [];
         try {
           const result: any = await sendRequest(state, 'textDocument/colorPresentation', {
             textDocument: { uri: getDocUri(model, state) },

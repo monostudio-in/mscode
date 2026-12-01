@@ -2,13 +2,13 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { toMonacoRange, toLspPosition } from './helpers';
 export function registerDocumentHighlight(state: LspState): void {
   state.disposables.push(
     monaco.languages.registerDocumentHighlightProvider(state.languageId, {
       provideDocumentHighlights: async (model, position) => {
-        if (!state.initialized) return [];
+        if (!state.initialized || isNonLspModel(model)) return [];
         try {
           const result: any = await sendRequest(state, 'textDocument/documentHighlight', {
             textDocument: { uri: getDocUri(model, state) },

@@ -10,6 +10,7 @@
   padding: 6px 2px 10px;
   scroll-snap-type: x proximity;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
   scrollbar-width: thin;
   scrollbar-color: var(--ms-border-dark) transparent;
 }

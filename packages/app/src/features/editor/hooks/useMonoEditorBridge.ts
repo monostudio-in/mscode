@@ -18,6 +18,12 @@ import { isInternalPath, isUntitledPath, saveTabById } from '@/core/services/fil
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 import { useNavigationStore } from '@/store/navigationStore';
 import { diagnosticPathMatchKey } from '@/features/termis/components/problems/store/problemsStore';
+import { useExternalConflictStore } from '@/core/services/externalFileSyncService';
+import {
+  hasCleanContentFingerprint,
+  matchesCleanContentFingerprint,
+  setCleanContentFingerprint,
+} from '@/core/utils/contentFingerprint';
 import { buildMonoEditorOptions } from '../mono/monoOptions';
 
 export interface UseMonoEditorBridgeParams {
@@ -203,8 +209,16 @@ export function useMonoEditorBridge({
     let backupTimer: ReturnType<typeof setTimeout> | null = null;
 
     const isDirtyNow = (): boolean => {
+      if (useExternalConflictStore.getState().conflicts[tabId]) return true;
       const alt = editor.getAlternativeVersionId?.() ?? 0;
-      return alt !== savedVersionRef.current || Boolean(useEditorViewStateStore.getState().viewStates[tabId]?.isDirty);
+      if (alt === savedVersionRef.current) return false;
+      if (
+        hasCleanContentFingerprint(tabId) &&
+        matchesCleanContentFingerprint(tabId, editor.getValue())
+      ) {
+        return false;
+      }
+      return Boolean(useEditorViewStateStore.getState().viewStates[tabId]?.isDirty);
     };
 
     const triggerAutoSave = () => {
@@ -216,11 +230,20 @@ export function useMonoEditorBridge({
 
     const syncDirtyAndSchedule = () => {
       const alt = editor.getAlternativeVersionId?.() ?? 0;
-      const dirty = alt !== savedVersionRef.current;
+      const hasExternalConflict = Boolean(useExternalConflictStore.getState().conflicts[tabId]);
+      const matchesClean =
+        !hasExternalConflict &&
+        hasCleanContentFingerprint(tabId) &&
+        matchesCleanContentFingerprint(tabId, editor.getValue());
+      const dirty = hasExternalConflict || (alt !== savedVersionRef.current && !matchesClean);
+
+      if (!dirty && !hasExternalConflict) {
+        savedVersionRef.current = alt;
+      }
       updateViewState(tabId, { isDirty: dirty });
 
       const workspacePath = useTabStore.getState().currentWorkspacePath;
-      if (!isInternalPath(filePath)) {
+      if (dirty && !isInternalPath(filePath)) {
         projectAnalyticsService.recordCodingEdit(filePath, workspacePath);
       }
 
@@ -353,8 +376,20 @@ export function useMonoEditorBridge({
 }
 
 /** Call after successful save to reset dirty baseline */
-export function markMonoEditorSaved(editor: IMonoEditor | null, tabId: string): void {
-  if (!editor) return;
+export function markMonoEditorSaved(
+  editor: IMonoEditor | null,
+  tabId: string,
+  savedText?: string,
+): void {
+  if (savedText !== undefined) {
+    setCleanContentFingerprint(tabId, savedText);
+  } else if (editor) {
+    setCleanContentFingerprint(tabId, editor.getValue());
+  }
+  if (!editor) {
+    useEditorViewStateStore.getState().updateViewState(tabId, { isDirty: false });
+    return;
+  }
   const alt = editor.getAlternativeVersionId?.() ?? 0;
   useEditorViewStateStore.getState().updateViewState(tabId, { isDirty: false });
   if (typeof window !== 'undefined') {

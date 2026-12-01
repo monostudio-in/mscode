@@ -4,6 +4,7 @@ import type {
   CursorSmoothCaretAnimationMode,
   CursorStyleMode,
   CursorSurroundingLinesStyleMode,
+  DiagnosticUnderlineStyle,
   MonoErrorLensOptions,
   MonoLineNumbers,
   RenderLineHighlightMode,
@@ -24,6 +25,7 @@ export interface ViewDisplayPatch {
   cursorSurroundingLines?: number;
   cursorSurroundingLinesStyle?: CursorSurroundingLinesStyleMode;
   cursorSmoothCaretAnimation?: CursorSmoothCaretAnimationMode;
+  diagnosticUnderlineStyle?: DiagnosticUnderlineStyle;
   errorLens?: boolean | MonoErrorLensOptions;
   foldingHighlight?: boolean;
   showFoldingControls?: ShowFoldingControlsMode;
@@ -42,6 +44,7 @@ export interface ViewDisplayState {
   cursorWidth: number;
   cursorSurroundingLines: number;
   cursorSurroundingLinesStyle: CursorSurroundingLinesStyleMode;
+  diagnosticUnderlineStyle: DiagnosticUnderlineStyle;
   errorLens: MonoErrorLensOptions | null;
   foldingHighlight: boolean;
   showFoldingControls: ShowFoldingControlsMode;
@@ -63,6 +66,7 @@ export function createDefaultViewDisplayState(): ViewDisplayState {
     cursorWidth: 2,
     cursorSurroundingLines: 0,
     cursorSurroundingLinesStyle: 'default',
+    diagnosticUnderlineStyle: 'squiggle',
     errorLens: null,
     foldingHighlight: true,
     showFoldingControls: 'always',

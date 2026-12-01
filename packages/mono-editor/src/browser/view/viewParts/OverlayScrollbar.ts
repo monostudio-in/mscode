@@ -23,6 +23,8 @@ export interface OverlayScrollbarOptions {
   horizontalThumbWidth?: number;
   /** Idle delay in ms before fading/hiding after scrolling stops. Default 900. */
   fadeDelayMs?: number;
+  /** Hide vertical scrollbar when lineCount is strictly under this value (0 = disabled). Default 0. */
+  verticalMinLines?: number;
 }
 
 export interface OverviewTick {
@@ -41,6 +43,8 @@ export interface ScrollbarState {
   contentLeft: number;
   /** Optional right inset (e.g. docked right minimap width) so horizontal scrollbar stops cleanly before minimap. */
   rightInset?: number;
+  /** Total document line count, used to honor `verticalMinLines`. */
+  lineCount?: number;
   isDark: boolean;
   ticks?: OverviewTick[];
 }
@@ -53,6 +57,11 @@ function clampTrackSize(v: number | undefined, fallback: number): number {
 function clampFixedThumb(v: number | undefined): number {
   if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return 0;
   return Math.max(12, Math.min(300, Math.round(v)));
+}
+
+function clampMinLines(v: number | undefined, fallback = 0): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
+  return Math.max(0, Math.round(v));
 }
 
 /**
@@ -98,6 +107,7 @@ export class OverlayScrollbar {
       verticalThumbHeight: clampFixedThumb(options?.verticalThumbHeight),
       horizontalThumbWidth: clampFixedThumb(options?.horizontalThumbWidth),
       fadeDelayMs: Math.max(0, options?.fadeDelayMs ?? 900),
+      verticalMinLines: clampMinLines(options?.verticalMinLines, 0),
     };
 
     const vPad = this.opts.verticalScrollbarSize <= 4 ? '0px' : this.opts.verticalScrollbarSize <= 7 ? '1px' : '2px';
@@ -246,6 +256,10 @@ export class OverlayScrollbar {
         options.fadeDelayMs !== undefined
           ? Math.max(0, options.fadeDelayMs)
           : this.opts.fadeDelayMs,
+      verticalMinLines:
+        options.verticalMinLines !== undefined
+          ? clampMinLines(options.verticalMinLines, this.opts.verticalMinLines)
+          : this.opts.verticalMinLines,
     };
     const vPad = this.opts.verticalScrollbarSize <= 4 ? '0px' : this.opts.verticalScrollbarSize <= 7 ? '1px' : '2px';
     const hPad = this.opts.horizontalScrollbarSize <= 4 ? '0px' : this.opts.horizontalScrollbarSize <= 7 ? '1px' : '2px';
@@ -272,9 +286,10 @@ export class OverlayScrollbar {
     );
   }
 
-  private computeHorizontalTrackWidth(s: ScrollbarState): number {
+  private computeHorizontalTrackWidth(s: ScrollbarState, hasVerticalBar = true): number {
     const rightInset = Math.max(0, s.rightInset ?? 0);
-    return Math.max(1, s.viewportWidth - s.contentLeft - this.opts.verticalScrollbarSize - rightInset);
+    const vSpace = hasVerticalBar ? this.opts.verticalScrollbarSize : 0;
+    return Math.max(1, s.viewportWidth - s.contentLeft - vSpace - rightInset);
   }
 
   private computeHorizontalThumbWidth(s: ScrollbarState, trackW: number): number {
@@ -302,7 +317,14 @@ export class OverlayScrollbar {
 
     // Vertical geometry
     const maxV = Math.max(0, state.scrollHeight - state.viewportHeight);
-    const showV = this.opts.vertical !== 'hidden' && maxV > 1 && state.viewportHeight > 0;
+    const minLines = Math.max(0, Math.round(this.opts.verticalMinLines));
+    const meetsLineThreshold =
+      minLines <= 0 || state.lineCount === undefined || state.lineCount >= minLines;
+    const showV =
+      this.opts.vertical !== 'hidden' &&
+      meetsLineThreshold &&
+      maxV > 1 &&
+      state.viewportHeight > 0;
     this.vTrack.style.display = showV ? 'block' : 'none';
     if (showV) {
       const trackH = Math.max(1, state.viewportHeight);
@@ -318,13 +340,14 @@ export class OverlayScrollbar {
 
     // Horizontal geometry
     const rightInset = Math.max(0, state.rightInset ?? 0);
+    const vSpace = showV ? this.opts.verticalScrollbarSize : 0;
     const maxH = Math.max(0, state.scrollWidth - state.viewportWidth);
     const showH = this.opts.horizontal !== 'hidden' && maxH > 1 && state.viewportWidth > 0;
     this.hTrack.style.display = showH ? 'block' : 'none';
     if (showH) {
       this.hTrack.style.left = `${Math.max(0, state.contentLeft)}px`;
-      this.hTrack.style.right = `${this.opts.verticalScrollbarSize + rightInset}px`;
-      const trackW = this.computeHorizontalTrackWidth(state);
+      this.hTrack.style.right = `${vSpace + rightInset}px`;
+      const trackW = this.computeHorizontalTrackWidth(state, showV);
       const thumbW = this.computeHorizontalThumbWidth(state, trackW);
       const ratio = maxH > 0 ? Math.max(0, Math.min(1, state.scrollLeft / maxH)) : 0;
       const left = Math.round(ratio * (trackW - thumbW));

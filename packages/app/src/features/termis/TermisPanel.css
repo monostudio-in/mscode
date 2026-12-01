@@ -46,6 +46,7 @@
   position: relative;
   flex-direction: row;
   width: auto;
+  min-width: 140px;
   height: 100%;
   border-top: none;
   border-left: 1px solid var(--ms-border-dark);
@@ -58,6 +59,7 @@
 
 .ms-termis-panel.dock-right.is-minimized-bar {
   width: 34px;
+  min-width: 34px;
   height: 100%;
 }
 
@@ -97,10 +99,14 @@
 
 /* ── Resizers (Top / Bottom / Vertical Left) ────────────────────────────── */
 .ms-panel-resizer {
-  height: 10px;
+  position: relative;
+  z-index: 25;
+  height: 12px;
   width: 100%;
   cursor: ns-resize;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -109,11 +115,22 @@
   transition: background-color 120ms ease;
 }
 
+.ms-panel-resizer::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+  touch-action: none;
+}
+
 .ms-panel-resizer.is-vertical {
-  width: 10px;
+  width: 12px;
   height: 100%;
   cursor: ew-resize;
   border-right: 1px solid var(--ms-border-dark);
+}
+
+.ms-panel-resizer.is-vertical::after {
+  inset: 0 -4px;
 }
 
 .ms-panel-resizer.is-bottom {

@@ -9,10 +9,15 @@ import type {
   BreadcrumbPathMode,
   BreadcrumbSymbolSortOrder,
   CursorBlinkingMode,
+  CursorSmoothCaretAnimationMode,
   CursorStyleMode,
+  CursorSurroundingLinesStyleMode,
+  DiagnosticUnderlineStyle,
   FoldingStrategy,
   MonoEditorOptions,
   MonoLineNumbers,
+  MultiCursorModifierMode,
+  MultiCursorPasteMode,
   RenderLineHighlightMode,
   RenderWhitespaceMode,
   WordWrapMode,
@@ -128,10 +133,28 @@ export function buildMonoEditorOptions(
   ) as CursorBlinkingMode;
 
   const cursorWidth = Math.max(1, Math.min(10, Math.round(num(settings['editor.cursorWidth'], 2))));
+
+  const rawCursorSurStyle = String(settings['editor.cursorSurroundingLinesStyle'] ?? 'default');
+  const cursorSurroundingLinesStyle: CursorSurroundingLinesStyleMode =
+    rawCursorSurStyle === 'all' ? 'all' : 'default';
+
   const rawSmoothCaret = String(settings['editor.cursorSmoothCaretAnimation'] ?? 'off');
-  const cursorSmoothCaretAnimation: 'off' | 'explicit' | 'on' = (
+  const cursorSmoothCaretAnimation: CursorSmoothCaretAnimationMode = (
     ['off', 'explicit', 'on'].includes(rawSmoothCaret) ? rawSmoothCaret : 'off'
-  ) as 'off' | 'explicit' | 'on';
+  ) as CursorSmoothCaretAnimationMode;
+
+  const rawMultiCursorMod = String(settings['editor.multiCursorModifier'] ?? 'alt');
+  const multiCursorModifier: MultiCursorModifierMode =
+    rawMultiCursorMod === 'ctrlCmd' ? 'ctrlCmd' : 'alt';
+
+  const rawMultiCursorPaste = String(settings['editor.multiCursorPaste'] ?? 'spread');
+  const multiCursorPaste: MultiCursorPasteMode =
+    rawMultiCursorPaste === 'full' ? 'full' : 'spread';
+
+  const multiCursorLimit = Math.max(
+    1,
+    Math.min(100000, Math.round(num(settings['editor.multiCursorLimit'], 10000))),
+  );
 
   // Quick suggestions & suggest widget
   const rawQS = settings['editor.quickSuggestions'];
@@ -254,11 +277,19 @@ export function buildMonoEditorOptions(
     ['click', 'hover', 'off'].includes(rawHoverTrigger) ? rawHoverTrigger : 'click'
   ) as 'click' | 'hover' | 'off';
 
-  // Diagnostics popup
+  // Diagnostics popup & underline style
   const rawDiagPopup = String(settings['editor.diagnostics.popup'] ?? 'click');
   const diagPopup: 'hover' | 'click' | 'off' = (
     ['hover', 'click', 'off'].includes(rawDiagPopup) ? rawDiagPopup : 'click'
   ) as 'hover' | 'click' | 'off';
+  const rawDiagUnderlineStyle = String(settings['editor.diagnostics.underlineStyle'] ?? 'squiggle');
+  const diagUnderlineStyle: DiagnosticUnderlineStyle = (
+    ['squiggle-xs', 'squiggle-sm', 'squiggle', 'solid', 'double', 'dashed', 'highlight'].includes(
+      rawDiagUnderlineStyle,
+    )
+      ? rawDiagUnderlineStyle
+      : 'squiggle'
+  ) as DiagnosticUnderlineStyle;
 
   // Context menu (native Mono Editor menu)
   const rawCtxType = String(settings['editor.contextMenu.type'] ?? 'horizontal');
@@ -488,8 +519,12 @@ export function buildMonoEditorOptions(
     cursorStyle,
     cursorBlinking,
     cursorWidth,
-    cursorSmoothCaretAnimation,
     cursorSurroundingLines: Math.max(0, num(settings['editor.cursorSurroundingLines'], 0)),
+    cursorSurroundingLinesStyle,
+    cursorSmoothCaretAnimation,
+    multiCursorModifier,
+    multiCursorPaste,
+    multiCursorLimit,
     dynamicCaretColor: bool(settings['editor.dynamicCaretColor'], false),
 
     // Guides
@@ -531,6 +566,7 @@ export function buildMonoEditorOptions(
       verticalScrollbarSize: Math.max(2, num(settings['editor.scrollbar.verticalScrollbarSize'], 10)),
       horizontalScrollbarSize: Math.max(2, num(settings['editor.scrollbar.horizontalScrollbarSize'], 10)),
       verticalThumbHeight: Math.max(0, num(settings['editor.scrollbar.verticalThumbHeight'], 0)),
+      verticalMinLines: Math.max(0, Math.round(num(settings['editor.scrollbar.verticalMinLines'], 50))),
       fadeDelayMs: Math.max(100, num(settings['editor.scrollbar.autoHideDelay'], 1200)),
     },
 
@@ -624,6 +660,7 @@ export function buildMonoEditorOptions(
     },
     diagnostics: {
       popup: diagPopup,
+      underlineStyle: diagUnderlineStyle,
     },
     lightbulb: {
       enabled: lightbulbEnabled,

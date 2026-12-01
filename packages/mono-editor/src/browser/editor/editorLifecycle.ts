@@ -7,6 +7,7 @@ import {
   type CursorSmoothCaretAnimationMode,
   type CursorStyleMode,
   type CursorSurroundingLinesStyleMode,
+  type DiagnosticUnderlineStyle,
   type FoldingStrategy,
   type IndentSizeMode,
   type MonoEditorOptions,
@@ -88,6 +89,7 @@ export interface EditorOptionState {
   multiCursorLimit: number;
   linkedEditing: boolean;
   codeLens: boolean;
+  diagnosticUnderlineStyle: DiagnosticUnderlineStyle;
   errorLens: boolean | MonoErrorLensOptions;
   pinchZoom: boolean;
   mobileQuickKeys: boolean | MonoMobileQuickKeysOptions;
@@ -269,6 +271,10 @@ export function applyEditorOptionsPatch(
   }
   if (options.linkedEditing != null) state.linkedEditing = options.linkedEditing;
   if (options.codeLens != null) state.codeLens = options.codeLens;
+  if (options.diagnostics?.underlineStyle !== undefined) {
+    state.diagnosticUnderlineStyle = options.diagnostics.underlineStyle;
+    deps.view.setDisplayOptions({ diagnosticUnderlineStyle: options.diagnostics.underlineStyle });
+  }
   if (options.errorLens !== undefined) {
     state.errorLens = options.errorLens;
     deps.view.setDisplayOptions({ errorLens: options.errorLens });

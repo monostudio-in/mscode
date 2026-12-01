@@ -170,17 +170,6 @@ export const editingProperties: IConfigurationSection['properties'] = {
 
   // ── Paste & Copy ─────────────────────────────────────────────────────────
 
-  'editor.copyWithSyntaxHighlighting': {
-    title: 'Copy With Syntax Highlighting',
-    type: 'boolean',
-    defaultValue: true,
-    order: 20,
-    tags: ['editing'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco rich-HTML clipboard copy — Mono Editor copies clean plain text.',
-    description: 'Controls whether syntax highlighting should be copied into the clipboard.',
-  },
-
   'editor.emptySelectionClipboard': {
     title: 'Empty Selection Clipboard',
     type: 'boolean',

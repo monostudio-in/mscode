@@ -2,7 +2,7 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest, sendNotify } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { toLspPosition } from './helpers';
 
 function toMarkdown(contents: any): monaco.IMarkdownString[] {
@@ -34,7 +34,7 @@ export function registerHover(state: LspState): void {
   state.disposables.push(
     monaco.languages.registerHoverProvider(state.languageId, {
       provideHover: async (model, position, token) => {
-        if (!state.initialized) return null;
+        if (!state.initialized || isNonLspModel(model)) return null;
         if (token?.isCancellationRequested) return null;
 
         try {

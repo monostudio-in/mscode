@@ -138,6 +138,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     refreshId, setSelectedItem, expandedFolders, toggleFolder,
     selectionMode, selectedPaths, toggleSelectPath, registerLoadedDir,
     draggingPaths, dragOverPath, dragMode, setDragState, clearDragState,
+    binaryWarningPaths,
   } = useExplorerStore();
 
   const activeTabId    = useTabStore(s => s.activeTabId);
@@ -150,6 +151,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   const showLastEdited   = settings['workbench.explorer.showLastEdited']  ?? true;
   const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
   const lastEditedClock  = settings['workbench.explorer.lastEditedClock']  === '12h'  ? '12h'  : '24h';
+  const dragWithoutSelection = Boolean(settings['workbench.explorer.dragAndDropWithoutSelection']);
 
   // GIT ILLUSION STATE
   const [magicDir, setMagicDir] = useState<string | null>(null);
@@ -218,8 +220,11 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   const isOpen           = expandedFolders.includes(targetPath);
   const isSelected       = selectedItem?.path === targetPath;
   const isMultiSelected  = selectionMode && selectedPaths.includes(targetPath);
+  const canDragCurrentItem = !inlineAction && (dragWithoutSelection || isMultiSelected);
   const isActiveTab      = !isDir && activeTabId === targetPath;
   const isOpenInEditor   = !isDir && (openFilePaths.has(normTargetPath) || openFilePaths.has(normOrigPath));
+  const hasBinaryWarning =
+    !isDir && (binaryWarningPaths.includes(normTargetPath) || binaryWarningPaths.includes(normOrigPath));
   const hasOpenDescendant =
     isDir && (openDirAncestors.has(normTargetPath) || openDirAncestors.has(normOrigPath));
   const clipboardEntry   =
@@ -369,13 +374,22 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
 
       if (!dragging) {
         if (dist > 10) {
+          const allowDragWithoutSelection = Boolean(
+            useSettingsStore.getState().settings['workbench.explorer.dragAndDropWithoutSelection'],
+          );
+          const st = useExplorerStore.getState();
+          const canTouchDrag =
+            allowDragWithoutSelection || (st.selectionMode && st.selectedPaths.includes(targetPath));
+          if (!canTouchDrag) {
+            return;
+          }
+
           // Immediately dismiss any open menu the instant the user starts dragging
           useMenuStore.getState().forceCloseMenu();
           dragging = true;
           suppressClickUntilRef.current = Date.now() + 500;
           suppressCtxUntilRef.current = Date.now() + 800;
 
-          const st = useExplorerStore.getState();
           pathsToDrag =
             st.selectionMode && st.selectedPaths.includes(targetPath)
               ? [...st.selectedPaths]
@@ -544,7 +558,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         stickyZIndex={currentZIndex}
         style={{ opacity: itemOpacity }}
         headerClassName={dirHeaderClasses}
-        headerDraggable={!inlineAction}
+        headerDraggable={canDragCurrentItem}
         headerDataAttrs={{
           'data-drop-dir': targetPath,
           'data-drop-is-dir': 'true',
@@ -636,7 +650,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   return (
     <div
       className={`ms-file-item${isMultiSelected ? ' ms-tree-item--selected' : ''}`}
-      draggable={!inlineAction}
+      draggable={canDragCurrentItem}
       data-drop-dir={parentPath}
       data-drop-is-dir="false"
       onClick={e => {
@@ -685,7 +699,10 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
       )}
 
       <span
-        className={isOpenInEditor ? 'ms-tree-label--open' : undefined}
+        className={[
+          isOpenInEditor ? 'ms-tree-label--open' : '',
+          hasBinaryWarning ? 'ms-tree-label--binary-warning' : '',
+        ].filter(Boolean).join(' ') || undefined}
         style={{
           whiteSpace:   'nowrap',
           overflow:     'hidden',

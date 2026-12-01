@@ -3,7 +3,7 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
-import { getDocUri, fromLspUri, toLspUri } from '../utils/uriHelpers';
+import { getDocUri, fromLspUri, toLspUri, isNonLspModel } from '../utils/uriHelpers';
 import { toLspPosition } from './helpers';
 
 function toMonacoLocation(loc: any): monaco.languages.Location | null {
@@ -43,7 +43,7 @@ async function queryLocations(
   position: monaco.Position | monaco.IPosition,
   token?: monaco.CancellationToken,
 ): Promise<monaco.languages.Location[] | null> {
-  if (!state.initialized) return null;
+  if (!state.initialized || isNonLspModel(model)) return null;
   if (token?.isCancellationRequested) return null;
 
   try {

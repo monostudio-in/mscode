@@ -178,18 +178,6 @@ export const suggestionProperties: IConfigurationSection['properties'] = {
     markdownDescription: 'Controls sorting of completions by proximity to the cursor.',
   },
 
-  'editor.suggest.shareSuggestSelections': {
-    title: 'Suggest Share Selections',
-    type: 'boolean',
-    subCategory: 'Suggestions',
-    defaultValue: false,
-    order: 16,
-    tags: ['suggestions'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco cross-window selection cache — not needed in Mono Editor.',
-    markdownDescription: 'Controls whether the suggestion selection persists across editor sessions.',
-  },
-
   'editor.suggest.preview': {
     title: 'Suggest Preview',
     type: 'boolean',
@@ -254,18 +242,6 @@ export const suggestionProperties: IConfigurationSection['properties'] = {
     markdownDescription: 'Controls which documents are used to compute word based completions.',
     enum: ['off', 'currentDocument', 'matchingDocuments', 'allDocuments'],
     enumItemLabels: ['Off', 'Current Document', 'Matching Documents', 'All Documents'],
-  },
-
-  'editor.wordBasedSuggestionsOnlySameLanguage': {
-    title: 'Word Based Suggestions Only Same Language',
-    type: 'boolean',
-    subCategory: 'Suggestions',
-    defaultValue: false,
-    order: 26,
-    tags: ['suggestions'],
-    supportStatus: 'removed',
-    supportNote: 'Deprecated legacy Monaco setting superseded by editor.wordBasedSuggestions.',
-    markdownDescription: 'Legacy flag superseded by `#editor.wordBasedSuggestions#`.',
   },
 
   // ── Inline Suggest / Ghost Text (Mono Native) ────────────────────────────

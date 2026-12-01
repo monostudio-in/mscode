@@ -18,6 +18,7 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { getFileMetadata } from '@/core/services/fileMetadataService';
 import { markMonoEditorSaved } from '@/features/editor/hooks/useMonoEditorBridge';
 import { deleteFileBackup } from '@/core/services/storageService';
+import { setCleanContentFingerprint } from '@/core/utils/contentFingerprint';
 
 export type ExternalChangeDiffBase = 'editor' | 'disk' | 'timestamp';
 
@@ -99,10 +100,13 @@ export function clearDiskBaseline(filePath?: string | null): void {
   diskBaselineByPath.delete(filePath);
 }
 
+const conflictNotificationId = (tabId: string): string => `ext_conflict_${tabId}`;
+
 export function clearExternalConflictForTab(tabId: string, filePath?: string | null): void {
   useExternalConflictStore.getState().clearConflict(tabId);
   lastNotifiedDiskByTab.delete(tabId);
   editorModifiedAtByTab.delete(tabId);
+  useNotificationStore.getState().removeNotification(conflictNotificationId(tabId));
   if (filePath) {
     diskBaselineByPath.delete(filePath);
   }
@@ -186,26 +190,17 @@ function getEditorLastModifiedMs(tabId: string, filePath: string): number {
   return 0;
 }
 
-/**
- * Opens MS Code's native DiffEditor comparing the open editor buffer and the
- * external on-disk file, respecting `#files.externalChangeDiffBase#`:
- *  - `'editor'` (default): Base = Editor, Updated = Disk
- *  - `'disk'`: Base = Disk, Updated = Editor
- *  - `'timestamp'`: Older version = Base, Most recently modified = Updated
- */
-export async function openExternalChangeDiff(
+async function buildExternalChangeDiffPayload(
   tabId: string,
   filePath: string,
-  diskContentOverride?: string,
-): Promise<void> {
+  diskContent: string,
+) {
   const conflict = useExternalConflictStore.getState().conflicts[tabId];
-  const diskContent = diskContentOverride ?? conflict?.diskContent;
-  if (diskContent === undefined) return;
-
   const monoEditor = useActiveEditorStore.getState().getEditorForTab(tabId);
   const localContent =
     monoEditor?.getValue() ??
     useEditorViewStateStore.getState().viewStates[tabId]?.content ??
+    useEditorViewStateStore.getState().viewStates[filePath]?.content ??
     '';
 
   const mode =
@@ -227,21 +222,56 @@ export async function openExternalChangeDiff(
   const originalContent = useDiskAsBase ? diskContent : localContent;
   const modifiedContent = useDiskAsBase ? localContent : diskContent;
   const directionLabel = useDiskAsBase ? 'Disk → Editor' : 'Editor → Disk';
-
   const fileName = getDisplayFileName(filePath);
-  useTabStore.getState().addTab({
-    id: `diff-external:${filePath}`,
-    type: 'diff',
+
+  return {
     title: `${directionLabel}: ${fileName}`,
-    filePath,
-    icon: 'diff',
-    showBreadcrumb: false,
     diffData: {
       originalContent,
       modifiedContent,
       readOnly: true,
       filePath,
     },
+  };
+}
+
+async function syncOpenExternalDiffTabIfOpen(
+  tabId: string,
+  filePath: string,
+  diskContent: string,
+): Promise<void> {
+  const diffTabId = `diff-external:${filePath}`;
+  const hasDiffTab = useTabStore.getState().tabs.some((t) => t.id === diffTabId);
+  if (!hasDiffTab) return;
+  const payload = await buildExternalChangeDiffPayload(tabId, filePath, diskContent);
+  useTabStore.getState().updateTab(diffTabId, payload);
+}
+
+/**
+ * Opens MS Code's native DiffEditor comparing the open editor buffer and the
+ * external on-disk file, respecting `#files.externalChangeDiffBase#`:
+ *  - `'editor'` (default): Base = Editor, Updated = Disk
+ *  - `'disk'`: Base = Disk, Updated = Editor
+ *  - `'timestamp'`: Older version = Base, Most recently modified = Updated
+ */
+export async function openExternalChangeDiff(
+  tabId: string,
+  filePath: string,
+  diskContentOverride?: string,
+): Promise<void> {
+  const conflict = useExternalConflictStore.getState().conflicts[tabId];
+  const diskContent = diskContentOverride ?? conflict?.diskContent;
+  if (diskContent === undefined) return;
+
+  const payload = await buildExternalChangeDiffPayload(tabId, filePath, diskContent);
+  useTabStore.getState().addTab({
+    id: `diff-external:${filePath}`,
+    type: 'diff',
+    title: payload.title,
+    filePath,
+    icon: 'diff',
+    showBreadcrumb: false,
+    diffData: payload.diffData,
   });
 }
 
@@ -281,8 +311,10 @@ export async function reloadTabFromDisk(
           }
         }
         monoEditor.setScrollTop(prevScroll);
-        markMonoEditorSaved(monoEditor, tabId);
+        markMonoEditorSaved(monoEditor, tabId, diskContent);
       }
+
+      setCleanContentFingerprint(tabId, diskContent);
 
       useEditorViewStateStore.getState().updateViewState(tabId, {
         content: diskContent,
@@ -291,6 +323,7 @@ export async function reloadTabFromDisk(
 
       useExternalConflictStore.getState().clearConflict(tabId);
       lastNotifiedDiskByTab.delete(tabId);
+      useNotificationStore.getState().removeNotification(conflictNotificationId(tabId));
 
       const workspacePath = useExplorerStore.getState().workspacePath;
       await deleteFileBackup(workspacePath, filePath).catch(() => {});
@@ -315,6 +348,10 @@ export function reportExternalConflict(
   diskContent: string,
   source: 'startup' | 'watch' | 'save',
 ): void {
+  // Always keep disk baseline synced to the latest disk snapshot so
+  // subsequent external edits while the warning is visible continue updating.
+  setDiskBaseline(filePath, diskContent);
+
   useExternalConflictStore.getState().setConflict(tabId, {
     tabId,
     filePath,
@@ -326,15 +363,25 @@ export function reportExternalConflict(
   // Always mark tab dirty when editor buffer diverges from disk
   useEditorViewStateStore.getState().setTabDirty(tabId, true);
 
-  // Deduplicate toast alerts for identical disk content
+  // Live-update open external diff tab if the user already opened Show Changes
+  void syncOpenExternalDiffTabIfOpen(tabId, filePath, diskContent);
+
+  // Deduplicate toast alerts only for identical disk content
   if (lastNotifiedDiskByTab.get(tabId) === diskContent) return;
+  const isSubsequentUpdate = lastNotifiedDiskByTab.has(tabId);
   lastNotifiedDiskByTab.set(tabId, diskContent);
 
   const fileName = getDisplayFileName(filePath);
-  useNotificationStore.getState().addNotification({
+  const notifStore = useNotificationStore.getState();
+  const notifId = conflictNotificationId(tabId);
+  notifStore.removeNotification(notifId);
+  notifStore.addNotification({
+    id: notifId,
     type: 'warning',
-    title: 'File Changed on Disk',
-    message: `"${fileName}" was modified outside MS Code. Editor still holds the previous version.`,
+    title: isSubsequentUpdate ? 'File Changed on Disk Again' : 'File Changed on Disk',
+    message: isSubsequentUpdate
+      ? `"${fileName}" was updated externally again. Actions now point to the newest disk version.`
+      : `"${fileName}" was modified outside MS Code. Editor still holds the previous version.`,
     source: 'explorer',
     icon: 'warning',
     actions: [
@@ -373,7 +420,8 @@ export async function checkTabExternalChange(
     }
 
     const monoEditor = useActiveEditorStore.getState().getEditorForTab(tabId);
-    const viewState = useEditorViewStateStore.getState().viewStates[tabId];
+    const viewStates = useEditorViewStateStore.getState().viewStates;
+    const viewState = viewStates[tabId] ?? viewStates[filePath];
     const currentBuffer = monoEditor ? monoEditor.getValue() : viewState?.content;
 
     if (currentBuffer === undefined) {
@@ -385,16 +433,20 @@ export async function checkTabExternalChange(
       setDiskBaseline(filePath, diskContent);
       useExternalConflictStore.getState().clearConflict(tabId);
       lastNotifiedDiskByTab.delete(tabId);
+      useNotificationStore.getState().removeNotification(conflictNotificationId(tabId));
       return false;
     }
 
+    const existingConflict = useExternalConflictStore.getState().conflicts[tabId];
     const baseline = getDiskBaseline(filePath);
 
     // Divergence cases:
-    // 1. Startup/reopen with cached buffer that differs from disk (baseline not yet recorded)
-    // 2. Disk changed since baseline (file was edited externally while open)
-    const diskChangedExternally =
-      baseline === undefined
+    // 1. An active warning already exists and the file on disk changed again
+    // 2. Startup/reopen with cached buffer that differs from disk (baseline not yet recorded)
+    // 3. Disk changed since baseline (file was edited externally while open)
+    const diskChangedExternally = existingConflict
+      ? diskContent !== existingConflict.diskContent
+      : baseline === undefined
         ? source === 'startup'
         : diskContent !== baseline;
 
@@ -407,6 +459,28 @@ export async function checkTabExternalChange(
   } finally {
     checkingTabs.delete(tabId);
   }
+}
+
+/**
+ * Scans EVERY opened code/text tab for external disk modifications
+ * (used on Android app resume / visibility return / window focus so background
+ * and LRU-evicted tabs also catch outside changes immediately).
+ */
+export async function scanAllOpenTabsExternalChanges(
+  source: 'startup' | 'watch' = 'watch',
+): Promise<void> {
+  const { tabs } = useTabStore.getState();
+  const trackable = tabs.filter(
+    (t) =>
+      (t.type === 'code' || t.type === 'fallback_text') &&
+      Boolean(t.filePath) &&
+      isTrackableDiskFile(t.filePath),
+  );
+  if (trackable.length === 0) return;
+
+  await Promise.allSettled(
+    trackable.map((t) => checkTabExternalChange(t.id, t.filePath!, source)),
+  );
 }
 
 /**

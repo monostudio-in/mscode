@@ -3,6 +3,7 @@ import type { ColorMatch } from '../../common/color/colorTypes';
 import type {
   BracketPairGuidesMode,
   CursorBlinkingMode,
+  DiagnosticUnderlineStyle,
   RenderMetrics,
 } from '../../common/config/editorOptions';
 import type { MonoEditorTheme } from '../../common/config/themeTypes';
@@ -178,6 +179,7 @@ export class ViewController {
     if (patch.cursorSurroundingLines !== undefined) d.cursorSurroundingLines = Math.max(0, patch.cursorSurroundingLines);
     if (patch.cursorSurroundingLinesStyle !== undefined) d.cursorSurroundingLinesStyle = patch.cursorSurroundingLinesStyle;
     if (patch.cursorSmoothCaretAnimation !== undefined) this.cursorAnim.setSmoothCaretMode(patch.cursorSmoothCaretAnimation);
+    if (patch.diagnosticUnderlineStyle !== undefined) d.diagnosticUnderlineStyle = patch.diagnosticUnderlineStyle;
     if (patch.errorLens !== undefined) d.errorLens = typeof patch.errorLens === 'boolean' ? { enabled: patch.errorLens } : patch.errorLens;
     if (patch.foldingHighlight !== undefined) d.foldingHighlight = patch.foldingHighlight;
     if (patch.showFoldingControls !== undefined) d.showFoldingControls = patch.showFoldingControls;
@@ -522,7 +524,7 @@ export class ViewController {
       rulers: d.rulers, renderLineHighlight: d.renderLineHighlight,
       cursorStyle: d.cursorStyle, cursorWidth: d.cursorWidth,
       cursorOpacity: cursor.opacity, cursorScaleY: cursor.scaleY, cursorAnimPos: cursor.animPos,
-      errorLens: d.errorLens, showUnused: d.showUnused,
+      diagnosticUnderlineStyle: d.diagnosticUnderlineStyle, errorLens: d.errorLens, showUnused: d.showUnused,
       foldingHighlight: d.foldingHighlight, showFoldingControls: d.showFoldingControls,
       gutterHovered: d.gutterHovered, bracketPairGuides: d.bracketPairGuides,
       markers: this.markersProvider?.() ?? [], overscan: this.overscan, projection: this.projection,

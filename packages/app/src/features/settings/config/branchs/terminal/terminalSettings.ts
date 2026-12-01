@@ -186,12 +186,16 @@ export const terminalSection: IConfigurationSection = {
 
     'terminal.integrated.cursorBlink': {
       title: 'Cursor Blink',
-      type: 'boolean',
+      type: 'image_select_option',
       subCategory: 'Cursor',
       defaultValue: true,
       order: 21,
       tags: ['terminal', 'cursor'],
       markdownDescription: 'Whether the terminal cursor blinks.',
+      options: [
+        { value: true, label: 'Blinking', description: 'Animate the terminal cursor with steady blink cycles.' },
+        { value: false, label: 'Solid', description: 'Keep the terminal cursor steadily visible without blinking.' },
+      ],
     },
 
     'terminal.integrated.cursorWidth': {

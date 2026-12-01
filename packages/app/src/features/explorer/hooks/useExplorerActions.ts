@@ -13,6 +13,7 @@ import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerR
 import { useFilePickerStore } from '@/store/filePickerStore';
 import { detectMediaMode } from '@/core/media/mediaKinds';
 import { migrateFileMetadata, recordFileEdited } from '@/core/services/fileMetadataService';
+import { confirmAndOpenFileWithBinaryGuard } from '@/core/services/binaryFileGuard';
 import {
   copySelectedRelativePaths,
   copySelectedTree,
@@ -50,26 +51,30 @@ export function useExplorerActions() {
 
   // ─── 1. FILE/WORKSPACE HANDLERS ───
 
-  const handleFileClick = (file: FileStat) => {
-    if (!file.isDirectory) {
-      const isMedia = detectMediaMode(file.path) !== 'unknown';
-      addTab({
-        id: file.path,
-        type: 'code',
-        title: file.name,
-        filePath: file.path,
-        ...(isMedia
-          ? { showStatusBar: false, showBreadcrumb: false }
-          : {}),
-      });
-    }
-  };
-
-  // Force open as plain text (Fallback Editor)
   const handleOpenAsText = (file: FileStat) => {
     if (!file.isDirectory) {
       addTab({ id: `text-${file.path}`, type: 'fallback_text', title: `(Text) ${file.name}`, filePath: file.path } as any);
     }
+  };
+
+  const handleFileClick = (file: FileStat) => {
+    if (file.isDirectory) return;
+    void confirmAndOpenFileWithBinaryGuard(
+      file,
+      () => {
+        const isMedia = detectMediaMode(file.path) !== 'unknown';
+        addTab({
+          id: file.path,
+          type: 'code',
+          title: file.name,
+          filePath: file.path,
+          ...(isMedia
+            ? { showStatusBar: false, showBreadcrumb: false }
+            : {}),
+        });
+      },
+      () => handleOpenAsText(file),
+    );
   };
 
   const handleDelete = (path: string) => {
@@ -89,6 +94,7 @@ export function useExplorerActions() {
       } else if (inlineAction.type === 'rename' && inlineAction.targetPath) {
         await fs.rename(inlineAction.targetPath, targetPath);
         useTabStore.getState().updateTabPaths(inlineAction.targetPath, targetPath);
+        useExplorerStore.getState().migrateBinaryWarningPath(inlineAction.targetPath, targetPath);
         migrateFileMetadata(inlineAction.targetPath, targetPath);
       }
     } catch (err) {

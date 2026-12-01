@@ -418,6 +418,7 @@ export function syncEditorScrollbar(params: {
       viewportWidth: params.view.cssWidth,
       contentLeft: params.view.contentLeft,
       rightInset: params.rightInset,
+      lineCount: totalLines,
       isDark,
       ticks,
     },

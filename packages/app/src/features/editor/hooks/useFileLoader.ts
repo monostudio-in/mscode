@@ -17,7 +17,15 @@ import {
   markEditorBufferModified,
   reportExternalConflict,
   setDiskBaseline,
+  useExternalConflictStore,
 } from '@/core/services/externalFileSyncService';
+import {
+  hasCleanContentFingerprint,
+  matchesCleanContentFingerprint,
+  setCleanContentFingerprint,
+} from '@/core/utils/contentFingerprint';
+import { guardActiveTabIfBinaryOrOversized } from '@/core/services/binaryFileGuard';
+import { useTabStore } from '@/store/tabStore';
 
 interface UseFileLoaderOptions {
   tabId:    string;
@@ -71,7 +79,15 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
         } catch {
           content = isUntitled ? '' : '// File not found.';
         }
+        if (!mounted) return;
+        const tabState = useTabStore.getState();
+        const currentTab = tabState.tabs.find((t) => t.id === tabId);
+        const isActive = tabState.activeTabId === tabId;
+        if (guardActiveTabIfBinaryOrOversized(currentTab, content, isActive)) {
+          return;
+        }
         if (mounted) {
+          setCleanContentFingerprint(tabId, content);
           updateViewState(tabId, { content, isDirty: false });
           if (isRealDiskFile) {
             clearExternalConflictForTab(tabId);
@@ -84,9 +100,17 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
         try {
           const diskContent = await fs.readFile(filePath);
           if (!mounted) return;
+          const tabState = useTabStore.getState();
+          const currentTab = tabState.tabs.find((t) => t.id === tabId);
+          const isActive = tabState.activeTabId === tabId;
+          if (guardActiveTabIfBinaryOrOversized(currentTab, diskContent, isActive)) {
+            return;
+          }
+          setCleanContentFingerprint(tabId, diskContent);
           if (diskContent === content) {
             setDiskBaseline(filePath, diskContent);
             clearExternalConflictForTab(tabId);
+            updateViewState(tabId, { isDirty: false });
           } else {
             // Disk differs from cached buffer: mark tab dirty & warn with Diff/Reload options
             updateViewState(tabId, { isDirty: true });
@@ -95,6 +119,8 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
         } catch {
           // File may not exist on disk yet — keep cached buffer safely
         }
+      } else if (!currentViewState?.isDirty) {
+        setCleanContentFingerprint(tabId, content);
       }
 
       if (mounted) {
@@ -109,13 +135,27 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
   const handleEditorChange = (value: string | undefined) => {
     if (value !== undefined) {
       if (isTabReloadingFromDisk(tabId)) {
+        setCleanContentFingerprint(tabId, value);
         updateViewState(tabId, { content: value, isDirty: false });
         return;
       }
       const now = Date.now();
-      markEditorBufferModified(tabId, now);
-      updateViewState(tabId, { content: value, isDirty: true, lastModifiedAt: now });
-      if (now - lastEditRecordRef.current >= 1500) {
+      const hasExternalConflict = Boolean(useExternalConflictStore.getState().conflicts[tabId]);
+      const matchesClean =
+        !hasExternalConflict &&
+        hasCleanContentFingerprint(tabId) &&
+        matchesCleanContentFingerprint(tabId, value);
+      const isDirty = !matchesClean;
+
+      if (isDirty) {
+        markEditorBufferModified(tabId, now);
+      }
+      updateViewState(tabId, {
+        content: value,
+        isDirty,
+        ...(isDirty ? { lastModifiedAt: now } : {}),
+      });
+      if (isDirty && now - lastEditRecordRef.current >= 1500) {
         lastEditRecordRef.current = now;
         recordFileEdited(filePath, useExplorerStore.getState().workspacePath);
       }

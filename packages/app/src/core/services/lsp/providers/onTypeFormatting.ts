@@ -2,7 +2,7 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest, sendNotify } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { toMonacoRange, toLspPosition } from './helpers';
 
 export function registerOnTypeFormatting(state: LspState): void {
@@ -10,7 +10,7 @@ export function registerOnTypeFormatting(state: LspState): void {
     monaco.languages.registerOnTypeFormattingEditProvider(state.languageId, {
       autoFormatTriggerCharacters: ['}', ';', '\n'],
       provideOnTypeFormattingEdits: async (model, position, ch, options) => {
-        if (!state.initialized) return [];
+        if (!state.initialized || isNonLspModel(model)) return [];
         try {
           // JIT sync: the debounced didChange (400 ms) has not delivered the Enter/char just typed yet,
           // and the server must format the text the user sees, not a stale copy (stale edits

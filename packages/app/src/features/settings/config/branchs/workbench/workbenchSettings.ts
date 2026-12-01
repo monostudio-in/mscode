@@ -260,7 +260,7 @@ export const workbenchSection: IConfigurationSection = {
   'workbench.statusBar.overflow': {
     title: 'Status Bar Overflow',
     subCategory: 'Status Bar',
-    type: 'select',
+    type: 'image_select_option',
     defaultValue: 'scroll',
     enum: ['scroll', 'more'],
     enumItemLabels: ['Horizontal Scroll', 'Three Dot Menu (More)'],
@@ -375,6 +375,28 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       enum: ['singleClick', 'doubleClick'],
       enumItemLabels: ['Single Click', 'Double Click'],
       markdownDescription: 'Controls how folders and files are opened in the explorer and file picker lists.'
+    },
+
+    'workbench.explorer.dragAndDropWithoutSelection': {
+      title: 'Drag & Drop Without Selection',
+      subCategory: 'Explorer',
+      type: 'image_select_option',
+      defaultValue: false,
+      tags: ['explorer', 'drag', 'drop', 'move', 'selection'],
+      markdownDescription:
+        'Allow dragging and dropping files or folders directly in the Explorer without selecting them first. Turned off by default to prevent accidental moves.',
+      options: [
+        {
+          value: false,
+          label: 'Require Selection (Default)',
+          description: 'Require items to be selected in Selection Mode before drag-moving them.',
+        },
+        {
+          value: true,
+          label: 'Direct Drag Always On',
+          description: 'Drag any file or folder immediately without entering Selection Mode.',
+        },
+      ],
     },
     
     'workbench.explorer.showFileIcons': {

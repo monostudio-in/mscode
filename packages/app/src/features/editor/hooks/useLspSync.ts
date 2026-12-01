@@ -25,7 +25,7 @@ import { lspProcessManager as realProcessManager } from '@/features/lsp/LspProce
 import { lspMockProcessManager } from '@/features/lsp/LspMockProcessManager';
 import { LspService } from '@/core/services/lsp/LspService';
 import { LspMockService } from '@/core/services/lsp/LspMockService';
-import { toLspUri } from '@/core/services/lsp/utils/uriHelpers';
+import { toLspUri, isNonLspModel } from '@/core/services/lsp/utils/uriHelpers';
 
 const NativeTerminal = registerPlugin<any>('NativeTerminal');
 
@@ -222,7 +222,7 @@ async function collectWorkspaceTsFiles(
 
   for (const ed of monaco.editor.getEditors()) {
     const m = ed?.getModel?.();
-    if (!m) continue;
+    if (!m || isNonLspModel(m)) continue;
     const lang = m.getLanguageId?.() ?? '';
     if (!TS_FAMILY.has(lang)) continue;
     const uri = activeLspService.getDocUriForModel?.(m) || m.uri?.toString?.();
@@ -323,7 +323,7 @@ async function collectWorkspaceWebFiles(
   }
 
   for (const m of monaco.editor.getModels?.() ?? []) {
-    if (!m) continue;
+    if (!m || isNonLspModel(m)) continue;
     const lang = m.getLanguageId?.() ?? '';
     if (!WEB_FAMILY.has(lang)) continue;
     const uri = activeLspService.getDocUriForModel?.(m) || m.uri?.toString?.();
@@ -334,7 +334,7 @@ async function collectWorkspaceWebFiles(
 
   for (const ed of monaco.editor.getEditors()) {
     const m = ed?.getModel?.();
-    if (!m) continue;
+    if (!m || isNonLspModel(m)) continue;
     const lang = m.getLanguageId?.() ?? '';
     if (!WEB_FAMILY.has(lang)) continue;
     const uri = activeLspService.getDocUriForModel?.(m) || m.uri?.toString?.();
@@ -445,7 +445,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
   useEffect(() => {
     if (!editorInstance) return;
     const model = editorInstance.getModel?.();
-    if (!model) return;
+    if (!model || isNonLspModel(model)) return;
     const tab = useTabStore.getState().tabs.find((t) => t.id === tabId);
     const fileUri = resolveFileUri(tab, model);
     activeLspService.registerModelUri(model, fileUri);
@@ -459,7 +459,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
     if (tabId !== activeTabId || !editorInstance) return;
 
     const model = editorInstance.getModel();
-    if (!model) return;
+    if (!model || isNonLspModel(model)) return;
 
     const langId = model.getLanguageId();
     const notifId = `lsp-boot-${langId}`;

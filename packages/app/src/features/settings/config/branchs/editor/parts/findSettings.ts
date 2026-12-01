@@ -49,18 +49,6 @@ export const findProperties: IConfigurationSection['properties'] = {
     ],
   },
 
-  'editor.find.addExtraSpaceOnTop': {
-    title: 'Add Extra Space On Top',
-    type: 'boolean',
-    subCategory: 'Find',
-    defaultValue: true,
-    order: 4,
-    tags: ['find'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco-specific top-padding layout workaround — Mono Find widget overlays cleanly.',
-    description: 'Controls whether the Find Widget should add extra lines on top of the editor.',
-  },
-
   'editor.find.loop': {
     title: 'Find Loop',
     type: 'boolean',

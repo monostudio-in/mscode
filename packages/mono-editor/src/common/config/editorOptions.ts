@@ -141,6 +141,8 @@ export interface OverlayScrollbarOptions {
   verticalThumbHeight?: number;
   horizontalThumbWidth?: number;
   fadeDelayMs?: number;
+  /** Hide vertical scrollbar when total document line count is strictly below this threshold (0 = always allow). */
+  verticalMinLines?: number;
 }
 
 export interface MonoMinimapOptions {
@@ -192,6 +194,14 @@ export type SnippetSuggestionsMode = 'top' | 'bottom' | 'inline' | 'none';
 export type TabCompletionMode = 'on' | 'off' | 'onlySnippets';
 export type LightbulbEnabledMode = 'off' | 'on' | 'onCode';
 export type FoldingStrategy = 'auto' | 'syntax' | 'indentation';
+export type DiagnosticUnderlineStyle =
+  | 'squiggle-xs'
+  | 'squiggle-sm'
+  | 'squiggle'
+  | 'solid'
+  | 'double'
+  | 'dashed'
+  | 'highlight';
 
 export interface MonoFoldingOptions {
   enabled?: boolean;
@@ -407,6 +417,7 @@ export interface MonoEditorOptions {
   };
   diagnostics?: {
     popup?: 'hover' | 'click' | 'off';
+    underlineStyle?: DiagnosticUnderlineStyle;
   };
   lightbulb?: {
     enabled?: LightbulbEnabledMode;

@@ -12,6 +12,14 @@ import type { LspState } from '../types';
 const fallbackModelKeys = new WeakMap<object, string>();
 let nextFallbackModelId = 1;
 
+export function isNonLspModel(model: any): boolean {
+  if (!model) return true;
+  if ((model as any).__mscodeSkipLsp === true) return true;
+  const uriStr = model?.uri?.toString?.() ?? (model as any).uriString ?? '';
+  if (typeof uriStr === 'string' && /^inmemory:/i.test(uriStr)) return true;
+  return false;
+}
+
 /**
  * Stable unique key for a Mono or Monaco text model.
  * Prevents collisions on `IMonoTextModel` instances where `.id` is undefined.

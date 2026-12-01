@@ -3,7 +3,7 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from './types';
 import { sendNotify, isTransportOpen } from './LspTransport';
-import { toLspUri, getDocUri, getModelKey } from './utils/uriHelpers';
+import { toLspUri, getDocUri, getModelKey, isNonLspModel } from './utils/uriHelpers';
 import { isTsJsFamily, isWebFamily } from './providers';
 
 /** Delay before pushing a full-text didChange after the user stops typing. */
@@ -17,6 +17,7 @@ export function registerModelUri(
   model: monaco.editor.ITextModel,
   realFileUri: string,
 ): void {
+  if (isNonLspModel(model)) return;
   const key = getModelKey(model);
   const lspUri = toLspUri(realFileUri);
   state.modelUriMap.set(key, lspUri);
@@ -46,6 +47,7 @@ export function sendFullDocumentChange(
   state: LspState,
   model: monaco.editor.ITextModel,
 ): void {
+  if (isNonLspModel(model)) return;
   if (!state.initialized) return;
   if (!isTransportOpen(state)) return;
 
@@ -67,6 +69,7 @@ export function flushDocumentSync(
   state: LspState,
   model: monaco.editor.ITextModel,
 ): void {
+  if (isNonLspModel(model)) return;
   if (!state.initialized || !isTransportOpen(state)) return;
   if (!isCompatibleLanguage(state, model.getLanguageId())) return;
 
@@ -118,6 +121,7 @@ export function attachContentListener(
   state: LspState,
   model: monaco.editor.ITextModel,
 ): void {
+  if (isNonLspModel(model)) return;
   const key = getModelKey(model);
   if (state.contentListeners.has(key)) return;
   if (!isCompatibleLanguage(state, model.getLanguageId())) return;
@@ -183,6 +187,7 @@ export function notifyDocumentOpen(
   state: LspState,
   model: monaco.editor.ITextModel,
 ): void {
+  if (isNonLspModel(model)) return;
   if (!state.initialized) return;
 
   const modelLang = model.getLanguageId();
@@ -218,11 +223,11 @@ export function notifyDocumentOpen(
 export function collectActiveModels(): monaco.editor.ITextModel[] {
   const byKey = new Map<string, monaco.editor.ITextModel>();
   for (const m of monaco.editor.getModels()) {
-    if (m) byKey.set(getModelKey(m), m);
+    if (m && !isNonLspModel(m)) byKey.set(getModelKey(m), m);
   }
   for (const ed of monaco.editor.getEditors()) {
     const m = ed?.getModel?.();
-    if (m) byKey.set(getModelKey(m), m);
+    if (m && !isNonLspModel(m)) byKey.set(getModelKey(m), m);
   }
   return Array.from(byKey.values());
 }

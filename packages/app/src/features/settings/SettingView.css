@@ -93,9 +93,12 @@
 .ms-settings-scroll {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   position: relative;
-  contain: strict;
-  will-change: scroll-position;
+  contain: layout style;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 .ms-settings-group-header {

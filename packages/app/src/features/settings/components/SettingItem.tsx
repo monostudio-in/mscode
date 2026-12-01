@@ -14,13 +14,26 @@ import { ModalEditor } from '@/ui/components/ModalEditor/ModalEditor';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
 import { getSettingOptionSvg } from './settingOptionSvgs';
 import {
+  CodeLensLivePreview,
+  CursorSurroundingLinesLivePreview,
   CursorWidthLivePreview,
   EditorFontSizeLivePreview,
+  ErrorLensMaxLengthLivePreview,
+  InlayHintsLivePreview,
   LineHeightLivePreview,
+  LineNumbersMinCharsLivePreview,
+  MinimapWidthLivePreview,
+  RulersLivePreview,
+  ScrollbarSizeLivePreview,
+  ScrollbarThumbHeightLivePreview,
+  StickyScrollMaxLinesLivePreview,
+  SuggestWidgetLiveDemo,
   TabSizeLivePreview,
   TerminalFontSizePreview,
   ThemeWorkbenchPreviewControl,
   TopBarActionsVisualControl,
+  VerticalScrollbarMinLinesLivePreview,
+  WordWrapColumnLivePreview,
 } from './SettingVisualPreviews';
 import { AnalyticsStorageControl } from './AnalyticsStorageControl';
 import './SettingItem.css';
@@ -134,9 +147,11 @@ function defaultScrollToSetting(targetId: string): void {
   }
 }
 
+type SettingWithLegacyDefault = SettingDefinition & { default?: unknown };
+
 export const SettingItem: React.FC<SettingItemProps> = memo(
   ({ setting, highlighted = false, onLinkClick }) => {
-    const defaultValue = setting.defaultValue ?? (setting as any).default;
+    const defaultValue = setting.defaultValue ?? (setting as SettingWithLegacyDefault).default;
 
     const activeScope = useSettingsStore((state) => state.activeScope);
     const hasWorkspaceOverride = useSettingsStore(
@@ -161,7 +176,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
       ),
     );
 
-    const rawDescription = (setting as any).markdownDescription || setting.description || '';
+    const rawDescription = setting.markdownDescription || setting.description || '';
     const hasTemplateVars = rawDescription.includes('${');
 
     // Subscribe ONLY to referenced `${key}` values if this description uses template interpolation.
@@ -332,22 +347,87 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         );
       }
 
+      const liveWidgetPreview = (() => {
+        switch (setting.id) {
+          case 'editor.fontSize':
+            return <EditorFontSizeLivePreview fontSize={value} />;
+          case 'editor.fontFamily':
+            return <EditorFontSizeLivePreview fontFamily={value} />;
+          case 'editor.lineHeight':
+            return <LineHeightLivePreview value={value} />;
+          case 'editor.tabSize':
+            return <TabSizeLivePreview value={value} />;
+          case 'editor.wordWrapColumn':
+            return <WordWrapColumnLivePreview value={value} />;
+          case 'editor.rulers':
+            return <RulersLivePreview value={value} />;
+          case 'editor.lineNumbersMinChars':
+            return <LineNumbersMinCharsLivePreview value={value} />;
+          case 'editor.minimap.width':
+            return <MinimapWidthLivePreview value={value} />;
+          case 'editor.stickyScroll.maxLineCount':
+            return <StickyScrollMaxLinesLivePreview value={value} />;
+          case 'editor.errorLens.maxLength':
+            return <ErrorLensMaxLengthLivePreview value={value} />;
+          case 'editor.cursorSurroundingLines':
+            return <CursorSurroundingLinesLivePreview value={value} />;
+          case 'editor.scrollbar.verticalMinLines':
+            return <VerticalScrollbarMinLinesLivePreview value={value} />;
+          case 'editor.scrollbar.verticalThumbHeight':
+            return <ScrollbarThumbHeightLivePreview value={value} />;
+          case 'editor.scrollbar.verticalScrollbarSize':
+            return <ScrollbarSizeLivePreview value={value} orientation="vertical" />;
+          case 'editor.scrollbar.horizontalScrollbarSize':
+            return <ScrollbarSizeLivePreview value={value} orientation="horizontal" />;
+          case 'editor.cursorWidth':
+          case 'terminal.integrated.cursorWidth':
+            return <CursorWidthLivePreview value={value} />;
+          case 'terminal.integrated.fontSize':
+            return <TerminalFontSizePreview fontSize={value} />;
+          case 'editor.inlayHints.enabled':
+          case 'editor.inlayHints.fontSize':
+          case 'editor.inlayHints.fontFamily':
+          case 'editor.inlayHints.padding':
+            return <InlayHintsLivePreview />;
+          case 'editor.codeLens':
+          case 'editor.codeLensFontSize':
+            return <CodeLensLivePreview />;
+          case 'editor.quickSuggestions':
+          case 'editor.suggest.mode':
+          case 'editor.suggest.docs':
+          case 'editor.suggestFontSize':
+          case 'editor.suggestLineHeight':
+          case 'editor.suggest.preview':
+          case 'editor.suggest.showIcons':
+          case 'editor.suggest.showStatusBar':
+          case 'editor.snippetSuggestions':
+          case 'editor.inlineSuggest.enabled':
+          case 'editor.inlineSuggest.italic':
+            return <SuggestWidgetLiveDemo />;
+          default:
+            return null;
+        }
+      })();
+
       switch (setting.type) {
         case 'boolean':
           return (
-            <div style={{ marginTop: '8px', display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-              <div style={{ paddingTop: '2px' }}>
-                <Checkbox checked={!!value} onChange={handleChange} />
-              </div>
-              <div
-                style={{
-                  color: 'var(--ms-settings-desc-color)',
-                  fontSize: '13px',
-                  lineHeight: '1.5',
-                  flex: 1,
-                }}
-              >
-                <RichText text={displayDescription} onLinkClick={handleLinkClick} />
+            <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {liveWidgetPreview}
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                <div style={{ paddingTop: '2px' }}>
+                  <Checkbox checked={!!value} onChange={handleChange} />
+                </div>
+                <div
+                  style={{
+                    color: 'var(--ms-settings-desc-color)',
+                    fontSize: '13px',
+                    lineHeight: '1.5',
+                    flex: 1,
+                  }}
+                >
+                  <RichText text={displayDescription} onLinkClick={handleLinkClick} />
+                </div>
               </div>
             </div>
           );
@@ -357,7 +437,8 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
             (opt) => opt.value === value || String(opt.value) === String(value),
           );
           const optionDescription =
-            (selectedOption as any)?.markdownDescription || selectedOption?.description;
+            (selectedOption as { markdownDescription?: string; description?: string } | undefined)
+              ?.markdownDescription || selectedOption?.description;
           return (
             <div style={{ marginTop: '8px', width: '100%' }}>
               <ImageSelect
@@ -395,7 +476,8 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
           const hasImages = selectOptions.some((opt) => Boolean(opt.image));
           const selectedOption = selectOptions.find((opt) => String(opt.value) === String(value));
           const optionDescription =
-            (selectedOption as any)?.markdownDescription || selectedOption?.description;
+            (selectedOption as { markdownDescription?: string; description?: string } | undefined)
+              ?.markdownDescription || selectedOption?.description;
           if (hasImages) {
             return (
               <div style={{ marginTop: '8px', width: '100%' }}>
@@ -432,27 +514,30 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
             value: String(opt.value),
           }));
           return (
-            <div style={{ marginTop: '8px', maxWidth: '300px' }}>
-              <Select options={stringSelectOptions} value={String(value)} onChange={handleChange} />
-              {optionDescription && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '6px',
-                    marginTop: '8px',
-                    color: 'var(--ms-code-fg)',
-                    fontStyle: 'italic',
-                    fontSize: '12px',
-                    opacity: 0.9,
-                  }}
-                >
-                  <span style={{ marginTop: '2px', minWidth: '14px', display: 'flex' }}>
-                    <Icon name="info" size={14} />
-                  </span>
-                  <RichText text={optionDescription} onLinkClick={handleLinkClick} />
-                </div>
-              )}
+            <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {liveWidgetPreview}
+              <div style={{ maxWidth: '300px' }}>
+                <Select options={stringSelectOptions} value={String(value)} onChange={handleChange} />
+                {optionDescription && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '6px',
+                      marginTop: '8px',
+                      color: 'var(--ms-code-fg)',
+                      fontStyle: 'italic',
+                      fontSize: '12px',
+                      opacity: 0.9,
+                    }}
+                  >
+                    <span style={{ marginTop: '2px', minWidth: '14px', display: 'flex' }}>
+                      <Icon name="info" size={14} />
+                    </span>
+                    <RichText text={optionDescription} onLinkClick={handleLinkClick} />
+                  </div>
+                )}
+              </div>
             </div>
           );
         }
@@ -462,13 +547,13 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
               <Button
                 variant="type1"
                 onClick={() => {
-                  const action = (setting as any).buttonAction || setting.id;
+                  const action = setting.buttonAction || setting.id;
                   document.dispatchEvent(
                     new CustomEvent('ms-settings-button', { detail: { id: setting.id, action } }),
                   );
                 }}
               >
-                {(setting as any).buttonLabel || setting.title || 'Run'}
+                {setting.buttonLabel || setting.title || 'Run'}
               </Button>
             </div>
           );
@@ -477,16 +562,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         case 'string':
           return (
             <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {setting.id === 'editor.fontSize' && <EditorFontSizeLivePreview fontSize={value} />}
-              {setting.id === 'editor.fontFamily' && <EditorFontSizeLivePreview fontFamily={value} />}
-              {setting.id === 'editor.lineHeight' && <LineHeightLivePreview value={value} />}
-              {setting.id === 'editor.tabSize' && <TabSizeLivePreview value={value} />}
-              {(setting.id === 'editor.cursorWidth' || setting.id === 'terminal.integrated.cursorWidth') && (
-                <CursorWidthLivePreview value={value} />
-              )}
-              {setting.id === 'terminal.integrated.fontSize' && (
-                <TerminalFontSizePreview fontSize={value} />
-              )}
+              {liveWidgetPreview}
               <div style={{ maxWidth: '300px' }}>
                 <InputBox
                   value={String(value ?? '')}
@@ -564,12 +640,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
     };
 
     const status = setting.supportStatus;
-    const statusClass =
-      status === 'removed'
-        ? ' ms-settings-item--removed'
-        : status === 'not-available'
-          ? ' ms-settings-item--not-available'
-          : '';
+    const statusClass = status === 'not-available' ? ' ms-settings-item--not-available' : '';
 
     return (
       <div
@@ -597,7 +668,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
               fontWeight: '600',
             }}
           >
-            {setting.title || (setting as any).label || setting.id}
+            {setting.title || setting.label || setting.id}
           </span>
           <span
             style={{
@@ -617,14 +688,6 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
               Not Available
             </span>
           )}
-          {status === 'removed' && (
-            <span
-              className="ms-settings-badge ms-settings-badge--removed"
-              title={setting.supportNote || 'Legacy Monaco setting — not needed in Mono Editor'}
-            >
-              Removed
-            </span>
-          )}
           {hasWorkspaceOverride && (
             <span
               className="ms-settings-badge"
@@ -638,7 +701,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
               Workspace
             </span>
           )}
-          {(setting as any).experimental && (
+          {setting.experimental && (
             <span className="ms-settings-badge ms-settings-badge--experimental">
               Experimental
             </span>

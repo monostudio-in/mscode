@@ -18,7 +18,7 @@ export const minimapProperties: IConfigurationSection['properties'] = {
 
   'editor.minimap.side': {
     title: 'Minimap Side',
-    type: 'select',
+    type: 'image_select_option',
     subCategory: 'Minimap',
     defaultValue: 'right',
     order: 2,
@@ -42,7 +42,7 @@ export const minimapProperties: IConfigurationSection['properties'] = {
 
   'editor.minimap.showSlider': {
     title: 'Minimap Show Slider',
-    type: 'select',
+    type: 'image_select_option',
     subCategory: 'Minimap',
     defaultValue: 'mouseover',
     order: 4,
@@ -114,19 +114,5 @@ export const minimapProperties: IConfigurationSection['properties'] = {
     description: "Scale of content drawn in the minimap. Larger values reduce the minimap's relative size.",
     enum: ['1', '2', '3'],
     enumItemLabels: ['1×', '2×', '3×'],
-  },
-
-  'editor.minimap.sectionHeaderFontSize': {
-    title: 'Minimap Section Header Font Size',
-    type: 'number',
-    subCategory: 'Minimap',
-    defaultValue: 9,
-    minimum: 4,
-    maximum: 32,
-    order: 10,
-    tags: ['minimap'],
-    supportStatus: 'removed',
-    supportNote: 'Monaco MARK: comment header quirk — not needed in Mono Editor.',
-    description: 'Controls the font size of section headers in the minimap.',
   },
 };

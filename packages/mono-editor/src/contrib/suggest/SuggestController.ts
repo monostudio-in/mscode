@@ -21,11 +21,7 @@ import {
   type ModelLike,
 } from '../../common/languages/providers/types';
 import type { TextModel } from '../../common/model/TextModel';
-import {
-  applyCompletionToModel,
-  getWordPrefixAtCaret,
-  shouldSmartAcceptCompletionOnEnter,
-} from './suggestApply';
+import { applyCompletionToModel, getWordPrefixAtCaret, shouldSmartAcceptCompletionOnEnter } from './suggestApply';
 import {
   ensureDefaultCompletionProviders,
   filterAndSortSuggestions,
@@ -39,21 +35,10 @@ import {
   collectProviderTriggerCharacters,
   scoreCompletionMatch,
 } from './suggestFilter';
-import {
-  SUGGEST_GHOST_OWNER,
-  SuggestGhostManager,
-  SuggestMruTracker,
-} from './suggestGhost';
+import { SuggestGhostManager, SuggestMruTracker, SUGGEST_GHOST_OWNER } from './suggestGhost';
 import type { QuickSuggestionsOption, SuggestControllerOptions } from './suggestTypes';
-import {
-  SuggestWidget,
-  type SuggestAnchor,
-  type SuggestWidgetOptions,
-} from './SuggestWidget';
-import {
-  collectWordCompletionsForModel,
-  computeWordLocalityScores,
-} from './suggestWordCollector';
+import { SuggestWidget, type SuggestAnchor, type SuggestWidgetOptions } from './SuggestWidget';
+import { collectWordCompletionsForModel, computeWordLocalityScores } from './suggestWordCollector';
 
 export { filterAndSortSuggestions, scoreCompletionMatch, SUGGEST_GHOST_OWNER };
 export type { QuickSuggestionsOption, SuggestControllerOptions };
@@ -189,11 +174,7 @@ export class SuggestController {
     if (opts.onTabFallback !== undefined) this.onTabFallback = opts.onTabFallback;
     if (opts.beforeApply !== undefined) this.beforeApply = opts.beforeApply;
     if (opts.runCommand !== undefined) this.runCommand = opts.runCommand;
-    this.ghost.setCallbacks({
-      setGhostTexts: opts.setGhostTexts,
-      clearGhostTexts: opts.clearGhostTexts,
-      getGhostTexts: opts.getGhostTexts,
-    });
+    this.ghost.setCallbacks({ setGhostTexts: opts.setGhostTexts, clearGhostTexts: opts.clearGhostTexts, getGhostTexts: opts.getGhostTexts });
   }
 
   setWidgetOptions(opts: SuggestWidgetOptions): void { this.widget.setOptions(opts); }
@@ -486,18 +467,8 @@ export class SuggestController {
     const token = { isCancellationRequested: false };
     const modelLike = this.modelAsLike(lang);
     const langLower = lang.toLowerCase();
-    const isMarkupOrStyle =
-      langLower === 'html' ||
-      langLower === 'handlebars' ||
-      langLower === 'razor' ||
-      langLower === 'css' ||
-      langLower === 'scss' ||
-      langLower === 'less' ||
-      langLower === 'xml' ||
-      langLower === 'svg';
-    const memberAccess =
-      !isMarkupOrStyle &&
-      isMemberAccessContext(this.model.getLineContent(pos.lineNumber), pos.column, triggerCharacter);
+    const isMarkupOrStyle = ['html', 'handlebars', 'razor', 'css', 'scss', 'less', 'xml', 'svg'].includes(langLower);
+    const memberAccess = !isMarkupOrStyle && isMemberAccessContext(this.model.getLineContent(pos.lineNumber), pos.column, triggerCharacter);
 
     const all: CompletionItem[] = [];
     let gotExternalItems = false;

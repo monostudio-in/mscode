@@ -24,19 +24,7 @@ export const touchProperties: IConfigurationSection['properties'] = {
     description: 'Show the built-in Mono Editor mobile quick coding keys bar at the bottom of the editor (disabled by default).',
   },
 
-  // ── Legacy / Planned Touch Settings ──────────────────────────────────────
-
-  'editor.teardrops.enabled': {
-    title: 'Legacy DOM Selection Handles (Teardrops)',
-    type: 'boolean',
-    subCategory: 'Touch',
-    defaultValue: true,
-    order: 10,
-    tags: ['touch', 'teardrops'],
-    supportStatus: 'removed',
-    supportNote: 'Mono Editor renders native canvas/pointer teardrops built-in; the legacy Monaco DOM overlay is no longer needed.',
-    description: 'Legacy toggle for the old Monaco DOM teardrop overlay.',
-  },
+  // ── Planned Touch Settings ───────────────────────────────────────────────
 
   'editor.teardrops.lens.enabled': {
     title: 'Selection Magnifier Lens',

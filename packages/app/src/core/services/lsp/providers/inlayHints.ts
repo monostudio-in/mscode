@@ -2,7 +2,7 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { toMonacoRange } from './helpers';
 
 function mapInlayKind(kind: number | undefined): monaco.languages.InlayHintKind {
@@ -76,7 +76,7 @@ export function registerInlayHints(state: LspState): void {
         `range=${range.startLineNumber}-${range.endLineNumber} init=${state.initialized}`,
       );
 
-      if (!state.initialized) return null;
+      if (!state.initialized || isNonLspModel(model)) return null;
       if (token?.isCancellationRequested) return null;
 
       try {

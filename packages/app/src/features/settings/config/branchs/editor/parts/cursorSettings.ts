@@ -69,12 +69,11 @@ export const cursorProperties: IConfigurationSection['properties'] = {
 
   'editor.cursorSurroundingLinesStyle': {
     title: 'Cursor Surrounding Lines Style',
-    type: 'select',
+    type: 'image_select_option',
     subCategory: 'Cursor',
     defaultValue: 'default',
     order: 6,
-    tags: ['cursor'],
-    supportStatus: 'not-available',
+    tags: ['cursor', 'mono'],
     description: 'Controls when cursorSurroundingLines should be enforced.',
     enum: ['default', 'all'],
     enumItemLabels: ['Default', 'All'],
@@ -86,7 +85,7 @@ export const cursorProperties: IConfigurationSection['properties'] = {
 
   'editor.cursorSmoothCaretAnimation': {
     title: 'Cursor Smooth Caret Animation',
-    type: 'select',
+    type: 'image_select_option',
     subCategory: 'Cursor',
     defaultValue: 'off',
     order: 7,
@@ -107,8 +106,7 @@ export const cursorProperties: IConfigurationSection['properties'] = {
     subCategory: 'Cursor',
     defaultValue: 'alt',
     order: 8,
-    tags: ['cursor', 'multicursor'],
-    supportStatus: 'not-available',
+    tags: ['cursor', 'multicursor', 'mono'],
     markdownDescription: 'The modifier to be used to add multiple cursors with the mouse. `ctrlCmd` maps to `Ctrl` on Windows/Linux and `Cmd` on macOS.',
     enum: ['ctrlCmd', 'alt'],
     enumItemLabels: ['Ctrl / Cmd', 'Alt'],
@@ -120,8 +118,7 @@ export const cursorProperties: IConfigurationSection['properties'] = {
     subCategory: 'Cursor',
     defaultValue: 'spread',
     order: 9,
-    tags: ['cursor', 'multicursor'],
-    supportStatus: 'not-available',
+    tags: ['cursor', 'multicursor', 'mono'],
     description: 'Controls pasting when the line count of the pasted text matches the cursor count.',
     enum: ['spread', 'full'],
     enumItemLabels: ['Spread', 'Full'],
@@ -139,8 +136,7 @@ export const cursorProperties: IConfigurationSection['properties'] = {
     minimum: 1,
     maximum: 100000,
     order: 10,
-    tags: ['cursor', 'multicursor'],
-    supportStatus: 'not-available',
+    tags: ['cursor', 'multicursor', 'mono'],
     markdownDescription: 'Controls the max number of cursors that can be in an active editor at once.',
   },
 };

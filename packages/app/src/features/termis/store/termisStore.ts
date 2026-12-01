@@ -31,26 +31,39 @@ function notifyLayoutResize(): void {
   }
 }
 
+export function clampPanelHeight(height: number): number {
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const maxH = Math.max(180, Math.floor(vh * 0.82));
+  return Math.max(110, Math.min(maxH, Math.round(height)));
+}
+
+export function clampPanelWidth(width: number): number {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  const minW = Math.min(200, Math.max(140, Math.floor(vw * 0.35)));
+  const maxW = Math.max(minW + 40, Math.floor(vw * 0.85));
+  return Math.max(minW, Math.min(maxW, Math.round(width)));
+}
+
 function loadSavedBottomHeight(): number {
   try {
     const raw = localStorage.getItem(TERMIS_HEIGHT_KEY);
     const n = raw ? Number(raw) : NaN;
-    if (Number.isFinite(n) && n >= 120 && n <= 900) return Math.round(n);
+    if (Number.isFinite(n) && n >= 110 && n <= 1200) return clampPanelHeight(n);
   } catch {
     /* ignore */
   }
-  return 260;
+  return clampPanelHeight(260);
 }
 
 function loadSavedRightWidth(): number {
   try {
     const raw = localStorage.getItem(TERMIS_WIDTH_KEY);
     const n = raw ? Number(raw) : NaN;
-    if (Number.isFinite(n) && n >= 220 && n <= 1200) return Math.round(n);
+    if (Number.isFinite(n) && n >= 140 && n <= 1600) return clampPanelWidth(n);
   } catch {
     /* ignore */
   }
-  return 380;
+  return clampPanelWidth(380);
 }
 
 function loadSavedLastDockedLocation(): TermisDockedLocation {
@@ -148,10 +161,17 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   },
 
   restorePanel: (view) => {
-    const { activeView: oldView, location, lastDockedLocation } = get();
+    const { activeView: oldView, location, lastDockedLocation, panelHeight, panelWidth } = get();
     const nextView = view ?? oldView;
     const targetDock: TermisDockedLocation = isDockedLocation(location) ? location : lastDockedLocation;
-    set({ isOpen: true, location: targetDock, isMinimized: false, activeView: nextView });
+    set({
+      isOpen: true,
+      location: targetDock,
+      isMinimized: false,
+      activeView: nextView,
+      panelHeight: clampPanelHeight(panelHeight),
+      panelWidth: clampPanelWidth(panelWidth),
+    });
     if (oldView !== nextView) msEvents.emit('onDidChangeTermisActiveView', nextView);
     notifyLayoutResize();
   },
@@ -162,8 +182,7 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   },
 
   setPanelHeight: (height) => {
-    const maxH = typeof window !== 'undefined' ? Math.max(220, Math.floor(window.innerHeight * 0.78)) : 600;
-    const clamped = Math.max(120, Math.min(maxH, Math.round(height)));
+    const clamped = clampPanelHeight(height);
     set({ panelHeight: clamped });
     try {
       localStorage.setItem(TERMIS_HEIGHT_KEY, String(clamped));
@@ -173,8 +192,7 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   },
 
   setPanelWidth: (width) => {
-    const maxW = typeof window !== 'undefined' ? Math.max(240, Math.floor(window.innerWidth * 0.68)) : 800;
-    const clamped = Math.max(220, Math.min(maxW, Math.round(width)));
+    const clamped = clampPanelWidth(width);
     set({ panelWidth: clamped });
     try {
       localStorage.setItem(TERMIS_WIDTH_KEY, String(clamped));
@@ -214,6 +232,8 @@ export const useTermisStore = create<TermisState>((set, get) => ({
         location: resolvedLocation,
         lastDockedLocation: resolvedLocation,
         activeView: targetView,
+        panelHeight: clampPanelHeight(get().panelHeight),
+        panelWidth: clampPanelWidth(get().panelWidth),
       });
       if (!wasDockedOpen) msEvents.emit('onDidOpenTermisPanel');
       notifyLayoutResize();

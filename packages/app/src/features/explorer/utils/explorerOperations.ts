@@ -102,6 +102,7 @@ export async function moveOrCopyPaths(
       if (mode === 'move') {
         await fs.rename(src, destPath);
         useTabStore.getState().updateTabPaths(src, destPath);
+        useExplorerStore.getState().migrateBinaryWarningPath(src, destPath);
         migrateFileMetadata(src, destPath);
       } else {
         if (typeof (fs as any).copy === 'function') {
@@ -271,6 +272,7 @@ export function deletePathsWithConfirmation(paths: string[]): void {
             try {
               await fs.delete(target);
               removeFileMetadata(target);
+              useExplorerStore.getState().clearBinaryWarningPath(target);
               tabs.forEach((t) => {
                 if (t.id === target || t.id.startsWith(`${target}/`)) {
                   closeTab(t.id);

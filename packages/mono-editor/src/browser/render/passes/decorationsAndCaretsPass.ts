@@ -74,7 +74,9 @@ export const decorationsAndCaretsPass: RenderPass = {
       const content = model.getLineContent(line);
 
       if (decorations.length) {
+        const diagStyle = f.opts.diagnosticUnderlineStyle ?? 'squiggle';
         for (const d of decorations) {
+          if (d.isDiagnostic && diagStyle === 'highlight') continue;
           if (!d.underline || d.underline === 'none') continue;
           if (line < d.range.startLineNumber || line > d.range.endLineNumber) continue;
           let fromCol = 1;
@@ -87,11 +89,44 @@ export const decorationsAndCaretsPass: RenderPass = {
           if (c2 === c1 && !seg.isLastSegment) continue;
           const x1 = f.segX(content, seg, c1);
           const x2 = c2 > c1 ? f.segX(content, seg, c2) : x1 + charWidth;
+          const spanEnd = Math.max(x1 + 3, x2);
           const baseY = y + lineHeight - 3;
           ctx.strokeStyle = d.color;
           ctx.lineWidth = 2;
           ctx.beginPath();
-          if (d.underline === 'solid') {
+          if (d.isDiagnostic) {
+            if (diagStyle === 'solid') {
+              ctx.lineWidth = 1.6;
+              ctx.moveTo(x1, baseY + 0.5);
+              ctx.lineTo(spanEnd, baseY + 0.5);
+            } else if (diagStyle === 'double') {
+              ctx.lineWidth = 1.15;
+              ctx.moveTo(x1, baseY - 1.5);
+              ctx.lineTo(spanEnd, baseY - 1.5);
+              ctx.moveTo(x1, baseY + 1);
+              ctx.lineTo(spanEnd, baseY + 1);
+            } else if (diagStyle === 'dashed') {
+              ctx.lineWidth = 1.6;
+              for (let x = x1; x < spanEnd; x += 6.5) {
+                ctx.moveTo(x, baseY + 0.5);
+                ctx.lineTo(Math.min(x + 4, spanEnd), baseY + 0.5);
+              }
+            } else {
+              const cfg =
+                diagStyle === 'squiggle-xs'
+                  ? { amp: 1.15, step: 2.0, lw: 1.15 }
+                  : diagStyle === 'squiggle-sm'
+                    ? { amp: 1.75, step: 3.0, lw: 1.4 }
+                    : { amp: 2.4, step: 4.2, lw: 1.7 };
+              ctx.lineWidth = cfg.lw;
+              let up = true;
+              ctx.moveTo(x1, baseY);
+              for (let x = x1 + cfg.step; x <= spanEnd; x += cfg.step) {
+                ctx.lineTo(x, baseY + (up ? -cfg.amp : cfg.amp));
+                up = !up;
+              }
+            }
+          } else if (d.underline === 'solid') {
             ctx.moveTo(x1, baseY);
             ctx.lineTo(Math.max(x1 + 2, x2), baseY);
           } else if (d.underline === 'dots') {

@@ -17,6 +17,11 @@ import { useThemeStore } from '@/core/theme/store/themeStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { buildMonoEditorOptions } from '../../mono/monoOptions';
 import { fs } from '@/core/fileSystem';
+import {
+  clearCleanContentFingerprint,
+  matchesCleanContentFingerprint,
+  setCleanContentFingerprint,
+} from '@/core/utils/contentFingerprint';
 import '../../CodeEditor.css';
 
 export interface DiffEditorProps {
@@ -112,9 +117,16 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
 
     const origModel = monoEditorApi.createModel(originalContent, language, origUri);
     const modModel = monoEditorApi.createModel(modifiedContent, language, modUri);
+    (origModel as any).__mscodeSkipLsp = true;
+    (modModel as any).__mscodeSkipLsp = true;
     modelsRef.current = { orig: origModel, mod: modModel };
 
     diffEditor.setModel({ original: origModel, modified: modModel });
+
+    const diffCleanKey = `diff:${tabId}:${diffData.filePath}`;
+    if (diffData.modifiedContent === null && diffData.filePath) {
+      setCleanContentFingerprint(diffCleanKey, modifiedContent);
+    }
 
     const modifiedEditor = diffEditor.getModifiedEditor();
     const disposables: Array<{ dispose(): void }> = [];
@@ -129,6 +141,7 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
             if (diffData.modifiedContent === null && diffData.filePath) {
               const currentVal = modifiedEditor.getValue();
               await fs.writeFile(diffData.filePath, currentVal);
+              setCleanContentFingerprint(diffCleanKey, currentVal);
               useEditorViewStateStore.getState().setTabDirty(diffData.filePath, false);
               import('@/features/git/store/gitStore').then(({ useGitStore }) => {
                 useGitStore.getState().refresh();
@@ -142,7 +155,8 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
     if (diffData.modifiedContent === null && diffData.filePath) {
       disposables.push(
         modifiedEditor.onDidChangeModelContent(() => {
-          useEditorViewStateStore.getState().setTabDirty(diffData.filePath, true);
+          const isDirty = !matchesCleanContentFingerprint(diffCleanKey, modifiedEditor.getValue());
+          useEditorViewStateStore.getState().setTabDirty(diffData.filePath, isDirty);
         }),
       );
     }
@@ -153,6 +167,7 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
     return () => {
       ro.disconnect();
       disposables.forEach((d) => d.dispose());
+      clearCleanContentFingerprint(diffCleanKey);
       try {
         diffEditor.dispose();
       } catch {

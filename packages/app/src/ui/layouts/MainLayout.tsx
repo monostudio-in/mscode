@@ -1,5 +1,6 @@
 // src/ui/layouts/MainLayout/MainLayout.tsx
 import React, { useEffect, useState, useRef } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import { fs } from '@/core/fileSystem';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { useTabStore } from '@/store/tabStore';
@@ -28,6 +29,12 @@ import {
   subscribeMediaRegistry,
 } from '@/core/media/playerRegistry';
 import { detectMediaMode } from '@/core/media/mediaKinds';
+import {
+  confirmAndOpenFileWithBinaryGuard,
+  guardActiveTabIfBinaryOrOversized,
+} from '@/core/services/binaryFileGuard';
+import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
+import { scanAllOpenTabsExternalChanges } from '@/core/services/externalFileSyncService';
 
 import './MainLayout.css';
 import { notifyThemeChanged } from '@/core/native/statusBarSync';
@@ -107,16 +114,29 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
         const fileItems = files.filter(f => !f.isDirectory).map(file => ({
           id: file.path, label: file.name, description: file.path, leftIcon: 'files' as const,
           onSelect: () => {
-            const isMedia = detectMediaMode(file.path) !== 'unknown';
-            addTab({
-              id: file.path,
-              type: 'code',
-              title: file.name,
-              filePath: file.path,
-              ...(isMedia
-                ? { showStatusBar: false, showBreadcrumb: false }
-                : {}),
-            });
+            void confirmAndOpenFileWithBinaryGuard(
+              file,
+              () => {
+                const isMedia = detectMediaMode(file.path) !== 'unknown';
+                addTab({
+                  id: file.path,
+                  type: 'code',
+                  title: file.name,
+                  filePath: file.path,
+                  ...(isMedia
+                    ? { showStatusBar: false, showBreadcrumb: false }
+                    : {}),
+                });
+              },
+              () => {
+                addTab({
+                  id: `text-${file.path}`,
+                  type: 'fallback_text',
+                  title: `(Text) ${file.name}`,
+                  filePath: file.path,
+                } as any);
+              },
+            );
           }
         }));
         openQuickPick(`Search files in ${workspacePath ? workspacePath.split('/').pop() : 'Root'}...`, fileItems, (selected: any) => { if (selected.onSelect) selected.onSelect(); });
@@ -125,6 +145,63 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [openPalette, openQuickPick, addTab, workspacePath]);
+
+  // Active binary / crash-size guard: if the active tab is a binary file with no
+  // registered previewer (or exceeds crash limits), remove it from the active tab,
+  // fire a Settings notification, and underline the file in red inside File Explorer.
+  useEffect(() => {
+    if (!activeTabId) return;
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    if (!activeTab) return;
+    const cachedContent = useEditorViewStateStore.getState().viewStates[activeTab.id]?.content;
+    guardActiveTabIfBinaryOrOversized(activeTab, cachedContent, true);
+  }, [activeTabId, tabs]);
+
+  // Scan ALL open tabs for external disk changes when returning to MS Code
+  // (Android app switch / WebView resume / visibility return / window focus).
+  useEffect(() => {
+    const scanAll = () => {
+      if (document.visibilityState === 'hidden') return;
+      void scanAllOpenTabsExternalChanges('watch');
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void scanAllOpenTabsExternalChanges('watch');
+      }
+    };
+
+    window.addEventListener('focus', scanAll);
+    document.addEventListener('visibilitychange', onVis);
+
+    let disposed = false;
+    let appListenerHandle: { remove: () => Promise<void> } | null = null;
+    try {
+      void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          void scanAllOpenTabsExternalChanges('watch');
+        }
+      })
+        .then((handle) => {
+          if (disposed) {
+            void handle.remove().catch(() => {});
+          } else {
+            appListenerHandle = handle;
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore outside Capacitor runtime
+    }
+
+    return () => {
+      disposed = true;
+      window.removeEventListener('focus', scanAll);
+      document.removeEventListener('visibilitychange', onVis);
+      if (appListenerHandle) {
+        void appListenerHandle.remove().catch(() => {});
+      }
+    };
+  }, []);
 
   return (
     <div className="ms-master-container" style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100dvh', width: '100vw', overflow: 'hidden' }}>

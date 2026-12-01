@@ -3,7 +3,7 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from './types';
 import { sendRequest, sendNotify } from './LspTransport';
-import { fromLspUri, getDocUri } from './utils/uriHelpers';
+import { fromLspUri, getDocUri, isNonLspModel } from './utils/uriHelpers';
 import {
   useProblemsStore,
   normalizeDiagnosticPath,
@@ -357,7 +357,7 @@ export function handlePublishDiagnostics(state: LspState, params: any): void {
 
   // 2. Apply squiggles/markers to any currently mounted matching editor or standalone model
   const matchesModel = (m: any): boolean => {
-    if (!m) return false;
+    if (!m || isNonLspModel(m)) return false;
     const docUri = getDocUri(m, state);
     const mUri = m.uri?.toString?.() ?? '';
     if (docUri === lspUri || (mUri && (mUri === localUri || mUri === lspUri))) return true;

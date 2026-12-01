@@ -2,14 +2,14 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { toLspPosition, workspaceEditToMonaco } from './helpers';
 
 export function registerRename(state: LspState): void {
   state.disposables.push(
     monaco.languages.registerRenameProvider(state.languageId, {
       provideRenameEdits: async (model, position, newName, token) => {
-        if (!state.initialized) return null;
+        if (!state.initialized || isNonLspModel(model)) return null;
         if (token?.isCancellationRequested) return null;
 
         try {
@@ -30,7 +30,7 @@ export function registerRename(state: LspState): void {
       },
 
       resolveRenameLocation: async (model, position, token) => {
-        if (!state.initialized) return null;
+        if (!state.initialized || isNonLspModel(model)) return null;
         if (token?.isCancellationRequested) return null;
 
         try {

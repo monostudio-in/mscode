@@ -1,7 +1,7 @@
 // src/features/settings/components/SettingVisualPreviews.tsx
 // Theme-aware dynamic inline SVGs and live interactive widgets for MS Code settings.
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createMonoEditor,
   type IMonoEditor,
@@ -196,7 +196,7 @@ export const EditorFontSizeLivePreview: React.FC<{ fontSize?: unknown; fontFamil
         style={{
           fontFamily: resolvedFamily,
           fontSize: `${resolvedSize}px`,
-          fontWeight: resolvedWeight as any,
+          fontWeight: resolvedWeight,
           fontVariantLigatures: storeLigatures !== false ? 'normal' : 'none',
           lineHeight: 1.45,
           overflowX: 'auto',
@@ -243,6 +243,169 @@ export const CursorWidthLivePreview: React.FC<{ value: unknown }> = ({ value }) 
         <text x="16" y="28" fill={SVG_TEXT} fontSize="15" fontFamily="monospace">const val</text>
         <rect x="102" y="10" width={width} height="24" rx="0.5" fill={SVG_ACCENT} />
         <text x={106 + width} y="28" fill={SVG_FADED} fontSize="15" fontFamily="monospace">= 42;</text>
+      </svg>
+    </div>
+  );
+};
+
+// ─── Live Vertical Scrollbar Min Lines Preview ──────────────────────────────
+
+export const VerticalScrollbarMinLinesLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const minLines = Math.max(0, Math.round(Number(value) || 0));
+  const sampleSmallLines = 24;
+  const hidesSmall = minLines > 0 && sampleSmallLines < minLines;
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Vertical scrollbar threshold</span>
+        <strong>{minLines <= 0 ? 'Always allowed (0)' : `Hidden under ${minLines} lines`}</strong>
+      </div>
+      <svg
+        viewBox="0 0 280 86"
+        style={{ width: '100%', maxWidth: '320px', height: '86px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        {/* Left: 24-line file */}
+        <rect x="2" y="4" width="130" height="78" rx="4" fill={SVG_BG} stroke={SVG_ACCENT} strokeOpacity="0.35" />
+        <text x="10" y="18" fill={SVG_FADED} fontSize="8.5" fontFamily="monospace">24 lines</text>
+        {[28, 39, 50, 61].map((y, idx) => (
+          <rect key={y} x="10" y={y} width={78 - idx * 8} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
+        ))}
+        {!hidesSmall && (
+          <rect x="120" y="10" width="7" height="36" rx="3" fill={SVG_ACCENT} opacity="0.85" />
+        )}
+        <text x="66" y="75" textAnchor="middle" fill={hidesSmall ? SVG_FADED : SVG_ACCENT} fontSize="8" fontFamily="monospace">
+          {hidesSmall ? 'scrollbar hidden' : 'scrollbar visible'}
+        </text>
+
+        {/* Right: 120-line file */}
+        <rect x="148" y="4" width="130" height="78" rx="4" fill={SVG_BG} stroke={SVG_ACCENT} strokeOpacity="0.35" />
+        <text x="156" y="18" fill={SVG_FADED} fontSize="8.5" fontFamily="monospace">
+          {Math.max(120, minLines + 15)} lines
+        </text>
+        {[26, 35, 44, 53, 62].map((y, idx) => (
+          <rect key={y} x="156" y={y} width={86 - (idx % 3) * 12} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.7" />
+        ))}
+        <rect x="266" y="10" width="7" height="28" rx="3" fill={SVG_ACCENT} opacity="0.9" />
+        <text x="210" y="75" textAnchor="middle" fill={SVG_ACCENT} fontSize="8" fontFamily="monospace">
+          scrollbar visible
+        </text>
+      </svg>
+    </div>
+  );
+};
+
+// ─── Live Scrollbar Size Preview ────────────────────────────────────────────
+
+export const ScrollbarSizeLivePreview: React.FC<{ value: unknown; orientation: 'vertical' | 'horizontal' }> = ({
+  value,
+  orientation,
+}) => {
+  const px = Math.max(2, Math.min(60, Math.round(Number(value) || 10)));
+  const clampedDraw = Math.max(3, Math.min(28, px));
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>{orientation === 'vertical' ? 'Vertical track thickness' : 'Horizontal track thickness'}</span>
+        <strong>{px}px</strong>
+      </div>
+      <svg
+        viewBox="0 0 240 62"
+        style={{ width: '100%', maxWidth: '280px', height: '62px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="240" height="62" rx="4" fill={SVG_BG} />
+        <rect x="12" y="14" width="110" height="6" rx="2" fill={SVG_TEXT} opacity="0.55" />
+        <rect x="12" y="27" width="146" height="6" rx="2" fill={SVG_TEXT} opacity="0.7" />
+        <rect x="12" y="40" width="84" height="6" rx="2" fill={SVG_TEXT} opacity="0.5" />
+        {orientation === 'vertical' ? (
+          <>
+            <rect x={234 - clampedDraw} y="4" width={clampedDraw} height="54" rx="2" fill={SVG_SIDE} />
+            <rect
+              x={234 - clampedDraw}
+              y="10"
+              width={clampedDraw}
+              height="24"
+              rx={Math.min(6, clampedDraw / 2)}
+              fill={SVG_ACCENT}
+              opacity="0.9"
+            />
+          </>
+        ) : (
+          <>
+            <rect x="4" y={58 - clampedDraw} width="232" height={clampedDraw} rx="2" fill={SVG_SIDE} />
+            <rect
+              x="28"
+              y={58 - clampedDraw}
+              width="96"
+              height={clampedDraw}
+              rx={Math.min(6, clampedDraw / 2)}
+              fill={SVG_ACCENT}
+              opacity="0.9"
+            />
+          </>
+        )}
+      </svg>
+    </div>
+  );
+};
+
+// ─── Live Cursor Surrounding Lines (Scrolloff) Preview ─────────────────────
+
+export const CursorSurroundingLinesLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const lines = Math.max(0, Math.min(20, Math.round(Number(value) || 0)));
+  const bandH = lines === 0 ? 0 : Math.min(22, 4 + lines * 2);
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Scrolloff buffer</span>
+        <strong>{lines === 0 ? 'Disabled (0 lines)' : `${lines} line${lines === 1 ? '' : 's'} padding`}</strong>
+      </div>
+      <svg
+        viewBox="0 0 240 76"
+        style={{ width: '100%', maxWidth: '280px', height: '76px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="240" height="76" rx="4" fill={SVG_BG} />
+        {bandH > 0 && (
+          <>
+            <rect x="4" y="4" width="232" height={bandH} rx="2" fill={SVG_ACCENT} opacity="0.18" />
+            <rect x="4" y={72 - bandH} width="232" height={bandH} rx="2" fill={SVG_ACCENT} opacity="0.18" />
+          </>
+        )}
+        <rect x="12" y="31" width="216" height="14" rx="2" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeOpacity="0.6" />
+        <rect x="18" y="34" width="2.2" height="8" fill={SVG_ACCENT} />
+        <rect x="24" y="35.5" width="112" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.88" />
+      </svg>
+    </div>
+  );
+};
+
+// ─── Live Word Wrap Column Guide Preview ────────────────────────────────────
+
+export const WordWrapColumnLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const cols = Math.max(20, Math.min(200, Math.round(Number(value) || 80)));
+  const guideX = Math.round(84 + ((cols - 20) / 180) * 144);
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Wrap column boundary</span>
+        <strong>Col {cols}</strong>
+      </div>
+      <svg
+        viewBox="0 0 240 60"
+        style={{ width: '100%', maxWidth: '280px', height: '60px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="240" height="60" rx="4" fill={SVG_BG} />
+        <line x1={guideX} y1="6" x2={guideX} y2="54" stroke={SVG_ACCENT} strokeWidth="1.2" strokeDasharray="3 2.5" />
+        <rect x="10" y="13" width={Math.max(40, guideX - 14)} height="6" rx="2" fill={SVG_TEXT} opacity="0.82" />
+        <rect x="10" y="25" width={Math.min(72, Math.max(32, guideX - 24))} height="6" rx="2" fill={SVG_ACCENT} opacity="0.85" />
+        <rect x="10" y="38" width={Math.max(36, guideX - 36)} height="6" rx="2" fill={SVG_TEXT} opacity="0.6" />
       </svg>
     </div>
   );
@@ -488,3 +651,769 @@ export const ThemeWorkbenchPreviewControl: React.FC<{
     </div>
   );
 };
+
+// ─── Live Line Numbers Min Chars Preview ────────────────────────────────────
+
+export const LineNumbersMinCharsLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const minChars = Math.max(1, Math.min(10, Math.round(Number(value) || 3)));
+  const gutterW = Math.max(22, 10 + minChars * 7);
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Gutter minimum columns</span>
+        <strong>{minChars} char{minChars === 1 ? '' : 's'} ({gutterW}px)</strong>
+      </div>
+      <svg
+        viewBox="0 0 260 66"
+        style={{ width: '100%', maxWidth: '300px', height: '66px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="260" height="66" rx="4" fill={SVG_BG} />
+        <rect x="0" y="0" width={gutterW} height="66" rx="4" fill={SVG_SIDE} />
+        <line x1={gutterW} y1="2" x2={gutterW} y2="64" stroke={SVG_ACCENT} strokeOpacity="0.65" strokeWidth="1.2" />
+        {[1, 2, 3].map((ln, idx) => (
+          <g key={ln}>
+            <text
+              x={gutterW - 6}
+              y={19 + idx * 17}
+              textAnchor="end"
+              fill={idx === 1 ? SVG_ACCENT : SVG_FADED}
+              fontSize="10"
+              fontFamily="monospace"
+            >
+              {ln}
+            </text>
+            <rect
+              x={gutterW + 10}
+              y={11 + idx * 17}
+              width={idx === 1 ? 132 : 96 - idx * 12}
+              height="6"
+              rx="2"
+              fill={idx === 1 ? SVG_ACCENT : SVG_TEXT}
+              opacity={idx === 1 ? 0.85 : 0.65}
+            />
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+};
+
+// ─── Live Rulers Preview ────────────────────────────────────────────────────
+
+export const RulersLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const cols = useMemo(() => {
+    const raw = Array.isArray(value)
+      ? value.map((v) => Number(v))
+      : String(value ?? '')
+          .split(/[\s,;]+/)
+          .filter(Boolean)
+          .map((s) => Number(s));
+    return raw
+      .filter((n) => Number.isFinite(n) && n >= 1 && n <= 300)
+      .map((n) => Math.round(n))
+      .slice(0, 6);
+  }, [value]);
+
+  const maxCol = Math.max(120, ...(cols.length ? cols : [80]));
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Vertical column rulers</span>
+        <strong>{cols.length > 0 ? cols.map((c) => `Col ${c}`).join(', ') : 'None (Empty)'}</strong>
+      </div>
+      <svg
+        viewBox="0 0 280 74"
+        style={{ width: '100%', maxWidth: '320px', height: '74px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="280" height="74" rx="4" fill={SVG_BG} />
+        <rect x="0" y="0" width="22" height="74" rx="4" fill={SVG_SIDE} />
+        {[18, 32, 46, 60].map((y, idx) => (
+          <rect
+            key={y}
+            x="30"
+            y={y}
+            width={108 + (idx % 2) * 56}
+            height="5.5"
+            rx="1.5"
+            fill={SVG_TEXT}
+            opacity="0.58"
+          />
+        ))}
+        {cols.map((col, idx) => {
+          const x = Math.round(34 + (col / maxCol) * 230);
+          return (
+            <g key={`${col}-${idx}`}>
+              <line
+                x1={x}
+                y1="14"
+                x2={x}
+                y2="68"
+                stroke={SVG_ACCENT}
+                strokeWidth="1.2"
+                strokeDasharray={idx === 0 ? '3 2' : '2 2'}
+                opacity={idx === 0 ? 0.95 : 0.72}
+              />
+              <text x={x} y="11" textAnchor="middle" fill={SVG_ACCENT} fontSize="7.5" fontFamily="monospace">
+                {col}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+// ─── Live Minimap Width Preview ─────────────────────────────────────────────
+
+export const MinimapWidthLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const side = useSettingsStore((s) => s.settings['editor.minimap.side']) === 'left' ? 'left' : 'right';
+  const renderChars = useSettingsStore((s) => s.settings['editor.minimap.renderCharacters']) !== false;
+  const px = Math.max(40, Math.min(300, Math.round(Number(value) || 84)));
+  const drawW = Math.max(14, Math.min(72, Math.round((px / 300) * 72)));
+  const mapX = side === 'left' ? 4 : 256 - drawW;
+  const codeX = side === 'left' ? drawW + 14 : 12;
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Minimap width ({side})</span>
+        <strong>{px}px</strong>
+      </div>
+      <svg
+        viewBox="0 0 260 72"
+        style={{ width: '100%', maxWidth: '300px', height: '72px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="260" height="72" rx="4" fill={SVG_BG} />
+        <rect x={mapX} y="4" width={drawW} height="64" rx="3" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.1" />
+        <rect x={mapX + 2} y="14" width={Math.max(8, drawW - 4)} height="20" rx="2" fill={SVG_ACCENT} opacity="0.26" />
+        {[12, 20, 28, 36, 44, 52].map((y, idx) => (
+          <rect
+            key={y}
+            x={mapX + 4}
+            y={y}
+            width={Math.max(4, Math.min(drawW - 8, (idx % 2 === 0 ? 0.72 : 0.48) * drawW))}
+            height={renderChars ? 1.8 : 3.2}
+            rx="0.8"
+            fill={SVG_TEXT}
+            opacity="0.7"
+          />
+        ))}
+        {[14, 27, 40, 53].map((y, idx) => (
+          <rect
+            key={y}
+            x={codeX}
+            y={y}
+            width={Math.max(36, 148 - drawW - idx * 14)}
+            height="5.5"
+            rx="1.5"
+            fill={SVG_TEXT}
+            opacity="0.65"
+          />
+        ))}
+      </svg>
+    </div>
+  );
+};
+
+// ─── Live Sticky Scroll Max Lines Preview ───────────────────────────────────
+
+export const StickyScrollMaxLinesLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const maxLines = Math.max(1, Math.min(10, Math.round(Number(value) || 5)));
+  const shown = Math.min(maxLines, 6);
+  const labels = [
+    'namespace core {',
+    'export class EditorService {',
+    '  async loadDocument(uri) {',
+    '    if (hasValidModel) {',
+    '      try {',
+    '        return syncTokens();',
+  ];
+
+  const headerH = 13;
+  const stickyBlockH = shown * headerH + 4;
+  const totalH = stickyBlockH + 34;
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Max pinned scope headers</span>
+        <strong>Up to {maxLines} line{maxLines === 1 ? '' : 's'}</strong>
+      </div>
+      <svg
+        viewBox={`0 0 280 ${totalH}`}
+        style={{ width: '100%', maxWidth: '320px', height: `${Math.min(130, totalH)}px`, display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="280" height={totalH} rx="4" fill={SVG_BG} />
+        <rect x="0" y="0" width="280" height={stickyBlockH} rx="4" fill={SVG_SIDE} />
+        {Array.from({ length: shown }).map((_, idx) => (
+          <g key={idx}>
+            <text
+              x="12"
+              y={11 + idx * headerH}
+              fill={idx === shown - 1 ? SVG_ACCENT : SVG_TEXT}
+              fontSize="8.5"
+              fontFamily="monospace"
+            >
+              {labels[idx] || `  scope_${idx + 1} {`}
+            </text>
+          </g>
+        ))}
+        <line x1="0" y1={stickyBlockH} x2="280" y2={stickyBlockH} stroke={SVG_ACCENT} strokeOpacity="0.55" strokeWidth="1.2" />
+        <rect x="26" y={stickyBlockH + 9} width="128" height="5.5" rx="1.5" fill={SVG_TEXT} opacity="0.45" />
+        <rect x="26" y={stickyBlockH + 20} width="92" height="5.5" rx="1.5" fill={SVG_TEXT} opacity="0.35" />
+      </svg>
+    </div>
+  );
+};
+
+// ─── Live Scrollbar Vertical Thumb Height Preview ───────────────────────────
+
+export const ScrollbarThumbHeightLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const thumbPx = Math.max(0, Math.min(300, Math.round(Number(value) || 0)));
+  const isAuto = thumbPx === 0;
+  const drawH = isAuto ? 26 : Math.max(8, Math.min(54, Math.round((thumbPx / 300) * 54 + 6)));
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Vertical thumb height</span>
+        <strong>{isAuto ? 'Auto (proportional)' : `${thumbPx}px fixed`}</strong>
+      </div>
+      <svg
+        viewBox="0 0 240 66"
+        style={{ width: '100%', maxWidth: '280px', height: '66px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="240" height="66" rx="4" fill={SVG_BG} />
+        {[14, 27, 40, 52].map((y, idx) => (
+          <rect key={y} x="12" y={y} width={140 - idx * 18} height="5.5" rx="1.5" fill={SVG_TEXT} opacity="0.6" />
+        ))}
+        <rect x="224" y="4" width="10" height="58" rx="3" fill={SVG_SIDE} />
+        <rect x="224" y="6" width="10" height={drawH} rx="4" fill={SVG_ACCENT} opacity="0.92" />
+      </svg>
+    </div>
+  );
+};
+
+// ─── Live Error Lens Max Length Preview ─────────────────────────────────────
+
+const SAMPLE_ERR_MSG = "Argument of type 'string | undefined' is not assignable to parameter of type 'string' cleanly.";
+
+export const ErrorLensMaxLengthLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const maxLen = Math.max(20, Math.min(500, Math.round(Number(value) || 120)));
+  const previewText =
+    SAMPLE_ERR_MSG.length > maxLen
+      ? `${SAMPLE_ERR_MSG.slice(0, Math.max(12, maxLen - 1))}…`
+      : SAMPLE_ERR_MSG;
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Inline error lens truncation</span>
+        <strong>{maxLen} chars max</strong>
+      </div>
+      <div className="ms-live-code-strip">
+        <span className="ms-live-code-src">
+          <span style={{ color: '#dcdcaa' }}>render</span>(
+          <span style={{ textDecoration: 'wavy underline #f14c4c', color: '#9cdcfe' }}>title</span>);
+        </span>
+        <span className="ms-live-error-lens">{previewText}</span>
+      </div>
+    </div>
+  );
+};
+
+// ─── Live Inlay Hints Preview ───────────────────────────────────────────────
+
+export const InlayHintsLivePreview: React.FC = () => {
+  const enabled = useSettingsStore((s) => s.settings['editor.inlayHints.enabled']) !== 'off';
+  const editorFontSize = Number(useSettingsStore((s) => s.settings['editor.fontSize']) ?? 13) || 13;
+  const hintFontSetting = Number(useSettingsStore((s) => s.settings['editor.inlayHints.fontSize']) ?? 0);
+  const hintPadding = Boolean(useSettingsStore((s) => s.settings['editor.inlayHints.padding']));
+  const rawHintFontFamily = useSettingsStore((s) => s.settings['editor.inlayHints.fontFamily']);
+  const fontFamily =
+    (typeof rawHintFontFamily === 'string' && rawHintFontFamily.trim()) ||
+    "'Fira Code', monospace";
+
+  const chipFontSize =
+    hintFontSetting > 0 ? Math.max(8, Math.min(26, hintFontSetting)) : Math.max(9, Math.round(editorFontSize * 0.85));
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Inlay hint chips ({enabled ? 'Visible' : 'Off'})</span>
+        <strong>
+          {hintFontSetting > 0 ? `${chipFontSize}px` : `Auto (${chipFontSize}px)`} · {hintPadding ? 'Padded' : 'Compact'}
+        </strong>
+      </div>
+      <div
+        className="ms-live-code-strip"
+        style={{
+          fontSize: `${Math.max(11, Math.min(18, editorFontSize))}px`,
+          opacity: enabled ? 1 : 0.45,
+        }}
+      >
+        <span style={{ color: '#dcdcaa' }}>fetchUser</span>(
+        {enabled && (
+          <span
+            className="ms-live-inlay-chip"
+            style={{
+              fontSize: `${chipFontSize}px`,
+              fontFamily,
+              padding: hintPadding ? '1px 6px' : '0px 3px',
+            }}
+          >
+            userId:
+          </span>
+        )}
+        <span style={{ color: '#ce9178' }}>"ada"</span>,{' '}
+        {enabled && (
+          <span
+            className="ms-live-inlay-chip"
+            style={{
+              fontSize: `${chipFontSize}px`,
+              fontFamily,
+              padding: hintPadding ? '1px 6px' : '0px 3px',
+            }}
+          >
+            strict:
+          </span>
+        )}
+        <span style={{ color: '#569cd6' }}>true</span>)
+        {enabled && (
+          <span
+            className="ms-live-inlay-chip"
+            style={{
+              fontSize: `${chipFontSize}px`,
+              fontFamily,
+              padding: hintPadding ? '1px 6px' : '0px 3px',
+            }}
+          >
+            : Promise&lt;User&gt;
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ─── Live Code Lens Preview ─────────────────────────────────────────────────
+
+export const CodeLensLivePreview: React.FC = () => {
+  const enabled = useSettingsStore((s) => s.settings['editor.codeLens']) !== false;
+  const editorFontSize = Number(useSettingsStore((s) => s.settings['editor.fontSize']) ?? 13) || 13;
+  const lensFontSetting = Number(useSettingsStore((s) => s.settings['editor.codeLensFontSize']) ?? 0);
+  const lensFontSize =
+    lensFontSetting > 0 ? Math.max(8, Math.min(26, lensFontSetting)) : Math.max(9, Math.round(editorFontSize * 0.85));
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Code Lens annotation</span>
+        <strong>{enabled ? `${lensFontSize}px` : 'Disabled'}</strong>
+      </div>
+      <div className="ms-live-code-strip" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '2px' }}>
+        {enabled && (
+          <span style={{ fontSize: `${lensFontSize}px`, color: SVG_FADED, fontFamily: 'sans-serif' }}>
+            3 references &nbsp;|&nbsp; 1 implementation
+          </span>
+        )}
+        <span style={{ fontSize: `${Math.max(11, Math.min(18, editorFontSize))}px` }}>
+          <span style={{ color: '#c586c0' }}>export</span>{' '}
+          <span style={{ color: '#569cd6' }}>function</span>{' '}
+          <span style={{ color: '#dcdcaa' }}>compileModule</span>() {'{ ... }'}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+// ─── Exact Interactive Live Suggest Widget Demo (@mono/editor Spec) ───────────
+
+interface DemoSuggestItem {
+  id: string;
+  label: string;
+  kind: 'method' | 'function' | 'property' | 'class' | 'variable' | 'snippet' | 'keyword';
+  iconColor: string;
+  detail: string;
+  doc: string;
+  ghostSuffix: string;
+}
+
+const DEMO_SUGGEST_ITEMS: DemoSuggestItem[] = [
+  {
+    id: 'querySelector',
+    label: 'querySelector',
+    kind: 'method',
+    iconColor: '#b180d7',
+    detail: '(method) Document.querySelector(selectors: string): Element | null',
+    doc: 'Returns the first Element within the document that matches the specified selector, or null if none match.',
+    ghostSuffix: "erySelector('.card')",
+  },
+  {
+    id: 'querySelectorAll',
+    label: 'querySelectorAll',
+    kind: 'method',
+    iconColor: '#b180d7',
+    detail: '(method) Document.querySelectorAll(selectors: string): NodeListOf<Element>',
+    doc: 'Returns a static NodeList representing the list of elements matching the specified group of selectors.',
+    ghostSuffix: "erySelectorAll('.row')",
+  },
+  {
+    id: 'qusaSnippet',
+    label: 'qusa',
+    kind: 'snippet',
+    iconColor: '#cccccc',
+    detail: 'Snippet · Query & loop elements',
+    doc: "document.querySelectorAll('$1').forEach((el) => {\n  $0\n});",
+    ghostSuffix: "sa -> querySelectorAll loop",
+  },
+  {
+    id: 'queryState',
+    label: 'queryState',
+    kind: 'property',
+    iconColor: '#75beff',
+    detail: '(property) queryState: QueryState',
+    doc: 'Reactive DOM query snapshot holding active matched elements and timings.',
+    ghostSuffix: 'eryState',
+  },
+  {
+    id: 'QueryEngine',
+    label: 'QueryEngine',
+    kind: 'class',
+    iconColor: '#ee9d28',
+    detail: 'class QueryEngine<T extends Element>',
+    doc: 'Constructs compiled CSS selector matchers with zero-allocation subtree caching.',
+    ghostSuffix: 'eryEngine',
+  },
+  {
+    id: 'quickLookup',
+    label: 'quickLookup',
+    kind: 'function',
+    iconColor: '#b180d7',
+    detail: 'function quickLookup(key: string): HTMLElement | null',
+    doc: 'Looks up an indexed DOM node by its cached lookup key.',
+    ghostSuffix: "ickLookup('main')",
+  },
+  {
+    id: 'queueSize',
+    label: 'queueSize',
+    kind: 'variable',
+    iconColor: '#75beff',
+    detail: 'const queueSize: number',
+    doc: 'Pending number of deferred DOM updates waiting for the next animation frame.',
+    ghostSuffix: 'eueSize',
+  },
+  {
+    id: 'queryAsync',
+    label: 'queryAsync',
+    kind: 'keyword',
+    iconColor: '#c586c0',
+    detail: 'keyword',
+    doc: '',
+    ghostSuffix: 'eryAsync',
+  },
+];
+
+const SuggestKindGlyph: React.FC<{ kind: DemoSuggestItem['kind']; color: string; size: number }> = ({
+  kind,
+  color,
+  size,
+}) => {
+  switch (kind) {
+    case 'method':
+    case 'function':
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 1.5L13.5 4.7V11.3L8 14.5L2.5 11.3V4.7L8 1.5Z" stroke={color} strokeWidth="1.4" />
+          <circle cx="8" cy="8" r="2" fill={color} />
+        </svg>
+      );
+    case 'class':
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2.5" y="2.5" width="5" height="5" stroke={color} strokeWidth="1.3" />
+          <rect x="8.5" y="8.5" width="5" height="5" stroke={color} strokeWidth="1.3" />
+          <path d="M7.5 5H11V8.5" stroke={color} strokeWidth="1.3" />
+        </svg>
+      );
+    case 'property':
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M4.5 11.5L11.2 4.8M9.5 3.5a2.5 2.5 0 1 1 3 3" stroke={color} strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
+      );
+    case 'snippet':
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2.5" y="2.5" width="11" height="9" rx="1" stroke={color} strokeWidth="1.3" />
+          <path d="M2.5 13.5H13.5" stroke={color} strokeWidth="1.3" strokeDasharray="2 1.5" />
+        </svg>
+      );
+    case 'keyword':
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2.5" y="3" width="11" height="2.2" fill={color} />
+          <rect x="2.5" y="7" width="7.5" height="2.2" fill={color} />
+          <rect x="2.5" y="11" width="9.5" height="2.2" fill={color} />
+        </svg>
+      );
+    default:
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2.5" y="4" width="11" height="8" rx="1.5" stroke={color} strokeWidth="1.3" />
+          <path d="M5 8H11" stroke={color} strokeWidth="1.3" />
+        </svg>
+      );
+  }
+};
+
+function renderMatchedPrefixLabel(label: string, filter: string, highlightColor: string): React.ReactNode {
+  const lower = label.toLowerCase();
+  const f = filter.toLowerCase();
+  const idx = lower.indexOf(f);
+  if (idx < 0 || !f) return label;
+  const before = label.slice(0, idx);
+  const match = label.slice(idx, idx + f.length);
+  const after = label.slice(idx + f.length);
+  return (
+    <>
+      {before}
+      <span style={{ color: highlightColor, fontWeight: 700 }}>{match}</span>
+      {after}
+    </>
+  );
+}
+
+export const SuggestWidgetLiveDemo: React.FC = memo(() => {
+  const settings = useSettingsStore((s) => s.settings);
+  const [selectedId, setSelectedId] = useState<string>('querySelector');
+  const [docsOpen, setDocsOpen] = useState<boolean>(true);
+  const [manualTriggerOnOff, setManualTriggerOnOff] = useState<boolean>(false);
+
+  const editorFontSize = Number(settings['editor.fontSize'] ?? 13) || 13;
+  const fontFamily =
+    (typeof settings['editor.fontFamily'] === 'string' && String(settings['editor.fontFamily']).trim()) ||
+    "'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+  const quickSuggestions = String(settings['editor.quickSuggestions'] ?? 'on');
+  const suggestMode = String(settings['editor.suggest.mode'] ?? 'palette');
+  const docsMode = String(settings['editor.suggest.docs'] ?? 'auto');
+  const suggestFontSizeRaw = Number(settings['editor.suggestFontSize'] ?? 0);
+  const suggestLineHeightRaw = Number(settings['editor.suggestLineHeight'] ?? 0);
+  const showIcons = settings['editor.suggest.showIcons'] !== false;
+  const showStatusBar = settings['editor.suggest.showStatusBar'] === true;
+  const suggestPreview = settings['editor.suggest.preview'] === true;
+  const snippetSuggestions = String(settings['editor.snippetSuggestions'] ?? 'inline');
+  const inlineSuggestEnabled = settings['editor.inlineSuggest.enabled'] !== false;
+  const inlineSuggestItalic = settings['editor.inlineSuggest.italic'] !== false;
+
+  const fontSize =
+    suggestFontSizeRaw > 0
+      ? Math.max(10, Math.min(24, Math.round(suggestFontSizeRaw)))
+      : Math.max(10, Math.min(20, Math.round(editorFontSize)));
+
+  const rowHeight =
+    suggestLineHeightRaw > 0
+      ? Math.max(18, Math.min(48, Math.round(suggestLineHeightRaw)))
+      : Math.max(20, Math.round(fontSize * 1.48));
+
+  const iconPx = Math.max(12, Math.round(fontSize * 1.08));
+
+  const visibleItems = useMemo(() => {
+    const allowed = DEMO_SUGGEST_ITEMS.filter((item) => {
+      if (item.kind === 'method' && settings['editor.suggest.showMethods'] === false) return false;
+      if (item.kind === 'function' && settings['editor.suggest.showFunctions'] === false) return false;
+      if (item.kind === 'property' && settings['editor.suggest.showProperties'] === false) return false;
+      if (item.kind === 'variable' && settings['editor.suggest.showVariables'] === false) return false;
+      if (item.kind === 'class' && settings['editor.suggest.showClasses'] === false) return false;
+      if (item.kind === 'keyword' && settings['editor.suggest.showKeywords'] === false) return false;
+      if (item.kind === 'snippet') {
+        if (snippetSuggestions === 'none' || settings['editor.suggest.showSnippets'] === false) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    if (snippetSuggestions === 'top') {
+      return [...allowed].sort((a, b) => (a.kind === 'snippet' ? -1 : b.kind === 'snippet' ? 1 : 0));
+    }
+    if (snippetSuggestions === 'bottom') {
+      return [...allowed].sort((a, b) => (a.kind === 'snippet' ? 1 : b.kind === 'snippet' ? -1 : 0));
+    }
+    return allowed;
+  }, [settings, snippetSuggestions]);
+
+  const activeItem = useMemo(
+    () => visibleItems.find((i) => i.id === selectedId) ?? visibleItems[0] ?? null,
+    [visibleItems, selectedId],
+  );
+
+  const isInlineOnly =
+    quickSuggestions === 'inline' || (suggestMode === 'ghost' && !manualTriggerOnOff);
+  const isQuickOff = quickSuggestions === 'off' && !manualTriggerOnOff;
+  const showPopup = !isQuickOff && !isInlineOnly && visibleItems.length > 0;
+  const showGhostText =
+    Boolean(activeItem) &&
+    (isInlineOnly || suggestPreview || (inlineSuggestEnabled && quickSuggestions === 'inline'));
+
+  const canShowDocs =
+    showPopup &&
+    docsMode !== 'off' &&
+    docsOpen &&
+    Boolean(activeItem && (activeItem.doc || activeItem.detail) && activeItem.kind !== 'keyword');
+
+  const docsLayoutBelow = docsMode === 'below';
+
+  return (
+    <div className="ms-suggest-demo-card">
+      <div className="ms-suggest-demo-header">
+        <span>Live Suggest Widget Demo</span>
+        <div className="ms-suggest-demo-chips">
+          <span className="ms-suggest-demo-chip">
+            {isQuickOff ? 'Auto: Off' : isInlineOnly ? 'Ghost Text' : 'Palette'}
+          </span>
+          <span className="ms-suggest-demo-chip">Docs: {docsMode}</span>
+          <span className="ms-suggest-demo-chip">
+            {fontSize}px · row {rowHeight}px
+          </span>
+          {quickSuggestions === 'off' && (
+            <button
+              type="button"
+              className="ms-suggest-demo-trigger-btn"
+              onClick={() => setManualTriggerOnOff((v) => !v)}
+            >
+              {manualTriggerOnOff ? 'Reset' : 'Simulate Ctrl+Space'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Simulated Editor Line */}
+      <div
+        className="ms-suggest-demo-editor-line"
+        style={{
+          fontFamily,
+          fontSize: `${Math.max(11, Math.min(18, editorFontSize))}px`,
+        }}
+      >
+        <span style={{ color: '#c586c0' }}>const</span>{' '}
+        <span style={{ color: '#9cdcfe' }}>el</span>{' '}
+        <span style={{ color: 'var(--ms-accent)' }}>=</span>{' '}
+        <span style={{ color: '#9cdcfe' }}>document</span>.
+        <span style={{ color: 'var(--ms-text-bright, #fff)' }}>qu</span>
+        <span className="ms-suggest-demo-caret" aria-hidden="true" />
+        {showGhostText && activeItem && (
+          <span
+            className="ms-suggest-demo-ghost"
+            style={{ fontStyle: inlineSuggestItalic ? 'italic' : 'normal' }}
+          >
+            {activeItem.ghostSuffix}
+          </span>
+        )}
+      </div>
+
+      {isQuickOff && (
+        <div className="ms-suggest-demo-muted-banner">
+          Quick suggestions are turned off while typing — press Ctrl+Space to open completions manually.
+        </div>
+      )}
+
+      {isInlineOnly && !isQuickOff && (
+        <div className="ms-suggest-demo-muted-banner">
+          Inline ghost completion shown directly at the caret without opening a popup list.
+        </div>
+      )}
+
+      {showPopup && (
+        <div className={`ms-suggest-demo-stage${docsLayoutBelow ? ' ms-suggest-demo-stage--below' : ''}`}>
+          {/* Suggest List Box mirroring .mono-suggest-widget */}
+          <div
+            className="ms-suggest-demo-widget"
+            role="listbox"
+            aria-label="Live Completion Preview"
+            style={{ fontFamily, fontSize: `${fontSize}px` }}
+          >
+            <div className="ms-suggest-demo-list">
+              {visibleItems.slice(0, 4).map((item) => {
+                const selected = item.id === activeItem?.id;
+                const hasDoc = Boolean(item.doc || item.detail) && item.kind !== 'keyword';
+                return (
+                  <div
+                    key={item.id}
+                    role="option"
+                    aria-selected={selected}
+                    className={`ms-suggest-demo-row${selected ? ' ms-suggest-demo-row--selected' : ''}`}
+                    style={{ height: `${rowHeight}px`, lineHeight: `${rowHeight}px` }}
+                    onClick={() => setSelectedId(item.id)}
+                  >
+                    {showIcons && (
+                      <span className="ms-suggest-demo-icon">
+                        <SuggestKindGlyph kind={item.kind} color={item.iconColor} size={iconPx} />
+                      </span>
+                    )}
+                    <span className="ms-suggest-demo-label">
+                      {renderMatchedPrefixLabel(
+                        item.label,
+                        'qu',
+                        selected ? 'var(--ms-accent, #2aaaff)' : '#2aaaff',
+                      )}
+                    </span>
+                    <span className="ms-suggest-demo-detail">{item.detail}</span>
+                    {hasDoc && selected && docsMode !== 'off' && (
+                      <button
+                        type="button"
+                        className="ms-suggest-demo-info-btn"
+                        aria-pressed={docsOpen}
+                        title="Toggle Documentation"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDocsOpen((prev) => !prev);
+                        }}
+                      >
+                        i
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {showStatusBar && (
+              <div className="ms-suggest-demo-statusbar">
+                <span>Insert (Tab / Enter)</span>
+                <span>Docs ({docsMode})</span>
+              </div>
+            )}
+          </div>
+
+          {/* Suggest Details Pane mirroring SuggestDetailsPane */}
+          {canShowDocs && activeItem && (
+            <div
+              className={`ms-suggest-demo-docs${docsLayoutBelow ? ' ms-suggest-demo-docs--below' : ''}`}
+              style={{ fontSize: `${Math.max(10, Math.round(fontSize * 0.92))}px` }}
+            >
+              {activeItem.detail && (
+                <div className="ms-suggest-demo-docs-sig" style={{ fontFamily }}>
+                  {activeItem.detail}
+                </div>
+              )}
+              {activeItem.doc && (
+                <div className="ms-suggest-demo-docs-body">{activeItem.doc}</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+

@@ -2,12 +2,12 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 export function registerFoldingRange(state: LspState): void {
   state.disposables.push(
     monaco.languages.registerFoldingRangeProvider(state.languageId, {
       provideFoldingRanges: async (model) => {
-        if (!state.initialized) return [];
+        if (!state.initialized || isNonLspModel(model)) return [];
         try {
           const result: any = await sendRequest(state, 'textDocument/foldingRange', {
             textDocument: { uri: getDocUri(model, state) },

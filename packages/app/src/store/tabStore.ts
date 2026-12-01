@@ -6,6 +6,10 @@ import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { recordFileOpened } from '@/core/services/fileMetadataService';
 import { clearExternalConflictForTab } from '@/core/services/externalFileSyncService';
+import {
+  clearCleanContentFingerprint,
+  migrateCleanContentFingerprint,
+} from '@/core/utils/contentFingerprint';
 
 /**
  * Defines the schema for a workspace tab.
@@ -110,6 +114,7 @@ export const useTabStore = create<TabState>((set, get) => ({
     // Drop editor buffer cache & conflict baseline so closing without saving
     // and reopening always loads fresh content from disk.
     clearExternalConflictForTab(id, closingTab?.filePath);
+    clearCleanContentFingerprint(id);
     const vs = useEditorViewStateStore.getState().viewStates;
     if (vs[id] !== undefined) {
       const next = { ...vs };
@@ -162,6 +167,7 @@ export const useTabStore = create<TabState>((set, get) => ({
         changed = true;
         const updatedId = t.id === oldPath ? newPath : newPath + t.id.substring(oldPath.length);
         const updatedTitle = updatedId.split('/').pop() || t.title;
+        migrateCleanContentFingerprint(t.id, updatedId);
         return { ...t, id: updatedId, filePath: updatedId, title: updatedTitle };
       }
       return t;

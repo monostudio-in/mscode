@@ -59,26 +59,88 @@ type FlatRow =
 const OVERSCAN_PX = 480;
 const BOTTOM_PAD_PX = 100;
 
-function estimateSettingHeight(s: SettingDefinition): number {
+const SUGGEST_LIVE_DEMO_IDS = new Set([
+  'editor.quickSuggestions',
+  'editor.suggest.mode',
+  'editor.suggest.docs',
+  'editor.suggestFontSize',
+  'editor.suggestLineHeight',
+  'editor.suggest.preview',
+  'editor.suggest.showIcons',
+  'editor.suggest.showStatusBar',
+  'editor.snippetSuggestions',
+  'editor.inlineSuggest.enabled',
+  'editor.inlineSuggest.italic',
+]);
+
+const TALL_LIVE_PREVIEW_IDS = new Set([
+  'editor.fontSize',
+  'editor.fontFamily',
+  'editor.lineHeight',
+  'editor.stickyScroll.maxLineCount',
+  'editor.scrollbar.verticalMinLines',
+  'terminal.integrated.fontSize',
+]);
+
+const MEDIUM_LIVE_PREVIEW_IDS = new Set([
+  'editor.tabSize',
+  'editor.wordWrapColumn',
+  'editor.rulers',
+  'editor.lineNumbersMinChars',
+  'editor.minimap.width',
+  'editor.errorLens.maxLength',
+  'editor.cursorSurroundingLines',
+  'editor.scrollbar.verticalThumbHeight',
+  'editor.scrollbar.verticalScrollbarSize',
+  'editor.scrollbar.horizontalScrollbarSize',
+  'editor.cursorWidth',
+  'terminal.integrated.cursorWidth',
+  'editor.inlayHints.enabled',
+  'editor.inlayHints.fontSize',
+  'editor.inlayHints.fontFamily',
+  'editor.inlayHints.padding',
+  'editor.codeLens',
+  'editor.codeLensFontSize',
+]);
+
+function estimateSettingHeight(s: SettingDefinition, viewportWidth = 720): number {
   const desc = s.markdownDescription || s.description || '';
-  const extraLines = Math.min(8, Math.ceil(desc.length / 72));
+  const charsPerLine = Math.max(30, Math.floor((Math.max(260, viewportWidth) - 52) / 7.5));
+  const extraLines = Math.min(8, Math.ceil(desc.length / charsPerLine));
   const hasNote = s.supportNote ? 18 : 0;
   if (s.id === 'analytics.storageManagement') {
     return 330 + extraLines * 19;
   }
+  if (s.id === 'workbench.theme') {
+    return 310 + extraLines * 19;
+  }
+  if (s.id === 'workbench.topBar.actions') {
+    return 290 + extraLines * 19;
+  }
+  const suggestDemoBonus = viewportWidth >= 560 ? 185 : 255;
+  const liveBonus = SUGGEST_LIVE_DEMO_IDS.has(s.id)
+    ? suggestDemoBonus
+    : TALL_LIVE_PREVIEW_IDS.has(s.id)
+      ? 128
+      : MEDIUM_LIVE_PREVIEW_IDS.has(s.id)
+        ? 102
+        : 0;
   if (s.type === 'boolean') {
-    return 72 + Math.max(0, extraLines - 1) * 19 + hasNote;
+    return 72 + liveBonus + Math.max(0, extraLines - 1) * 19 + hasNote;
   }
   if (s.type === 'image_select_option' || s.type === 'image_select') {
-    return 264 + extraLines * 19 + hasNote;
+    return 264 + liveBonus + extraLines * 19 + hasNote;
   }
   if (s.type === 'select') {
-    return 112 + extraLines * 19 + hasNote;
+    return 112 + liveBonus + extraLines * 19 + hasNote;
   }
-  return 98 + extraLines * 19 + hasNote;
+  return 98 + liveBonus + extraLines * 19 + hasNote;
 }
 
-function flattenGroupTree(root: Record<string, SettingGroup>): {
+function flattenGroupTree(
+  root: Record<string, SettingGroup>,
+  viewportWidth: number,
+): {
   rows: FlatRow[];
   idToIndex: Map<string, number>;
   settingCount: number;
@@ -114,7 +176,7 @@ function flattenGroupTree(root: Record<string, SettingGroup>): {
         setting: s,
         depth,
         breadcrumb,
-        estimatedHeight: estimateSettingHeight(s),
+        estimatedHeight: estimateSettingHeight(s, viewportWidth),
       });
     }
 
@@ -187,10 +249,15 @@ export const SettingsView: React.FC = memo(() => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(640);
+  const [viewportWidth, setViewportWidth] = useState(720);
   const heightsRef = useRef<Map<string, number>>(new Map());
   const [measureVersion, setMeasureVersion] = useState(0);
   const measureRafRef = useRef<number | null>(null);
   const pendingJumpIdRef = useRef<string | null>(null);
+  const pendingScrollDeltaRef = useRef<number>(0);
+  const offsetsRef = useRef<number[]>([]);
+  const rowsRef = useRef<FlatRow[]>([]);
+  const rowIndexByKeyRef = useRef<Map<string, number>>(new Map());
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Listen to external commands (like from Git panel) to update search query
@@ -216,12 +283,13 @@ export const SettingsView: React.FC = memo(() => {
     };
   }, []);
 
-  // Track scroll container height
+  // Track scroll container dimensions
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const update = () => {
       if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
+      if (el.clientWidth > 0) setViewportWidth(el.clientWidth);
     };
     update();
     if (typeof ResizeObserver === 'undefined') return;
@@ -282,8 +350,6 @@ export const SettingsView: React.FC = memo(() => {
             if (s.experimental !== true) return false;
           } else if (token === '@not-available' || token === '@na') {
             if (s.supportStatus !== 'not-available') return false;
-          } else if (token === '@removed') {
-            if (s.supportStatus !== 'removed') return false;
           } else if (token.startsWith('@tag:')) {
             const val = token.substring(5);
             if (!item.tagsLower.some((t) => t.includes(val))) return false;
@@ -313,17 +379,27 @@ export const SettingsView: React.FC = memo(() => {
       currentLevel.settings.push(s);
     }
 
-    return flattenGroupTree(root);
-  }, [deferredQuery, indexedSettings]);
+    return flattenGroupTree(root, viewportWidth);
+  }, [deferredQuery, indexedSettings, viewportWidth]);
 
   // Reset scroll to top when filter changes (unless jumping to a linked setting)
   useEffect(() => {
     if (pendingJumpIdRef.current) return;
+    pendingScrollDeltaRef.current = 0;
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 0;
     }
     setScrollTop(0);
   }, [deferredQuery]);
+
+  // Keep O(1) lookup refs synced for scroll-anchoring during async row measurement
+  const rowIndexByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let i = 0; i < rows.length; i++) {
+      map.set(rows[i]!.key, i);
+    }
+    return map;
+  }, [rows]);
 
   // Prefix sum offsets for variable-height virtualization
   const { offsets, totalHeight } = useMemo(() => {
@@ -339,9 +415,36 @@ export const SettingsView: React.FC = memo(() => {
     return { offsets: off, totalHeight: y + BOTTOM_PAD_PX };
   }, [rows, measureVersion]);
 
+  useLayoutEffect(() => {
+    rowsRef.current = rows;
+    rowIndexByKeyRef.current = rowIndexByKey;
+    offsetsRef.current = offsets;
+  }, [rows, rowIndexByKey, offsets]);
+
+  // Anchor scrollTop when offscreen rows above viewport change height significantly
+  useLayoutEffect(() => {
+    const delta = pendingScrollDeltaRef.current;
+    pendingScrollDeltaRef.current = 0;
+    if (Math.abs(delta) > 3 && scrollRef.current) {
+      const nextTop = Math.max(0, scrollRef.current.scrollTop + delta);
+      scrollRef.current.scrollTop = nextTop;
+      setScrollTop(nextTop);
+    }
+  }, [offsets]);
+
   const handleRowMeasure = useCallback((key: string, height: number) => {
     const prev = heightsRef.current.get(key);
     if (prev !== undefined && Math.abs(prev - height) <= 1) return;
+
+    const idx = rowIndexByKeyRef.current.get(key);
+    const row = idx !== undefined ? rowsRef.current[idx] : undefined;
+    const oldHeight = prev ?? row?.estimatedHeight ?? height;
+    const rowTop = idx !== undefined ? offsetsRef.current[idx] : undefined;
+    const curScrollTop = scrollRef.current?.scrollTop ?? 0;
+    if (rowTop !== undefined && curScrollTop > 4 && rowTop + oldHeight <= curScrollTop + 2) {
+      pendingScrollDeltaRef.current += height - oldHeight;
+    }
+
     heightsRef.current.set(key, height);
     if (measureRafRef.current === null) {
       measureRafRef.current = requestAnimationFrame(() => {
@@ -366,6 +469,7 @@ export const SettingsView: React.FC = memo(() => {
         }
         return;
       }
+      pendingScrollDeltaRef.current = 0;
       const targetOffset = offsets[idx] ?? 0;
       const el = scrollRef.current;
       if (el) {
@@ -397,7 +501,7 @@ export const SettingsView: React.FC = memo(() => {
       e.stopPropagation();
       const applyFilter = (filterText: string) => {
         const cleaned = searchQuery
-          .replace(/@(ext|lang|id|exp|tag|not-available|removed):?/gi, '')
+          .replace(/@(ext|lang|id|exp|tag|not-available):?/gi, '')
           .trim();
         setSearchQuery(`${filterText} ${cleaned}`.trim());
       };
@@ -407,7 +511,6 @@ export const SettingsView: React.FC = memo(() => {
         { id: 'sid', label: 'Setting ID...', onClick: () => applyFilter('@id:') },
         { id: 'exp', label: 'Experimental', onClick: () => applyFilter('@exp') },
         { id: 'na', label: 'Not Available (Mono)', onClick: () => applyFilter('@not-available') },
-        { id: 'rem', label: 'Removed (Legacy Monaco)', onClick: () => applyFilter('@removed') },
       ]);
     },
     [openMenu, searchQuery],
@@ -456,7 +559,7 @@ export const SettingsView: React.FC = memo(() => {
                 )}
                 <InputAction
                   icon={<Icon name="filter" size={16} />}
-                  onClick={handleFilterClick as any}
+                  onClick={handleFilterClick}
                 />
               </>
             }

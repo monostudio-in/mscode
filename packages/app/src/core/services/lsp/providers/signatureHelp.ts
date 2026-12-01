@@ -2,7 +2,7 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendRequest, sendNotify } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 export function registerSignatureHelp(state: LspState): void {
   state.disposables.push(
     monaco.languages.registerSignatureHelpProvider(state.languageId, {
@@ -10,7 +10,7 @@ export function registerSignatureHelp(state: LspState): void {
       signatureHelpRetriggerCharacters: [',', ' '],
 
       provideSignatureHelp: async (model, position, _token, context) => {
-        if (!state.initialized) return null;
+        if (!state.initialized || isNonLspModel(model)) return null;
 
         try {
           // JIT sync: push current content before requesting signature help

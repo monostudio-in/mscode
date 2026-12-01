@@ -24,6 +24,8 @@ interface ExplorerState {
   selectedPaths: string[];
   /** Map of parentDirPath -> loaded child entries (for Select All & Copy Tree dir lookup) */
   loadedDirEntries: Record<string, Array<{ path: string; isDirectory: boolean }>>;
+  /** File paths evicted/blocked as unregistered binary or crash-risk files (rendered with red underline in Explorer). */
+  binaryWarningPaths: string[];
 
   // ── Drag & Drop State ──
   draggingPaths: string[];
@@ -46,6 +48,11 @@ interface ExplorerState {
   selectPath: (path: string) => void;
   setSelectedPaths: (paths: string[]) => void;
   registerLoadedDir: (parentPath: string, entries: Array<{ path: string; isDirectory: boolean }>) => void;
+
+  // ── Binary Warning Underline Actions ──
+  addBinaryWarningPath: (path: string) => void;
+  clearBinaryWarningPath: (path: string) => void;
+  migrateBinaryWarningPath: (oldPath: string, newPath: string) => void;
 
   // ── Drag & Drop Actions ──
   setDragState: (patch: {
@@ -72,6 +79,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   selectionMode: false,
   selectedPaths: [],
   loadedDirEntries: {},
+  binaryWarningPaths: [],
 
   draggingPaths: [],
   dragOverPath: null,
@@ -121,6 +129,40 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
       [parentPath]: entries,
     },
   })),
+
+  addBinaryWarningPath: (path) => set((state) => {
+    const clean = path.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!clean) return state;
+    if (state.binaryWarningPaths.includes(clean)) return state;
+    return { binaryWarningPaths: [...state.binaryWarningPaths, clean] };
+  }),
+
+  clearBinaryWarningPath: (path) => set((state) => {
+    const clean = path.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!state.binaryWarningPaths.some((p) => p === clean || p.startsWith(`${clean}/`))) {
+      return state;
+    }
+    return {
+      binaryWarningPaths: state.binaryWarningPaths.filter(
+        (p) => p !== clean && !p.startsWith(`${clean}/`),
+      ),
+    };
+  }),
+
+  migrateBinaryWarningPath: (oldPath, newPath) => set((state) => {
+    const cleanOld = oldPath.replace(/\\/g, '/').replace(/\/+$/, '');
+    const cleanNew = newPath.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!state.binaryWarningPaths.some((p) => p === cleanOld || p.startsWith(`${cleanOld}/`))) {
+      return state;
+    }
+    return {
+      binaryWarningPaths: state.binaryWarningPaths.map((p) => {
+        if (p === cleanOld) return cleanNew;
+        if (p.startsWith(`${cleanOld}/`)) return `${cleanNew}${p.slice(cleanOld.length)}`;
+        return p;
+      }),
+    };
+  }),
 
   setDragState: (patch) => set((state) => ({
     draggingPaths: patch.draggingPaths !== undefined ? patch.draggingPaths : state.draggingPaths,
@@ -195,6 +237,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
       selectionMode: false,
       selectedPaths: [],
       loadedDirEntries: {},
+      binaryWarningPaths: [],
       draggingPaths: [],
       dragOverPath: null,
       touchDragPos: null,

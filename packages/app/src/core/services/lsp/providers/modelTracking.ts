@@ -2,7 +2,7 @@
 import * as monaco from '@/core/mono';
 import type { LspState } from '../types';
 import { sendNotify } from '../LspTransport';
-import { getDocUri } from '../utils/uriHelpers';
+import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { notifyDocumentOpen } from '../LspDocumentManager';
 import { debounce } from './helpers';
 
@@ -13,6 +13,7 @@ import { debounce } from './helpers';
  */
 export function bindModelTracking(state: LspState): void {
   const bindModel = (model: monaco.editor.ITextModel): void => {
+    if (isNonLspModel(model)) return;
     if (model.getLanguageId() !== state.languageId) return;
 
     // Each model gets its own debounce instance to avoid cross-file delays
@@ -38,6 +39,7 @@ export function bindModelTracking(state: LspState): void {
   // Bind models created after this point (e.g. user opens a new file)
   state.disposables.push(
     monaco.editor.onDidCreateModel(model => {
+      if (isNonLspModel(model)) return;
       bindModel(model);
       if (state.initialized && model.getLanguageId() === state.languageId) {
         notifyDocumentOpen(state, model);

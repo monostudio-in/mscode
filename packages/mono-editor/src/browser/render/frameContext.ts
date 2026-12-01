@@ -9,6 +9,7 @@ import { rgbaToHex } from '../../common/color/colorFormat';
 import type {
   BracketPairGuidesMode,
   CursorStyleMode,
+  DiagnosticUnderlineStyle,
   MonoErrorLensOptions,
   MonoLineNumbers,
   RenderLineHighlightMode,
@@ -116,6 +117,7 @@ export interface PaintDecorationSpec {
   color: string;
   background?: string;
   isWholeLine?: boolean;
+  isDiagnostic?: boolean;
   tags?: MarkerTag[];
   glyphMarginColor?: string;
   glyphMarginSymbol?: string;
@@ -172,6 +174,7 @@ export interface PaintOptions {
   cursorOpacity?: number;
   cursorScaleY?: number;
   cursorAnimPos?: { x: number; y: number } | null;
+  diagnosticUnderlineStyle?: DiagnosticUnderlineStyle;
   errorLens?: MonoErrorLensOptions | null;
   markers?: readonly IMarker[];
   getLineColors?: (lineNumber: number) => readonly ColorMatch[];
