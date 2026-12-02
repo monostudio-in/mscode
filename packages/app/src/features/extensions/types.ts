@@ -95,6 +95,8 @@ export interface ExtensionManifest {
   changelog?:  string;
   /** Legal copyright governance agreement document text */
   license?:    string;
+  /** Optional relative folder holding l10n/bundle.l10n(.<locale>).json files (defaults to 'l10n') */
+  l10n?:       string;
 }
 
 /**
@@ -166,9 +168,10 @@ export interface ExtensionContributions {
    * Visual actions injected directly into the Global Command Palette window index schemas.
    */
   commands?: Array<{
-    id:    string;
-    title: string;
-    icon?: string;
+    id:        string;
+    title:     string;
+    category?: string;
+    icon?:     string;
   }>;
   
   /**
@@ -227,7 +230,24 @@ export interface ExtensionContributions {
     order?:    number;      // Sorting priority
     shortcut?: string;      // Display shortcut text
   }>>;
+
+  /**
+   * Language pack contributions adding translations for core workbench or specific extensions.
+   */
+  localizations?: ExtensionLocalizationContribution[];
   
+}
+
+export interface ExtensionLocalizationTranslation {
+  id: string;
+  path: string;
+}
+
+export interface ExtensionLocalizationContribution {
+  languageId: string;
+  languageName?: string;
+  localizedLanguageName?: string;
+  translations: ExtensionLocalizationTranslation[];
 }
 
 /**

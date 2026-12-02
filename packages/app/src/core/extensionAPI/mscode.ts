@@ -19,6 +19,7 @@ import { createAppModule } from './modules/appModule';
 import { createMediaPlayerModule } from './modules/mediaPlayerModule';
 import { createTerminalSwitchModule } from './modules/terminalSwitch';
 import { createAnalyticsModule } from './modules/analyticsModule';
+import { createL10nModule } from './modules/l10nModule';
 
 
 export interface Disposable {
@@ -177,7 +178,13 @@ export const createMSCodeAPI = (extId: string) => ({
    * Git velocity, terminal stats, and storage management for visual reports.
    */
   analytics: createAnalyticsModule(extId),
-  
+
+  /**
+   * Extension code localization (`l10n/bundle.l10n*.json`).
+   * Exposes `t()`, live `locale`, and `onDidChangeLocale`.
+   */
+  l10n: createL10nModule(extId),
+
 });
 
 export type MSCodeAPI = ReturnType<typeof createMSCodeAPI>;

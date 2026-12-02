@@ -33,6 +33,7 @@ export interface ContextMenuRegistryBridge {
   getAllVerticalGroups(): ResolvedMenuGroup[];
   getShortcutLabel(commandId: string): string | undefined;
   executeCommand(commandId: string, args?: unknown[]): Promise<unknown>;
+  localize?(message: string): string;
 }
 
 export interface ContextMenuAnchorGeometry {
@@ -43,41 +44,12 @@ export interface ContextMenuAnchorGeometry {
 
 function defaultLegacyItems(): MonoMenuItem[] {
   return [
-    {
-      id: 'copy',
-      icon: MENU_ICONS.copy,
-      label: 'Copy',
-      order: 10,
-      visible: (ctx) => ctx.hasSelection(),
-      enabled: (ctx) => ctx.hasSelection(),
-      action: (ctx) => ctx.copy(),
-    },
-    {
-      id: 'cut',
-      icon: MENU_ICONS.cut,
-      label: 'Cut',
-      order: 20,
-      visible: (ctx) => ctx.hasSelection(),
-      enabled: (ctx) => ctx.hasSelection(),
-      action: (ctx) => ctx.cut(),
-    },
-    {
-      id: 'paste',
-      icon: MENU_ICONS.paste,
-      label: 'Paste',
-      order: 30,
-      action: (ctx) => ctx.paste(),
-    },
-    {
-      id: 'selectAll',
-      icon: MENU_ICONS.selectAll,
-      label: 'Select all',
-      order: 40,
-      action: (ctx) => ctx.selectAll(),
-    },
+    { id: 'copy', icon: MENU_ICONS.copy, label: 'Copy', order: 10, visible: (ctx) => ctx.hasSelection(), enabled: (ctx) => ctx.hasSelection(), action: (ctx) => ctx.copy() },
+    { id: 'cut', icon: MENU_ICONS.cut, label: 'Cut', order: 20, visible: (ctx) => ctx.hasSelection(), enabled: (ctx) => ctx.hasSelection(), action: (ctx) => ctx.cut() },
+    { id: 'paste', icon: MENU_ICONS.paste, label: 'Paste', order: 30, action: (ctx) => ctx.paste() },
+    { id: 'selectAll', icon: MENU_ICONS.selectAll, label: 'Select all', order: 40, action: (ctx) => ctx.selectAll() },
   ];
 }
-
 
 /**
  * Dual-mode Monaco-style context menu & touch icon toolbar:
@@ -191,6 +163,7 @@ export class ContextMenuController {
     this.style = { ...this.style, ...style };
     if (this.open) this.renderCurrentPage(false);
   }
+  refresh(): void { if (this.open) this.renderCurrentPage(false); }
 
   isOpen(): boolean { return this.open; }
   getType(): 'horizontal' | 'vertical' { return this.options.type === 'vertical' ? 'vertical' : 'horizontal'; }
@@ -356,6 +329,7 @@ export class ContextMenuController {
         showShortcuts,
         style: this.style,
         getShortcutLabel: (cmd) => this.registryBridge?.getShortcutLabel(cmd),
+        localize: this.registryBridge?.localize,
         onBack: () => {
           this.activePage = 'horizontal';
           this.renderCurrentPage(true);
@@ -411,6 +385,7 @@ export class ContextMenuController {
           enabled,
           id: String(item.id),
           style: this.style,
+          localize: this.registryBridge?.localize,
         });
         btn.addEventListener('click', async (ev) => {
           ev.preventDefault();
@@ -440,6 +415,7 @@ export class ContextMenuController {
           enabled,
           id: entry.id,
           style: this.style,
+          localize: this.registryBridge.localize,
         });
         btn.addEventListener('click', async (ev) => {
           ev.preventDefault();
@@ -470,6 +446,7 @@ export class ContextMenuController {
         enabled: true,
         id: 'mono.ctx.more',
         style: this.style,
+        localize: this.registryBridge?.localize,
       });
       moreBtn.dataset.monoMore = 'true';
       moreBtn.addEventListener('click', (ev) => {
@@ -482,6 +459,13 @@ export class ContextMenuController {
     }
   }
 
+  private applyMaxHeight(cap: number | undefined, headerH: number): void {
+    if (!this.el || cap == null) return;
+    this.el.style.maxHeight = `${cap}px`;
+    const listEl = this.el.querySelector?.<HTMLElement>('.mono-ctx-vertical-list') ?? null;
+    if (listEl) listEl.style.maxHeight = `${Math.max(40, cap - headerH - 2)}px`;
+    else this.el.style.overflowY = 'auto';
+  }
 
   private placePanel(): void {
     if (!this.el) return;
@@ -504,13 +488,7 @@ export class ContextMenuController {
       );
       this.el.style.left = `${res.left}px`;
       this.el.style.top = `${res.top}px`;
-      const cap = res.maxHeight ?? effectiveMaxH;
-      if (cap != null) {
-        this.el.style.maxHeight = `${cap}px`;
-        const listEl = this.el.querySelector?.<HTMLElement>('.mono-ctx-vertical-list') ?? null;
-        if (listEl) listEl.style.maxHeight = `${Math.max(40, cap - headerH - 2)}px`;
-        else this.el.style.overflowY = 'auto';
-      }
+      this.applyMaxHeight(res.maxHeight ?? effectiveMaxH, headerH);
       return;
     }
 
@@ -540,13 +518,7 @@ export class ContextMenuController {
     );
     this.el.style.left = `${res.left}px`;
     this.el.style.top = `${res.top}px`;
-    const cap = res.maxHeight ?? effectiveMaxH;
-    if (cap != null) {
-      this.el.style.maxHeight = `${cap}px`;
-      const listEl = this.el.querySelector?.<HTMLElement>('.mono-ctx-vertical-list') ?? null;
-      if (listEl) listEl.style.maxHeight = `${Math.max(40, cap - headerH - 2)}px`;
-      else this.el.style.overflowY = 'auto';
-    }
+    this.applyMaxHeight(res.maxHeight ?? effectiveMaxH, headerH);
   }
 
   private attachVisualViewport(): void {
@@ -565,7 +537,6 @@ export class ContextMenuController {
     window.visualViewport.removeEventListener('scroll', this.vvListener);
     this.vvListener = null;
   }
-
 
   private legacyCtx(): MonoMenuContext {
     return {

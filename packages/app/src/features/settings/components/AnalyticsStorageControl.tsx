@@ -13,6 +13,7 @@ import { useModalStore } from '@/store/modalStore';
 import { toast } from '@/store/toastStore';
 import { Button } from '@/ui/components/Button/Button';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { formatNumber } from '@/core/l10n';
 
 export const AnalyticsStorageControl: React.FC = () => {
   const workspacePath = useExplorerStore((s) => s.workspacePath);
@@ -73,7 +74,7 @@ export const AnalyticsStorageControl: React.FC = () => {
         force: true,
       });
       if (snap) {
-        toast(`Scanned ${snap.totalFiles} files (${snap.totalLines.toLocaleString()} LOC)`, {
+        toast(`Scanned ${snap.totalFiles} files (${formatNumber(snap.totalLines)} LOC)`, {
           icon: 'check',
         });
       }

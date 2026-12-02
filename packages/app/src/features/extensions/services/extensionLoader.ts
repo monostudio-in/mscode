@@ -1,11 +1,18 @@
 // src/features/extensions/services/extensionLoader.ts
 import { fs } from '@/core/fileSystem';
+import { getLocale } from '@/core/l10n';
 import { parseJSONC } from '@/utils/jsoncUtils';
 import {
   isBuiltinStoreDir,
   loadBuiltinJson,
   loadBuiltinIcon,
 } from '../builtin/builtinExtensions';
+import {
+  loadNlsChain,
+  resolveManifestNls,
+  setCachedManifestNlsChain,
+  setRawExtensionManifest,
+} from './extensionNls';
 
 export const loadExtensionJsonSafely = async (storeDir: string, fileName: string) => {
   if (isBuiltinStoreDir(storeDir)) {
@@ -29,6 +36,33 @@ export const loadExtensionJsonSafely = async (storeDir: string, fileName: string
   } catch (error: any) {
     console.error(`❌ [ExtensionLoader] Failed to load '${fileName}' from '${storeDir}'`);
     throw error;
+  }
+};
+
+/**
+ * Silent JSON/JSONC loader returning `null` when an optional localization file is absent.
+ */
+export const tryLoadExtensionJson = async (
+  storeDir: string,
+  fileName: string,
+): Promise<Record<string, unknown> | null> => {
+  const cleanName = fileName.replace(/^\.\//, '').replace(/^\/+/, '');
+  if (isBuiltinStoreDir(storeDir)) {
+    const data = loadBuiltinJson(storeDir, cleanName);
+    return data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+  }
+
+  const targetPath = (storeDir.startsWith('/') || storeDir.startsWith('file://'))
+    ? `${storeDir}/${cleanName}`
+    : `ms-storage://${storeDir}/${cleanName}`;
+
+  try {
+    const fileContent = await fs.readFile(targetPath);
+    if (!fileContent || fileContent.trim() === '') return null;
+    const parsed = parseJSONC(fileContent);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
   }
 };
 
@@ -61,12 +95,10 @@ export const loadExtensionIconSafely = async (storeDir: string, iconPath: string
   }
 };
 
-/**
- * Manifest Loader
- * Resolves the manifest file, prioritizing 'manifest.jsonc' over 'manifest.json'.
- */
-export const loadManifestSafely = async (storeDir: string) => {
+export const loadRawManifestSafely = async (storeDir: string) => {
   if (isBuiltinStoreDir(storeDir)) {
+    const dataJsonc = loadBuiltinJson(storeDir, 'manifest.jsonc');
+    if (dataJsonc !== undefined) return dataJsonc;
     const data = loadBuiltinJson(storeDir, 'manifest.json');
     if (data !== undefined) return data;
   }
@@ -75,4 +107,35 @@ export const loadManifestSafely = async (storeDir: string) => {
   } catch {
     return await loadExtensionJsonSafely(storeDir, 'manifest.json');
   }
+};
+
+/**
+ * Manifest Loader
+ * Resolves the manifest file (`manifest.jsonc` or `manifest.json`) and interpolates
+ * `%key%` placeholders from `manifest.nls(.<locale>).json(c)` for the active locale.
+ */
+export const loadManifestSafely = async (
+  storeDir: string,
+  options?: { raw?: boolean; locale?: string },
+) => {
+  const rawManifest = await loadRawManifestSafely(storeDir);
+  if (!rawManifest || typeof rawManifest !== 'object' || options?.raw) {
+    return rawManifest;
+  }
+
+  const extId = typeof rawManifest.id === 'string' ? rawManifest.id : '';
+  if (extId) {
+    setRawExtensionManifest(extId, rawManifest);
+  }
+
+  const activeLocale = options?.locale || getLocale();
+  const chain = await loadNlsChain(
+    (fileName) => tryLoadExtensionJson(storeDir, fileName),
+    activeLocale,
+  );
+  if (extId) {
+    setCachedManifestNlsChain(extId, chain);
+  }
+
+  return resolveManifestNls(rawManifest, chain);
 };

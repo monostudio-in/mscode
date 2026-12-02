@@ -163,6 +163,47 @@
           "order": 15
         }
       ]
-    }
+    },
+
+    // ── 8. LANGUAGE PACK CONTRIBUTIONS ──
+    "localizations": [
+      {
+        "languageId": "bn",
+        "languageName": "Bengali",
+        "localizedLanguageName": "বাংলা",
+        "translations": [
+          { "id": "core", "path": "./translations/core.bn.json" },
+          { "id": "publisher.some-extension", "path": "./translations/ext.bn.json" }
+        ]
+      }
+    ]
   }
 }
+```
+
+---
+
+## Localization (`manifest.nls` & `mscode.l10n`)
+
+### 1. Manifest Localization (`%key%`)
+
+Place `"%key%"` placeholders inside `manifest.json` (or `manifest.jsonc`) for `name`, `description`, `category`, command titles/categories, menu labels, theme/icon labels, activity bar titles, and configuration descriptions:
+
+- `manifest.nls.json` / `manifest.nls.jsonc` — default English fallback strings
+- `manifest.nls.<locale>.json` / `manifest.nls.<locale>.jsonc` — e.g., `manifest.nls.bn.json`, `manifest.nls.hi.json`, `manifest.nls.pt-BR.json`
+
+Fallback chain: exact locale (`bn-BD`) → base language (`bn`) → `manifest.nls.json(c)` → `%key%` key name itself.
+
+### 2. Extension Runtime Code (`mscode.l10n`)
+
+Optionally set `"l10n": "./l10n"` (default `./l10n`) in `manifest.json` and bundle:
+
+- `l10n/bundle.l10n.json` (default)
+- `l10n/bundle.l10n.<locale>.json` (e.g., `l10n/bundle.l10n.bn.json`)
+
+```ts
+mscode.l10n.t('Hello {0}', name);
+mscode.l10n.t('Saved {count} files', { count });
+mscode.l10n.locale; // e.g. 'bn'
+mscode.l10n.onDidChangeLocale((nextLocale) => { /* refresh UI */ });
+```

@@ -7,6 +7,7 @@ import { useEditorViewStateStore } from '@/features/editor/store/editorViewState
 import { configRegistry } from '@/core/extensionAPI/registry/configurationRegistry';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useTabStore } from '@/store/tabStore';
+import { t } from '@/core/l10n';
 
 /**
  * Resolves the operational character encoding identifier mapped to an open tab context, 
@@ -52,8 +53,8 @@ export const handleEncodingClick = (editor: monaco.editor.IStandaloneCodeEditor)
 
   const encodings: QuickPickItem[] = rawEnum.map((val, idx) => ({
     id: String(val),
-    label: rawLabels[idx] || String(val),
-    description: settingDef?.enumDescriptions?.[idx] || '',
+    label: t(rawLabels[idx] || String(val)),
+    description: settingDef?.enumDescriptions?.[idx] ? t(settingDef.enumDescriptions[idx]) : '',
     onSelect: () => {
       const displayLabel = rawLabels[idx] || String(val).toUpperCase();
       useEditorViewStateStore.getState().updateViewState(currentPath, { encoding: String(val) });
@@ -63,7 +64,7 @@ export const handleEncodingClick = (editor: monaco.editor.IStandaloneCodeEditor)
   }));
 
   usePaletteStore.getState().openQuickPick(
-    'Select File Encoding to Save with', 
+    t('Select File Encoding to Save with'), 
     encodings, 
     (selectedItem) => {
       if (selectedItem.onSelect) selectedItem.onSelect();

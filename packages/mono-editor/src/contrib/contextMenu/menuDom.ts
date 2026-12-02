@@ -76,12 +76,14 @@ export function createMenuToolbarButton(params: {
   enabled: boolean;
   id: string;
   style: typeof DEFAULT_MENU_STYLE;
+  localize?: (message: string) => string;
 }): HTMLButtonElement {
-  const { label, iconSvg, size, enabled, id, style } = params;
+  const { label, iconSvg, size, enabled, id, style, localize } = params;
+  const trLabel = localize ? localize(label) : label;
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.title = label;
-  btn.setAttribute('aria-label', label);
+  btn.title = trLabel;
+  btn.setAttribute('aria-label', trLabel);
   btn.dataset.menuId = id;
   Object.assign(btn.style, {
     display: 'flex',
@@ -101,7 +103,7 @@ export function createMenuToolbarButton(params: {
     pointerEvents: enabled ? 'auto' : 'none',
   });
   if (iconSvg) appendSvgIcon(btn, iconSvg, size);
-  else btn.textContent = label;
+  else btn.textContent = trLabel;
   btn.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -118,11 +120,13 @@ export function renderVerticalMenuList(params: {
   showShortcuts: boolean;
   style: typeof DEFAULT_MENU_STYLE;
   getShortcutLabel?: (commandId: string) => string | undefined;
+  localize?: (message: string) => string;
   onBack: () => void;
   onInvoke: (command: string, args?: unknown[]) => Promise<void>;
 }): { header: HTMLElement | null; rows: HTMLElement[] } {
-  const { container, groups, backButton, showIcons, showShortcuts, style, getShortcutLabel, onBack, onInvoke } =
+  const { container, groups, backButton, showIcons, showShortcuts, style, getShortcutLabel, localize, onBack, onInvoke } =
     params;
+  const tr = (text: string) => (localize ? localize(text) : text);
   ensureContextMenuStyle();
   const rows: HTMLElement[] = [];
   let header: HTMLButtonElement | null = null;
@@ -132,8 +136,9 @@ export function renderVerticalMenuList(params: {
     header = document.createElement('button');
     header.type = 'button';
     header.className = 'mono-ctx-back-header';
-    header.title = 'Back';
-    header.setAttribute('aria-label', 'Back');
+    const backText = tr('Back');
+    header.title = backText;
+    header.setAttribute('aria-label', backText);
     Object.assign(header.style, {
       display: 'flex',
       alignItems: 'center',
@@ -220,7 +225,7 @@ export function renderVerticalMenuList(params: {
         opacity: enabled ? '1' : String(style.disabledOpacity),
         fontSize: '13px',
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        textAlign: 'left',
+        textAlign: 'start',
         cursor: enabled ? 'pointer' : 'default',
         whiteSpace: 'nowrap',
         boxSizing: 'border-box',
@@ -241,7 +246,7 @@ export function renderVerticalMenuList(params: {
       }
 
       const label = document.createElement('span');
-      label.textContent = entry.title;
+      label.textContent = tr(entry.title);
       label.style.flex = '1 1 auto';
       label.style.overflow = 'hidden';
       label.style.textOverflow = 'ellipsis';
@@ -254,7 +259,7 @@ export function renderVerticalMenuList(params: {
           scEl.className = 'mono-ctx-shortcut';
           scEl.textContent = sc;
           Object.assign(scEl.style, {
-            marginLeft: '16px',
+            marginInlineStart: '16px',
             fontSize: '11px',
             opacity: '0.62',
             flexShrink: '0',

@@ -14,31 +14,12 @@ import {
   type OptionalTsBuiltinBundle,
   type OptionalHtmlCssBuiltinBundle,
 } from 'virtual:optional-builtin-extensions';
+import { BUILTIN_LANGUAGE_PACKS } from './languagePacks';
 
 export const BUILTIN_STORE_PREFIX = 'builtin://';
 
-export interface BuiltinExtensionContext {
-  subscriptions: Array<{ dispose: () => void }>;
-  extensionId: string;
-  extensionPath: string;
-  extension: {
-    id: string;
-    extensionPath: string;
-    isActive: boolean;
-    manifestJSON: any;
-  };
-}
-
-export interface BuiltinExtensionEntry {
-  id: string;
-  storeDir: string;
-  manifest: Record<string, any>;
-  iconUrl: string;
-  jsonFiles: Record<string, any>;
-  textFiles: Record<string, string>;
-  activate: (context: BuiltinExtensionContext, api: any) => void | Promise<void>;
-  deactivate?: () => void | Promise<void>;
-}
+import type { BuiltinExtensionContext, BuiltinExtensionEntry } from './types';
+export type { BuiltinExtensionContext, BuiltinExtensionEntry };
 
 /**
  * Factory registry for built-in Web Worker LSP servers keyed by `config.workerId`.
@@ -297,6 +278,7 @@ function createHtmlCssBuiltinEntry(bundle: OptionalHtmlCssBuiltinBundle): Builti
 export const BUILTIN_EXTENSIONS: BuiltinExtensionEntry[] = [
   ...(OPTIONAL_TS_BUILTIN ? [createTsBuiltinEntry(OPTIONAL_TS_BUILTIN)] : []),
   ...(OPTIONAL_HTML_CSS_BUILTIN ? [createHtmlCssBuiltinEntry(OPTIONAL_HTML_CSS_BUILTIN)] : []),
+  ...BUILTIN_LANGUAGE_PACKS,
 ];
 
 const BUILTIN_BY_ID = new Map<string, BuiltinExtensionEntry>(

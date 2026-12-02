@@ -23,7 +23,16 @@ import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+import { t, tn, useLocale } from '@/core/l10n';
 import './SettingView.css';
+
+function translateBreadcrumb(breadcrumb: string): string {
+  if (!breadcrumb) return '';
+  return breadcrumb
+    .split(' › ')
+    .map((part) => t(part))
+    .join(' › ');
+}
 
 interface SettingGroup {
   settings: SettingDefinition[];
@@ -237,6 +246,7 @@ export const SettingsView: React.FC = memo(() => {
   const [clearDataTarget, setClearDataTarget] = useState<'native' | 'proot' | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const { openMenu } = useMenuStore();
+  const localeKey = useLocale();
   const extRecords = useExtensionStore((state) => state.records);
   const activeScope = useSettingsStore((state) => state.activeScope);
   const setActiveScope = useSettingsStore((state) => state.setActiveScope);
@@ -298,20 +308,31 @@ export const SettingsView: React.FC = memo(() => {
     return () => ro.disconnect();
   }, []);
 
-  // Pre-index all settings ONCE per extension-set change (< 1ms)
+  // Pre-index all settings ONCE per extension-set or locale change (< 1ms)
   const indexedSettings = useMemo<IndexedSetting[]>(() => {
     void extRecords;
+    void localeKey;
     const all = configRegistry.getAllSettings();
     return all.map((def) => {
       const idLower = (def.id || '').toLowerCase();
-      const tagsLower = (def.tags ?? []).map((t) => t.toLowerCase());
+      const tagsLower = (def.tags ?? []).map((tag) => tag.toLowerCase());
+      const title = def.title || '';
+      const category = def.category || '';
+      const subCategory = def.subCategory || '';
+      const desc = def.description || '';
+      const mdDesc = def.markdownDescription || '';
       const haystack = [
-        def.title || '',
-        def.category || '',
-        def.subCategory || '',
+        title,
+        t(title),
+        category,
+        t(category),
+        subCategory,
+        t(subCategory),
         def.id || '',
-        def.description || '',
-        def.markdownDescription || '',
+        desc,
+        t(desc),
+        mdDesc,
+        t(mdDesc),
         def.supportStatus || '',
       ]
         .join('\n')
@@ -324,7 +345,7 @@ export const SettingsView: React.FC = memo(() => {
         haystack,
       };
     });
-  }, [extRecords]);
+  }, [extRecords, localeKey]);
 
   // Fast O(N) filtering + flattening using deferredQuery so input stays 60fps
   const { rows, idToIndex, settingCount } = useMemo(() => {
@@ -507,10 +528,10 @@ export const SettingsView: React.FC = memo(() => {
       };
 
       openMenu('settings/filter', e.clientX, e.clientY + 15, [
-        { id: 'ext', label: 'Extension ID...', onClick: () => applyFilter('@ext:') },
-        { id: 'sid', label: 'Setting ID...', onClick: () => applyFilter('@id:') },
-        { id: 'exp', label: 'Experimental', onClick: () => applyFilter('@exp') },
-        { id: 'na', label: 'Not Available (Mono)', onClick: () => applyFilter('@not-available') },
+        { id: 'ext', label: t('Extension ID...'), onClick: () => applyFilter('@ext:') },
+        { id: 'sid', label: t('Setting ID...'), onClick: () => applyFilter('@id:') },
+        { id: 'exp', label: t('Experimental'), onClick: () => applyFilter('@exp') },
+        { id: 'na', label: t('Not Available (Mono)'), onClick: () => applyFilter('@not-available') },
       ]);
     },
     [openMenu, searchQuery],
@@ -546,7 +567,7 @@ export const SettingsView: React.FC = memo(() => {
       <div className="ms-settings-root">
         <div className="ms-settings-search-bar">
           <InputBox
-            placeholder="Search settings..."
+            placeholder={t('Search settings...')}
             value={searchQuery}
             onChange={setSearchQuery}
             insideIcons={
@@ -567,7 +588,7 @@ export const SettingsView: React.FC = memo(() => {
         </div>
 
         <div className="ms-settings-scope-bar">
-          <div className="ms-settings-scope-tabs" role="tablist" aria-label="Settings Scope">
+          <div className="ms-settings-scope-tabs" role="tablist" aria-label={t('Settings Scope')}>
             <button
               type="button"
               role="tab"
@@ -575,7 +596,7 @@ export const SettingsView: React.FC = memo(() => {
               className={`ms-settings-scope-tab${activeScope === 'user' ? ' active' : ''}`}
               onClick={() => setActiveScope('user')}
             >
-              User
+              {t('User')}
             </button>
             {workspacePath && (
               <button
@@ -584,9 +605,9 @@ export const SettingsView: React.FC = memo(() => {
                 aria-selected={activeScope === 'workspace'}
                 className={`ms-settings-scope-tab${activeScope === 'workspace' ? ' active' : ''}`}
                 onClick={() => setActiveScope('workspace')}
-                title={`Workspace overrides stored in ${workspaceName || 'project'}/.mscode/settings.json`}
+                title={t('Workspace overrides stored in {0}/.mscode/settings.json', workspaceName || 'project')}
               >
-                Workspace{workspaceOverridesCount > 0 ? ` (${workspaceOverridesCount})` : ''}
+                {workspaceOverridesCount > 0 ? t('Workspace ({0})', workspaceOverridesCount) : t('Workspace')}
               </button>
             )}
           </div>
@@ -597,7 +618,7 @@ export const SettingsView: React.FC = memo(() => {
               onClick={() => {
                 void commands.executeCommand('workbench.action.openWorkspaceSettingsFile');
               }}
-              title="Open .mscode/settings.json"
+              title={t('Open .mscode/settings.json')}
             >
               <Icon name="json" size={13} />
               <span>.mscode/settings.json</span>
@@ -607,19 +628,19 @@ export const SettingsView: React.FC = memo(() => {
 
         <div className="ms-settings-meta-row">
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {activeBreadcrumb || 'Settings'}
+            {activeBreadcrumb ? translateBreadcrumb(activeBreadcrumb) : t('Settings')}
           </span>
           <span className="ms-settings-meta-count">
             {deferredQuery.trim()
-              ? `${settingCount} ${settingCount === 1 ? 'setting' : 'settings'} found`
-              : `${settingCount} settings`}
+              ? tn('{0} setting found', '{0} settings found', settingCount)
+              : tn('{0} setting', '{0} settings', settingCount)}
           </span>
         </div>
 
         <div ref={scrollRef} className="ms-settings-scroll" onScroll={handleScroll}>
           {rows.length === 0 ? (
             <div className="ms-settings-empty">
-              No settings match &ldquo;{deferredQuery.trim()}&rdquo;
+              {t('No settings match "{0}"', deferredQuery.trim())}
             </div>
           ) : (
             <div style={{ height: `${totalHeight}px`, position: 'relative' }}>
@@ -642,17 +663,17 @@ export const SettingsView: React.FC = memo(() => {
                             : 'ms-settings-group-header--sub'
                         }`}
                         style={{
-                          paddingLeft: `${20 + Math.max(0, row.depth - 1) * 15}px`,
+                          paddingInlineStart: `${20 + Math.max(0, row.depth - 1) * 15}px`,
                           fontSize:
                             row.depth === 0
                               ? '17px'
                               : `${Math.max(11, 16 - row.depth * 2)}px`,
                         }}
                       >
-                        {row.name}
+                        {t(row.name)}
                       </div>
                     ) : (
-                      <div style={{ marginLeft: row.depth > 1 ? '15px' : '0' }}>
+                      <div style={{ marginInlineStart: row.depth > 1 ? '15px' : '0' }}>
                         <SettingItem
                           setting={row.setting}
                           highlighted={highlightedId === row.setting.id}

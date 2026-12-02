@@ -14,6 +14,8 @@ import {
   toBuiltinExtensionModel,
 } from '../builtin/builtinExtensions';
 import { loadManifestSafely } from '../services/extensionLoader';
+import { reResolveExtensionsForLocale } from '../services/extensionNls';
+import { onDidChangeLocale } from '@/core/l10n';
 import { fs }                                               from '@/core/fileSystem';
 import { supabase }                                         from '@/core/server/supabaseClient';
 import { useNotificationStore }                             from '@/store/notificationStore';
@@ -66,6 +68,7 @@ interface ExtensionStoreState {
   linkLocalExtension: (folderPath: string)          => Promise<void>;
   setFilter:            (partial: Partial<ExtensionFilter>) => void;
   wakeUpByEvent:        (activationEvent: string)   => Promise<void>;
+  refreshLocalizedManifests: ()                     => Promise<void>;
 }
 
 
@@ -120,7 +123,13 @@ export const useExtensionStore = create<ExtensionStoreState>()(
 
           // Only add built-in model if user has not overridden it with a custom local/cloud install
           if (!existing || isBuiltinStoreDir(existing.installedFrom)) {
-            localExtensions.push(toBuiltinExtensionModel(builtin));
+            const baseModel = toBuiltinExtensionModel(builtin);
+            try {
+              const loc = await loadManifestSafely(builtin.storeDir) as ExtensionManifest;
+              localExtensions.push({ ...baseModel, name: loc.name, description: loc.description, category: loc.category, contributes: (loc as any).contributes ?? baseModel.contributes });
+            } catch {
+              localExtensions.push(baseModel);
+            }
             seenIds.add(builtin.id);
           }
         }
@@ -555,25 +564,24 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         
       
       // ── §3j  wakeUpByEvent (Lazy Loading Magic) ────────────────────────────
-      /**
-       * Getting signal from Smart proxy (ex: 'onCommand:...') 
-       * load sleeping extensions in memory
-       */
       wakeUpByEvent: async (activationEvent) => {
-        // find commands on which extension
         const ext = get().allExtensions.find(e => e.activates?.includes(activationEvent));
-        
         if (ext) {
           const record = get().records[ext.id];
-          
-          // if enable then wake it up
           if (record && record.state === 'installed-enabled') {
-            console.log(`[ExtensionStore] ⏰ Waking up lazy extension: ${ext.name} (Event: ${activationEvent})`);
             await ExtensionHost.activateExtension(ext.id, record.installedFrom);
           }
-        } else {
-          console.warn(`[ExtensionStore] ⚠️ No extension found listening for: ${activationEvent}`);
         }
+      },
+
+      refreshLocalizedManifests: async () => {
+        const { allExtensions, records } = get();
+        if (allExtensions.length === 0) return;
+        const nextExts = await reResolveExtensionsForLocale(allExtensions, (dir) =>
+          loadManifestSafely(dir),
+        );
+        set({ allExtensions: nextExts });
+        await syncExtensionConfigurations(nextExts, records, { silentL10n: true });
       },
 
     }),
@@ -588,11 +596,14 @@ export const useExtensionStore = create<ExtensionStoreState>()(
 
 
 useExtensionStore.subscribe((state, prevState) => {
-  // Trigger if the installed records or overall extensions list changes
   if (
     state.records !== prevState.records || 
     state.allExtensions !== prevState.allExtensions
   ) {
     msEvents.emit('onDidChangeExtensions');
   }
+});
+
+onDidChangeLocale(() => {
+  void useExtensionStore.getState().refreshLocalizedManifests();
 });

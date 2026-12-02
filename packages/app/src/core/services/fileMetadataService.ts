@@ -3,6 +3,7 @@
 
 import { create } from 'zustand';
 import { ANALYTICS_STORES, openAnalyticsDb } from '@/core/services/analyticsDb';
+import { formatTime, t } from '@/core/l10n';
 
 export interface FileMetadataRecord {
   path: string;
@@ -367,31 +368,28 @@ export function formatLastEditedLabel(
 
   if (format === 'time') {
     const d = new Date(timestamp);
-    const hours = d.getHours();
-    const mins = String(d.getMinutes()).padStart(2, '0');
-    if (clock === '12h') {
-      const ampm = hours >= 12 ? 'pm' : 'am';
-      const h12 = hours % 12 || 12;
-      return `${h12}:${mins}${ampm}`;
-    }
-    return `${String(hours).padStart(2, '0')}:${mins}`;
+    return formatTime(d, {
+      hour: clock === '12h' ? 'numeric' : '2-digit',
+      minute: '2-digit',
+      hour12: clock === '12h',
+    });
   }
 
   const diffSec = Math.max(0, Math.floor((nowMs - timestamp) / 1000));
-  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 60) return t('{0}s ago', diffSec);
 
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}mi ago`;
+  if (diffMin < 60) return t('{0}mi ago', diffMin);
 
   const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
+  if (diffHours < 24) return t('{0}h ago', diffHours);
 
   const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 30) return `${diffDays}d ago`;
+  if (diffDays < 30) return t('{0}d ago', diffDays);
 
   const diffMonths = Math.floor(diffDays / 30);
-  if (diffDays < 365) return `${Math.max(1, diffMonths)}mo ago`;
+  if (diffDays < 365) return t('{0}mo ago', Math.max(1, diffMonths));
 
   const diffYears = Math.floor(diffDays / 365);
-  return `${Math.max(1, diffYears)}y ago`;
+  return t('{0}y ago', Math.max(1, diffYears));
 }

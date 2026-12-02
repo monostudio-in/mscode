@@ -31,6 +31,7 @@ export interface HoverWidgetOptions {
   className?: string;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
+  localize?: (message: string) => string;
 }
 
 const HOVER_STYLE_ID = 'mono-hover-vscode-style';
@@ -60,8 +61,8 @@ function ensureHoverStyle(): void {
 export class HoverWidget {
   private host: HTMLElement;
   private el: HTMLDivElement | null = null;
-  private opts: Required<Omit<HoverWidgetOptions, 'onMouseEnter' | 'onMouseLeave'>> &
-    Pick<HoverWidgetOptions, 'onMouseEnter' | 'onMouseLeave'>;
+  private opts: Required<Omit<HoverWidgetOptions, 'onMouseEnter' | 'onMouseLeave' | 'localize'>> &
+    Pick<HoverWidgetOptions, 'onMouseEnter' | 'onMouseLeave' | 'localize'>;
   private resolvedTheme: ResolvedWidgetTheme;
   private lastData: HoverCardData | null = null;
   private lastAnchor: { x: number; y: number; top?: number } | null = null;
@@ -213,7 +214,8 @@ export class HoverWidget {
         const isErr = mk.severity >= 8;
         const isWarn = !isErr && mk.severity >= 4;
         const iconName = isErr ? 'error' : isWarn ? 'warning' : 'info';
-        const sevLabel = isErr ? 'Error' : isWarn ? 'Warning' : mk.severity >= 2 ? 'Info' : 'Hint';
+        const tr = (text: string) => (this.opts.localize ? this.opts.localize(text) : text);
+        const sevLabel = tr(isErr ? 'Error' : isWarn ? 'Warning' : mk.severity >= 2 ? 'Info' : 'Hint');
         const sevColor = isErr ? '#f14c4c' : isWarn ? '#cca700' : '#3794ff';
 
         const iconWrap = document.createElement('span');
@@ -278,12 +280,13 @@ export class HoverWidget {
         flexShrink: '0',
       });
 
+      const tr = (text: string) => (this.opts.localize ? this.opts.localize(text) : text);
       for (const act of actions) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'mono-hover-action-btn';
-        btn.textContent = act.label;
-        if (act.title) btn.title = act.title;
+        btn.textContent = tr(act.label);
+        if (act.title) btn.title = tr(act.title);
         Object.assign(btn.style, {
           border: 'none',
           background: 'transparent',

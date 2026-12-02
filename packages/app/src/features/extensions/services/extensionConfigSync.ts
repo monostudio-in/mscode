@@ -3,8 +3,16 @@ import { configRegistry } from '@/core/extensionAPI/registry/configurationRegist
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import type { Extension, ExtensionRecord } from '../types';
 
+import { formatTime, refreshCurrentLocaleBundles } from '@/core/l10n';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
-import { loadExtensionJsonSafely , loadManifestSafely} from './extensionLoader';
+import { loadExtensionJsonSafely, loadManifestSafely, tryLoadExtensionJson } from './extensionLoader';
+import {
+  clearSyncedLocalizationPacks,
+  getCachedManifestNlsChain,
+  loadRuntimeBundlesForExtension,
+  resolveNlsValue,
+  syncExtensionLocalizationPacks,
+} from './extensionNls';
 
 import { themeService } from '@/core/theme/service/themeService';
 import { iconThemeService } from '@/core/theme/service/iconThemeService';
@@ -18,12 +26,8 @@ import { keybindingManager } from '@/core/keybindings/keybindingManager';
 import { useMenuStore , type MenuItem} from '@/store/menuStore'; 
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 
-/**
- * Utility logger routing sync lifecycles simultaneously to dev console 
- * and the specialized 'Extension Host' Shared Output Channel view.
- */
 const logSync = (msg: string, isError = false) => {
-  const time = new Date().toLocaleTimeString();
+  const time = formatTime(new Date());
   const formatted = `[${time}] [ConfigSync] ${msg}`;
   if (isError) console.error(formatted);
   else console.log(formatted);
@@ -34,26 +38,27 @@ const logSync = (msg: string, isError = false) => {
   } catch (e) {}
 };
 
-async function resolveContributionData(storeDir: string, data: any): Promise<any> {
+async function resolveContributionData(storeDir: string, data: any, extId?: string): Promise<any> {
   if (!data) {
-    logSync(`   resolveContributionData: data is null/undefined, returning {}`);
     return {};
   }
+  const applyNls = (payload: any) => {
+    if (!extId) return payload;
+    const chain = getCachedManifestNlsChain(extId);
+    return resolveNlsValue(payload, chain.defaultNls, chain.baseNls, chain.exactNls);
+  };
   if (typeof data === 'string') {
     const cleanPath = data.replace(/^\.\//, '');
-    logSync(`   resolveContributionData: loading from file '${cleanPath}' in '${storeDir}'`);
     try {
       const result = await loadExtensionJsonSafely(storeDir, cleanPath);
-      logSync(`   resolveContributionData: loaded OK`);
-      return result;
+      return applyNls(result);
     } catch (err: any) {
       logSync(`   resolveContributionData: FAILED to read '${cleanPath}': ${err.message}`, true);
       return {};
     }
   }
   if (typeof data === 'object') {
-    logSync(`   resolveContributionData: inline object/array`);
-    return data;
+    return applyNls(data);
   }
   return {};
 }
@@ -61,17 +66,19 @@ async function resolveContributionData(storeDir: string, data: any): Promise<any
 
 export const syncExtensionConfigurations = async (
   allExtensions: Extension[],
-  records: Record<string, ExtensionRecord>
+  records: Record<string, ExtensionRecord>,
+  options?: { silentL10n?: boolean },
 ) => {
   logSync(`═══════════════════════════════════════`);
   logSync(`   syncExtensionConfigurations started`);
   logSync(`   Total extensions: ${allExtensions.length}`);
   logSync(`   Records: ${Object.keys(records).length}`);
 
-  // Tearing down existing settings allocation nodes to guard against duplication or leaked references
+  // Clear previous settings and language pack contributions before re-evaluating active extensions
+  clearSyncedLocalizationPacks(true);
+  let hasLocalizationPacks = false;
   if (typeof (configRegistry as any).removeSettingsByTag === 'function') {
     (configRegistry as any).removeSettingsByTag('extension');
-    logSync(`   Cleared old extension settings.`);
   }
 
   const extensionSettingsProps: Record<string, any> = {};
@@ -101,17 +108,18 @@ export const syncExtensionConfigurations = async (
       logSync(`   storeDir resolved: '${actualStoreDir}'`);
 
       const manifestData = await loadManifestSafely(actualStoreDir);
-      logSync(`   manifest.json loaded OK.`);
-
+      const localizedExtName = manifestData?.name || ext.name;
       const rawContributions = manifestData?.contributes || manifestData?.contributions || {};
-      const contribKeys = Object.keys(rawContributions);
-      logSync(`   Contributions found: [${contribKeys.join(', ')}]`);
 
-      // ============================================================================
-      // ─── 1. SETTINGS PARSING (CONFIGURATION PROPERTIES) ─────────────────────────
-      // ============================================================================
-      logSync(`   [1/8] Processing settings...`);
-      const resolvedConfig = await resolveContributionData(actualStoreDir, rawContributions.configuration);
+      // Load runtime code bundles (`l10n/bundle.l10n*.json`) and contributed language packs
+      const tryExtJson = (fileName: string) => tryLoadExtensionJson(actualStoreDir, fileName);
+      await loadRuntimeBundlesForExtension(ext.id, manifestData?.l10n, tryExtJson);
+      if (Array.isArray(rawContributions.localizations) && rawContributions.localizations.length > 0) {
+        hasLocalizationPacks = true;
+        await syncExtensionLocalizationPacks(ext.id, rawContributions.localizations, tryExtJson, true);
+      }
+
+      const resolvedConfig = await resolveContributionData(actualStoreDir, rawContributions.configuration, ext.id);
 
       const configToAdd: Record<string, any> = {};
 
@@ -127,18 +135,14 @@ export const syncExtensionConfigurations = async (
         Object.assign(configToAdd, resolvedConfig);
       }
 
-      const configKeys = Object.keys(configToAdd);
-      logSync(`   Settings to add: ${configKeys.length}`);
-
-      configKeys.forEach(key => {
+      Object.keys(configToAdd).forEach(key => {
         const value = configToAdd[key];
         extensionSettingsProps[key] = {
           ...value,
           category: value.category || 'Extensions',
-          subCategory: value.subCategory || ext.name,
+          subCategory: value.subCategory || localizedExtName,
           tags: ['extension', ext.id, ...(value.tags || [])]
         };
-        logSync(`      + Setting: '${key}'`);
       });
 
       // ============================================================================
@@ -148,7 +152,7 @@ export const syncExtensionConfigurations = async (
       logSync(`   [2/8] Processing themes...`);
 
       // 1. External Path (JSON file) Support: Utilizing resolveContributionData
-      const resolvedThemes = await resolveContributionData(actualStoreDir, rawContributions.themes);
+      const resolvedThemes = await resolveContributionData(actualStoreDir, rawContributions.themes, ext.id);
       
       // 2. Flexible Structure Check: Handle both direct arrays and object wrappers
       const themeItems = Array.isArray(resolvedThemes)
@@ -197,7 +201,7 @@ export const syncExtensionConfigurations = async (
       logSync(`   [3/8] Processing icon themes...`);
       
       // 1. External Path (JSON file) Support: Utilizing resolveContributionData
-      const resolvedIconThemes = await resolveContributionData(actualStoreDir, rawContributions.iconThemes);
+      const resolvedIconThemes = await resolveContributionData(actualStoreDir, rawContributions.iconThemes, ext.id);
       
       // 2. Flexible Structure Check: Handle both direct arrays and object wrappers
       const iconThemeItems = Array.isArray(resolvedIconThemes)
@@ -250,6 +254,7 @@ export const syncExtensionConfigurations = async (
       const resolvedProductIconThemes = await resolveContributionData(
         actualStoreDir,
         rawContributions.productIconThemes,
+        ext.id,
       );
       const productIconThemeItems = Array.isArray(resolvedProductIconThemes)
         ? resolvedProductIconThemes
@@ -384,7 +389,7 @@ export const syncExtensionConfigurations = async (
       /** * Resolve raw manifest string/object paths into standardized JSON payload object schemas.
        * @type {ActivityBarContribution[] | ActivityBarFileSchema | null}
        */
-      const resolvedActivityBar = await resolveContributionData(actualStoreDir, rawContributions.activityBar);
+      const resolvedActivityBar = await resolveContributionData(actualStoreDir, rawContributions.activityBar, ext.id);
       
       /** * Extract flat items array from direct manifest inputs or external configuration wrappers.
        * @type {ActivityBarContribution[]}
@@ -495,7 +500,7 @@ export const syncExtensionConfigurations = async (
       /** * Resolve raw target manifest schemas into parsed runtime contribution payloads.
        * @type {MenuContributionSchema | null}
        */
-      const resolvedMenus = await resolveContributionData(actualStoreDir, rawContributions.menus);
+      const resolvedMenus = await resolveContributionData(actualStoreDir, rawContributions.menus, ext.id);
       
       if (resolvedMenus && Object.keys(resolvedMenus).length > 0) {
         const menuPaths = Object.keys(resolvedMenus);
@@ -562,67 +567,48 @@ export const syncExtensionConfigurations = async (
       /** * Resolve raw target manifest schemas or external JSON paths into parsed contribution payloads.
        * @type {CommandContribution[] | CommandFileSchema | null}
        */
-      const resolvedCommands = await resolveContributionData(actualStoreDir, rawContributions.commands);
-      
-      /** * Normalize the configuration schema to safely handle both direct arrays and object wrappers.
-       * @type {CommandContribution[]}
-       */
+      const resolvedCommands = await resolveContributionData(actualStoreDir, rawContributions.commands, ext.id);
       const commandItems = Array.isArray(resolvedCommands) 
         ? resolvedCommands 
-        : (resolvedCommands?.commands || []); // Safety fallback normalization
+        : (resolvedCommands?.commands || []);
 
       if (Array.isArray(commandItems) && commandItems.length > 0) {
-        logSync(`   Found ${commandItems.length} command(s).`);
-        
         for (const cmd of commandItems) {
-          // Structural Integrity Check: Ensure essential identifying properties exist
-          if (!cmd.id || !cmd.title) {
-            logSync(`      ⚠️ Invalid command entry, missing id or title.`, true);
-            continue;
-          }
+          if (!cmd.id || !cmd.title) continue;
 
           const existingCmd = commands.getCommand(cmd.id);
           if (existingCmd && existingCmd.handler && !(existingCmd.handler as any).isStub) {
-              logSync(`      ⚡ Real handler already active for '${cmd.id}'. Skipping stub.`);
-              continue; 
+            commands.registerCommand(cmd.id, existingCmd.handler, {
+              title: cmd.title,
+              category: cmd.category || localizedExtName,
+              icon: cmd.icon ?? existingCmd.icon,
+            });
+            continue;
           }
 
-          // THE SMART LAZY-LOAD STUB PROXY
           const stubHandler = async (...args: any[]) => {
-            logSync(`⏳ [Lazy Load] Waking up extension for command: '${cmd.id}'...`);
-            
             window.dispatchEvent(new CustomEvent('ms-trigger-activation', { 
                 detail: `onCommand:${cmd.id}` 
             }));
-            
             for (let i = 0; i < 20; i++) { 
                 await new Promise(resolve => setTimeout(resolve, 100));
-                
                 const currentCmd = commands.getCommand(cmd.id);
-                
                 if (currentCmd && !(currentCmd.handler as any).isStub) {
-                    logSync(`✅ Extension woke up! Forwarding execution to real handler for '${cmd.id}'`);
                     return currentCmd.handler(...args); 
                 }
             }
-            
-            logSync(`❌ Timeout: Extension didn't load a real handler for '${cmd.id}'.`, true);
           };
-          
           (stubHandler as any).isStub = true; 
 
-          // Placeholder/Stub Registration
           commands.registerCommand(
             cmd.id,
             stubHandler,
             { 
               title: cmd.title, 
-              category: cmd.category || (ext as any).name, 
+              category: cmd.category || localizedExtName, 
               icon: cmd.icon 
             }
           );
-          
-          logSync(`      ✅ Command metadata mapped to Palette: '${cmd.id}'`);
         }
         
         
@@ -666,9 +652,11 @@ export const syncExtensionConfigurations = async (
     useSettingsStore.getState().mergeDefaults(defaultsToApply);
   }
 
-  // Re-evaluate current workspace visual theme rules to apply changes gracefully
+  // Re-evaluate current workspace visual theme and l10n packs gracefully
   useThemeStore.getState().sync();
+  if (hasLocalizationPacks && !options?.silentL10n) {
+    refreshCurrentLocaleBundles();
+  }
 
-  logSync(`═══════════════════════════════════════`);
   logSync(`✅ syncExtensionConfigurations complete. Settings: ${settingCount}`);
 };

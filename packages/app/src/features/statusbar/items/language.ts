@@ -7,6 +7,7 @@ import { useLanguageStore } from '@/store/languageStore';
 
 import { useTabStore } from '@/store/tabStore';
 import { useStatusBarStore } from '../store/statusBarStore';
+import { t } from '@/core/l10n';
 
 /**
  * Handles the status bar language selection action, presenting an interactive list of
@@ -31,7 +32,7 @@ export const handleLanguageClick = (editor: monaco.editor.IStandaloneCodeEditor)
   const items: QuickPickItem[] = [
     { 
       id: 'auto-detect', 
-      label: 'Auto Detect', 
+      label: t('Auto Detect'), 
       leftIcon: 'wand', 
       onSelect: () => {
         const ext = '.' + pathForExt.split('.').pop()?.toLowerCase();
@@ -124,7 +125,7 @@ export const handleLanguageClick = (editor: monaco.editor.IStandaloneCodeEditor)
       id: lang.id,
       label: langName,
       inlineDetail: `(${lang.id})`,
-      suffix: lang.id === currentLangId ? ' - configured language' : undefined,
+      suffix: lang.id === currentLangId ? t(' - configured language') : undefined,
       languageIconId: lang.id,
       fileIconName: sampleFileName,
       indent: true,
@@ -133,7 +134,7 @@ export const handleLanguageClick = (editor: monaco.editor.IStandaloneCodeEditor)
     });
   });
 
-  usePaletteStore.getState().openQuickPick('Select Language Mode', items, (sel) => {
+  usePaletteStore.getState().openQuickPick(t('Select Language Mode'), items, (sel) => {
     if (sel.onSelect) sel.onSelect();
   });
 };

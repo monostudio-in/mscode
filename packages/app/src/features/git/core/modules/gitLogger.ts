@@ -8,6 +8,7 @@
 
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { useTermisStore }  from '@/features/termis/store/termisStore';
+import { formatTime } from '@/core/l10n';
 
 export const GIT_CHANNEL = 'Git';
 
@@ -19,7 +20,7 @@ export function logGit(label: string, output: string): void {
   try {
     const store = useOutputStore.getState();
     store.createChannel(GIT_CHANNEL);           // no-op if already exists
-    const ts = new Date().toLocaleTimeString();
+    const ts = formatTime(new Date());
     store.appendLog(GIT_CHANNEL, `[${ts}] > git ${label}`);
     if (output) store.appendLog(GIT_CHANNEL, output);
   } catch { /* output store not ready during early boot */ }

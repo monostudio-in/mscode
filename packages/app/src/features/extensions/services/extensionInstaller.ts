@@ -3,8 +3,16 @@
 import { Filesystem } from '@capacitor/filesystem';
 import JSZip from 'jszip';
 import { fs } from '@/core/fileSystem';
+import { getLocale } from '@/core/l10n';
 import type { Extension, ExtensionManifest } from '../types';
 import { parseJSONC } from '@/utils/jsoncUtils';
+import {
+  loadNlsChain,
+  loadRuntimeBundlesForExtension,
+  resolveManifestNls,
+  setCachedManifestNlsChain,
+  setRawExtensionManifest,
+} from './extensionNls';
 
 // -------- helper is binary ? ---------
 function isBinary(relativePath: string) {
@@ -30,9 +38,26 @@ function findManifestEntry(zip: JSZip): { entry: JSZip.JSZipObject; stripPrefix:
   return null;
 }
 
+function createZipJsonReader(zip: JSZip, stripPrefix: string) {
+  return async (fileName: string): Promise<Record<string, unknown> | null> => {
+    const clean = fileName.replace(/^\.\//, '').replace(/^\/+/, '');
+    const full = stripPrefix ? `${stripPrefix}${clean}` : clean;
+    const entry = zip.file(full) || zip.file(clean);
+    if (!entry || entry.dir) return null;
+    try {
+      const content = await entry.async('string');
+      if (!content || !content.trim()) return null;
+      const parsed = parseJSONC(content);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  };
+}
+
 /**
  * Parses and extracts a local, packaged application extension archive file (.msxt / .zip)
- * directly into the sandbox system storage layer.
+ * directly into the sandbox system storage layer (preserving `manifest.nls*.json(c)` and `l10n/`).
  *
  * @param localFilePath Source path pointing to the compressed asset bundle location.
  * @returns Resolves with the populated extension metadata and its isolated target storage directory.
@@ -77,14 +102,23 @@ export const installExtensionFromLocal = async (
         continue;
       }
 
-      // image/font/wasm → base64 & code/json/md → string
+      // image/font/wasm → base64 & code/json/jsonc/nls/md → string
       const fileContent = await zipEntry.async(isBinary(relativePath) ? 'base64' : 'string');
       await fs.writeFile(`${internalBasePath}/${relativePath}`, fileContent);
     }
 
-    // Hydrate raw manifest fields with contextual structural flags for internal catalog processing
+    // Parse NLS and l10n bundles directly from the archive so UI & runtime reflect current locale immediately
+    const zipReader = createZipJsonReader(zip, found.stripPrefix);
+    const activeLocale = getLocale();
+    const chain = await loadNlsChain(zipReader, activeLocale);
+    setRawExtensionManifest(rawManifest.id, rawManifest as Record<string, any>);
+    setCachedManifestNlsChain(rawManifest.id, chain);
+    await loadRuntimeBundlesForExtension(rawManifest.id, rawManifest.l10n, zipReader, activeLocale);
+    const localizedManifest = resolveManifestNls(rawManifest as Record<string, any>, chain) as ExtensionManifest;
+
+    // Hydrate localized manifest fields with contextual structural flags for internal catalog processing
     const completeExtension: Extension = {
-      ...rawManifest,
+      ...localizedManifest,
       storeDir,
       downloads: 0,
       rating: 0,
@@ -119,23 +153,33 @@ export const installExtensionFromCloud = async (extension: Extension): Promise<s
 
     const blob = await response.blob();
     const zip = await JSZip.loadAsync(blob);
+    const found = findManifestEntry(zip);
+    const stripPrefix = found?.stripPrefix || '';
 
     const storeDir = `extensions/${extension.id}`;
     const internalBasePath = `ms-storage://${storeDir}`;
 
-    for (const [relativePath, zipEntry] of Object.entries(zip.files)) {
+    for (const [rawPath, zipEntry] of Object.entries(zip.files)) {
       if (zipEntry.dir) {
-        continue; 
+        continue;
       }
-      
+      const normalized = rawPath.replace(/^\/+/, '');
+      if (stripPrefix && !normalized.startsWith(stripPrefix)) {
+        continue;
+      }
+      const relativePath = stripPrefix ? normalized.slice(stripPrefix.length) : normalized;
+      if (!relativePath || relativePath.includes('..')) {
+        continue;
+      }
+
       let fileContent = await zipEntry.async(isBinary(relativePath) ? 'base64' : 'string');
-      
+
       if (relativePath === 'manifest.json' || relativePath === 'manifest.jsonc') {
         try {
           const parsedManifest = parseJSONC(fileContent) as any;
-          
+
           parsedManifest.id = extension.id; // Force ID to be 'user-xxx.code-runner'
-          
+
           // Convert back to string to save in filesystem
           fileContent = JSON.stringify(parsedManifest, null, 2);
         } catch (parseError) {

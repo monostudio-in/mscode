@@ -49,6 +49,7 @@ import { getResolvedMenu }  from '@/store/menuStore';
 import { Modal }            from '@/ui/components/Modal/Modal';
 import { SettingItem }      from '@/features/settings/components/SettingItem';
 import type { MenuItem }    from '@/store/menuStore';
+import { t, useLocale }     from '@/core/l10n';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -134,7 +135,7 @@ function resolveEntry(
       const current = settings[entry] ?? def.defaultValue;
       return {
         id:      entry,
-        label:   stripCategoryPrefix(def.title || entry),
+        label:   t(stripCategoryPrefix(def.title || entry)),
         icon:    'settings',
         checked: isBool ? Boolean(current) : undefined,
         order:   baseOrder,
@@ -149,7 +150,7 @@ function resolveEntry(
     if (cmd) {
       return {
         id:    entry,
-        label: stripCategoryPrefix(cmd.title || entry),
+        label: t(stripCategoryPrefix(cmd.title || entry)),
         icon:  (cmd as any).icon || 'zap',
         order: baseOrder,
         onClick: () => commands.executeCommand(entry),
@@ -209,7 +210,7 @@ function resolveEntry(
 
   return {
     id:       entry.id ?? `user-action-${idx}`,
-    label:    entry.label,
+    label:    entry.label ? t(entry.label) : undefined,
     icon:     resolvedIcon,
     shortcut: entry.shortcut,
     when:     resolvedWhen,
@@ -225,6 +226,7 @@ function resolveEntry(
 export const TopTitle: React.FC = () => {
   const { settings, updateSetting } = useSettingsStore();
   const { activeTabId, tabs }       = useTabStore();
+  const localeKey = useLocale();
 
   // Non-boolean setting modal
   const [modalSettingId, setModalSettingId] = useState<string | null>(null);
@@ -251,6 +253,7 @@ export const TopTitle: React.FC = () => {
   // automatically inside getResolvedMenu() which SidebarActions calls.
 
   const dynamicItems = useMemo((): MenuItem[] => {
+    void localeKey;
     const raw: (string | ActionEntry)[] = settings['workbench.topBar.actions'] ?? [];
 
     const items = raw
@@ -270,7 +273,7 @@ export const TopTitle: React.FC = () => {
     if (!hasSettings) {
       items.push({
         id: 'title.actions.settings',
-        label: 'Settings',
+        label: t('Settings'),
         icon: 'settings',
         shortcut: 'Ctrl+,',
         order: 990,
@@ -279,7 +282,7 @@ export const TopTitle: React.FC = () => {
     }
 
     return items;
-  }, [settings, updateSetting]);
+  }, [settings, updateSetting, localeKey]);
   
   
   // useEffect(() => {
@@ -298,10 +301,10 @@ export const TopTitle: React.FC = () => {
   // ── Merge registry items + dynamic items ─────────────────────────────────
   // getResolvedMenu merges registerMenuItem() contributions with dynamicItems,
   // deduplicates, and sorts by order — this is what was missing.
-  const resolvedActions = useMemo(
-    () => getResolvedMenu(MENU_ID, dynamicItems),
-    [dynamicItems, activeTabId, activeTab?.type],
-  );
+  const resolvedActions = useMemo(() => {
+    void localeKey;
+    return getResolvedMenu(MENU_ID, dynamicItems);
+  }, [dynamicItems, activeTabId, activeTab?.type, localeKey]);
 
   // ── maxOverflow auto-calc ──────────────────────────────────────────────────
   const maxOverflow = calcMaxOverflow(windowWidth);
@@ -335,7 +338,7 @@ export const TopTitle: React.FC = () => {
       {modalSettingDef && (
         <Modal
           isOpen={!!modalSettingId}
-          title="Quick Setting"
+          title={t('Quick Setting')}
           iconName="settings"
           onClose={() => setModalSettingId(null)}
         >

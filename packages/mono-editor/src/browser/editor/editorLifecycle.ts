@@ -96,6 +96,7 @@ export interface EditorOptionState {
   ariaLabel: string;
   accessibilitySupport: 'auto' | 'on' | 'off';
   theme: MonoEditorTheme;
+  localize?: (message: string) => string;
   rawOptions: MonoEditorOptions;
 }
 
@@ -360,6 +361,7 @@ export function applyEditorOptionsPatch(
     deps.tokenization?.setLimits({ maxTokenizationLineLength: options.maxTokenizationLineLength });
   }
   if (options.bracketPairColorization !== undefined) deps.bracketColorizer?.setOptions(options.bracketPairColorization);
+  if ('localize' in options) state.localize = options.localize;
 
   deps.notifyContributions(options);
 

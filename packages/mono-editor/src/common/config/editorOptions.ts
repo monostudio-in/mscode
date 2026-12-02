@@ -446,6 +446,8 @@ export interface MonoEditorOptions {
   model?: IMonoTextModel;
   /** Optional model URI (e.g. `Uri.file(filePath)`) when creating an editor without an external model. */
   uri?: string | Uri;
+  /** Optional UI string localizer injected by the host application. */
+  localize?: (message: string) => string;
   /** @internal Share an existing backing TextModel directly (used by embedded References Peek editor). */
   _sharedTextModel?: TextModel;
   /** @internal Compact nested peek editor mode (disables nested peek/minimap chrome). */

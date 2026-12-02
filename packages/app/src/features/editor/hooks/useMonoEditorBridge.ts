@@ -25,6 +25,7 @@ import {
   setCleanContentFingerprint,
 } from '@/core/utils/contentFingerprint';
 import { buildMonoEditorOptions } from '../mono/monoOptions';
+import { useLocale } from '@/core/l10n';
 
 export interface UseMonoEditorBridgeParams {
   editor: IMonoEditor | null;
@@ -54,6 +55,7 @@ export function useMonoEditorBridge({
 }: UseMonoEditorBridgeParams): void {
   const updateViewState = useEditorViewStateStore((s) => s.updateViewState);
   const activeTabId = useTabStore((s) => s.activeTabId);
+  const localeKey = useLocale();
   const savedVersionRef = useRef<number>(0);
   const restoredRef = useRef<string | null>(null);
   const prevActiveTabRef = useRef<string | null>(activeTabId);
@@ -168,7 +170,7 @@ export function useMonoEditorBridge({
     };
   }, [editor, tabId, filePath, isLoading, updateViewState]);
 
-  // Settings -> full MonoEditorOptions via updateOptions (+ per-tab readOnly lock)
+  // Settings + locale -> full MonoEditorOptions via updateOptions (+ per-tab readOnly lock)
   useEffect(() => {
     if (!editor || isLoading) return;
     const patch = buildMonoEditorOptions(settings);
@@ -176,7 +178,7 @@ export function useMonoEditorBridge({
       ...patch,
       readOnly: Boolean(patch.readOnly) || Boolean(tabReadOnly),
     });
-  }, [editor, isLoading, settings, tabReadOnly]);
+  }, [editor, isLoading, settings, tabReadOnly, localeKey]);
 
   // Workbench theme id -> mono
   useEffect(() => {

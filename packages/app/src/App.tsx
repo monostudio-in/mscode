@@ -44,6 +44,7 @@ import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 import { consumeSafeModeFlag } from '@/core/services/storageService';
 import { applySafeMode } from '@/core/services/safeModeService';
+import { setLocale } from '@/core/l10n';
 
 /**
  * Startup Lifecycle Phase: Preloads user-defined code snippets across all localized languages.
@@ -105,6 +106,16 @@ const App = () => {
       const workspacePath = useExplorerStore.getState().workspacePath;
       // Load layered `.mscode/settings.json` (Workspace > User > Default) before theme & tabs init
       await useSettingsStore.getState().loadWorkspaceSettings(workspacePath);
+      await setLocale(String(useSettingsStore.getState().settings['workbench.language'] ?? 'auto'));
+      let lastLanguage = useSettingsStore.getState().settings['workbench.language'];
+      const unsubLang = useSettingsStore.subscribe((state) => {
+        const nextLang = state.settings['workbench.language'];
+        if (nextLang !== lastLanguage) {
+          lastLanguage = nextLang;
+          void setLocale(String(nextLang ?? 'auto'));
+        }
+      });
+      (window as any).__msL10nUnsub = unsubLang;
       const cfgFolder = workspaceConfigService.getConfigFolderName(useSettingsStore.getState().settings);
       await workspaceConfigService.loadWorkspaceSnippets(workspacePath, cfgFolder);
       if (workspacePath) {
@@ -245,6 +256,7 @@ const App = () => {
       }
       window.removeEventListener('ms-trigger-activation', handleExtensionActivation);
       (window as any).__msSafeModeDispose?.();
+      (window as any).__msL10nUnsub?.();
     };
   }, [initWorkspace, initTabs, initLayout, initSettings, initViewStates , loadRecents]);
 

@@ -69,6 +69,7 @@ export class ContextMenuContribution implements IContextMenuContribution {
         },
         getShortcutLabel: (cmd) => host.keybindings.getShortcutLabel(cmd),
         executeCommand: (cmd, args) => host.executeCommand(cmd, ...(args ?? [])),
+        localize: (msg) => host.localize(msg),
       },
     );
 
@@ -191,6 +192,8 @@ export class ContextMenuContribution implements IContextMenuContribution {
   onOptionsChange(patch: Partial<MonoEditorOptions>): void {
     if (patch.contextMenu) {
       this.menu.setMenuOptions(patch.contextMenu);
+    } else if ('localize' in patch) {
+      this.menu.refresh();
     }
   }
 

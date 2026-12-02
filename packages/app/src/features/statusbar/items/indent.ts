@@ -7,6 +7,7 @@ import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 
 import { useStatusBarStore } from '../store/statusBarStore';
+import { t } from '@/core/l10n';
 
 /**
  * Handles the click interaction on the status bar indentation item by rendering a command
@@ -31,7 +32,7 @@ export const handleIndentClick = (editor: monaco.editor.IStandaloneCodeEditor): 
     model.updateOptions?.({ tabSize, insertSpaces });
     editor.updateOptions?.({ tabSize, insertSpaces });
     useStatusBarStore.getState().updateItem('indent', {
-      label: `${insertSpaces ? 'Spaces' : 'Tab Size'}: ${tabSize}`,
+      label: t(insertSpaces ? 'Spaces: {0}' : 'Tab Size: {0}', tabSize),
     });
     if (activeTabId) {
       useEditorViewStateStore.getState().updateViewState(activeTabId, { tabSize, insertSpaces });
@@ -56,8 +57,8 @@ export const handleIndentClick = (editor: monaco.editor.IStandaloneCodeEditor): 
       const isConfigured = size === configuredTabSize && targetInsertSpaces === configuredInsertSpaces;
 
       let suffixText = '';
-      if (isConfigured) suffixText += ' - configured';
-      if (isDefault) suffixText += ' - default';
+      if (isConfigured) suffixText += t(' - configured');
+      if (isDefault) suffixText += t(' - default');
 
       return {
         id: `ts-${size}`,
@@ -69,7 +70,7 @@ export const handleIndentClick = (editor: monaco.editor.IStandaloneCodeEditor): 
 
     setTimeout(() => {
       usePaletteStore.getState().openQuickPick(
-        'Select Tab Size for Current File',
+        t('Select Tab Size for Current File'),
         items,
         (selected) => { if (selected.onSelect) selected.onSelect(); }
       );
@@ -79,20 +80,20 @@ export const handleIndentClick = (editor: monaco.editor.IStandaloneCodeEditor): 
   const mainItems: QuickPickItem[] = [
     { 
       id: 'indent-spaces', 
-      label: 'Indent Using Spaces', 
-      description: 'change view', 
+      label: t('Indent Using Spaces'), 
+      description: t('change view'), 
       onSelect: () => openTabSizeSelector(true) 
     },
     { 
       id: 'indent-tabs', 
-      label: 'Indent Using Tabs', 
-      description: 'change view', 
+      label: t('Indent Using Tabs'), 
+      description: t('change view'), 
       onSelect: () => openTabSizeSelector(false) 
     },
     { 
       id: 'change-view', 
-      label: 'Change Tab Display Size', 
-      description: 'change view', 
+      label: t('Change Tab Display Size'), 
+      description: t('change view'), 
       onSelect: () => openTabSizeSelector(configuredInsertSpaces) 
     },
     { 
@@ -102,8 +103,8 @@ export const handleIndentClick = (editor: monaco.editor.IStandaloneCodeEditor): 
     },
     { 
       id: 'detect-indent', 
-      label: 'Detect Indentation from Content', 
-      description: 'convert file', 
+      label: t('Detect Indentation from Content'), 
+      description: t('convert file'), 
       onSelect: () => {
         model.detectIndentation?.(defaultInsertSpaces, defaultTabSize);
         const next = model.getOptions?.() ?? { tabSize: defaultTabSize, insertSpaces: defaultInsertSpaces };
@@ -112,8 +113,8 @@ export const handleIndentClick = (editor: monaco.editor.IStandaloneCodeEditor): 
     },
     { 
       id: 'convert-spaces', 
-      label: 'Convert Indentation to Spaces', 
-      description: 'convert file', 
+      label: t('Convert Indentation to Spaces'), 
+      description: t('convert file'), 
       onSelect: () => {
         applyIndent(configuredTabSize, true);
         runEditorCmd('editor.action.indentationToSpaces');
@@ -121,8 +122,8 @@ export const handleIndentClick = (editor: monaco.editor.IStandaloneCodeEditor): 
     },
     { 
       id: 'convert-tabs', 
-      label: 'Convert Indentation to Tabs', 
-      description: 'convert file', 
+      label: t('Convert Indentation to Tabs'), 
+      description: t('convert file'), 
       onSelect: () => {
         applyIndent(configuredTabSize, false);
         runEditorCmd('editor.action.indentationToTabs');
@@ -130,12 +131,12 @@ export const handleIndentClick = (editor: monaco.editor.IStandaloneCodeEditor): 
     },
     { 
       id: 'trim-whitespace', 
-      label: 'Trim Trailing Whitespace', 
+      label: t('Trim Trailing Whitespace'), 
       onSelect: () => runEditorCmd('editor.action.trimTrailingWhitespace') 
     }
   ];
 
-  usePaletteStore.getState().openQuickPick('Select Action', mainItems, (selected) => {
+  usePaletteStore.getState().openQuickPick(t('Select Action'), mainItems, (selected) => {
     if (selected.onSelect) selected.onSelect();
   });
 };

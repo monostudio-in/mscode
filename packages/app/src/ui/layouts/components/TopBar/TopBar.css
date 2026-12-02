@@ -42,7 +42,7 @@
   min-width: 100px;
   max-width: 160px;
   background: var(--ms-tab-inactive-bg);
-  border-right: 1px solid var(--ms-border-dark);
+  border-inline-end: 1px solid var(--ms-border-dark);
   cursor: pointer;
   justify-content: space-between;
   gap: 6px;
@@ -121,7 +121,7 @@
   align-items: center;
   height: 100%;
   flex-shrink: 0;
-  padding-left: 6px;
+  padding-inline-start: 6px;
 }
 .toptitle-actions {
   display: flex;
@@ -162,7 +162,7 @@
 
 .tab-bar-overview-header {
   position: absolute;
-  left: 44px; /* Hamburger menu width */
+  inset-inline-start: 44px; /* Hamburger menu width */
   height: 100%;
   display: flex;
   align-items: center;
@@ -192,7 +192,7 @@
   font-weight: 600;
 }
 .tab-bar-overview-close-btn {
-  margin-left: auto;
+  margin-inline-start: auto;
   opacity: 0.6;
   display: flex;
   align-items: center;
@@ -204,14 +204,14 @@
 /* PEEK MODE HEADER (Replaces OPEN EDITORS header when long-pressing a tab in overview) */
 .tab-bar-peek-header {
   position: absolute;
-  left: 44px;
-  right: 0;
+  inset-inline-start: 44px;
+  inset-inline-end: 0;
   height: 100%;
   display: flex;
   align-items: center;
   background: var(--ms-bg-side);
   z-index: 6;
-  padding-right: 8px;
+  padding-inline-end: 8px;
 }
 
 .tab-bar-peek-tab {
@@ -222,7 +222,7 @@
   max-width: 240px;
   padding: 0 10px;
   background: var(--ms-tab-active-bg);
-  border-right: 1px solid var(--ms-border-dark);
+  border-inline-end: 1px solid var(--ms-border-dark);
   border-top: var(--ms-tab-active-border-top, 1px solid var(--ms-accent));
   font-size: 13px;
   color: var(--ms-text-main);
@@ -241,7 +241,7 @@
   color: var(--ms-text-main);
   opacity: 0.78;
   flex-shrink: 0;
-  margin-left: 2px;
+  margin-inline-start: 2px;
 }
 
 .tab-bar-peek-close-btn:hover,
@@ -255,8 +255,8 @@
 .tab-overview-overlay {
     position: absolute;
     top: 35px; /* Just below the top bar */
-    left: 0px;
-    right: 0px;
+    inset-inline-start: 0px;
+    inset-inline-end: 0px;
     z-index: 9999;
     display: flex;
     justify-content: center;
@@ -349,14 +349,14 @@
   .tab-overview-box {
     position: absolute;
     top: 0;
-    right: 0;
+    inset-inline-end: 0;
     width: 280px; 
     max-height: none; 
     height: 100%; 
     border-radius: 0;
-    border-left: 1px solid var(--ms-border-dark);
+    border-inline-start: 1px solid var(--ms-border-dark);
     border-top: none;
-    border-right: none;
+    border-inline-end: none;
     border-bottom: none;
     box-shadow: -5px 0 20px rgba(0,0,0,0.3);
     pointer-events: auto; /* Re-enable clicks inside the box */
@@ -390,14 +390,14 @@
   .tab-overview-box {
     position: absolute;
     top: 35px; /* Below Topbar */
-    right: 0;
+    inset-inline-end: 0;
     width: 280px; 
     max-height: none; 
     height: calc(100vh - 35px); /* Full height to bottom */
     border-radius: 0;
-    border-left: 1px solid var(--ms-border-dark);
+    border-inline-start: 1px solid var(--ms-border-dark);
     border-top: none;
-    border-right: none;
+    border-inline-end: none;
     border-bottom: none;
     box-shadow: -5px 0 20px rgba(0,0,0,0.3);
     pointer-events: auto; /* Re-enable clicks inside the panel */
@@ -448,7 +448,7 @@
   opacity: 0.38;
   filter: grayscale(0.15);
   background: var(--ms-tab-inactive-bg) !important;
-  border-right: 1px solid var(--ms-border-dark);
+  border-inline-end: 1px solid var(--ms-border-dark);
   border-top: 2px solid transparent;
   box-shadow: inset 0 0 0 1.5px rgba(59, 130, 246, 0.45);
   border-radius: 3px;

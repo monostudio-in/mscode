@@ -7,6 +7,7 @@ import { Icon } from '../Icon/IconRegistry';
 import { FileIcon } from '../FileIcon/DefaultIconTheme';
 import { fileIconRegistry } from '@/core/extensionAPI/registry/FileIconRegistry';
 import { useBackButtonStore } from '@/store/backButtonStore';
+import { t, useLocale } from '@/core/l10n';
 
 /**
  * Renders the authentic language icon from the active File Icon Theme
@@ -87,6 +88,7 @@ export const CommandPalette: React.FC = () => {
     inputBoxPlaceholder,
     onInputBoxSubmit,
   } = usePaletteStore();
+  useLocale();
 
   const [items, setItems] = useState<QuickPickItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -259,7 +261,7 @@ export const CommandPalette: React.FC = () => {
     : isQuickPick
       ? quickPickPlaceholder
       : activeMatch.provider?.placeholder ||
-        "Search files by name (type '>' commands, '/' recent, ':' line, '@' symbols, '?' help)";
+        t("Search files by name (type '>' commands, '/' recent, ':' line, '@' symbols, '?' help)");
 
   return (
     <div className="ms-palette-overlay" onClick={closePalette}>
@@ -281,7 +283,7 @@ export const CommandPalette: React.FC = () => {
         </div>
 
         <div className="ms-palette-body">
-          {isLoading && <div className="ms-palette-loading">Loading operations…</div>}
+          {isLoading && <div className="ms-palette-loading">{t('Loading operations…')}</div>}
 
           {isInputBox ? (
             <div
@@ -292,17 +294,17 @@ export const CommandPalette: React.FC = () => {
                 borderTop: '1px solid var(--ms-border-dark, #242424)',
               }}
             >
-              Press{' '}
+              {t('Press')}{' '}
               <span style={{ color: 'var(--ms-accent)', fontWeight: 'bold', fontFamily: 'monospace' }}>
                 Enter
               </span>{' '}
-              to confirm input or{' '}
+              {t('to confirm input or')}{' '}
               <span
                 style={{ color: 'var(--ms-text-bright)', fontWeight: 'bold', fontFamily: 'monospace' }}
               >
                 Esc
               </span>{' '}
-              to dismiss.
+              {t('to dismiss.')}
             </div>
           ) : (
             <div className="ms-palette-list" ref={listRef}>
@@ -360,7 +362,7 @@ export const CommandPalette: React.FC = () => {
                         <span
                           style={{
                             color: 'var(--ms-text-faded)',
-                            marginLeft: '6px',
+                            marginInlineStart: '6px',
                             fontSize: '12px',
                           }}
                         >
@@ -372,7 +374,7 @@ export const CommandPalette: React.FC = () => {
                           style={{
                             color: 'var(--ms-text-faded)',
                             fontStyle: 'italic',
-                            marginLeft: '6px',
+                            marginInlineStart: '6px',
                             fontSize: '12px',
                             opacity: 0.7,
                           }}
@@ -405,7 +407,7 @@ export const CommandPalette: React.FC = () => {
               })}
 
               {!isLoading && items.length === 0 && (
-                <div className="ms-palette-no-results">No matching results found</div>
+                <div className="ms-palette-no-results">{t('No matching results found')}</div>
               )}
             </div>
           )}

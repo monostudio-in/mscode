@@ -102,6 +102,7 @@ export function createInitialOptionState(options: MonoEditorOptions): EditorOpti
     ariaLabel: options.ariaLabel ?? 'Mono Code Editor',
     accessibilitySupport: options.accessibilitySupport ?? 'auto',
     theme: { ...DEFAULT_THEME, ...monoThemeService.toPartialEditorTheme(), ...options.theme },
+    localize: options.localize,
     rawOptions: { ...options },
   };
 }
@@ -438,6 +439,7 @@ export function buildContributionHost(params: {
     getGhostTexts: (owner) => params.editor.getGhostTexts(owner),
     showContextMenu: () => params.editor.showContextMenu(),
     hideContextMenu: () => params.editor.hideContextMenu(),
+    localize: (message) => (params.opts.localize ? params.opts.localize(message) : message),
   };
 }
 

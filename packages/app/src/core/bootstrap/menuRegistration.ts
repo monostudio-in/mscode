@@ -3,24 +3,28 @@
 import { useMenuStore } from '@/store/menuStore';
 import { commands }     from '@/core/extensionAPI/registry/commandRegistry';
 import { useNotificationStore } from '@/store/notificationStore';
+import { onDidChangeLocale, t } from '@/core/l10n';
 // import { contextKeyService } from '@/core/keybindings/contextKeyService';
 
-
-// Guard flags to prevent double registration
+// Guard flags to prevent double subscription
 let coreMenusRegistered = false;
+let localeListenerAttached = false;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Core menus – registered once during app bootstrap
+// Core menus – registered during app bootstrap & refreshed on locale switch
 // ─────────────────────────────────────────────────────────────────────────────
-export const registerCoreMenus = (): void => {
-  // console.log('1)))) coreMenusRegistered ::::::::::::::::::::::::::::');
-  // Guard: If already registered, skip execution
-  if (coreMenusRegistered) return;
+export const registerCoreMenus = (forceRefresh = false): void => {
+  if (coreMenusRegistered && !forceRefresh) return;
   coreMenusRegistered = true;
-  
-  // console.log('coreMenusRegistered ::::::::::::::::::::::::::::');
 
-  const { registerMenuItem , registerMenuItems } = useMenuStore.getState();
+  if (!localeListenerAttached) {
+    localeListenerAttached = true;
+    onDidChangeLocale(() => {
+      registerCoreMenus(true);
+    });
+  }
+
+  const { registerMenuItem, registerMenuItems } = useMenuStore.getState();
   
     // registerMenuItems example : takes array - group of menu's items 
   // registerMenuItems('editor/title', [
@@ -74,12 +78,12 @@ export const registerCoreMenus = (): void => {
   
   registerMenuItem('editor/title',{
     id:      'refresh-window',
-    label:   'Refresh Window',
+    label:   t('Refresh Window'),
     icon:    'refresh',
     order:   11,
     children: [
       {
-        id: 'reload-window',  order:   11,   label: 'Reload window',   icon: 'refresh', onClick: () => window.location.reload()
+        id: 'reload-window',  order:   11,   label: t('Reload window'),   icon: 'refresh', onClick: () => window.location.reload()
       }
   ]
   })
@@ -88,7 +92,7 @@ export const registerCoreMenus = (): void => {
   // ── Overflow-only items (no icon needed) ───
   registerMenuItem('editor/title', {
     id:       'notifications',
-    label:    'Notifications',
+    label:    t('Notifications'),
     icon:     'bell',
     order:    990,
     onClick:  () => useNotificationStore.getState().toggleCenter(),
@@ -96,7 +100,7 @@ export const registerCoreMenus = (): void => {
 
   registerMenuItem('editor/title', {
     id:       'close-all',
-    label:    'Close All Tabs',
+    label:    t('Close All Tabs'),
     shortcut: 'Ctrl+K W',
     icon:     'clear-all',
     order:    1000,
@@ -105,7 +109,7 @@ export const registerCoreMenus = (): void => {
    
   registerMenuItem('editor/title', {
     id:      'exit',
-    label:   'Exit',
+    label:   t('Exit'),
     icon:    'close',
     order:   1010,
     when: '',
@@ -114,19 +118,19 @@ export const registerCoreMenus = (): void => {
   
   
   registerMenuItems('activitybar/settings', [
-    { id: 's0', label: 'Command Palette',    icon: 'terminal', shortcut: 'Ctrl+Shift+P', onClick: () => commands.executeCommand('workbench.action.showCommands'), order: 10 },
+    { id: 's0', label: t('Command Palette'),    icon: 'terminal', shortcut: 'Ctrl+Shift+P', onClick: () => commands.executeCommand('workbench.action.showCommands'), order: 10 },
     { id: 'sep1', type: 'separator', order: 20 },
-    { id: 's1', label: 'Settings',           icon: 'settings', shortcut: 'Ctrl+,',       onClick: () => commands.executeCommand('workbench.action.openSettings'), order: 30 },
-    { id: 's2', label: 'Keyboard Shortcuts', icon: 'keyboard', shortcut: 'Ctrl+K Ctrl+S',onClick: () => commands.executeCommand('workbench.action.openGlobalKeybindings'), order: 40 },
-    { id: 's3', label: 'User Snippets',      icon: 'json',                               onClick: () => commands.executeCommand('workbench.action.openSnippets'), order: 50 },
-    { id: 's-inspector', label: 'Menu Inspector', icon: 'list-tree',                     onClick: () => commands.executeCommand('workbench.action.openMenuInspector'), order: 60 },
+    { id: 's1', label: t('Settings'),           icon: 'settings', shortcut: 'Ctrl+,',       onClick: () => commands.executeCommand('workbench.action.openSettings'), order: 30 },
+    { id: 's2', label: t('Keyboard Shortcuts'), icon: 'keyboard', shortcut: 'Ctrl+K Ctrl+S',onClick: () => commands.executeCommand('workbench.action.openGlobalKeybindings'), order: 40 },
+    { id: 's3', label: t('User Snippets'),      icon: 'json',                               onClick: () => commands.executeCommand('workbench.action.openSnippets'), order: 50 },
+    { id: 's-inspector', label: t('Menu Inspector'), icon: 'list-tree',                     onClick: () => commands.executeCommand('workbench.action.openMenuInspector'), order: 60 },
     { id: 'sep2', type: 'separator', order: 70 },
     {
-      id: 's4', label: 'Themes', icon: 'symbol-color', order: 80,
+      id: 's4', label: t('Themes'), icon: 'symbol-color', order: 80,
       children: [
-        { id: 's4-1', label: 'Color Theme',        shortcut: 'Ctrl+K Ctrl+T', onClick: () => commands.executeCommand('workbench.action.selectTheme'), order: 1 },
-        { id: 's4-2', label: 'File Icon Theme',                               onClick: () => commands.executeCommand('workbench.action.selectIconTheme'), order: 2 },
-        { id: 's4-3', label: 'Product Icon Theme',                            onClick: () => commands.executeCommand('workbench.action.selectProductIconTheme'), order: 3 },
+        { id: 's4-1', label: t('Color Theme'),        shortcut: 'Ctrl+K Ctrl+T', onClick: () => commands.executeCommand('workbench.action.selectTheme'), order: 1 },
+        { id: 's4-2', label: t('File Icon Theme'),                               onClick: () => commands.executeCommand('workbench.action.selectIconTheme'), order: 2 },
+        { id: 's4-3', label: t('Product Icon Theme'),                            onClick: () => commands.executeCommand('workbench.action.selectProductIconTheme'), order: 3 },
       ],
     },
   ]);

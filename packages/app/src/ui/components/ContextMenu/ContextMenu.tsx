@@ -8,6 +8,7 @@ import { useMenuStore, type MenuItem, type MenuOrigin } from '@/store/menuStore'
 import { useBackButtonStore } from '@/store/backButtonStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { spawnClickShield } from '@/ui/utils/clickShield';
+import { isRtl, t, useLocale } from '@/core/l10n';
 
 /** Maps MenuOrigin → CSS transform-origin value. */
 export const menuOriginToCss = (origin: MenuOrigin): string => {
@@ -111,21 +112,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     (s) => Number(s.settings['workbench.contextMenu.fontSize'] ?? 13) || 13,
   );
   const menuIconSize = Math.max(12, Math.min(20, Math.round(menuFontSize * 1.08)));
+  useLocale();
+  const rtl = isRtl();
   
   const menuRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  // Root menu MUST be position:fixed for `top`/`left` to work and for its z-index to
-  // actually apply (z-index is ignored on position:static elements). Without this,
-  // the full-screen overlay (which IS positioned) paints above the menu and eats the
-  // click meant for a menu item, so the menu looks like it opens then instantly closes.
-  // Nested submenus get 'relative' from their parent via the `style` prop, which wins
-  // here because it's spread after the default.
   const [adjustedStyle, setAdjustedStyle] = useState<React.CSSProperties>(
     isNested ? (style || {}) : { position: 'fixed', ...style }
   );
   
   const [activeSubId, setActiveSubId] = useState<string | null>(null);
-  const [subPosition, setSubPosition] = useState<'right' | 'left'>('right');
+  const [subPosition, setSubPosition] = useState<'right' | 'left'>(rtl ? 'left' : 'right');
   // Overlay starts with pointer-events:none so the opening contextmenu event
   // is not retargeted onto it (would close the menu immediately). After the
   // opening gesture finishes, we arm it so it blocks the app underneath and
@@ -440,7 +437,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 if (hasChildren) {
                   setActiveSubId(item.id);
                   const rect = e.currentTarget.getBoundingClientRect();
-                  if (rect.right + 220 > window.innerWidth && rect.left - 220 > 0) {
+                  if (rtl) {
+                    if (rect.left - 220 < 0 && rect.right + 220 < window.innerWidth) {
+                      setSubPosition('right');
+                    } else {
+                      setSubPosition('left');
+                    }
+                  } else if (rect.right + 220 > window.innerWidth && rect.left - 220 > 0) {
                     setSubPosition('left');
                   } else {
                     setSubPosition('right');
@@ -463,12 +466,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                {item.checked ? <Icon name="check" size={menuIconSize} /> : item.icon ? <Icon name={item.icon as any} size={menuIconSize} /> : null}
              </div>
 
-              <div className="ms-menu-label">{item.label}</div>
+              <div className="ms-menu-label">{item.label ? t(item.label) : ''}</div>
               {item.shortcut && <div className="ms-menu-shortcut">{item.shortcut}</div>}
 
               {hasChildren && (
-                <div className="ms-menu-icon-slot" style={{ width: '16px', marginLeft: '10px' }}>
-                  <Icon name="chevron-right" size={menuIconSize} />
+                <div className="ms-menu-icon-slot" style={{ width: '16px', marginInlineStart: '10px' }}>
+                  <Icon name={rtl ? 'chevron-left' : 'chevron-right'} size={menuIconSize} />
                 </div>
               )}
 

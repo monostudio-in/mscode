@@ -23,6 +23,7 @@ import type {
   WordWrapMode,
   WrappingIndentMode,
 } from '@mono/editor';
+import { t } from '@/core/l10n';
 
 function num(v: unknown, fallback: number): number {
   const n = Number(v);
@@ -728,5 +729,6 @@ export function buildMonoEditorOptions(
     overscan: Math.max(0, Math.min(30, num(settings['editor.overscan'], 4))),
     maxTokenizationLineLength: Math.max(100, num(settings['editor.maxTokenizationLineLength'], 20000)),
     accessibilitySupport,
+    localize: (message: string) => t(message),
   };
 }

@@ -37,7 +37,7 @@
 .ms-select-dropdown {
   position: absolute;
   /*top: calc(100% + 4px);*/
-  left: 0;
+  inset-inline-start: 0;
   width: 100%;
   background-color: var(--ms-bg-main);
   border: 1px solid var(--ms-border-light);
@@ -81,7 +81,7 @@
 }
 
 .ms-select-icon.right {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .ms-select-option.nowrap {
@@ -103,10 +103,10 @@
   font-size: 11px;
   color: var(--ms-text-faded);
   font-style: italic;
-  margin-left: auto;
+  margin-inline-start: auto;
   flex: 1 1 auto; 
   min-width: 0;
-  text-align: right;
+  text-align: end;
 }
 
 .ms-select-option.wrap {
@@ -126,8 +126,8 @@
   font-size: 11px;
   color: var(--ms-text-faded);
   font-style: italic;
-  margin-left: auto;
-  text-align: left;
+  margin-inline-start: auto;
+  text-align: start;
   flex: 1 1 100%; 
   margin-top: 2px;
 }

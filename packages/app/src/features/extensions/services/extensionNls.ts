@@ -1,0 +1,406 @@
+// src/features/extensions/services/extensionNls.ts
+// Handles extension manifest `%key%` NLS resolution (`manifest.nls*.json(c)`),
+// language pack contributions (`contributes.localizations`), and runtime
+// `mscode.l10n` bundle resolution (`l10n/bundle.l10n*.json`).
+
+import {
+  formatMessage,
+  getBaseLocale,
+  getLanguagePackExtensionBundle,
+  getLocale,
+  normalizeLocaleTag,
+  onDidChangeLocale,
+  registerLocalizationContribution,
+  unregisterLocalizationContribution,
+  type L10nDescriptor,
+} from '../../../core/l10n';
+import type { ExtensionLocalizationContribution } from '../types';
+
+export type NlsDictionary = Record<string, string>;
+
+export interface LoadedNlsChain {
+  defaultNls: NlsDictionary;
+  baseNls: NlsDictionary;
+  exactNls: NlsDictionary;
+}
+
+export interface ExtensionL10nObjectDescriptor {
+  message: string;
+  args?: unknown[] | Record<string, unknown>;
+  comment?: string | string[];
+}
+
+export type ExtensionL10nMessage = string | L10nDescriptor | ExtensionL10nObjectDescriptor;
+
+type TryJsonReader = (fileName: string) => Promise<Record<string, unknown> | null>;
+
+const rawManifestCache = new Map<string, Record<string, unknown>>();
+const manifestNlsCache = new Map<string, LoadedNlsChain>();
+const runtimeBundleCache = new Map<
+  string,
+  { defaultBundle: NlsDictionary; byLocale: Map<string, NlsDictionary> }
+>();
+const activeLocalizationSourceIds = new Set<string>();
+
+function sanitizeDict(raw: unknown): NlsDictionary {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: NlsDictionary = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'string') {
+      out[k] = v;
+    } else if (v && typeof v === 'object' && typeof (v as { message?: unknown }).message === 'string') {
+      // VS Code allows `{ message, comment }` values in .nls files too
+      out[k] = (v as { message: string }).message;
+    }
+  }
+  return out;
+}
+
+function getLookupOrder(exact: NlsDictionary, base: NlsDictionary, def: NlsDictionary, key: string): string {
+  const fromExact = exact[key];
+  if (typeof fromExact === 'string' && fromExact.length > 0) return fromExact;
+  const fromBase = base[key];
+  if (typeof fromBase === 'string' && fromBase.length > 0) return fromBase;
+  const fromDef = def[key];
+  if (typeof fromDef === 'string' && fromDef.length > 0) return fromDef;
+  // Final fallback: key name itself (strips `%...%` wrapper)
+  return key;
+}
+
+/**
+ * Resolves `%key%` tokens in a single string.
+ * Leaves non-placeholder strings untouched (100% backward compatible).
+ */
+export function resolveNlsString(
+  input: string,
+  defaultNls: NlsDictionary,
+  baseNls: NlsDictionary = {},
+  exactNls: NlsDictionary = {},
+): string {
+  if (!input.includes('%')) return input;
+  return input.replace(/%([^%\s]+)%/g, (_full, key: string) =>
+    getLookupOrder(exactNls, baseNls, defaultNls, key),
+  );
+}
+
+/**
+ * Deeply resolves `%key%` placeholders across any manifest or contribution object/array.
+ */
+export function resolveNlsValue<T>(
+  value: T,
+  defaultNls: NlsDictionary,
+  baseNls: NlsDictionary = {},
+  exactNls: NlsDictionary = {},
+): T {
+  if (typeof value === 'string') {
+    return resolveNlsString(value, defaultNls, baseNls, exactNls) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => resolveNlsValue(item, defaultNls, baseNls, exactNls)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = resolveNlsValue(v, defaultNls, baseNls, exactNls);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+/**
+ * Resolves localized fields inside an extension manifest with fallback:
+ * exact locale (`bn-BD`) -> base locale (`bn`) -> default `manifest.nls.json(c)` -> `%key%` key itself.
+ */
+export function resolveManifestNls<T extends Record<string, unknown>>(
+  rawManifest: T,
+  chain: LoadedNlsChain,
+): T {
+  if (!rawManifest || typeof rawManifest !== 'object') return rawManifest;
+  const cloned = { ...rawManifest } as Record<string, unknown>;
+  for (const field of ['name', 'displayName', 'description', 'category'] as const) {
+    if (typeof cloned[field] === 'string') {
+      cloned[field] = resolveNlsString(
+        cloned[field],
+        chain.defaultNls,
+        chain.baseNls,
+        chain.exactNls,
+      );
+    }
+  }
+  if (cloned.contributes) {
+    cloned.contributes = resolveNlsValue(
+      cloned.contributes,
+      chain.defaultNls,
+      chain.baseNls,
+      chain.exactNls,
+    );
+  }
+  if (cloned.contributions) {
+    cloned.contributions = resolveNlsValue(
+      cloned.contributions,
+      chain.defaultNls,
+      chain.baseNls,
+      chain.exactNls,
+    );
+  }
+  return cloned as T;
+}
+
+async function tryReadJsonWithJsonc(tryReadJson: TryJsonReader, baseName: string): Promise<NlsDictionary> {
+  const fromJsonc = await tryReadJson(`${baseName}.jsonc`);
+  if (fromJsonc) return sanitizeDict(fromJsonc);
+  const fromJson = await tryReadJson(`${baseName}.json`);
+  if (fromJson) return sanitizeDict(fromJson);
+  return {};
+}
+
+async function tryReadLocaleNls(tryReadJson: TryJsonReader, localeTag: string): Promise<NlsDictionary> {
+  const norm = normalizeLocaleTag(localeTag);
+  const candidates = Array.from(new Set([norm, norm.toLowerCase()]));
+  for (const tag of candidates) {
+    const dict = await tryReadJsonWithJsonc(tryReadJson, `manifest.nls.${tag}`);
+    if (Object.keys(dict).length > 0) return dict;
+  }
+  return {};
+}
+
+export async function loadNlsChain(
+  tryReadJson: TryJsonReader,
+  locale: string = getLocale(),
+): Promise<LoadedNlsChain> {
+  const norm = normalizeLocaleTag(locale);
+  const base = getBaseLocale(norm);
+  const defaultNls = await tryReadJsonWithJsonc(tryReadJson, 'manifest.nls');
+
+  if (norm === 'en' || norm === 'auto') {
+    return { defaultNls, baseNls: {}, exactNls: {} };
+  }
+
+  const baseNls =
+    base && base.toLowerCase() !== norm.toLowerCase()
+      ? await tryReadLocaleNls(tryReadJson, base)
+      : {};
+  const exactNls = await tryReadLocaleNls(tryReadJson, norm);
+
+  return { defaultNls, baseNls, exactNls };
+}
+
+export function setRawExtensionManifest(extId: string, rawManifest: Record<string, unknown>): void {
+  if (!extId || !rawManifest) return;
+  rawManifestCache.set(extId, rawManifest);
+}
+
+export function getRawExtensionManifest(extId: string): Record<string, unknown> | undefined {
+  return rawManifestCache.get(extId);
+}
+
+export function setCachedManifestNlsChain(extId: string, chain: LoadedNlsChain): void {
+  if (!extId) return;
+  manifestNlsCache.set(extId, chain);
+}
+
+export function getCachedManifestNlsChain(extId: string): LoadedNlsChain {
+  return manifestNlsCache.get(extId) || { defaultNls: {}, baseNls: {}, exactNls: {} };
+}
+
+export function clearExtensionNlsState(extId: string): void {
+  rawManifestCache.delete(extId);
+  manifestNlsCache.delete(extId);
+  runtimeBundleCache.delete(extId);
+}
+
+export async function loadRuntimeBundlesForExtension(
+  extId: string,
+  l10nRoot: string | undefined,
+  tryReadJson: TryJsonReader,
+  locale: string = getLocale(),
+): Promise<void> {
+  if (!extId) return;
+  const cleanDir = (l10nRoot || 'l10n').replace(/^\.\//, '').replace(/\/+$/, '');
+  const defRaw = await tryReadJson(`${cleanDir}/bundle.l10n.json`);
+  const defaultBundle = sanitizeDict(defRaw);
+
+  const entry = runtimeBundleCache.get(extId) || {
+    defaultBundle: {},
+    byLocale: new Map<string, NlsDictionary>(),
+  };
+  entry.defaultBundle = defaultBundle;
+
+  const norm = normalizeLocaleTag(locale);
+  const tags = Array.from(new Set([norm, getBaseLocale(norm)])).filter(
+    (tag) => tag && tag !== 'en' && tag !== 'auto',
+  );
+
+  for (const tag of tags) {
+    const candidates = Array.from(new Set([tag, tag.toLowerCase()]));
+    for (const c of candidates) {
+      const raw = await tryReadJson(`${cleanDir}/bundle.l10n.${c}.json`);
+      if (raw) {
+        entry.byLocale.set(tag.toLowerCase(), sanitizeDict(raw));
+        break;
+      }
+    }
+  }
+
+  runtimeBundleCache.set(extId, entry);
+}
+
+export function setExtensionRuntimeL10nForTest(
+  extId: string,
+  defaultBundle: NlsDictionary,
+  localeBundles: Record<string, NlsDictionary> = {},
+): void {
+  const byLocale = new Map<string, NlsDictionary>();
+  for (const [k, v] of Object.entries(localeBundles)) {
+    byLocale.set(normalizeLocaleTag(k).toLowerCase(), { ...v });
+  }
+  runtimeBundleCache.set(extId, { defaultBundle: { ...defaultBundle }, byLocale });
+}
+
+function resolveRuntimeTemplate(extId: string, keyOrMsg: string, activeLocale: string): string {
+  const packExtBundle = getLanguagePackExtensionBundle(extId, activeLocale);
+  const packHit = packExtBundle[keyOrMsg];
+  if (typeof packHit === 'string' && packHit.length > 0) return packHit;
+
+  const entry = runtimeBundleCache.get(extId);
+  if (entry) {
+    const exactKey = normalizeLocaleTag(activeLocale).toLowerCase();
+    const baseKey = getBaseLocale(exactKey).toLowerCase();
+    const exactBundle = entry.byLocale.get(exactKey);
+    if (exactBundle && typeof exactBundle[keyOrMsg] === 'string' && exactBundle[keyOrMsg].length > 0) {
+      return exactBundle[keyOrMsg];
+    }
+    const baseBundle = baseKey !== exactKey ? entry.byLocale.get(baseKey) : undefined;
+    if (baseBundle && typeof baseBundle[keyOrMsg] === 'string' && baseBundle[keyOrMsg].length > 0) {
+      return baseBundle[keyOrMsg];
+    }
+    const defHit = entry.defaultBundle[keyOrMsg];
+    if (typeof defHit === 'string' && defHit.length > 0) {
+      return defHit;
+    }
+  }
+
+  return keyOrMsg;
+}
+
+/**
+ * Builds an isolated `mscode.l10n` namespace instance for a single extension.
+ */
+export function createExtensionRuntimeL10n(extId: string) {
+  return {
+    get locale(): string {
+      return getLocale();
+    },
+
+    t(message: ExtensionL10nMessage, ...args: unknown[]): string {
+      const activeLocale = getLocale();
+      if (typeof message === 'string') {
+        const template = resolveRuntimeTemplate(extId, message, activeLocale);
+        return formatMessage(template, args);
+      }
+
+      if (message && typeof message === 'object' && 'key' in message) {
+        const keyHit = resolveRuntimeTemplate(extId, message.key, activeLocale);
+        const template =
+          keyHit !== message.key
+            ? keyHit
+            : resolveRuntimeTemplate(extId, message.message, activeLocale);
+        const resolved = template === message.key ? message.message : template;
+        return formatMessage(resolved, args);
+      }
+
+      const obj = message as ExtensionL10nObjectDescriptor;
+      const template = resolveRuntimeTemplate(extId, obj.message, activeLocale);
+      const effectiveArgs = Array.isArray(obj.args)
+        ? obj.args
+        : obj.args && typeof obj.args === 'object'
+          ? [obj.args]
+          : args;
+      return formatMessage(template, effectiveArgs);
+    },
+
+    onDidChangeLocale(listener: (locale: string) => void): { dispose: () => void } {
+      return onDidChangeLocale(listener);
+    },
+  };
+}
+
+export function clearSyncedLocalizationPacks(silent = true): void {
+  for (const sourceId of Array.from(activeLocalizationSourceIds)) {
+    unregisterLocalizationContribution(sourceId, silent);
+    activeLocalizationSourceIds.delete(sourceId);
+  }
+}
+
+export async function syncExtensionLocalizationPacks(
+  extId: string,
+  localizations: ExtensionLocalizationContribution[] | undefined,
+  tryReadJson: TryJsonReader,
+  silent = true,
+): Promise<void> {
+  if (!Array.isArray(localizations) || localizations.length === 0) return;
+
+  for (const loc of localizations) {
+    if (!loc || !loc.languageId || !Array.isArray(loc.translations)) continue;
+    const loadedTranslations: Array<{ id: string; bundle: Record<string, string> }> = [];
+    for (const tr of loc.translations) {
+      if (!tr?.id || !tr?.path) continue;
+      const cleanPath = tr.path.replace(/^\.\//, '').replace(/^\/+/, '');
+      const raw = await tryReadJson(cleanPath);
+      if (raw) {
+        // Support `{ contents: { ... } }` VS Code nls-pack format as well as flat key/value objects
+        const inner =
+          raw.contents && typeof raw.contents === 'object' && !Array.isArray(raw.contents)
+            ? raw.contents
+            : raw;
+        loadedTranslations.push({ id: tr.id, bundle: sanitizeDict(inner) });
+      }
+    }
+
+    if (loadedTranslations.length > 0) {
+      registerLocalizationContribution(
+        {
+          sourceId: extId,
+          languageId: loc.languageId,
+          languageName: loc.languageName,
+          localizedLanguageName: loc.localizedLanguageName,
+          translations: loadedTranslations,
+        },
+        silent,
+      );
+      activeLocalizationSourceIds.add(extId);
+    }
+  }
+}
+
+export async function reResolveExtensionsForLocale<T extends { id: string; storeDir: string }>(
+  extensions: T[],
+  loadLocalizedManifest: (storeDir: string) => Promise<Record<string, unknown> | null>,
+): Promise<T[]> {
+  return Promise.all(
+    extensions.map(async (ext) => {
+      if (!ext.storeDir) return ext;
+      try {
+        const localized = await loadLocalizedManifest(ext.storeDir);
+        if (!localized || typeof localized !== 'object') return ext;
+        const extObj = ext as Record<string, unknown>;
+        return {
+          ...ext,
+          name: typeof localized.name === 'string' ? localized.name : extObj.name,
+          description:
+            typeof localized.description === 'string'
+              ? localized.description
+              : extObj.description,
+          category:
+            typeof localized.category === 'string'
+              ? localized.category
+              : extObj.category,
+          contributes: localized.contributes ?? extObj.contributes,
+        };
+      } catch {
+        return ext;
+      }
+    }),
+  );
+}

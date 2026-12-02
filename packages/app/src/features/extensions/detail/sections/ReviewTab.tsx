@@ -8,6 +8,7 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/core/server/supabaseClient';
+import { formatDate, useLocale } from '@/core/l10n';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -99,9 +100,9 @@ const ReplyThread: React.FC<{ replies: Reply[]; parentId: string | null; depth?:
   return (
     <div style={{
       marginTop: '10px',
-      marginLeft: depth > 0 ? '20px' : '0',
-      borderLeft: depth > 0 ? '2px solid var(--ms-border, #3e3e3e)' : 'none',
-      paddingLeft: depth > 0 ? '14px' : '0',
+      marginInlineStart: depth > 0 ? '20px' : '0',
+      borderInlineStart: depth > 0 ? '2px solid var(--ms-border, #3e3e3e)' : 'none',
+      paddingInlineStart: depth > 0 ? '14px' : '0',
     }}>
       {children.map(reply => (
         <div key={reply.id} style={{ marginBottom: '10px' }}>
@@ -113,7 +114,7 @@ const ReplyThread: React.FC<{ replies: Reply[]; parentId: string | null; depth?:
                   {reply.user_name}
                 </span>
                 <span style={{ fontSize: '10px', color: 'var(--ms-text-faded, #6b6b6b)' }}>
-                  {new Date(reply.created_at).toLocaleDateString()}
+                  {formatDate(reply.created_at)}
                 </span>
               </div>
               <p style={{ margin: 0, fontSize: '12px', color: 'var(--ms-text-main, #cccccc)', lineHeight: 1.5 }}>
@@ -142,6 +143,7 @@ const RatingRow: React.FC<{ label: string; value: number }> = ({ label, value })
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export const ReviewTab: React.FC<ReviewTabProps> = ({ extensionId, avgRating = 0 }) => {
+  useLocale();
   const [reviews, setReviews]   = useState<Review[]>([]);
   const [isLoading, setLoading] = useState(true);
   const [error, setError]       = useState<string | null>(null);
@@ -301,7 +303,7 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({ extensionId, avgRating = 0
                   {rev.user_name || 'Anonymous'}
                 </span>
                 <span style={{ fontSize: '10px', color: 'var(--ms-text-faded, #6b6b6b)' }}>
-                  {new Date(rev.created_at).toLocaleDateString()}
+                  {formatDate(rev.created_at)}
                 </span>
               </div>
               <div style={{ marginTop: '3px', display: 'flex', gap: '6px', alignItems: 'center' }}>

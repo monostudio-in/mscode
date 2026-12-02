@@ -2,6 +2,7 @@ import * as monaco from '@/core/mono';
 import { usePaletteStore, type QuickPickItem } from '@/store/paletteStore';
 import { useStatusBarStore } from '../store/statusBarStore';
 import { configRegistry } from '@/core/extensionAPI/registry/configurationRegistry';
+import { t } from '@/core/l10n';
 
 export const handleEOLClick = (editor: monaco.editor.IStandaloneCodeEditor) => {
   const model = editor.getModel?.();
@@ -19,7 +20,7 @@ export const handleEOLClick = (editor: monaco.editor.IStandaloneCodeEditor) => {
     return {
       id: String(val),
       label,
-      suffix: isCurrent ? ' - current' : '',
+      suffix: isCurrent ? t(' - current') : '',
       onSelect: () => {
         if (val === '\n') {
           model.setEOL?.(monaco.EndOfLineSequence.LF);
@@ -35,7 +36,7 @@ export const handleEOLClick = (editor: monaco.editor.IStandaloneCodeEditor) => {
 
   setTimeout(() => {
     usePaletteStore.getState().openQuickPick(
-      'Select End of Line Sequence',
+      t('Select End of Line Sequence'),
       items,
       (selected) => { if (selected.onSelect) selected.onSelect(); }
     );

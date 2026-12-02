@@ -36,7 +36,7 @@
 .sidebar-panel {
   width: 300px;
   background: var(--ms-bg-side);
-  border-right: 1px solid var(--ms-border-light);
+  border-inline-end: 1px solid var(--ms-border-light);
   display: flex;
   flex-direction: column;
 }
@@ -46,7 +46,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 5px 15px 5px 20px;
+  padding-block: 5px;
+  padding-inline: 20px 15px;
   font-size: 11px;
   text-transform: uppercase;
   color: var(--ms-text-main);
@@ -63,7 +64,7 @@
 }
 .action-icon.active {
   opacity: 1;
-  border-left: 2px solid var(--ms-accent);
+  border-inline-start: 2px solid var(--ms-accent);
 }
 .action-icon:hover {
   opacity: 1;
@@ -165,7 +166,7 @@
   border-radius: 50%;
   background-color: var(--ms-text-main);
   display: flex;
-  margin-left: auto;
+  margin-inline-start: auto;
   position: relative;
 }
 

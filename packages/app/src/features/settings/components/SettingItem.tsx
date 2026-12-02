@@ -12,6 +12,7 @@ import { RichText } from '@/ui/components/RichText/RichText';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { ModalEditor } from '@/ui/components/ModalEditor/ModalEditor';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
+import { getAvailableLocaleOptions, t, useLocale } from '@/core/l10n';
 import { getSettingOptionSvg } from './settingOptionSvgs';
 import {
   BuiltinFontFamilyPickerControl,
@@ -46,6 +47,7 @@ interface ArrayEditorProps {
 }
 
 const ArrayEditor: React.FC<ArrayEditorProps> = memo(({ value, onChange }) => {
+  useLocale();
   const items = Array.isArray(value) ? (value as string[]) : [];
 
   const handleUpdate = (idx: number, newVal: string) => {
@@ -105,7 +107,7 @@ const ArrayEditor: React.FC<ArrayEditorProps> = memo(({ value, onChange }) => {
           textAlign: 'center',
         }}
       >
-        + Add Item
+        {t('+ Add Item')}
       </button>
     </div>
   );
@@ -153,6 +155,7 @@ type SettingWithLegacyDefault = SettingDefinition & { default?: unknown };
 
 export const SettingItem: React.FC<SettingItemProps> = memo(
   ({ setting, highlighted = false, onLinkClick }) => {
+    const localeKey = useLocale();
     const defaultValue = setting.defaultValue ?? (setting as SettingWithLegacyDefault).default;
 
     const activeScope = useSettingsStore((state) => state.activeScope);
@@ -179,20 +182,24 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
     );
 
     const rawDescription = setting.markdownDescription || setting.description || '';
-    const hasTemplateVars = rawDescription.includes('${');
+    const localizedRawDescription = useMemo(() => {
+      void localeKey;
+      return rawDescription ? t(rawDescription) : '';
+    }, [rawDescription, localeKey]);
+    const hasTemplateVars = localizedRawDescription.includes('${');
 
     // Subscribe ONLY to referenced `${key}` values if this description uses template interpolation.
     // Returns a constant empty string for 99% of settings so unrelated setting edits never re-render this row!
     const displayDescription = useSettingsStore(
       useCallback(
         (state) => {
-          if (!hasTemplateVars) return rawDescription;
-          return rawDescription.replace(/\$\{([^}]+)\}/g, (match: string, settingKey: string) => {
+          if (!hasTemplateVars) return localizedRawDescription;
+          return localizedRawDescription.replace(/\$\{([^}]+)\}/g, (match: string, settingKey: string) => {
             const replacementValue = state.settings[settingKey];
             return replacementValue !== undefined ? String(replacementValue) : match;
           });
         },
-        [hasTemplateVars, rawDescription],
+        [hasTemplateVars, localizedRawDescription],
       ),
     );
 
@@ -222,33 +229,63 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
       [onLinkClick],
     );
 
-    const selectOptions = useMemo(() => {
+    const displayTitle = setting.title
+      ? t(setting.title)
+      : setting.label
+        ? t(setting.label)
+        : setting.id;
+
+    interface SelectOptionItem {
+      value: string | number | boolean;
+      label: string;
+      image?: string;
+      description?: string;
+      markdownDescription?: string;
+    }
+
+    const selectOptions = useMemo((): SelectOptionItem[] => {
+      void localeKey;
       const isSelectLike =
         setting.type === 'select' ||
         setting.type === 'image_select_option' ||
         setting.type === 'image_select';
       if (!isSelectLike) return [];
+      if (setting.id === 'workbench.language') {
+        return getAvailableLocaleOptions().map((opt) => ({
+          value: opt.value,
+          label: opt.value === 'auto' ? t(opt.label) : opt.label,
+        }));
+      }
       const preserveTyped =
         setting.type === 'image_select_option' || setting.type === 'image_select';
+      if (setting.options) {
+        return setting.options.map((opt) => ({
+          ...opt,
+          label: typeof opt.label === 'string' ? t(opt.label) : String(opt.label ?? ''),
+          description: opt.description ? t(opt.description) : undefined,
+          markdownDescription: opt.markdownDescription ? t(opt.markdownDescription) : undefined,
+        }));
+      }
       return (
-        setting.options ||
         setting.enum?.map((e, idx) => ({
           value: preserveTyped && e !== null ? e : String(e),
-          label: setting.enumItemLabels?.[idx] ?? String(e),
+          label: setting.enumItemLabels?.[idx] ? t(setting.enumItemLabels[idx]) : String(e),
           image: setting.enumItemImages?.[idx],
-          description: setting.enumDescriptions?.[idx],
-          markdownDescription: setting.markdownEnumDescriptions?.[idx],
+          description: setting.enumDescriptions?.[idx] ? t(setting.enumDescriptions[idx]) : undefined,
+          markdownDescription: setting.markdownEnumDescriptions?.[idx]
+            ? t(setting.markdownEnumDescriptions[idx])
+            : undefined,
         })) ||
         []
       );
-    }, [setting]);
+    }, [setting, localeKey]);
 
     const openContextMenu = useCallback(
       (x: number, y: number) => {
         const menuItems: MenuItem[] = [
           {
             id: 'settings.item.reset',
-            label: activeScope === 'workspace' ? 'Reset Workspace Override' : 'Reset Setting',
+            label: activeScope === 'workspace' ? t('Reset Workspace Override') : t('Reset Setting'),
             icon: 'refresh',
             onClick: () => {
               resetSetting(setting.id, activeScope);
@@ -257,7 +294,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
           { id: 'settings.item.sep', type: 'separator' },
           {
             id: 'settings.item.copyId',
-            label: 'Copy Setting ID',
+            label: t('Copy Setting ID'),
             icon: 'copy',
             onClick: () => {
               void copyText(setting.id);
@@ -265,7 +302,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
           },
           {
             id: 'settings.item.copyJson',
-            label: 'Copy Setting as JSON',
+            label: t('Copy Setting as JSON'),
             icon: 'copy',
             onClick: () => {
               const payload = { [setting.id]: value };
@@ -284,7 +321,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
           openMenu('settings/item', x, y, menuItems);
         }
       },
-      [defaultValue, openMenu, openMenuDirect, setting.id, updateSetting, value],
+      [activeScope, openMenu, openMenuDirect, resetSetting, setting.id, value],
     );
 
     const onContextMenu = useCallback(
@@ -338,7 +375,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
             {isModalOpen && (
               <ModalEditor
                 isOpen={isModalOpen}
-                title={`Edit: ${setting.title || setting.id}`}
+                title={t('Edit: {0}', displayTitle)}
                 initialValue={value}
                 type="array"
                 onClose={() => setIsModalOpen(false)}
@@ -459,7 +496,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                 options={selectOptions}
                 value={value as string | number | boolean}
                 onChange={handleChange}
-                ariaLabel={setting.title || setting.id}
+                ariaLabel={displayTitle}
                 renderOptionVisual={(opt) =>
                   opt.image ? null : getSettingOptionSvg(setting.id, opt.value)
                 }
@@ -499,7 +536,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                   options={selectOptions}
                   value={value as string | number | boolean}
                   onChange={handleChange}
-                  ariaLabel={setting.title || setting.id}
+                  ariaLabel={displayTitle}
                 />
                 {optionDescription && (
                   <div
@@ -567,7 +604,11 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                   );
                 }}
               >
-                {setting.buttonLabel || setting.title || 'Run'}
+                {setting.buttonLabel
+                  ? t(setting.buttonLabel)
+                  : setting.title
+                    ? t(setting.title)
+                    : t('Run')}
               </Button>
             </div>
           );
@@ -606,12 +647,12 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                   onClick={() => setIsModalOpen(true)}
                   icon={<Icon name="edit" size={14} />}
                 >
-                  Edit JSON Array
+                  {t('Edit JSON Array')}
                 </Button>
                 {isModalOpen && (
                   <ModalEditor
                     isOpen={isModalOpen}
-                    title={`Edit: ${setting.title || setting.id}`}
+                    title={t('Edit: {0}', displayTitle)}
                     initialValue={value}
                     type="array"
                     onClose={() => setIsModalOpen(false)}
@@ -633,12 +674,12 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                 onClick={() => setIsModalOpen(true)}
                 icon={<Icon name="edit" size={14} />}
               >
-                Edit JSON Object
+                {t('Edit JSON Object')}
               </Button>
               {isModalOpen && (
                 <ModalEditor
                   isOpen={isModalOpen}
-                  title={`Edit: ${setting.title || setting.id}`}
+                  title={t('Edit: {0}', displayTitle)}
                   initialValue={value}
                   type="object"
                   onClose={() => setIsModalOpen(false)}
@@ -682,7 +723,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
               fontWeight: '600',
             }}
           >
-            {setting.title || setting.label || setting.id}
+            {displayTitle}
           </span>
           <span
             style={{
@@ -697,9 +738,9 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
           {status === 'not-available' && (
             <span
               className="ms-settings-badge ms-settings-badge--not-available"
-              title={setting.supportNote || 'Not yet implemented in Mono Editor'}
+              title={setting.supportNote ? t(setting.supportNote) : t('Not yet implemented in Mono Editor')}
             >
-              Not Available
+              {t('Not Available')}
             </span>
           )}
           {hasWorkspaceOverride && (
@@ -710,19 +751,19 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                 color: 'var(--ms-accent)',
                 border: '1px solid rgba(0, 122, 204, 0.35)',
               }}
-              title="Overridden in .mscode/settings.json"
+              title={t('Overridden in .mscode/settings.json')}
             >
-              Workspace
+              {t('Workspace')}
             </span>
           )}
           {setting.experimental && (
             <span className="ms-settings-badge ms-settings-badge--experimental">
-              Experimental
+              {t('Experimental')}
             </span>
           )}
         </div>
         {setting.supportNote && (
-          <div className="ms-settings-support-note">{setting.supportNote}</div>
+          <div className="ms-settings-support-note">{t(setting.supportNote)}</div>
         )}
         <div className={status ? 'ms-settings-control--muted' : undefined}>
           {renderControl()}

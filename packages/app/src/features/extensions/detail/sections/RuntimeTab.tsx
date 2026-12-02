@@ -2,8 +2,10 @@
 import React from 'react';
 import { useExtensionStore } from '../../store/extensionStore';
 import type { Extension } from '../../types';
+import { formatDateTime, useLocale } from '@/core/l10n';
 
 export const RuntimeTab: React.FC<{ manifest: Extension }> = ({ manifest }) => {
+  useLocale();
   const { records } = useExtensionStore();
   const record = records[manifest.id];
 
@@ -18,7 +20,7 @@ export const RuntimeTab: React.FC<{ manifest: Extension }> = ({ manifest }) => {
       <span>{manifest.activates?.join(', ') || '—'}</span>
       
       <strong style={{ color: 'var(--ms-text-faded)' }}>Installed At</strong>
-      <span>{record ? new Date(record.installedAt).toLocaleString() : '—'}</span>
+      <span>{record ? formatDateTime(record.installedAt) : '—'}</span>
       
       <strong style={{ color: 'var(--ms-text-faded)' }}>Path</strong>
       <code>{record ? `/local/extensions/installed/${manifest.id}/` : '—'}</code>

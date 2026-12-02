@@ -20,8 +20,8 @@
   --shadow:
     rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Bengali', 'Hind Siliguri', 'Kohinoor Bangla', 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Noto Sans Arabic', 'Geeza Pro', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  --heading: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Bengali', 'Hind Siliguri', 'Kohinoor Bangla', 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Noto Sans Arabic', 'Geeza Pro', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
   --mono: ui-monospace, Consolas, monospace;
 
   font: 18px/145% var(--sans);
@@ -135,4 +135,21 @@ body {
 input, textarea, .monaco-editor, .ms-code-editor-container * {
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* Keep source code & Mono Editor canvas LTR even when shell UI switches to RTL */
+html[dir="rtl"] .ms-code-editor-container,
+html[dir="rtl"] .monaco-editor,
+html[dir="rtl"] .ms-live-code-strip,
+html[dir="rtl"] .ms-suggest-demo-editor-line,
+html[dir="rtl"] .ms-terminal-preview-body,
+html[dir="rtl"] pre,
+html[dir="rtl"] code {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+
+html[dir="rtl"] .ms-rtl-flip {
+  transform: scaleX(-1);
 }

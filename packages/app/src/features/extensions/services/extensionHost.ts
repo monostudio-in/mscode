@@ -5,6 +5,7 @@ import { executeSandboxed } from '@/core/extensionAPI/sandbox/createSandbox';
 import { loadManifestSafely } from './extensionLoader';
 import { fs } from '@/core/fileSystem';
 import { createOutputAPI } from '@/core/extensionAPI/modules/window/outputAPI';
+import { formatTime } from '@/core/l10n';
 import {
   isBuiltinStoreDir,
   getBuiltinExtension,
@@ -36,7 +37,7 @@ const getHostChannel = () => {
  * and the application's native dedicated shared output panel channel workspace.
  */
 const logHost = (msg: string, isError = false) => {
-  const time = new Date().toLocaleTimeString();
+  const time = formatTime(new Date());
   const formatted = `[${time}] ${msg}`;
   
   if (isError) {

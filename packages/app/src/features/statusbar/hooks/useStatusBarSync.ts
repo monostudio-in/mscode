@@ -18,6 +18,7 @@ import { handleLanguageClick } from '../items/language';
 import { handleEncodingClick, getFileEncodingLabel } from '../items/encoding';
 import { handleIndentClick } from '../items/indent';
 import { handleEOLClick } from '../items/eol';
+import { formatNumber, t, useLocale } from '@/core/l10n';
 
 function openProblemsPanel() {
   try {
@@ -52,8 +53,8 @@ function formatCursorLabel(editor: IMonoEditor): string {
       }
     }
     return totalSelected > 0
-      ? `${selections.length} selections (${totalSelected} selected)`
-      : `${selections.length} cursors`;
+      ? t('{0} selections ({1} selected)', selections.length, totalSelected)
+      : t('{0} cursors', selections.length);
   }
 
   const sel = editor.getSelection?.();
@@ -85,8 +86,8 @@ function formatCursorLabel(editor: IMonoEditor): string {
     }
   }
 
-  const base = `Ln ${pos.lineNumber}, Col ${pos.column}`;
-  return selectedCount > 0 ? `${base} (${selectedCount} selected)` : base;
+  const base = t('Ln {0}, Col {1}', pos.lineNumber, pos.column);
+  return selectedCount > 0 ? t('Ln {0}, Col {1} ({2} selected)', pos.lineNumber, pos.column, selectedCount) : base;
 }
 
 function collectNonLspEditorMarkers(editor: IMonoEditor): IMarker[] {
@@ -119,6 +120,7 @@ function collectNonLspEditorMarkers(editor: IMonoEditor): IMarker[] {
 
 export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: string | null) {
   const { registerItem, updateItem } = useStatusBarStore.getState();
+  const localeKey = useLocale();
 
   useEffect(() => {
     registerItem({
@@ -127,7 +129,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       priority: 1000,
       pinned: true,
       icon: 'bell',
-      tooltip: 'Notifications',
+      tooltip: t('Notifications'),
       onClick: () => useNotificationStore.getState().toggleCenter(),
       style: { padding: '0 9px' },
     });
@@ -137,7 +139,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       alignment: 'right',
       priority: 45,
       icon: 'keyboard',
-      tooltip: 'Toggle Action Bar',
+      tooltip: t('Toggle Action Bar'),
       onClick: () => useQuickKeyboardStore.getState().toggleVisibility(),
     });
 
@@ -148,9 +150,9 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       alignment: 'left',
       priority: 10000,
       icon: 'error',
-      label: '0',
+      label: formatNumber(0),
       className: 'ms-statusbar-error',
-      tooltip: 'Show Problems',
+      tooltip: t('Show Problems'),
       onClick: openProblemsPanel,
       when: editorCondition,
     });
@@ -159,9 +161,9 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       alignment: 'left',
       priority: 9990,
       icon: 'warning',
-      label: '0',
+      label: formatNumber(0),
       className: 'ms-statusbar-warning',
-      tooltip: 'Show Problems',
+      tooltip: t('Show Problems'),
       onClick: openProblemsPanel,
       when: editorCondition,
     });
@@ -169,16 +171,16 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       id: 'cursor-pos',
       alignment: 'right',
       priority: 100,
-      label: 'Ln 1, Col 1',
-      tooltip: 'Go to Line/Column',
+      label: t('Ln {0}, Col {1}', 1, 1),
+      tooltip: t('Go to Line/Column'),
       when: editorCondition,
     });
     registerItem({
       id: 'indent',
       alignment: 'right',
       priority: 80,
-      label: 'Spc: 4',
-      tooltip: 'Select Indentation',
+      label: t('Spc: {0}', 4),
+      tooltip: t('Select Indentation'),
       when: editorCondition,
     });
     registerItem({
@@ -186,7 +188,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       alignment: 'right',
       priority: 70,
       label: 'UTF-8',
-      tooltip: 'Select Encoding',
+      tooltip: t('Select Encoding'),
       when: editorCondition,
     });
     registerItem({
@@ -194,7 +196,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       alignment: 'right',
       priority: 60,
       label: 'LF',
-      tooltip: 'Select End of Line Sequence',
+      tooltip: t('Select End of Line Sequence'),
       when: editorCondition,
     });
     registerItem({
@@ -202,10 +204,10 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       alignment: 'right',
       priority: 50,
       label: 'plaintext',
-      tooltip: 'Select Language Mode',
+      tooltip: t('Select Language Mode'),
       when: editorCondition,
     });
-  }, [registerItem]);
+  }, [registerItem, localeKey]);
 
   useEffect(() => {
     if (!editor) return;
@@ -241,7 +243,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
         onClick: () => handleEOLClick(editor as any),
       });
       updateItem('indent', {
-        label: `${opts.insertSpaces ? 'Spc' : 'Tab'}: ${opts.tabSize}`,
+        label: t(opts.insertSpaces ? 'Spc: {0}' : 'Tab: {0}', opts.tabSize),
         onClick: () => handleIndentClick(editor as any),
       });
       updateItem('encoding', {
@@ -267,8 +269,8 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
         if (m.severity === monaco.MarkerSeverity.Error) errCount++;
         else if (m.severity === monaco.MarkerSeverity.Warning) warnCount++;
       }
-      updateItem('problems-error', { label: errCount.toString(), onClick: openProblemsPanel });
-      updateItem('problems-warn', { label: warnCount.toString(), onClick: openProblemsPanel });
+      updateItem('problems-error', { label: formatNumber(errCount), onClick: openProblemsPanel });
+      updateItem('problems-warn', { label: formatNumber(warnCount), onClick: openProblemsPanel });
     };
 
     const syncMarkers = () => {
@@ -304,7 +306,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
         } catch { /* ignore */ }
       }
     };
-  }, [editor, activeTabId, updateItem]);
+  }, [editor, activeTabId, updateItem, localeKey]);
 
   // Also keep problem counts synced when no code editor is active (e.g. while viewing Termis)
   useEffect(() => {
@@ -316,10 +318,10 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
         if (m.severity === monaco.MarkerSeverity.Error) errCount++;
         else if (m.severity === monaco.MarkerSeverity.Warning) warnCount++;
       }
-      updateItem('problems-error', { label: errCount.toString(), onClick: openProblemsPanel });
-      updateItem('problems-warn', { label: warnCount.toString(), onClick: openProblemsPanel });
+      updateItem('problems-error', { label: formatNumber(errCount), onClick: openProblemsPanel });
+      updateItem('problems-warn', { label: formatNumber(warnCount), onClick: openProblemsPanel });
     };
     syncCounts(useProblemsStore.getState().markers);
     return useProblemsStore.subscribe((state) => syncCounts(state.markers));
-  }, [editor, updateItem]);
+  }, [editor, updateItem, localeKey]);
 }

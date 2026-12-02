@@ -78,6 +78,7 @@ export class HoverContribution implements IEditorContribution {
       {
         fontSize: host.getFontSize(),
         fontFamily: host.getFontFamily(),
+        localize: (msg) => host.localize(msg),
       },
       {
         getLanguageIdAtPosition: (ln, col) => host.getLanguageIdAtPosition(ln, col),
@@ -241,10 +242,11 @@ export class HoverContribution implements IEditorContribution {
   }
 
   onOptionsChange(patch: Partial<MonoEditorOptions>): void {
-    if (patch.fontSize != null || patch.fontFamily != null) {
+    if (patch.fontSize != null || patch.fontFamily != null || 'localize' in patch) {
       this.hover.setWidgetOptions({
         fontSize: this.host.getFontSize(),
         fontFamily: this.host.getFontFamily(),
+        localize: (msg) => this.host.localize(msg),
       });
     }
     if (!patch.hover && !patch.diagnostics) return;

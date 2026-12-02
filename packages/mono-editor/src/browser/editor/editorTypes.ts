@@ -408,6 +408,7 @@ export interface IEditorContributionHost {
   getGhostTexts(owner?: string): readonly GhostTextItem[];
   showContextMenu(): void;
   hideContextMenu(): void;
+  localize(message: string): string;
 }
 
 export interface IFindContribution extends IEditorContribution {

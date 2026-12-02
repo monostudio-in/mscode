@@ -10,6 +10,7 @@
     "docs:dev": "npm run docs:generate && cd ../docs-site && vercel dev",
     "docs:build": "npm run docs:generate && npm run build --prefix ../docs-site",
     "lint": "eslint .",
+    "check:l10n": "node ../../scripts/check-l10n.mjs",
     "preview": "vite preview --port=3000 --host=0.0.0.0"
   },
   "dependencies": {

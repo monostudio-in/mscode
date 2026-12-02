@@ -1,5 +1,6 @@
 // src/features/settings/config/branchs/workbench/workbenchSettings.ts
 import type { IConfigurationSection } from '@/core/extensionAPI/registry/configurationRegistry';
+import { getAvailableLocaleOptions } from '@/core/l10n';
 
 export const workbenchSection: IConfigurationSection = {
   id: 'workbench',
@@ -7,6 +8,18 @@ export const workbenchSection: IConfigurationSection = {
   order: 20,
   properties: {
     
+    // --- Language ---
+    'workbench.language': {
+      title: 'Display Language',
+      subCategory: 'Language',
+      type: 'select',
+      defaultValue: 'auto',
+      tags: ['language', 'locale', 'l10n', 'i18n', 'rtl'],
+      markdownDescription:
+        'Controls the display language for Mono Studio menus, Command Palette, Settings, Status Bar, and extensions.',
+      options: getAvailableLocaleOptions().map((o) => ({ label: o.label, value: o.value })),
+    },
+
     // --- Appearance ---
     'workbench.theme': {
       title: 'Color Theme',

@@ -6,9 +6,11 @@ import { useEffect, useState } from 'react';
 import { Filesystem } from '@capacitor/filesystem';
 import JSZip from 'jszip';
 import { fs } from '@/core/fileSystem';
+import { getLocale } from '@/core/l10n';
 import { parseJSONC } from '@/utils/jsoncUtils';
 import { useExtensionStore } from '../store/extensionStore';
 import { useNotificationStore } from '@/store/notificationStore';
+import { loadNlsChain, resolveManifestNls, resolveNlsString } from './extensionNls';
 
 const MAX_CACHE_ENTRIES = 256;
 const iconCache = new Map<string, string | null>();
@@ -160,8 +162,25 @@ export async function loadMsxtIcon(filePath: string): Promise<string | null> {
       }
 
       const manifestStr = await found.entry.async('string');
-      const manifest = parseJSONC(manifestStr) as Record<string, unknown> | null;
-      const iconRel = resolveManifestIconField(manifest?.icon);
+      const rawManifest = parseJSONC(manifestStr) as Record<string, unknown> | null;
+      const chain = await loadNlsChain(async (fileName) => {
+        const clean = fileName.replace(/^\.\//, '').replace(/^\/+/, '');
+        const full = found.stripPrefix ? `${found.stripPrefix}${clean}` : clean;
+        const entry = findZipEntry(zip, full) || findZipEntry(zip, clean);
+        if (!entry) return null;
+        try {
+          const text = await entry.async('string');
+          const parsed = parseJSONC(text);
+          return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+        } catch {
+          return null;
+        }
+      }, getLocale());
+      const manifest = rawManifest ? resolveManifestNls(rawManifest, chain) : null;
+      const rawIcon = resolveManifestIconField(manifest?.icon);
+      const iconRel = rawIcon
+        ? resolveNlsString(rawIcon, chain.defaultNls, chain.baseNls, chain.exactNls)
+        : null;
       if (!iconRel) {
         setBoundedCache(filePath, null);
         return null;

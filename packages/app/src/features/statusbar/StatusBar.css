@@ -40,7 +40,7 @@
 }
 
 .ms-statusbar-side.alignment-right .ms-statusbar-group {
-  margin-left: auto; 
+  margin-inline-start: auto;
 }
 
 .ms-statusbar-icon { 
@@ -120,7 +120,7 @@
   height: 100%;
   flex-shrink: 0;
   background-color: var(--ms-statusbar-bar-bg, var(--ms-accent, #007acc));
-  border-left: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-inline-start: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   position: relative;
   z-index: 2;
 }

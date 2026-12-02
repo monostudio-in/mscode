@@ -33,6 +33,7 @@ import {
 } from '@/core/services/fileMetadataService';
 import { confirmAndOpenFileWithBinaryGuard } from '@/core/services/binaryFileGuard';
 import { detectMediaMode } from '@/core/media/mediaKinds';
+import { t, useLocale } from '@/core/l10n';
 
 const IGNORED_DIRS = new Set([
   'node_modules',
@@ -239,31 +240,31 @@ function symbolKindToIcon(kind: number): string {
 function symbolKindCategory(kind: number): string {
   switch (kind) {
     case 5:
-      return 'Classes';
+      return t('Classes');
     case 11:
-      return 'Interfaces';
+      return t('Interfaces');
     case 23:
-      return 'Structs';
+      return t('Structs');
     case 10:
-      return 'Enums';
+      return t('Enums');
     case 12:
-      return 'Functions';
+      return t('Functions');
     case 6:
     case 9:
-      return 'Methods & Constructors';
+      return t('Methods & Constructors');
     case 7:
     case 8:
-      return 'Properties & Fields';
+      return t('Properties & Fields');
     case 13:
     case 14:
-      return 'Variables & Constants';
+      return t('Variables & Constants');
     case 1:
     case 2:
     case 3:
     case 4:
-      return 'Modules & Namespaces';
+      return t('Modules & Namespaces');
     default:
-      return 'Other Symbols';
+      return t('Other Symbols');
   }
 }
 
@@ -311,15 +312,18 @@ function getMergedCommandItems(filter: string): QuickPickItem[] {
       for (const c of mono.getCommandsForPalette(q) || []) {
         if (!c?.id || seen.has(c.id)) continue;
         seen.add(c.id);
-        const hay = `${c.category ? c.category + ': ' : ''}${c.label} ${c.id}`;
+        const locLabel = t(c.label);
+        const locCat = c.category ? t(c.category) : undefined;
+        const locDesc = c.description ? t(c.description) : undefined;
+        const hay = `${locCat ? locCat + ': ' : ''}${locLabel} ${c.category ? c.category + ': ' : ''}${c.label} ${c.id}`;
         const score = q ? fuzzyScore(q, hay) : 1;
         if (score < 0) continue;
         out.push({
           score,
           item: {
             id: c.id,
-            label: c.label,
-            description: c.category || c.description,
+            label: locLabel,
+            description: locCat || locDesc,
             leftIcon: c.icon || 'terminal',
             shortcut: c.shortcut,
             readonly: c.enabled === false,
@@ -339,7 +343,9 @@ function getMergedCommandItems(filter: string): QuickPickItem[] {
   for (const c of raw as any[]) {
     if (!c?.title || seen.has(c.id)) continue;
     seen.add(c.id);
-    const hay = `${c.category ? c.category + ': ' : ''}${c.title} ${c.id}`;
+    const locTitle = t(c.title || c.id);
+    const locCat = c.category ? t(c.category) : undefined;
+    const hay = `${locCat ? locCat + ': ' : ''}${locTitle} ${c.category ? c.category + ': ' : ''}${c.title} ${c.id}`;
     const score = q ? fuzzyScore(q, hay) : 1;
     if (score < 0) continue;
     let shortcut = c.shortcut;
@@ -352,8 +358,8 @@ function getMergedCommandItems(filter: string): QuickPickItem[] {
       score,
       item: {
         id: c.id,
-        label: c.title || c.id,
-        description: c.category,
+        label: locTitle,
+        description: locCat,
         leftIcon: c.icon || 'terminal',
         shortcut,
         onSelect: () => {
@@ -419,7 +425,7 @@ async function buildRecentFilesItems(filter: string, maxItems = 50): Promise<Qui
       item: {
         id: `recent-${entry.path}`,
         label: entry.name,
-        inlineDetail: entry.isDirty ? '● unsaved' : entry.isOpen ? 'open' : undefined,
+        inlineDetail: entry.isDirty ? t('● unsaved') : entry.isOpen ? t('open') : undefined,
         description: parent || rel,
         suffix: ago || undefined,
         fileIconName: entry.name,
@@ -436,12 +442,12 @@ async function buildRecentFilesItems(filter: string, maxItems = 50): Promise<Qui
 function buildHelpItems(): QuickPickItem[] {
   const setQuery = usePaletteStore.getState().setQuery;
   return [
-    { id: 'help-sep', type: 'separator', label: 'Quick Open & Command Palette Prefixes' },
+    { id: 'help-sep', type: 'separator', label: t('Quick Open & Command Palette Prefixes') },
     {
       id: 'help-files',
-      label: 'Go to File...',
-      inlineDetail: '(type filename)',
-      description: 'Fuzzy search workspace files (supports file:line:col)',
+      label: t('Go to File...'),
+      inlineDetail: t('(type filename)'),
+      description: t('Fuzzy search workspace files (supports file:line:col)'),
       shortcut: 'Ctrl+P',
       leftIcon: 'file',
       keepOpen: true,
@@ -449,18 +455,18 @@ function buildHelpItems(): QuickPickItem[] {
     },
     {
       id: 'help-recent',
-      label: 'Recently Opened Files',
+      label: t('Recently Opened Files'),
       inlineDetail: '/',
-      description: 'Browse and reopen recently visited files',
+      description: t('Browse and reopen recently visited files'),
       leftIcon: 'history',
       keepOpen: true,
       onSelect: () => setQuery('/'),
     },
     {
       id: 'help-cmd',
-      label: 'Show and Run Commands',
+      label: t('Show and Run Commands'),
       inlineDetail: '>',
-      description: 'Execute IDE and Mono Editor actions',
+      description: t('Execute IDE and Mono Editor actions'),
       shortcut: 'Ctrl+Shift+P',
       leftIcon: 'terminal',
       keepOpen: true,
@@ -468,9 +474,9 @@ function buildHelpItems(): QuickPickItem[] {
     },
     {
       id: 'help-line',
-      label: 'Go to Line / Column...',
+      label: t('Go to Line / Column...'),
       inlineDetail: ':',
-      description: 'Jump to line:column in the active editor',
+      description: t('Jump to line:column in the active editor'),
       shortcut: 'Ctrl+G',
       leftIcon: 'arrow-right',
       keepOpen: true,
@@ -478,9 +484,9 @@ function buildHelpItems(): QuickPickItem[] {
     },
     {
       id: 'help-sym',
-      label: 'Go to Symbol in Editor',
+      label: t('Go to Symbol in Editor'),
       inlineDetail: '@  or  @:',
-      description: 'Navigate symbols in active file (@: groups by category)',
+      description: t('Navigate symbols in active file (@: groups by category)'),
       shortcut: 'Ctrl+Shift+O',
       leftIcon: 'symbol-method',
       keepOpen: true,
@@ -488,9 +494,9 @@ function buildHelpItems(): QuickPickItem[] {
     },
     {
       id: 'help-ws-sym',
-      label: 'Go to Symbol in Workspace',
+      label: t('Go to Symbol in Workspace'),
       inlineDetail: '#',
-      description: 'Search classes, functions, and symbols across workspace',
+      description: t('Search classes, functions, and symbols across workspace'),
       shortcut: 'Ctrl+T',
       leftIcon: 'symbol-class',
       keepOpen: true,
@@ -498,54 +504,54 @@ function buildHelpItems(): QuickPickItem[] {
     },
     {
       id: 'help-text',
-      label: 'Search Lines in Active File',
+      label: t('Search Lines in Active File'),
       inlineDetail: '%',
-      description: 'Live line-by-line text search in the current editor',
+      description: t('Live line-by-line text search in the current editor'),
       leftIcon: 'search',
       keepOpen: true,
       onSelect: () => setQuery('%'),
     },
     {
       id: 'help-edt',
-      label: 'Show Open Editors',
+      label: t('Show Open Editors'),
       inlineDetail: 'edt ',
-      description: 'Switch between or close open editor tabs',
+      description: t('Switch between or close open editor tabs'),
       leftIcon: 'files',
       keepOpen: true,
       onSelect: () => setQuery('edt '),
     },
     {
       id: 'help-view',
-      label: 'Open View',
+      label: t('Open View'),
       inlineDetail: 'view ',
-      description: 'Focus Explorer, Search, Git, Extensions, Terminal, Settings',
+      description: t('Focus Explorer, Search, Git, Extensions, Terminal, Settings'),
       leftIcon: 'layout-sidebar-left',
       keepOpen: true,
       onSelect: () => setQuery('view '),
     },
     {
       id: 'help-task',
-      label: 'Run Task',
+      label: t('Run Task'),
       inlineDetail: 'task ',
-      description: 'Run scripts from package.json or .mscode/tasks.json',
+      description: t('Run scripts from package.json or .mscode/tasks.json'),
       leftIcon: 'play',
       keepOpen: true,
       onSelect: () => setQuery('task '),
     },
     {
       id: 'help-ext',
-      label: 'Manage Extensions',
+      label: t('Manage Extensions'),
       inlineDetail: 'ext ',
-      description: 'Search installed extensions or browse marketplace',
+      description: t('Search installed extensions or browse marketplace'),
       leftIcon: 'extensions',
       keepOpen: true,
       onSelect: () => setQuery('ext '),
     },
     {
       id: 'help-term',
-      label: 'Terminals',
+      label: t('Terminals'),
       inlineDetail: 'term ',
-      description: 'Switch active terminal session or create a new one',
+      description: t('Switch active terminal session or create a new one'),
       leftIcon: 'terminal',
       keepOpen: true,
       onSelect: () => setQuery('term '),
@@ -554,15 +560,16 @@ function buildHelpItems(): QuickPickItem[] {
 }
 
 export function useAppPaletteProviders() {
+  const localeKey = useLocale();
   useEffect(() => {
     const { registerProvider, unregisterProvider } = usePaletteStore.getState();
 
     // 1. Plain "" — VS Code Quick Open (Recent Files + Fuzzy Workspace Search + file:line:col)
     registerProvider({
       prefix: '',
-      name: 'Go to File',
+      name: t('Go to File'),
       placeholder:
-        "Search files by name (type '>' commands, '/' recent, ':' line, '@' symbols, '?' help)",
+        t("Search files by name (type '>' commands, '/' recent, ':' line, '@' symbols, '?' help)"),
       provideItems: async (search) => {
         const raw = (search || '').trim();
         const root = useExplorerStore.getState().workspacePath;
@@ -571,10 +578,10 @@ export function useAppPaletteProviders() {
           const recent = await buildRecentFilesItems('', 12);
           const out: QuickPickItem[] = [];
           if (recent.length > 0) {
-            out.push({ id: 'sep-recent', type: 'separator', label: 'Recently Opened' });
+            out.push({ id: 'sep-recent', type: 'separator', label: t('Recently Opened') });
             out.push(...recent);
           }
-          out.push({ id: 'sep-quick', type: 'separator', label: 'Quick Actions' });
+          out.push({ id: 'sep-quick', type: 'separator', label: t('Quick Actions') });
           out.push(...buildHelpItems().slice(1, 7));
           return out;
         }
@@ -631,7 +638,7 @@ export function useAppPaletteProviders() {
               label: rec.name,
               inlineDetail: targetLine ? `:${targetLine}` : undefined,
               description: getParentDir(rel) || rel,
-              suffix: 'recent',
+              suffix: t('recent'),
               fileIconName: rec.name,
               fileIconPath: rec.path,
               onSelect: () => openFileAndJump(rec.path, targetLine, targetCol),
@@ -641,7 +648,7 @@ export function useAppPaletteProviders() {
 
         results.sort((a, b) => b.score - a.score);
         if (results.length === 0) {
-          return [{ id: 'no-files', label: `No files matching "${fileQuery}"`, readonly: true }];
+          return [{ id: 'no-files', label: t('No files matching "{0}"', fileQuery), readonly: true }];
         }
         return results.slice(0, 60).map((r) => r.item);
       },
@@ -650,8 +657,8 @@ export function useAppPaletteProviders() {
     // 2. "/" — Recently Opened Files (explicitly requested by user)
     registerProvider({
       prefix: '/',
-      name: 'Recently Opened Files',
-      placeholder: 'Search recently opened files...',
+      name: t('Recently Opened Files'),
+      placeholder: t('Search recently opened files...'),
       provideItems: async (search) => {
         const items = await buildRecentFilesItems(search || '', 60);
         if (items.length === 0) {
@@ -659,15 +666,15 @@ export function useAppPaletteProviders() {
             {
               id: 'no-recent-files',
               label: search?.trim()
-                ? `No recently opened files matching "${search.trim()}"`
-                : 'No recently opened files yet',
+                ? t('No recently opened files matching "{0}"', search.trim())
+                : t('No recently opened files yet'),
               leftIcon: 'history',
               readonly: true,
             },
           ];
         }
         return [
-          { id: 'sep-recent-slash', type: 'separator', label: `Recently Opened Files (${items.length})` },
+          { id: 'sep-recent-slash', type: 'separator', label: t('Recently Opened Files ({0})', items.length) },
           ...items,
         ];
       },
@@ -676,12 +683,12 @@ export function useAppPaletteProviders() {
     // 3. ">" — Show and Run Commands
     registerProvider({
       prefix: '>',
-      name: 'Show and Run Commands',
-      placeholder: 'Type the name of a command to run...',
+      name: t('Show and Run Commands'),
+      placeholder: t('Type the name of a command to run...'),
       provideItems: (search) => {
         const items = getMergedCommandItems(search || '');
         if (items.length === 0) {
-          return [{ id: 'empty-cmds', label: 'No matching commands found', readonly: true }];
+          return [{ id: 'empty-cmds', label: t('No matching commands found'), readonly: true }];
         }
         return items;
       },
@@ -690,23 +697,23 @@ export function useAppPaletteProviders() {
     // 4. ":" — Go to Line / Column (with live preview)
     registerProvider({
       prefix: ':',
-      name: 'Go to Line/Column',
-      placeholder: 'Type a line number (e.g. 42 or 42:10)...',
+      name: t('Go to Line/Column'),
+      placeholder: t('Type a line number (e.g. 42 or 42:10)...'),
       provideItems: (search) => {
         const activeEd = getActiveMonoEditor();
         const model = activeEd?.getModel?.();
         if (!activeEd || !model) {
-          return [{ id: 'no-ed', label: 'Open a file to jump to a line', readonly: true }];
+          return [{ id: 'no-ed', label: t('Open a file to jump to a line'), readonly: true }];
         }
         const total = Math.max(1, Number(model.getLineCount?.() ?? activeEd.getLineCount?.() ?? 1) || 1);
         const trimmed = (search || '').trim();
         if (!trimmed) {
           const cur = activeEd.getPosition?.();
-          const curHint = cur ? `Current: Ln ${cur.lineNumber}, Col ${cur.column} · ` : '';
+          const curHint = cur ? t('Current: Ln {0}, Col {1} · ', cur.lineNumber, cur.column) : '';
           return [
             {
               id: 'hint-line',
-              label: `${curHint}Type a line number between 1 and ${total}`,
+              label: `${curHint}${t('Type a line number between 1 and {0}', total)}`,
               leftIcon: 'arrow-right',
               readonly: true,
             },
@@ -716,7 +723,7 @@ export function useAppPaletteProviders() {
         let line = parseInt(parts[0] || '', 10);
         let col = parts.length > 1 && parts[1] !== '' ? parseInt(parts[1]!, 10) : 1;
         if (Number.isNaN(line)) {
-          return [{ id: 'err-line', label: 'Invalid line number', readonly: true }];
+          return [{ id: 'err-line', label: t('Invalid line number'), readonly: true }];
         }
         line = Math.max(1, Math.min(total, line));
         const lineContent = String(model.getLineContent?.(line) ?? '');
@@ -726,7 +733,7 @@ export function useAppPaletteProviders() {
         return [
           {
             id: `goto-${line}-${col}`,
-            label: `Go to line ${line}${parts.length > 1 ? `, column ${col}` : ''}`,
+            label: parts.length > 1 ? t('Go to line {0}, column {1}', line, col) : t('Go to line {0}', line),
             description: preview || undefined,
             leftIcon: 'arrow-right',
             onFocus: () => jumpEditorTo(line, col, false),
@@ -739,8 +746,8 @@ export function useAppPaletteProviders() {
     // 5. "@" / "@:" — Go to Symbol in Editor (flat or grouped by category)
     registerProvider({
       prefix: '@',
-      name: 'Go to Symbol in Editor',
-      placeholder: 'Type symbol name (or "@:" to group by category)...',
+      name: t('Go to Symbol in Editor'),
+      placeholder: t('Type symbol name (or "@:" to group by category)...'),
       provideItems: (search) => {
         const activeEd = getActiveMonoEditor();
         const outline = activeEd?.getStructure?.()?.getOutline?.() ?? [];
@@ -771,7 +778,7 @@ export function useAppPaletteProviders() {
           return [
             {
               id: 'no-symbols',
-              label: activeEd ? 'No matching symbols in active editor' : 'No active editor open',
+              label: activeEd ? t('No matching symbols in active editor') : t('No active editor open'),
               readonly: true,
             },
           ];
@@ -785,7 +792,7 @@ export function useAppPaletteProviders() {
           return {
             id: `sym-${idx}-${sym.name}-${ln}`,
             label: `${!groupByKind && depth > 0 ? '  '.repeat(depth) : ''}${sym.name}`,
-            inlineDetail: parentName ? `in ${parentName}` : undefined,
+            inlineDetail: parentName ? t('in {0}', parentName) : undefined,
             description: sym.detail ? `${sym.detail} · Ln ${ln}` : `Ln ${ln}`,
             leftIcon: symbolKindToIcon(sym.kind),
             onFocus: () => jumpEditorTo(ln, col, false),
@@ -816,8 +823,8 @@ export function useAppPaletteProviders() {
     // 6. "#" — Go to Symbol in Workspace
     registerProvider({
       prefix: '#',
-      name: 'Go to Symbol in Workspace',
-      placeholder: 'Type a symbol name to search across workspace...',
+      name: t('Go to Symbol in Workspace'),
+      placeholder: t('Type a symbol name to search across workspace...'),
       provideItems: async (search) => {
         const q = (search || '').trim();
         const root = useExplorerStore.getState().workspacePath;
@@ -906,8 +913,8 @@ export function useAppPaletteProviders() {
             {
               id: 'no-ws-sym',
               label: q.length < 2
-                ? 'Type at least 2 characters to search symbols across workspace'
-                : `No workspace symbols matching "${q}"`,
+                ? t('Type at least 2 characters to search symbols across workspace')
+                : t('No workspace symbols matching "{0}"', q),
               readonly: true,
             },
           ];
@@ -919,17 +926,17 @@ export function useAppPaletteProviders() {
     // 7. "%" — Search Text Lines in Active File (VS Code quick line search)
     registerProvider({
       prefix: '%',
-      name: 'Search Lines in Active File',
-      placeholder: 'Search text lines in the active editor...',
+      name: t('Search Lines in Active File'),
+      placeholder: t('Search text lines in the active editor...'),
       provideItems: (search) => {
         const activeEd = getActiveMonoEditor();
         const model = activeEd?.getModel?.();
         if (!activeEd || !model) {
-          return [{ id: 'no-ed-text', label: 'No active editor open', readonly: true }];
+          return [{ id: 'no-ed-text', label: t('No active editor open'), readonly: true }];
         }
         const q = (search || '').trim().toLowerCase();
         if (!q) {
-          return [{ id: 'hint-pct', label: 'Type text to find matching lines in current file', leftIcon: 'search', readonly: true }];
+          return [{ id: 'hint-pct', label: t('Type text to find matching lines in current file'), leftIcon: 'search', readonly: true }];
         }
         const total = Number(model.getLineCount?.() ?? 0);
         const out: QuickPickItem[] = [];
@@ -940,8 +947,8 @@ export function useAppPaletteProviders() {
             const col = colIdx + 1;
             out.push({
               id: `line-hit-${ln}-${col}`,
-              label: text.trim().slice(0, 96) || '(blank line)',
-              description: `Ln ${ln}, Col ${col}`,
+              label: text.trim().slice(0, 96) || t('(blank line)'),
+              description: t('Ln {0}, Col {1}', ln, col),
               leftIcon: 'search',
               onFocus: () => jumpEditorTo(ln, col, false),
               onSelect: () => jumpEditorTo(ln, col, true),
@@ -949,7 +956,7 @@ export function useAppPaletteProviders() {
           }
         }
         if (out.length === 0) {
-          return [{ id: 'no-pct', label: `No lines containing "${search}"`, readonly: true }];
+          return [{ id: 'no-pct', label: t('No lines containing "{0}"', search || ''), readonly: true }];
         }
         return out;
       },
@@ -958,8 +965,8 @@ export function useAppPaletteProviders() {
     // 8. "edt " — Show Open Editors (exact VS Code prefix)
     registerProvider({
       prefix: 'edt ',
-      name: 'Show Open Editors',
-      placeholder: 'Filter open editors (Enter to switch, × to close)...',
+      name: t('Show Open Editors'),
+      placeholder: t('Filter open editors (Enter to switch, × to close)...'),
       provideItems: (search) => {
         const q = (search || '').trim();
         const { tabs, activeTabId, setActiveTab, closeTab } = useTabStore.getState();
@@ -976,7 +983,7 @@ export function useAppPaletteProviders() {
           .sort((a, b) => b.score - a.score);
 
         if (filtered.length === 0) {
-          return [{ id: 'no-edt', label: 'No open editors', readonly: true }];
+          return [{ id: 'no-edt', label: t('No open editors'), readonly: true }];
         }
 
         return filtered.map(({ tab, rel }) => {
@@ -985,7 +992,7 @@ export function useAppPaletteProviders() {
           return {
             id: `edt-${tab.id}`,
             label: tab.title,
-            inlineDetail: isDirty ? '● unsaved' : isActive ? 'active' : undefined,
+            inlineDetail: isDirty ? t('● unsaved') : isActive ? t('active') : undefined,
             description: rel ? getParentDir(rel) || rel : tab.type,
             fileIconName: tab.type === 'code' ? tab.title : undefined,
             fileIconPath: tab.filePath,
@@ -1007,34 +1014,34 @@ export function useAppPaletteProviders() {
     // 9. "view " — Open View (exact VS Code prefix)
     registerProvider({
       prefix: 'view ',
-      name: 'Open View',
-      placeholder: 'Select a view or panel to focus...',
+      name: t('Open View'),
+      placeholder: t('Select a view or panel to focus...'),
       provideItems: (search) => {
         const q = (search || '').trim();
         const openSidebar = (panel: string) => {
           useSidebarStore.setState({ activePanel: panel, state: 'expanded', lastActiveState: 'expanded' });
         };
         const views: QuickPickItem[] = [
-          { id: 'view-files', label: 'Explorer', description: 'Primary Side Bar', leftIcon: 'files', onSelect: () => openSidebar('files') },
-          { id: 'view-search', label: 'Search', description: 'Primary Side Bar', leftIcon: 'search', onSelect: () => openSidebar('search') },
-          { id: 'view-git', label: 'Source Control', description: 'Primary Side Bar', leftIcon: 'source-control', onSelect: () => openSidebar('git') },
-          { id: 'view-extensions', label: 'Extensions', description: 'Primary Side Bar', leftIcon: 'extensions', onSelect: () => openSidebar('extensions') },
-          { id: 'view-outline', label: 'Outline', description: 'Primary Side Bar', leftIcon: 'symbol-structure', onSelect: () => openSidebar('outline') },
-          { id: 'view-terminal', label: 'Terminal', description: 'Panel', leftIcon: 'terminal', onSelect: () => useTermisStore.getState().openTermis('terminal') },
-          { id: 'view-problems', label: 'Problems', description: 'Panel', leftIcon: 'warning', onSelect: () => useTermisStore.getState().openTermis('problems' as any) },
-          { id: 'view-output', label: 'Output', description: 'Panel', leftIcon: 'output', onSelect: () => useTermisStore.getState().openTermis('output' as any) },
+          { id: 'view-files', label: t('Explorer'), description: t('Primary Side Bar'), leftIcon: 'files', onSelect: () => openSidebar('files') },
+          { id: 'view-search', label: t('Search'), description: t('Primary Side Bar'), leftIcon: 'search', onSelect: () => openSidebar('search') },
+          { id: 'view-git', label: t('Source Control'), description: t('Primary Side Bar'), leftIcon: 'source-control', onSelect: () => openSidebar('git') },
+          { id: 'view-extensions', label: t('Extensions'), description: t('Primary Side Bar'), leftIcon: 'extensions', onSelect: () => openSidebar('extensions') },
+          { id: 'view-outline', label: t('Outline'), description: t('Primary Side Bar'), leftIcon: 'symbol-structure', onSelect: () => openSidebar('outline') },
+          { id: 'view-terminal', label: t('Terminal'), description: t('Panel'), leftIcon: 'terminal', onSelect: () => useTermisStore.getState().openTermis('terminal') },
+          { id: 'view-problems', label: t('Problems'), description: t('Panel'), leftIcon: 'warning', onSelect: () => useTermisStore.getState().openTermis('problems' as any) },
+          { id: 'view-output', label: t('Output'), description: t('Panel'), leftIcon: 'output', onSelect: () => useTermisStore.getState().openTermis('output' as any) },
           {
             id: 'view-settings',
-            label: 'Settings',
-            description: 'Editor Tab',
+            label: t('Settings'),
+            description: t('Editor Tab'),
             leftIcon: 'settings',
             shortcut: 'Ctrl+,',
             onSelect: () => void commands.executeCommand('workbench.action.openSettings'),
           },
           {
             id: 'view-keybindings',
-            label: 'Keyboard Shortcuts',
-            description: 'Editor Tab',
+            label: t('Keyboard Shortcuts'),
+            description: t('Editor Tab'),
             leftIcon: 'keyboard',
             shortcut: 'Ctrl+K Ctrl+S',
             onSelect: () => void commands.executeCommand('workbench.action.openGlobalKeybindings'),
@@ -1052,8 +1059,8 @@ export function useAppPaletteProviders() {
     // 10. "task " — Run Task (package.json scripts & .mscode/tasks.json)
     registerProvider({
       prefix: 'task ',
-      name: 'Run Task',
-      placeholder: 'Select a workspace task or npm script to run...',
+      name: t('Run Task'),
+      placeholder: t('Select a workspace task or npm script to run...'),
       provideItems: async (search) => {
         const q = (search || '').trim();
         const root = useExplorerStore.getState().workspacePath;
@@ -1075,9 +1082,9 @@ export function useAppPaletteProviders() {
             const tasksRaw = await fs.readFile(`${root.replace(/\/+$/, '')}/.mscode/tasks.json`);
             const parsed = JSON.parse(tasksRaw);
             const list = Array.isArray(parsed?.tasks) ? parsed.tasks : [];
-            for (const t of list) {
-              if (t?.label && t?.command) {
-                tasks.push({ name: t.label, command: t.command, source: 'tasks.json' });
+            for (const tk of list) {
+              if (tk?.label && tk?.command) {
+                tasks.push({ name: tk.label, command: tk.command, source: 'tasks.json' });
               }
             }
           } catch {
@@ -1086,7 +1093,7 @@ export function useAppPaletteProviders() {
         }
 
         const matched = tasks
-          .map((t) => ({ t, score: q ? fuzzyScore(q, `${t.name} ${t.command}`) : 1 }))
+          .map((tk) => ({ tk, score: q ? fuzzyScore(q, `${tk.name} ${tk.command}`) : 1 }))
           .filter((x) => x.score >= 0)
           .sort((a, b) => b.score - a.score);
 
@@ -1094,8 +1101,8 @@ export function useAppPaletteProviders() {
           return [
             {
               id: 'task-run-cmd',
-              label: 'Configure / Run Tasks',
-              description: 'Open Tasks picker',
+              label: t('Configure / Run Tasks'),
+              description: t('Open Tasks picker'),
               leftIcon: 'play',
               onSelect: () => {
                 if (commands.hasCommand('workbench.action.tasks.runTask')) {
@@ -1106,14 +1113,14 @@ export function useAppPaletteProviders() {
           ];
         }
 
-        return matched.map(({ t }, idx) => ({
-          id: `task-${idx}-${t.name}`,
-          label: t.name,
-          description: t.source,
+        return matched.map(({ tk }, idx) => ({
+          id: `task-${idx}-${tk.name}`,
+          label: tk.name,
+          description: tk.source,
           leftIcon: 'play',
           onSelect: () => {
             useTermisStore.getState().openTermis('terminal');
-            window.dispatchEvent(new CustomEvent('ms-run-terminal-command', { detail: { command: t.command } }));
+            window.dispatchEvent(new CustomEvent('ms-run-terminal-command', { detail: { command: tk.command } }));
           },
         }));
       },
@@ -1122,8 +1129,8 @@ export function useAppPaletteProviders() {
     // 11. "ext " — Manage Extensions (exact VS Code prefix)
     registerProvider({
       prefix: 'ext ',
-      name: 'Extensions',
-      placeholder: 'Filter installed extensions...',
+      name: t('Extensions'),
+      placeholder: t('Filter installed extensions...'),
       provideItems: (search) => {
         const q = (search || '').trim();
         const { allExtensions, records, enable, disable } = useExtensionStore.getState();
@@ -1143,7 +1150,7 @@ export function useAppPaletteProviders() {
               id: `ext-${ext.id}`,
               label: ext.name || ext.id,
               inlineDetail: `v${ext.version || '1.0.0'}`,
-              description: isEnabled ? 'Enabled · Click to disable' : 'Disabled · Click to enable',
+              description: isEnabled ? t('Enabled · Click to disable') : t('Disabled · Click to enable'),
               leftIcon: 'extensions',
               onSelect: () => {
                 void (isEnabled ? disable(ext.id) : enable(ext.id));
@@ -1153,7 +1160,7 @@ export function useAppPaletteProviders() {
 
         items.push({
           id: 'ext-browse',
-          label: q ? `Search Extensions Marketplace for "${q}"` : 'Open Extensions View',
+          label: q ? t('Search Extensions Marketplace for "{0}"', q) : t('Open Extensions View'),
           leftIcon: 'search',
           onSelect: () => {
             useSidebarStore.setState({ activePanel: 'extensions', state: 'expanded', lastActiveState: 'expanded' });
@@ -1167,8 +1174,8 @@ export function useAppPaletteProviders() {
     // 12. "term " — Switch / Create Terminal (exact VS Code prefix)
     registerProvider({
       prefix: 'term ',
-      name: 'Terminals',
-      placeholder: 'Select a terminal session or create a new one...',
+      name: t('Terminals'),
+      placeholder: t('Select a terminal session or create a new one...'),
       provideItems: (search) => {
         const q = (search || '').trim();
         const { instances, activeId, setActive, createInstance } = useTerminalStore.getState();
@@ -1176,8 +1183,8 @@ export function useAppPaletteProviders() {
           .filter((inst) => !q || fuzzyScore(q, `${inst.title} ${inst.shell}`) >= 0)
           .map((inst) => ({
             id: `term-${inst.id}`,
-            label: inst.title || `Terminal (${inst.shell})`,
-            inlineDetail: inst.id === activeId ? 'active' : inst.status,
+            label: inst.title || t('Terminal ({0})', inst.shell),
+            inlineDetail: inst.id === activeId ? t('active') : inst.status,
             description: inst.workingDir || inst.shell,
             leftIcon: 'terminal',
             onSelect: () => {
@@ -1187,7 +1194,7 @@ export function useAppPaletteProviders() {
           }));
         items.push({
           id: 'term-new',
-          label: 'Create New Terminal',
+          label: t('Create New Terminal'),
           leftIcon: 'add',
           onSelect: () => {
             const root = useExplorerStore.getState().workspacePath || '/';
@@ -1203,8 +1210,8 @@ export function useAppPaletteProviders() {
     // 13. "?" — Interactive Help (exact VS Code prefix)
     registerProvider({
       prefix: '?',
-      name: 'Help',
-      placeholder: 'Available Command Palette prefixes...',
+      name: t('Help'),
+      placeholder: t('Available Command Palette prefixes...'),
       provideItems: () => buildHelpItems(),
     });
 
@@ -1212,5 +1219,5 @@ export function useAppPaletteProviders() {
     return () => {
       for (const p of allPrefixes) unregisterProvider(p);
     };
-  }, []);
+  }, [localeKey]);
 }
