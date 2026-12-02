@@ -11,7 +11,7 @@ import { msEvents } from '@/core/extensionAPI/events/EventManager';
 const EXCLUDED_LANGUAGES = [
   'freemarker', 'cameligo', 'aes', 'apex', 'csp', 'cypher',
   'ecl', 'lexon', 'mips', 'm3', 'pascaligo', 'pla', 'redis',
-  'redshift', 'sparql', 'typespec', 'wgsl', 'sb', 'systemverilog'
+  'redshift', 'sparql', 'typespec', 'sb', 'systemverilog'
 ];
 
 interface LanguageStore {

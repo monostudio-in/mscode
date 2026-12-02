@@ -228,7 +228,7 @@ const FilePickerRow = React.memo<RowProps>(
               />
             ) : (
               <span className="ms-filepicker-icon-scale">
-                <FileIcon name={item.name} isDir={item.isDirectory} isOpen={isSelected && item.isDirectory} />
+                <FileIcon name={item.name} isDir={item.isDirectory} isOpen={isSelected && item.isDirectory} filePath={item.path} />
               </span>
             )}
           </div>

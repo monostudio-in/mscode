@@ -258,40 +258,60 @@ export const syncExtensionConfigurations = async (
       if (Array.isArray(productIconThemeItems) && productIconThemeItems.length > 0) {
         logSync(`   Found ${productIconThemeItems.length} product icon theme(s).`);
         for (const prodMeta of productIconThemeItems) {
-          logSync(`   Loading product icon theme: '${prodMeta.label}'`);
+          logSync(`   Loading product icon theme: '${prodMeta.label || prodMeta.id || 'Unnamed'}'`);
           try {
-            const cleanPath = prodMeta.path.replace(/^\.\//, '');
-            const themeData = await loadExtensionJsonSafely(actualStoreDir, cleanPath);
-
-            const lastSlashIndex = cleanPath.lastIndexOf('/');
-            const relativeDir = lastSlashIndex !== -1 ? cleanPath.substring(0, lastSlashIndex) : '';
             const prefix =
               actualStoreDir.startsWith('/') || actualStoreDir.startsWith('file://')
                 ? ''
                 : 'ms-storage://';
 
-            const basePath = relativeDir
-              ? `${prefix}${actualStoreDir}/${relativeDir}`
-              : `${prefix}${actualStoreDir}`;
+            let themeData: any;
+            let basePath = `${prefix}${actualStoreDir}`;
 
-            themeData.basePath = basePath;
+            if (typeof prodMeta.path === 'string' && prodMeta.path.trim()) {
+              const cleanPath = prodMeta.path.replace(/^\.\//, '');
+              themeData = await loadExtensionJsonSafely(actualStoreDir, cleanPath);
+
+              const lastSlashIndex = cleanPath.lastIndexOf('/');
+              const relativeDir = lastSlashIndex !== -1 ? cleanPath.substring(0, lastSlashIndex) : '';
+              basePath = relativeDir
+                ? `${prefix}${actualStoreDir}/${relativeDir}`
+                : `${prefix}${actualStoreDir}`;
+            } else {
+              // Inline product icon theme (e.g. pure SVG/PNG iconDefinitions right inside manifest)
+              themeData = prodMeta;
+            }
+
+            const iconDefinitions =
+              themeData?.iconDefinitions && typeof themeData.iconDefinitions === 'object'
+                ? themeData.iconDefinitions
+                : themeData?.icons && typeof themeData.icons === 'object'
+                  ? themeData.icons
+                  : {};
 
             productIconThemeService.registerProductIconTheme({
-              id: prodMeta.id || `${ext.id}-${prodMeta.label}`,
+              id: prodMeta.id || `${ext.id}-${prodMeta.label || 'product-icons'}`,
               name: prodMeta.label || 'Unknown Product Icon Theme',
               themeMap: {
-                fonts: Array.isArray(themeData.fonts) ? themeData.fonts : undefined,
-                iconDefinitions:
-                  themeData.iconDefinitions && typeof themeData.iconDefinitions === 'object'
-                    ? themeData.iconDefinitions
-                    : {},
+                fonts: Array.isArray(themeData?.fonts) && themeData.fonts.length > 0 ? themeData.fonts : undefined,
+                iconDefinitions,
+                light:
+                  themeData?.light && typeof themeData.light === 'object'
+                    ? themeData.light
+                    : undefined,
+                dark:
+                  themeData?.dark && typeof themeData.dark === 'object'
+                    ? themeData.dark
+                    : undefined,
+                monochrome:
+                  typeof themeData?.monochrome === 'boolean' ? themeData.monochrome : undefined,
                 basePath,
               },
               source: 'extension',
             });
-            logSync(`      ✅ Product icon theme registered: '${prodMeta.label}'`);
+            logSync(`      ✅ Product icon theme registered: '${prodMeta.label || prodMeta.id}'`);
           } catch (e: any) {
-            logSync(`      ❌ Product icon theme load failed for '${prodMeta.label}': ${e.message}`, true);
+            logSync(`      ❌ Product icon theme load failed for '${prodMeta.label || prodMeta.id}': ${e.message}`, true);
           }
         }
       } else {

@@ -1,9 +1,11 @@
 // src/core/extensionAPI/registry/ProductIconRegistry.ts
 // Product (App) Icon Theme Registry supporting:
 //   1. Built-in & extension TTF/WOFF/WOFF2 product icon fonts (VS Code productIconThemes spec)
-//   2. Extension SVG / PNG image overrides (iconPath via ms-storage:// or HTTP/data URLs)
-//   3. Inline SVG string overrides
-//   4. Safe fallback to Codicons so no icon ever breaks
+//   2. Extension SVG / PNG / WebP / ICO image packs (NO TTF font required!)
+//      - Supports string iconPath, { light, dark } iconPath, shorthand string defs,
+//        inline SVG strings, monochrome CSS mask tinting (inherits UI colors),
+//        and full-color SVG/PNG rendering (`colored: true` or `monochrome: false`).
+//   3. Safe fallback to Codicons so no icon ever breaks
 
 import { fs } from '@/core/fileSystem';
 
@@ -20,6 +22,8 @@ export interface ProductIconFontDefinition {
   size?: string;
 }
 
+export type ThemeAwareAssetPath = string | { light?: string; dark?: string };
+
 export interface ProductIconDefinitionEntry {
   /** Unicode character or escaped hex code (e.g. "\\e001" or "\ue001") */
   fontCharacter?: string;
@@ -27,19 +31,41 @@ export interface ProductIconDefinitionEntry {
   fontId?: string;
   /** Optional color override */
   fontColor?: string;
+  /** Alias for fontColor (also applies to monochrome SVG tinting) */
+  color?: string;
   /** Optional relative/absolute font size (e.g. "110%") */
   fontSize?: string;
-  /** Optional image asset path (SVG/PNG, resolved relative to basePath) */
-  iconPath?: string;
+  /** Optional image asset path (SVG/PNG/WebP/ICO, resolved relative to basePath). Supports { light, dark }. */
+  iconPath?: ThemeAwareAssetPath;
   /** Optional inline SVG markup */
   svg?: string;
+  /**
+   * When true (default for SVG product icons unless `colored: true`),
+   * SVG icons are tinted via CSS `mask-image` to inherit UI foreground/accent colors
+   * identically to TTF font icons. Set `false` or `colored: true` to preserve multi-color SVGs.
+   */
+  monochrome?: boolean;
+  /** Shorthand inverse of `monochrome`: render SVG/image with its original colors. */
+  colored?: boolean;
 }
 
+/** Extension authors may supply either a full definition object or a shorthand asset path / inline SVG string. */
+export type ProductIconDefinitionInput = ProductIconDefinitionEntry | string;
+
 export interface ProductIconThemeMap {
-  /** Font declarations (@font-face) for TTF/WOFF/WOFF2 product icon themes */
+  /** Optional font declarations (@font-face) for TTF/WOFF/WOFF2 themes. Omit for pure SVG/PNG icon themes. */
   fonts?: ProductIconFontDefinition[];
-  /** Mapping of semantic icon IDs (e.g. 'files', 'search', 'settings', 'git-branch') to glyph/image defs */
-  iconDefinitions: Record<string, ProductIconDefinitionEntry>;
+  /** Mapping of semantic icon IDs (e.g. 'files', 'search', 'settings', 'git-branch') to glyph/image/SVG defs */
+  iconDefinitions: Record<string, ProductIconDefinitionInput>;
+  /** Optional light-theme icon overrides (merged when a light color theme is active) */
+  light?: Record<string, ProductIconDefinitionInput>;
+  /** Optional dark-theme icon overrides (merged when a dark color theme is active) */
+  dark?: Record<string, ProductIconDefinitionInput>;
+  /**
+   * Default monochrome behavior for SVG icons in this theme (default: true).
+   * Set to `false` if this extension ships full-color multi-tone SVG icons.
+   */
+  monochrome?: boolean;
   /** Base path used to resolve extension relative font/image paths */
   basePath?: string;
 }
@@ -57,10 +83,14 @@ export type ResolvedProductIcon =
   | {
       type: 'image';
       value: string;
+      monochrome?: boolean;
+      color?: string;
     }
   | {
       type: 'svg';
       value: string;
+      monochrome?: boolean;
+      color?: string;
     }
   | {
       type: 'codicon';
@@ -122,6 +152,36 @@ function resolveAssetPath(rawPath: string, basePath?: string): string {
   return basePath ? `${basePath.replace(/\/$/, '')}/${clean}` : `/${clean}`;
 }
 
+function isLightUiTheme(): boolean {
+  if (typeof document === 'undefined') return false;
+  const attr = document.documentElement.getAttribute('data-theme');
+  if (attr === 'light') return true;
+  if (attr === 'dark') return false;
+  return document.documentElement.classList.contains('ms-theme-light');
+}
+
+function isSvgAssetPath(path: string): boolean {
+  const clean = path.split('?')[0].split('#')[0].toLowerCase();
+  return clean.endsWith('.svg') || path.startsWith('data:image/svg+xml');
+}
+
+function normalizeDefinition(input: ProductIconDefinitionInput | undefined): ProductIconDefinitionEntry | undefined {
+  if (!input) return undefined;
+  if (typeof input === 'string') {
+    const trimmed = input.trim();
+    if (trimmed.startsWith('<svg')) {
+      return { svg: trimmed };
+    }
+    return { iconPath: trimmed };
+  }
+  return input;
+}
+
+function pickThemeAssetPath(asset: ThemeAwareAssetPath, light: boolean): string {
+  if (typeof asset === 'string') return asset;
+  return (light ? asset.light || asset.dark : asset.dark || asset.light) || '';
+}
+
 class ProductIconRegistry {
   private theme: ProductIconThemeMap = { iconDefinitions: {} };
   private fontMap = new Map<string, ProductIconFontDefinition>();
@@ -153,12 +213,17 @@ class ProductIconRegistry {
 
   loadProductIconTheme(newTheme: ProductIconThemeMap | null): void {
     this.theme = newTheme
-      ? { ...newTheme, iconDefinitions: { ...(newTheme.iconDefinitions || {}) } }
+      ? {
+          ...newTheme,
+          iconDefinitions: { ...(newTheme.iconDefinitions || {}) },
+          light: newTheme.light ? { ...newTheme.light } : undefined,
+          dark: newTheme.dark ? { ...newTheme.dark } : undefined,
+        }
       : { iconDefinitions: {} };
     this.fontMap.clear();
     this.defaultFontId = null;
 
-    const fonts = this.theme.fonts ?? [];
+    const fonts = Array.isArray(this.theme.fonts) ? this.theme.fonts : [];
     for (const f of fonts) {
       if (!f?.id) continue;
       this.fontMap.set(f.id, f);
@@ -219,23 +284,32 @@ class ProductIconRegistry {
     this.notify();
   }
 
-  getIcon(name: string): ResolvedProductIcon {
-    const defs = this.theme.iconDefinitions || {};
-    let def = defs[name];
+  private lookupDefinition(name: string, light: boolean): ProductIconDefinitionEntry | undefined {
+    const modeOverrides = light ? this.theme.light : this.theme.dark;
+    const baseDefs = this.theme.iconDefinitions || {};
 
-    if (!def) {
+    const findIn = (map?: Record<string, ProductIconDefinitionInput>): ProductIconDefinitionEntry | undefined => {
+      if (!map) return undefined;
+      if (map[name]) return normalizeDefinition(map[name]);
       const aliases = SEMANTIC_ALIASES[name];
       if (aliases) {
         for (const alt of aliases) {
-          if (defs[alt]) {
-            def = defs[alt];
-            break;
-          }
+          if (map[alt]) return normalizeDefinition(map[alt]);
         }
       }
-    }
+      return undefined;
+    };
+
+    return findIn(modeOverrides) || findIn(baseDefs);
+  }
+
+  getIcon(name: string): ResolvedProductIcon {
+    const light = isLightUiTheme();
+    const def = this.lookupDefinition(name, light);
 
     if (def) {
+      const explicitColor = def.color || def.fontColor;
+
       if (def.fontCharacter) {
         const fontId = def.fontId || this.defaultFontId;
         const fontMeta = fontId ? this.fontMap.get(fontId) : undefined;
@@ -244,18 +318,49 @@ class ProductIconRegistry {
             type: 'font',
             fontFamily: `"${fontId}"`,
             character: decodeFontCharacter(def.fontCharacter),
-            color: def.fontColor,
+            color: explicitColor,
             fontSize: def.fontSize || fontMeta?.size,
             fontWeight: fontMeta?.weight,
             fontStyle: fontMeta?.style,
           };
         }
       }
+
       if (def.iconPath) {
-        return { type: 'image', value: resolveAssetPath(def.iconPath, this.theme.basePath) };
+        const chosen = pickThemeAssetPath(def.iconPath, light);
+        if (chosen) {
+          const resolvedPath = resolveAssetPath(chosen, this.theme.basePath);
+          const isSvg = isSvgAssetPath(resolvedPath);
+          const themeDefaultMono = this.theme.monochrome ?? true;
+          const monochrome =
+            def.colored === true
+              ? false
+              : def.monochrome !== undefined
+                ? def.monochrome
+                : isSvg && themeDefaultMono;
+          return {
+            type: 'image',
+            value: resolvedPath,
+            monochrome,
+            color: explicitColor,
+          };
+        }
       }
+
       if (def.svg) {
-        return { type: 'svg', value: def.svg };
+        const themeDefaultMono = this.theme.monochrome ?? true;
+        const monochrome =
+          def.colored === true
+            ? false
+            : def.monochrome !== undefined
+              ? def.monochrome
+              : themeDefaultMono;
+        return {
+          type: 'svg',
+          value: def.svg,
+          monochrome,
+          color: explicitColor,
+        };
       }
     }
 

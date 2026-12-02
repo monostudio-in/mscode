@@ -1,12 +1,13 @@
 // src/ui/components/Icon/IconRegistry.tsx
 // Universal Product (App) Icon renderer backed by ProductIconRegistry.
 // Dynamically switches across built-in TTF Product Icon Themes (Codicons, Lucide, Remix)
-// and extension-contributed Product Icon Themes (TTF/WOFF fonts or SVG/PNG assets).
+// and extension-contributed Product Icon Themes (TTF/WOFF fonts OR standalone SVG/PNG files).
 
 import React, { useEffect, useState } from 'react';
 import { productIconRegistry } from '@/core/extensionAPI/registry/ProductIconRegistry';
 import { codiconsProductIconTheme } from '@/core/theme/productIcons/builtinProductIconThemes';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { useThemeStore } from '@/core/theme/store/themeStore';
 import { fs } from '@/core/fileSystem';
 
 // Ensure default local TTF Product Icon Theme is loaded immediately before first paint
@@ -15,6 +16,39 @@ if (productIconRegistry.getVersion() === 0) {
 }
 
 const productIconImgCache = new Map<string, string>();
+
+function isFilesystemAssetPath(path: string): boolean {
+  return (
+    path.startsWith('ms-storage://') ||
+    path.startsWith('file://') ||
+    path.startsWith('/storage/') ||
+    path.startsWith('/data/') ||
+    path.startsWith('/sdcard/')
+  );
+}
+
+function guessImageMime(path: string): string {
+  const clean = path.split('?')[0].split('#')[0].toLowerCase();
+  if (clean.endsWith('.svg')) return 'image/svg+xml';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+  if (clean.endsWith('.gif')) return 'image/gif';
+  if (clean.endsWith('.ico')) return 'image/x-icon';
+  return 'image/png';
+}
+
+function toAssetDataUri(path: string, content: string): string {
+  if (content.startsWith('data:')) return content;
+  const mime = guessImageMime(path);
+  if (mime === 'image/svg+xml') {
+    const trimmed = content.trim();
+    if (trimmed.startsWith('<')) {
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(trimmed)}`;
+    }
+    return `data:image/svg+xml;base64,${trimmed}`;
+  }
+  return `data:${mime};base64,${content}`;
+}
 
 /**
  * Pre-registered semantic identity tokens used across the MS Code / Mono Studio UI.
@@ -55,8 +89,9 @@ export const Icon: React.FC<IconProps> = ({
   style,
   title,
 }) => {
-  // React to product icon theme & weight changes (Settings, Command Palette, or Extension registration)
+  // React to product icon theme, weight, and light/dark UI theme changes
   useSettingsStore((s) => s.settings['workbench.productIconTheme']);
+  useThemeStore((s) => s.activeThemeId);
   const rawIconWeight = useSettingsStore((s) => s.settings['workbench.productIconWeight']);
   const productIconWeight =
     rawIconWeight !== undefined && rawIconWeight !== null && rawIconWeight !== ''
@@ -76,7 +111,13 @@ export const Icon: React.FC<IconProps> = ({
 
   const resolved = !isDirectUrl ? productIconRegistry.getIcon(String(name)) : null;
   const imgAssetPath = resolved?.type === 'image' ? resolved.value : '';
-  const [resolvedImgSrc, setResolvedImgSrc] = useState<string | null>(null);
+  const [resolvedImgSrc, setResolvedImgSrc] = useState<string | null>(() => {
+    if (!imgAssetPath) return null;
+    if (isFilesystemAssetPath(imgAssetPath)) {
+      return productIconImgCache.get(imgAssetPath) ?? null;
+    }
+    return imgAssetPath;
+  });
 
   useEffect(() => {
     let active = true;
@@ -85,19 +126,16 @@ export const Icon: React.FC<IconProps> = ({
       return;
     }
 
-    if (imgAssetPath.startsWith('ms-storage://')) {
+    if (isFilesystemAssetPath(imgAssetPath)) {
       if (productIconImgCache.has(imgAssetPath)) {
         setResolvedImgSrc(productIconImgCache.get(imgAssetPath)!);
         return;
       }
-      fs.readFile(imgAssetPath)
+      const fsPath = imgAssetPath.startsWith('file://') ? imgAssetPath.replace(/^file:\/\//, '') : imgAssetPath;
+      fs.readFile(fsPath)
         .then((content) => {
           if (!active) return;
-          const dataUri = imgAssetPath.endsWith('.svg')
-            ? `data:image/svg+xml;utf8,${encodeURIComponent(content)}`
-            : content.startsWith('data:')
-              ? content
-              : `data:image/png;base64,${content}`;
+          const dataUri = toAssetDataUri(imgAssetPath, content);
           productIconImgCache.set(imgAssetPath, dataUri);
           setResolvedImgSrc(dataUri);
         })
@@ -178,16 +216,19 @@ export const Icon: React.FC<IconProps> = ({
     );
   }
 
-  // ── 3. Active Product Icon Theme: Extension Image (SVG / PNG) ────────────
+  // ── 3. Active Product Icon Theme: Extension Image (SVG / PNG / WebP / ICO) ─
   if (resolved?.type === 'image') {
+    const useMask = Boolean(resolved.monochrome && resolvedImgSrc);
     return (
       <span
-        className={`ms-icon ms-img-icon ${className}`}
+        className={`ms-icon ${useMask ? 'ms-svg-mask-icon' : 'ms-img-icon'} ${className}`}
         onClick={onClick}
         title={title}
+        aria-hidden={title ? undefined : true}
         style={{
           width: size,
           height: size,
+          color: color || resolved.color || 'var(--ms-product-icon-fg, inherit)',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -195,33 +236,54 @@ export const Icon: React.FC<IconProps> = ({
           ...style,
         }}
       >
-        {resolvedImgSrc && (
-          <img
-            src={resolvedImgSrc}
-            alt={title ?? ''}
-            draggable={false}
-            style={{
-              width: size,
-              height: size,
-              objectFit: 'contain',
-            }}
-          />
-        )}
+        {resolvedImgSrc &&
+          (useMask ? (
+            <span
+              style={{
+                width: size,
+                height: size,
+                display: 'inline-block',
+                backgroundColor: color || resolved.color || 'currentColor',
+                WebkitMaskImage: `url("${resolvedImgSrc}")`,
+                maskImage: `url("${resolvedImgSrc}")`,
+                WebkitMaskRepeat: 'no-repeat',
+                maskRepeat: 'no-repeat',
+                WebkitMaskPosition: 'center',
+                maskPosition: 'center',
+                WebkitMaskSize: 'contain',
+                maskSize: 'contain',
+              }}
+            />
+          ) : (
+            <img
+              src={resolvedImgSrc}
+              alt={title ?? ''}
+              draggable={false}
+              style={{
+                width: size,
+                height: size,
+                objectFit: 'contain',
+              }}
+            />
+          ))}
       </span>
     );
   }
 
   // ── 4. Active Product Icon Theme: Inline SVG String ──────────────────────
   if (resolved?.type === 'svg') {
-    const svgDataUri = `data:image/svg+xml;utf8,${encodeURIComponent(resolved.value)}`;
+    const svgDataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(resolved.value)}`;
+    const useMask = resolved.monochrome !== false;
     return (
       <span
-        className={`ms-icon ms-svg-icon ${className}`}
+        className={`ms-icon ${useMask ? 'ms-svg-mask-icon' : 'ms-svg-icon'} ${className}`}
         onClick={onClick}
         title={title}
+        aria-hidden={title ? undefined : true}
         style={{
           width: size,
           height: size,
+          color: color || resolved.color || 'var(--ms-product-icon-fg, inherit)',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -229,12 +291,31 @@ export const Icon: React.FC<IconProps> = ({
           ...style,
         }}
       >
-        <img
-          src={svgDataUri}
-          alt={title ?? ''}
-          draggable={false}
-          style={{ width: size, height: size, objectFit: 'contain' }}
-        />
+        {useMask ? (
+          <span
+            style={{
+              width: size,
+              height: size,
+              display: 'inline-block',
+              backgroundColor: color || resolved.color || 'currentColor',
+              WebkitMaskImage: `url("${svgDataUri}")`,
+              maskImage: `url("${svgDataUri}")`,
+              WebkitMaskRepeat: 'no-repeat',
+              maskRepeat: 'no-repeat',
+              WebkitMaskPosition: 'center',
+              maskPosition: 'center',
+              WebkitMaskSize: 'contain',
+              maskSize: 'contain',
+            }}
+          />
+        ) : (
+          <img
+            src={svgDataUri}
+            alt={title ?? ''}
+            draggable={false}
+            style={{ width: size, height: size, objectFit: 'contain' }}
+          />
+        )}
       </span>
     );
   }

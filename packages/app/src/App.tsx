@@ -42,6 +42,8 @@ import { useRecentStore } from '@/store/recentStore';
 import { initNativeStatusBar, watchThemeStatusBar, notifyThemeChanged } from '@/core/native/statusBarSync';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
+import { consumeSafeModeFlag } from '@/core/services/storageService';
+import { applySafeMode } from '@/core/services/safeModeService';
 
 /**
  * Startup Lifecycle Phase: Preloads user-defined code snippets across all localized languages.
@@ -142,6 +144,13 @@ const App = () => {
       // 3. Workspace Contextual Loading: Restores context-specific open tabs and editor view states
       await initTabs(workspacePath); 
       await initViewStates(workspacePath);
+
+      // 3b. Safe Mode check (Android long-press "Open as Safe Mode" shortcut or ?safeMode=1):
+      // Closes open tabs while keeping every dirty file's unsaved backup intact & notifying user.
+      const shouldEnterSafeMode = await consumeSafeModeFlag();
+      if (shouldEnterSafeMode) {
+        await applySafeMode(workspacePath);
+      }
       
       // 4. Registration 
       // Core Navigation Structures: Registers primary and inline action menus
@@ -209,6 +218,19 @@ const App = () => {
       // ≡≡≡ lazy load extensions ≡≡≡
       window.addEventListener('ms-trigger-activation', handleExtensionActivation);
       // ≡≡≡ lazy load extensions ≡≡≡
+
+      // Live Safe Mode trigger when app is already running and Android shortcut fires onNewIntent
+      const handleEnterSafeMode = () => {
+        void (async () => {
+          await consumeSafeModeFlag();
+          const ws = useExplorerStore.getState().workspacePath;
+          await applySafeMode(ws);
+        })();
+      };
+      window.addEventListener('ms-enter-safe-mode', handleEnterSafeMode);
+      (window as any).__msSafeModeDispose = () => {
+        window.removeEventListener('ms-enter-safe-mode', handleEnterSafeMode);
+      };
     };
     
     initializeApp();
@@ -221,6 +243,8 @@ const App = () => {
       if (backButtonListener) {
         backButtonListener.remove();
       }
+      window.removeEventListener('ms-trigger-activation', handleExtensionActivation);
+      (window as any).__msSafeModeDispose?.();
     };
   }, [initWorkspace, initTabs, initLayout, initSettings, initViewStates , loadRecents]);
 

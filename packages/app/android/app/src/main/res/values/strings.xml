@@ -8,6 +8,9 @@
     <string name="shortcut_reset_short">Reset IDE</string>
     <string name="shortcut_reset_long">Clear IDE State &amp; Cache</string>
 
+    <string name="shortcut_safe_mode_short">Open as Safe Mode</string>
+    <string name="shortcut_safe_mode_long">Open as Safe Mode</string>
+
     <string name="splash_title">MScode Studio</string>
     <string name="splash_subtitle">Loading IDE components…</string>
 </resources>

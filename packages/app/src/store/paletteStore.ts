@@ -12,6 +12,10 @@ export interface QuickPickItem {
   type?: 'item' | 'separator';
   iconClass?: string;
   leftIcon?: string;
+  fileIconName?: string;
+  fileIconIsDir?: boolean;
+  fileIconPath?: string;
+  languageIconId?: string;
   rightIcon?: string;
   shortcut?: string;
   focusStyle?: 'highlight' | 'normal';

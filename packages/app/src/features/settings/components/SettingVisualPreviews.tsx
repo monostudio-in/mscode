@@ -17,6 +17,11 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import type { ThemeDefinition } from '@/core/theme/types';
 
 import { getSettingOptionSvg } from './settingOptionSvgs';
+import {
+  BUILTIN_FONTS,
+  ensureAllBuiltinFontsLoaded,
+  ensureBuiltinFontLoaded,
+} from '@/core/theme/builtinFonts';
 
 const SVG_BG = 'var(--ms-bg-main, #1e1e1e)';
 const SVG_SIDE = 'var(--ms-bg-side, #252526)';
@@ -1416,4 +1421,323 @@ export const SuggestWidgetLiveDemo: React.FC = memo(() => {
     </div>
   );
 });
+
+// ─── Global Context Menu Live Interactive Preview ───────────────────────────
+
+export const GlobalContextMenuLivePreview: React.FC = memo(() => {
+  const settings = useSettingsStore((s) => s.settings);
+  const [replayNonce, setReplayNonce] = useState(0);
+
+  const animation = String(settings['workbench.contextMenu.animation'] ?? 'scale');
+  const durationMs = Number(settings['workbench.contextMenu.animationDuration'] ?? 180) || 180;
+  const fontSize = Math.max(10, Math.min(22, Number(settings['workbench.contextMenu.fontSize'] ?? 13) || 13));
+  const itemHeight = Math.max(20, Math.min(56, Number(settings['workbench.contextMenu.itemHeight'] ?? 30) || 30));
+  const padY = Math.max(0, Math.min(20, Number(settings['workbench.contextMenu.itemPaddingY'] ?? 4)));
+  const padX = Math.max(4, Math.min(32, Number(settings['workbench.contextMenu.itemPaddingX'] ?? 12)));
+  const containerPad = Math.max(0, Math.min(20, Number(settings['workbench.contextMenu.containerPadding'] ?? 4)));
+  const minWidth = Math.max(140, Math.min(420, Number(settings['workbench.contextMenu.minWidth'] ?? 220) || 220));
+  const maxWidth = Math.max(minWidth, Math.min(560, Number(settings['workbench.contextMenu.maxWidth'] ?? 340) || 340));
+  const borderRadius = Math.max(0, Math.min(20, Number(settings['workbench.contextMenu.borderRadius'] ?? 6)));
+  const iconPx = Math.max(12, Math.min(20, Math.round(fontSize * 1.08)));
+
+  const previewItems = [
+    { id: 'new-file', label: 'New File…', icon: 'new-file', shortcut: 'Ctrl+N' },
+    { id: 'rename', label: 'Rename', icon: 'edit', shortcut: 'F2', active: true },
+    { id: 'sep', separator: true },
+    { id: 'install', label: 'Install Extension', icon: 'extensions' },
+    { id: 'delete', label: 'Delete Permanently', icon: 'trash', shortcut: 'Del' },
+  ];
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>Global Context Menu Preview</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <strong>
+            {animation} · {fontSize}px · {itemHeight}px · {minWidth}–{maxWidth}px
+          </strong>
+          <button
+            type="button"
+            onClick={() => setReplayNonce((n) => n + 1)}
+            style={{
+              background: 'var(--ms-bg-main)',
+              color: 'var(--ms-accent)',
+              border: '1px solid var(--ms-border-light)',
+              borderRadius: '4px',
+              padding: '2px 8px',
+              fontSize: '11px',
+              cursor: 'pointer',
+            }}
+          >
+            Replay
+          </button>
+        </div>
+      </div>
+
+      <div
+        style={{
+          padding: '12px',
+          background: SVG_BG,
+          borderRadius: '6px',
+          border: '1px solid var(--ms-border-light)',
+          overflowX: 'auto',
+          display: 'flex',
+          justifyContent: 'flex-start',
+        }}
+      >
+        <div
+          key={`${animation}-${durationMs}-${replayNonce}`}
+          data-menu-anim={animation}
+          className="ms-context-menu"
+          style={{
+            position: 'relative',
+            minWidth: `${Math.min(minWidth, 320)}px`,
+            maxWidth: `${Math.min(maxWidth, 380)}px`,
+            fontSize: `${fontSize}px`,
+            borderRadius: `${borderRadius}px`,
+            padding: `${containerPad}px ${Math.min(12, Math.floor(containerPad / 2))}px`,
+            pointerEvents: 'auto',
+            transformOrigin: 'top left',
+          }}
+        >
+          {previewItems.map((it) =>
+            it.separator ? (
+              <div key={it.id} className="ms-menu-separator" />
+            ) : (
+              <div
+                key={it.id}
+                className={`ms-context-menu-item${it.active ? ' active-sub' : ''}`}
+                style={{
+                  minHeight: `${itemHeight}px`,
+                  padding: `${padY}px ${padX}px`,
+                  borderRadius: `${Math.max(0, borderRadius - 3)}px`,
+                }}
+              >
+                <div className="ms-menu-icon-slot" style={{ width: '24px', flexShrink: 0 }}>
+                  <Icon name={it.icon || 'file'} size={iconPx} />
+                </div>
+                <div className="ms-menu-label">{it.label}</div>
+                {it.shortcut && <div className="ms-menu-shortcut">{it.shortcut}</div>}
+              </div>
+            ),
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+// ─── Built-in Monospace Font Family Picker + Live Code Sample ───────────────
+
+export const BuiltinFontFamilyPickerControl: React.FC<{
+  value: unknown;
+  onChange: (next: string) => void;
+}> = memo(({ value, onChange }) => {
+  const [expanded, setExpanded] = useState(false);
+  const [filter, setFilter] = useState('');
+  const fontSize = Number(useSettingsStore((s) => s.settings['editor.fontSize']) ?? 13) || 13;
+  const ligatures = useSettingsStore((s) => s.settings['editor.fontLigatures']) !== false;
+
+  const currentValue = typeof value === 'string' && value.trim() ? value.trim() : 'Fira Code';
+  const primaryName = currentValue.split(',')[0]?.trim().replace(/^['"]|['"]$/g, '') || 'Fira Code';
+
+  useEffect(() => {
+    ensureBuiltinFontLoaded(currentValue);
+  }, [currentValue]);
+
+  useEffect(() => {
+    if (expanded) ensureAllBuiltinFontsLoaded();
+  }, [expanded]);
+
+  const filteredFonts = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return BUILTIN_FONTS;
+    return BUILTIN_FONTS.filter(
+      (f) => f.name.toLowerCase().includes(q) || f.tag.toLowerCase().includes(q),
+    );
+  }, [filter]);
+
+  return (
+    <div className="ms-setting-live-svg-card" style={{ gap: '8px' }}>
+      <div className="ms-setting-live-meta">
+        <span>Built-in Font Preview ({BUILTIN_FONTS.length} fonts)</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <strong>{primaryName}</strong>
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            style={{
+              background: 'var(--ms-bg-main)',
+              color: 'var(--ms-accent)',
+              border: '1px solid var(--ms-border-light)',
+              borderRadius: '4px',
+              padding: '2px 8px',
+              fontSize: '11px',
+              cursor: 'pointer',
+            }}
+          >
+            {expanded ? 'Hide Fonts' : `Browse ${BUILTIN_FONTS.length} Fonts`}
+          </button>
+        </div>
+      </div>
+
+      {/* Live typography & ligature sample */}
+      <div
+        className="ms-live-code-strip"
+        style={{
+          fontFamily: currentValue.includes(',') ? currentValue : `'${primaryName}', monospace`,
+          fontSize: `${Math.max(11, Math.min(20, fontSize))}px`,
+          fontVariantLigatures: ligatures ? 'contextual common-ligatures' : 'none',
+          flexDirection: 'column',
+          alignItems: 'flex-start',
+          gap: '3px',
+          padding: '8px 10px',
+        }}
+      >
+        <div>
+          <span style={{ color: '#c586c0' }}>const</span>{' '}
+          <span style={{ color: '#9cdcfe' }}>fn</span> = (a, b) {'=>'} a !== b &amp;&amp; a &lt;= b;
+        </div>
+        <div style={{ opacity: 0.78, fontSize: '0.9em' }}>
+          0O1lI | {'->'} {'=>'} {'==='} {'!=='} {'<='} {'>='} {'::'} {'/* Mono Studio */'}
+        </div>
+      </div>
+
+      {/* Custom font stack input */}
+      <input
+        type="text"
+        value={currentValue}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Font family or comma-separated stack..."
+        style={{
+          width: '100%',
+          maxWidth: '380px',
+          boxSizing: 'border-box',
+          background: 'var(--ms-bg-main)',
+          color: 'var(--ms-text-main)',
+          border: '1px solid var(--ms-border-light)',
+          padding: '5px 8px',
+          fontSize: '12.5px',
+          fontFamily: 'monospace',
+          outline: 'none',
+        }}
+      />
+
+      {/* Quick top font chips when collapsed */}
+      {!expanded && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+          {BUILTIN_FONTS.slice(0, 10).map((f) => {
+            const active = primaryName.toLowerCase() === f.name.toLowerCase();
+            return (
+              <button
+                key={f.name}
+                type="button"
+                onClick={() => {
+                  ensureBuiltinFontLoaded(f.name);
+                  onChange(f.name);
+                }}
+                style={{
+                  background: active ? 'var(--ms-accent)' : 'var(--ms-bg-main)',
+                  color: active ? '#ffffff' : 'var(--ms-text-main)',
+                  border: `1px solid ${active ? 'var(--ms-accent)' : 'var(--ms-border-light)'}`,
+                  borderRadius: '4px',
+                  padding: '3px 8px',
+                  fontSize: '11.5px',
+                  fontFamily: f.stack,
+                  cursor: 'pointer',
+                }}
+              >
+                {f.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Full searchable built-in font grid */}
+      {expanded && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <input
+            type="text"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Search built-in fonts (e.g. JetBrains, ligatures, IBM, Victor)..."
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              background: 'var(--ms-bg-main)',
+              color: 'var(--ms-text-main)',
+              border: '1px solid var(--ms-border-light)',
+              padding: '5px 8px',
+              fontSize: '12px',
+              outline: 'none',
+            }}
+          />
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+              gap: '6px',
+              maxHeight: '240px',
+              overflowY: 'auto',
+              paddingRight: '2px',
+            }}
+          >
+            {filteredFonts.map((f) => {
+              const active = primaryName.toLowerCase() === f.name.toLowerCase();
+              return (
+                <button
+                  key={f.name}
+                  type="button"
+                  onClick={() => {
+                    ensureBuiltinFontLoaded(f.name);
+                    onChange(f.name);
+                  }}
+                  style={{
+                    textAlign: 'left',
+                    background: active ? 'rgba(0, 122, 204, 0.18)' : 'var(--ms-bg-main)',
+                    border: `1px solid ${active ? 'var(--ms-accent)' : 'var(--ms-border-light)'}`,
+                    borderRadius: '5px',
+                    padding: '6px 8px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px',
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: f.stack,
+                      fontSize: '12.5px',
+                      fontWeight: 600,
+                      color: active ? 'var(--ms-text-bright)' : 'var(--ms-text-main)',
+                    }}
+                  >
+                    {f.name}
+                  </span>
+                  <span
+                    style={{
+                      fontFamily: f.stack,
+                      fontSize: '11px',
+                      color: SVG_FADED,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {'fn(x) => x !== 0'}
+                  </span>
+                  <span style={{ fontSize: '10px', color: active ? 'var(--ms-accent)' : SVG_FADED }}>
+                    {f.tag}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});
+
 

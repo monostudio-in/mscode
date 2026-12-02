@@ -208,6 +208,8 @@ export interface FrameContext {
   textX0: number;
   firstRow: number;
   lastRow: number;
+  firstModelLine: number;
+  lastModelLine: number;
   tokenColors: Record<string, string | undefined>;
   orderedSelections: OrderedSelectionSlice[];
   primaryRange: { startLine: number; startCol: number; endLine: number; endCol: number };
@@ -221,6 +223,8 @@ export interface FrameContext {
   ghostInlineForLine: (lineNumber: number) => readonly InlineGhostRun[];
   semanticTokensForLine: (lineNumber: number) => readonly SemanticTokenSpan[];
   linksForLine: (lineNumber: number) => readonly { range: IRange; url?: string | { toString(): string }; tooltip?: string }[];
+  decorationsForLine: (lineNumber: number) => readonly PaintDecorationSpec[];
+  taggedMarkersForLine: (lineNumber: number) => readonly IMarker[];
   virtualElementsForLine: (lineNumber: number) => readonly InlineVirtualElement[];
   bracketsForLine: (lineNumber: number) => readonly LineBracketColor[];
   bracketColorOf: (entry: LineBracketColor) => string;
@@ -556,6 +560,59 @@ export function buildFrameContext(
     };
   });
 
+  const firstModelLine = firstRow <= lastRow ? getVisualLine(firstRow).modelLine : 1;
+  const lastModelLine = firstRow <= lastRow ? getVisualLine(lastRow).modelLine : 1;
+
+  const EMPTY_DECORATIONS: readonly PaintDecorationSpec[] = [];
+  const EMPTY_MARKERS: readonly IMarker[] = [];
+
+  let decorationsByLine: Map<number, PaintDecorationSpec[]> | null = null;
+  if (opts.decorations && opts.decorations.length > 0 && firstRow <= lastRow) {
+    for (let i = 0; i < opts.decorations.length; i++) {
+      const d = opts.decorations[i]!;
+      const sLine = d.range.startLineNumber;
+      const eLine = d.range.endLineNumber;
+      if (eLine < firstModelLine || sLine > lastModelLine) continue;
+      if (!decorationsByLine) decorationsByLine = new Map();
+      const from = sLine < firstModelLine ? firstModelLine : sLine;
+      const to = eLine > lastModelLine ? lastModelLine : eLine;
+      for (let ln = from; ln <= to; ln++) {
+        let bucket = decorationsByLine.get(ln);
+        if (!bucket) {
+          bucket = [];
+          decorationsByLine.set(ln, bucket);
+        }
+        bucket.push(d);
+      }
+    }
+  }
+  const decorationsForLine = (ln: number): readonly PaintDecorationSpec[] =>
+    decorationsByLine?.get(ln) ?? EMPTY_DECORATIONS;
+
+  let taggedMarkersByLine: Map<number, IMarker[]> | null = null;
+  if (opts.markers && opts.markers.length > 0 && firstRow <= lastRow) {
+    for (let i = 0; i < opts.markers.length; i++) {
+      const mk = opts.markers[i]!;
+      if (!mk.tags || mk.tags.length === 0) continue;
+      const sLine = mk.startLineNumber;
+      const eLine = mk.endLineNumber;
+      if (eLine < firstModelLine || sLine > lastModelLine) continue;
+      if (!taggedMarkersByLine) taggedMarkersByLine = new Map();
+      const from = sLine < firstModelLine ? firstModelLine : sLine;
+      const to = eLine > lastModelLine ? lastModelLine : eLine;
+      for (let ln = from; ln <= to; ln++) {
+        let bucket = taggedMarkersByLine.get(ln);
+        if (!bucket) {
+          bucket = [];
+          taggedMarkersByLine.set(ln, bucket);
+        }
+        bucket.push(mk);
+      }
+    }
+  }
+  const taggedMarkersForLine = (ln: number): readonly IMarker[] =>
+    taggedMarkersByLine?.get(ln) ?? EMPTY_MARKERS;
+
   return {
     opts,
     dark,
@@ -566,6 +623,8 @@ export function buildFrameContext(
     textX0,
     firstRow,
     lastRow,
+    firstModelLine,
+    lastModelLine,
     tokenColors,
     orderedSelections,
     primaryRange: orderedSelection(selection),
@@ -579,6 +638,8 @@ export function buildFrameContext(
     ghostInlineForLine,
     semanticTokensForLine,
     linksForLine,
+    decorationsForLine,
+    taggedMarkersForLine,
     virtualElementsForLine,
     bracketsForLine,
     bracketColorOf,

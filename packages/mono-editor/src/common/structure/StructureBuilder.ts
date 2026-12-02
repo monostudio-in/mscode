@@ -26,11 +26,21 @@ function inferEngine(languageId: string, rules?: StructureLanguageRules, offSide
   if (rules?.engine) return rules.engine;
   const lang = languageId.toLowerCase();
   if (lang === 'markdown' || lang === 'md') return 'headings';
-  if (lang === 'html' || lang === 'xml' || lang === 'svg' || lang === 'vue' || lang === 'svelte') return 'tags';
-  if (lang === 'shell' || lang === 'bash' || lang === 'sh' || lang === 'zsh' || lang === 'sql' || lang === 'ruby' || lang === 'lua') {
+  if (lang === 'html' || lang === 'xml' || lang === 'svg' || lang === 'vue' || lang === 'svelte' || lang === 'astro') return 'tags';
+  if (
+    lang === 'shell' || lang === 'bash' || lang === 'sh' || lang === 'zsh' || lang === 'shellscript' ||
+    lang === 'sql' || lang === 'ruby' || lang === 'rb' || lang === 'lua' ||
+    lang === 'elixir' || lang === 'julia' || lang === 'cmake'
+  ) {
     return 'keywords';
   }
-  if (lang === 'python' || lang === 'py' || lang === 'yaml' || lang === 'yml' || offSide || rules?.offSide) {
+  if (
+    lang === 'python' || lang === 'py' || lang === 'yaml' || lang === 'yml' ||
+    lang === 'nim' || lang === 'haskell' || lang === 'fsharp' || lang === 'makefile' ||
+    lang === 'ini' || lang === 'properties' || lang === 'dotenv' || lang === 'toml' ||
+    lang === 'dockerfile' || lang === 'bat' || lang === 'asm' ||
+    offSide || rules?.offSide
+  ) {
     return 'offside';
   }
   return 'brackets';

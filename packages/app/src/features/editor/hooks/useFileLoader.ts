@@ -26,6 +26,7 @@ import {
 } from '@/core/utils/contentFingerprint';
 import { guardActiveTabIfBinaryOrOversized } from '@/core/services/binaryFileGuard';
 import { useTabStore } from '@/store/tabStore';
+import { loadFileBackup } from '@/core/services/storageService';
 
 interface UseFileLoaderOptions {
   tabId:    string;
@@ -87,11 +88,25 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
           return;
         }
         if (mounted) {
-          setCleanContentFingerprint(tabId, content);
-          updateViewState(tabId, { content, isDirty: false });
-          if (isRealDiskFile) {
-            clearExternalConflictForTab(tabId);
-            if (content !== '// File not found.') setDiskBaseline(filePath, content);
+          // Check whether a preserved hot-exit dirty backup exists (e.g. after Safe Mode closed tabs)
+          const wsPath = useExplorerStore.getState().workspacePath;
+          const preservedBackup =
+            isRealDiskFile ? await loadFileBackup(wsPath, filePath) : null;
+          if (!mounted) return;
+
+          if (preservedBackup !== null && preservedBackup !== content) {
+            const diskSnapshot = content;
+            content = preservedBackup;
+            setCleanContentFingerprint(tabId, diskSnapshot);
+            updateViewState(tabId, { content: preservedBackup, isDirty: true });
+            reportExternalConflict(tabId, filePath, diskSnapshot, 'startup');
+          } else {
+            setCleanContentFingerprint(tabId, content);
+            updateViewState(tabId, { content, isDirty: false });
+            if (isRealDiskFile) {
+              clearExternalConflictForTab(tabId);
+              if (content !== '// File not found.') setDiskBaseline(filePath, content);
+            }
           }
         }
       } else if (isRealDiskFile) {

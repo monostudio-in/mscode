@@ -4,8 +4,9 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { haptic } from '@mono/editor';
 import './ContextMenu.css';
 import { Icon } from '../Icon/IconRegistry';
-import { useMenuStore, type MenuItem, type MenuOrigin } from '@/store/menuStore'; 
+import { useMenuStore, type MenuItem, type MenuOrigin } from '@/store/menuStore';
 import { useBackButtonStore } from '@/store/backButtonStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { spawnClickShield } from '@/ui/utils/clickShield';
 
 /** Maps MenuOrigin → CSS transform-origin value. */
@@ -103,6 +104,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   // closeMenu itself changes identity — not on every unrelated store mutation
   // (e.g. registerMenuItem calls happening anywhere else in the app).
   const closeMenu = useMenuStore((s) => s.closeMenu);
+  const menuAnimation = useSettingsStore(
+    (s) => String(s.settings['workbench.contextMenu.animation'] ?? 'scale'),
+  );
+  const menuFontSize = useSettingsStore(
+    (s) => Number(s.settings['workbench.contextMenu.fontSize'] ?? 13) || 13,
+  );
+  const menuIconSize = Math.max(12, Math.min(20, Math.round(menuFontSize * 1.08)));
   
   const menuRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -406,6 +414,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       >
       <div
         ref={panelRef}
+        data-menu-anim={menuAnimation}
         className={`ms-context-menu${isClosing ? ' ms-context-menu--closing' : ''}`}
         style={{ overflow: 'visible', transformOrigin }}
         onAnimationEnd={() => {
@@ -451,7 +460,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               }}
             >
              <div className="ms-menu-icon-slot" style={{ width: '24px', flexShrink: 0 }}>
-               {item.checked ? <Icon name="check" size={14} /> : item.icon ? <Icon name={item.icon as any} size={14} /> : null}
+               {item.checked ? <Icon name="check" size={menuIconSize} /> : item.icon ? <Icon name={item.icon as any} size={menuIconSize} /> : null}
              </div>
 
               <div className="ms-menu-label">{item.label}</div>
@@ -459,7 +468,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
               {hasChildren && (
                 <div className="ms-menu-icon-slot" style={{ width: '16px', marginLeft: '10px' }}>
-                  <Icon name="chevron-right" size={14} />
+                  <Icon name="chevron-right" size={menuIconSize} />
                 </div>
               )}
 

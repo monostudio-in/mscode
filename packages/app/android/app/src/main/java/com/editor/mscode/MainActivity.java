@@ -41,6 +41,8 @@ import androidx.core.splashscreen.SplashScreen;
 import com.getcapacitor.BridgeActivity;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends BridgeActivity {
 
@@ -100,13 +102,16 @@ public class MainActivity extends BridgeActivity {
         // will appear — request it up front so playback UX works fully.
         requestNotificationPermissionIfNeeded();
 
-        // ─── EMERGENCY RESET LOGIC ───
+        // ─── EMERGENCY RESET & SAFE MODE LOGIC ───
         Intent intent = getIntent();
         if (intent != null && "com.editor.mscode.RESET_IDE".equals(intent.getAction())) {
             clearIDEState();
             Toast.makeText(this, "IDE State & Filesystem Reset Successful", Toast.LENGTH_LONG).show();
+        } else if (intent != null && "com.editor.mscode.SAFE_MODE".equals(intent.getAction())) {
+            writeSafeModeFlag();
+            Toast.makeText(this, "Opening in Safe Mode…", Toast.LENGTH_SHORT).show();
         }
-        // ─────────────────────────────
+        // ─────────────────────────────────────────
 
         // Phase 5: WebView shell — GPU layer + parent must not steal editor touches
         configureEditorWebViewShell();
@@ -132,6 +137,23 @@ public class MainActivity extends BridgeActivity {
                     startActivity(fallbackIntent);
                 }
             }
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent == null) return;
+        String action = intent.getAction();
+        if ("com.editor.mscode.SAFE_MODE".equals(action)) {
+            writeSafeModeFlag();
+            Toast.makeText(this, "Entering Safe Mode…", Toast.LENGTH_SHORT).show();
+            notifyWebViewSafeMode();
+        } else if ("com.editor.mscode.RESET_IDE".equals(action)) {
+            clearIDEState();
+            Toast.makeText(this, "IDE State & Filesystem Reset Successful", Toast.LENGTH_LONG).show();
+            recreate();
         }
     }
 
@@ -664,5 +686,37 @@ public class MainActivity extends BridgeActivity {
             }
         }
         fileOrDirectory.delete();
+    }
+
+    // ─── Safe Mode helpers ───────────────────────────────────────────────────
+
+    private void writeSafeModeFlag() {
+        try {
+            File storageDir = new File(getFilesDir(), "storage");
+            if (!storageDir.exists()) {
+                storageDir.mkdirs();
+            }
+            File flagFile = new File(storageDir, "safe_mode.flag");
+            try (FileOutputStream fos = new FileOutputStream(flagFile, false)) {
+                fos.write(String.valueOf(System.currentTimeMillis()).getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception e) {
+            android.util.Log.w("MainActivity", "Failed to write safe_mode.flag", e);
+        }
+    }
+
+    private void notifyWebViewSafeMode() {
+        runOnUiThread(() -> {
+            try {
+                if (this.bridge != null && this.bridge.getWebView() != null) {
+                    this.bridge.getWebView().evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('ms-enter-safe-mode'));",
+                        null
+                    );
+                }
+            } catch (Exception e) {
+                android.util.Log.w("MainActivity", "Failed to dispatch ms-enter-safe-mode", e);
+            }
+        });
     }
 }

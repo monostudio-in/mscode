@@ -12,4 +12,17 @@
             android:targetPackage="com.editor.mscode"
             android:targetClass="com.editor.mscode.MainActivity" />
     </shortcut>
+
+    <shortcut
+        android:shortcutId="safe_mode"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_safe_mode_short"
+        android:shortcutLongLabel="@string/shortcut_safe_mode_long">
+
+        <intent
+            android:action="com.editor.mscode.SAFE_MODE"
+            android:targetPackage="com.editor.mscode"
+            android:targetClass="com.editor.mscode.MainActivity" />
+    </shortcut>
 </shortcuts>

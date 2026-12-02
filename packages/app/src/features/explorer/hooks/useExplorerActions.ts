@@ -14,6 +14,7 @@ import { useFilePickerStore } from '@/store/filePickerStore';
 import { detectMediaMode } from '@/core/media/mediaKinds';
 import { migrateFileMetadata, recordFileEdited } from '@/core/services/fileMetadataService';
 import { confirmAndOpenFileWithBinaryGuard } from '@/core/services/binaryFileGuard';
+import { installMsxtExtensionWithFeedback, isMsxtFile } from '@/features/extensions/services/msxtIconService';
 import {
   copySelectedRelativePaths,
   copySelectedTree,
@@ -322,7 +323,21 @@ export function useExplorerActions() {
        }
     }
 
+    const isMsxt = Boolean(clickedFile && !clickedFile.isDirectory && isMsxtFile(clickedFile.name));
+
     openMenu('sidebar/files/tree', x, y, [
+      {
+        options: isMsxt && clickedFile ? [
+          {
+            id: 'install-msxt-extension',
+            label: 'Install Extension',
+            icon: 'extensions',
+            onClick: () => {
+              void installMsxtExtensionWithFeedback(clickedFile.path, clickedFile.name);
+            },
+          },
+        ] : []
+      },
       {
         options: hasCustomPreviewer && clickedFile ? [
           { id: 'open-preview', label: `Open in ${previewerName}`, icon: 'open-preview', onClick: () => handleFileClick(clickedFile) },

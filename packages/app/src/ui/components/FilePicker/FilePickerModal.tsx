@@ -10,6 +10,7 @@ import { useBackButtonStore } from '@/store/backButtonStore';
 import { fs } from '@/core/fileSystem';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
 import { Icon } from '../Icon/IconRegistry'; 
+import { installMsxtExtensionWithFeedback, isMsxtFile } from '@/features/extensions/services/msxtIconService';
 
 import { FilePickerToolbar, type SortMode } from './FilePickerToolbar';
 import { FilePickerList, type InlineEditState, type FilePickerListHandle } from './FilePickerList';
@@ -624,6 +625,17 @@ export const FilePickerModal: React.FC = () => {
       ]);
     } else {
       const itemsMenu: any[] = [];
+      if (!item.isDirectory && isMsxtFile(item.name)) {
+        itemsMenu.push({
+          id: 'install-msxt-extension',
+          label: 'Install Extension',
+          icon: 'extensions',
+          onClick: () => {
+            void installMsxtExtensionWithFeedback(item.path, item.name);
+          },
+        });
+        itemsMenu.push({ type: 'separator', id: 's-msxt' });
+      }
       if (item.isDirectory) {
         itemsMenu.push({ id: 'o', label: 'Open Folder', icon: 'folder', onClick: () => navigateTo(item.path.startsWith('content://') ? item.path : resolveContentUri(item.path)) });
         itemsMenu.push({ id: 'pi', label: 'Paste inside', icon: 'folder', disabled: !clipboard, onClick: () => doPaste(item.path) });

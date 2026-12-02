@@ -2,7 +2,17 @@
 
 :root {
   /* Set > 0 (e.g. 120) to enable exit scale/fade. 0 = instant unmount. */
-  --ms-menu-exit-ms: 0.0;
+  --ms-menu-exit-ms: 120;
+  --ms-menu-enter-ms: 180;
+  --ms-menu-padding-y: 4px;
+  --ms-menu-padding-x: 0px;
+  --ms-menu-item-height: 30px;
+  --ms-menu-item-padding-y: 4px;
+  --ms-menu-item-padding-x: 12px;
+  --ms-menu-font-size: 13px;
+  --ms-menu-min-width: 220px;
+  --ms-menu-max-width: 340px;
+  --ms-menu-border-radius: 6px;
 }
 
 .ms-context-menu-overlay {
@@ -37,59 +47,123 @@
 .ms-context-menu {
   background-color: var(--ms-bg-side);
   border: 1px solid var(--ms-menu-border);
-  box-shadow: 0 4px 12px var(--ms-shadow);
+  box-shadow: 0 6px 18px var(--ms-shadow);
   color: var(--ms-text-main);
-  border-radius: 4px;
-  padding: 4px 0;
-  min-width: 220px;
-  font-size: 13px;
+  border-radius: var(--ms-menu-border-radius, 6px);
+  padding: var(--ms-menu-padding-y, 4px) var(--ms-menu-padding-x, 0px);
+  min-width: var(--ms-menu-min-width, 220px);
+  max-width: var(--ms-menu-max-width, 340px);
+  font-size: var(--ms-menu-font-size, 13px);
   text-align: start;
-  
-  /* Android Material Design style origin - change to 'top right' if your menu opens on the right */
-  transform-origin: top right; 
-  
+
+  transform-origin: top left;
+
   opacity: 1;
   transform: scale(1);
   will-change: opacity, transform;
-  /* Material Design entering easing curve */
-  animation: ms-menu-in 0.2s cubic-bezier(0.0, 0.0, 0.2, 1) forwards; 
+  animation: ms-menu-in-scale calc(var(--ms-menu-enter-ms, 180) * 1ms)
+    cubic-bezier(0.0, 0.0, 0.2, 1) forwards;
 }
 
 .ms-context-menu.ms-context-menu--closing {
-  animation: ms-menu-out calc(var(--ms-menu-exit-ms, 0) * 1ms)
+  animation: ms-menu-out-scale calc(var(--ms-menu-exit-ms, 120) * 1ms)
     cubic-bezier(0.4, 0, 1, 1) forwards;
   pointer-events: none;
 }
 
-@keyframes ms-menu-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.8); /* Android menus typically scale up from 80% */
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
+/* ── Animation Variant 1: Scale (Material / Android Pop) ── */
+.ms-context-menu[data-menu-anim="scale"] {
+  animation: ms-menu-in-scale calc(var(--ms-menu-enter-ms, 180) * 1ms)
+    cubic-bezier(0.0, 0.0, 0.2, 1) forwards;
+}
+.ms-context-menu[data-menu-anim="scale"].ms-context-menu--closing {
+  animation: ms-menu-out-scale calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
-@keyframes ms-menu-out {
-  0% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(0.8);
-  }
+/* ── Animation Variant 2: Slide (Smooth Vertical Drop) ── */
+.ms-context-menu[data-menu-anim="slide"] {
+  animation: ms-menu-in-slide calc(var(--ms-menu-enter-ms, 180) * 1ms)
+    cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.ms-context-menu[data-menu-anim="slide"].ms-context-menu--closing {
+  animation: ms-menu-out-slide calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
+/* ── Animation Variant 3: Fade (Minimal Subtle Dissolve) ── */
+.ms-context-menu[data-menu-anim="fade"] {
+  animation: ms-menu-in-fade calc(var(--ms-menu-enter-ms, 180) * 1ms)
+    ease-out forwards;
+}
+.ms-context-menu[data-menu-anim="fade"].ms-context-menu--closing {
+  animation: ms-menu-out-fade calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    ease-in forwards;
+}
+
+/* ── Animation Variant 4: Spring (Elastic Bounce Pop) ── */
+.ms-context-menu[data-menu-anim="spring"] {
+  animation: ms-menu-in-spring calc(var(--ms-menu-enter-ms, 220) * 1.25ms)
+    cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+.ms-context-menu[data-menu-anim="spring"].ms-context-menu--closing {
+  animation: ms-menu-out-spring calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+/* ── Animation Variant 5: None (Instant) ── */
+.ms-context-menu[data-menu-anim="none"],
+.ms-context-menu[data-menu-anim="none"].ms-context-menu--closing {
+  animation: none !important;
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes ms-menu-in-scale {
+  0% { opacity: 0; transform: scale(0.84); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes ms-menu-out-scale {
+  0% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.88); }
+}
+
+@keyframes ms-menu-in-slide {
+  0% { opacity: 0; transform: translateY(-10px) scaleY(0.95); }
+  100% { opacity: 1; transform: translateY(0) scaleY(1); }
+}
+@keyframes ms-menu-out-slide {
+  0% { opacity: 1; transform: translateY(0) scaleY(1); }
+  100% { opacity: 0; transform: translateY(-8px) scaleY(0.96); }
+}
+
+@keyframes ms-menu-in-fade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes ms-menu-out-fade {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes ms-menu-in-spring {
+  0% { opacity: 0; transform: scale(0.76) translateY(-6px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes ms-menu-out-spring {
+  0% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.86) translateY(-4px); }
+}
 
 .ms-context-menu-item {
   display: flex;
   align-items: center;
-  padding: 6px 12px;
+  min-height: var(--ms-menu-item-height, 30px);
+  padding: var(--ms-menu-item-padding-y, 4px) var(--ms-menu-item-padding-x, 12px);
+  box-sizing: border-box;
   cursor: pointer;
   user-select: none;
+  border-radius: calc(max(0px, var(--ms-menu-border-radius, 6px) - 3px));
 }
 
 .ms-context-menu-item.disabled {
@@ -112,17 +186,22 @@
   width: 22px;
   display: flex;
   justify-content: center;
+  align-items: center;
 }
 
 .ms-menu-label {
   flex: 1;
   margin-left: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ms-menu-shortcut {
-  margin-left: 20px;
+  margin-left: 16px;
   color: var(--ms-text-faded);
-  font-size: 11px;
+  font-size: calc(var(--ms-menu-font-size, 13px) - 2px);
+  flex-shrink: 0;
 }
 
 .ms-menu-separator {

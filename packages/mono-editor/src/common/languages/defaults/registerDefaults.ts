@@ -23,6 +23,7 @@ import {
   createTomlTokensProvider,
   createXmlTokensProvider,
 } from './extraLanguages';
+import { registerMoreLanguages } from './moreLanguages';
 
 let registered = false;
 
@@ -38,7 +39,10 @@ export function registerDefaultLanguages(): void {
   languages.registerTokensProvider(createJavaScriptTokensProvider('ts'));
   languages.registerTokensProvider(createJavaScriptTokensProvider('tsx'));
   languages.registerTokensProvider(createJavaScriptTokensProvider('jsx'));
+  languages.registerTokensProvider(createJavaScriptTokensProvider('javascriptreact'));
+  languages.registerTokensProvider(createJavaScriptTokensProvider('typescriptreact'));
   languages.registerTokensProvider(createJsonTokensProvider());
+  languages.registerTokensProvider({ ...createJsonTokensProvider(), languageId: 'jsonc' });
   languages.registerTokensProvider(createCssTokensProvider());
   languages.registerTokensProvider(createHtmlTokensProvider());
   languages.registerTokensProvider(createPythonTokensProvider());
@@ -54,6 +58,7 @@ export function registerDefaultLanguages(): void {
   languages.registerTokensProvider(createShellTokensProvider('shell'));
   languages.registerTokensProvider(createShellTokensProvider('bash'));
   languages.registerTokensProvider(createShellTokensProvider('sh'));
+  languages.registerTokensProvider(createShellTokensProvider('shellscript'));
   languages.registerTokensProvider(createSqlTokensProvider('sql'));
   // Phase 8 extra languages
   languages.registerTokensProvider(createRustTokensProvider('rust'));
@@ -69,4 +74,6 @@ export function registerDefaultLanguages(): void {
   languages.registerTokensProvider(createXmlTokensProvider('xml'));
   languages.registerTokensProvider(createTomlTokensProvider('toml'));
   languages.registerTokensProvider(createDockerfileTokensProvider('dockerfile'));
+  // Extended 30+ language pack
+  registerMoreLanguages();
 }

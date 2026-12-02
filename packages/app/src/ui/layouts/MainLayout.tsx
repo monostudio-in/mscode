@@ -104,47 +104,29 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
 
   // Global Keyboard Shortcuts
   useEffect(() => {
-    const handleGlobalKeyDown = async (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'p') {
-        e.preventDefault(); openPalette('>'); 
-      } else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && e.shiftKey && key === 'p') {
         e.preventDefault();
-        const searchPath = workspacePath || '/';
-        const files = await fs.readDir(searchPath);
-        const fileItems = files.filter(f => !f.isDirectory).map(file => ({
-          id: file.path, label: file.name, description: file.path, leftIcon: 'files' as const,
-          onSelect: () => {
-            void confirmAndOpenFileWithBinaryGuard(
-              file,
-              () => {
-                const isMedia = detectMediaMode(file.path) !== 'unknown';
-                addTab({
-                  id: file.path,
-                  type: 'code',
-                  title: file.name,
-                  filePath: file.path,
-                  ...(isMedia
-                    ? { showStatusBar: false, showBreadcrumb: false }
-                    : {}),
-                });
-              },
-              () => {
-                addTab({
-                  id: `text-${file.path}`,
-                  type: 'fallback_text',
-                  title: `(Text) ${file.name}`,
-                  filePath: file.path,
-                } as any);
-              },
-            );
-          }
-        }));
-        openQuickPick(`Search files in ${workspacePath ? workspacePath.split('/').pop() : 'Root'}...`, fileItems, (selected: any) => { if (selected.onSelect) selected.onSelect(); });
+        openPalette('>');
+      } else if (mod && !e.shiftKey && key === 'p') {
+        e.preventDefault();
+        openPalette('');
+      } else if (mod && e.shiftKey && key === 'o') {
+        e.preventDefault();
+        openPalette('@');
+      } else if (mod && !e.shiftKey && key === 'g') {
+        e.preventDefault();
+        openPalette(':');
+      } else if (mod && !e.shiftKey && key === 't') {
+        e.preventDefault();
+        openPalette('#');
       }
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [openPalette, openQuickPick, addTab, workspacePath]);
+  }, [openPalette]);
 
   // Active binary / crash-size guard: if the active tab is a binary file with no
   // registered previewer (or exceeds crash limits), remove it from the active tab,

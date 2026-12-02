@@ -1,12 +1,15 @@
 // src/ui/components/FileIcon/DefaultIconTheme.tsx
-// Renders File & Folder icons from TTF/WOFF font themes (built-in & extensions)
-// as well as image-based (SVG/PNG) extension themes via ms-storage:// or HTTP URLs.
+// Renders File & Folder icons from TTF/WOFF font themes (built-in & extensions),
+// image/SVG-based extension themes via ms-storage:// or local/HTTP URLs,
+// AND embedded extension icons extracted directly from `.msxt` extension packages.
 
 import React, { useState, useEffect } from 'react';
 import { fileIconRegistry } from '@/core/extensionAPI/registry/FileIconRegistry';
 import { setiFileIconTheme } from '@/core/theme/fileIcons/setiThemeData';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { useThemeStore } from '@/core/theme/store/themeStore';
 import { fs } from '@/core/fileSystem';
+import { isMsxtFile, useMsxtIcon } from '@/features/extensions/services/msxtIconService';
 import './FileIconTheme.css';
 
 // Seed default TTF/WOFF theme immediately before first render
@@ -16,6 +19,39 @@ if (fileIconRegistry.getVersion() === 0) {
 
 const iconCache = new Map<string, string>();
 
+function isFilesystemAssetPath(path: string): boolean {
+  return (
+    path.startsWith('ms-storage://') ||
+    path.startsWith('file://') ||
+    path.startsWith('/storage/') ||
+    path.startsWith('/data/') ||
+    path.startsWith('/sdcard/')
+  );
+}
+
+function guessImageMime(path: string): string {
+  const clean = path.split('?')[0].split('#')[0].toLowerCase();
+  if (clean.endsWith('.svg')) return 'image/svg+xml';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+  if (clean.endsWith('.gif')) return 'image/gif';
+  if (clean.endsWith('.ico')) return 'image/x-icon';
+  return 'image/png';
+}
+
+function toAssetDataUri(path: string, content: string): string {
+  if (content.startsWith('data:')) return content;
+  const mime = guessImageMime(path);
+  if (mime === 'image/svg+xml') {
+    const trimmed = content.trim();
+    if (trimmed.startsWith('<')) {
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(trimmed)}`;
+    }
+    return `data:image/svg+xml;base64,${trimmed}`;
+  }
+  return `data:${mime};base64,${content}`;
+}
+
 export interface FileIconProps {
   /** Name of the target file or folder including extension (e.g., `'package.json'`, `'index.ts'`). */
   name: string;
@@ -23,11 +59,14 @@ export interface FileIconProps {
   isDir: boolean;
   /** Optional state indicator to alternate between `'open'` and `'closed'` folder glyph graphics. */
   isOpen?: boolean;
+  /** Optional full file path (used to resolve embedded icons inside `.msxt` extension archives). */
+  filePath?: string;
 }
 
-export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen }) => {
-  // Re-render when setting changes or when registry hot-swaps themes/fonts
+export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen, filePath }) => {
+  // Re-render when setting, color theme (for light/dark iconPath), or registry changes
   useSettingsStore((s) => s.settings['workbench.iconTheme']);
+  useThemeStore((s) => s.activeThemeId);
   const [, setRegVersion] = useState(() => fileIconRegistry.getVersion());
 
   useEffect(() => {
@@ -36,10 +75,18 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen }) => {
     });
   }, []);
 
-  const icon = fileIconRegistry.getFileIcon(name, isDir, isOpen);
-  const [imgSrc, setImgSrc] = useState<string | null>(null);
+  // Resolve embedded manifest icon for `.msxt` extension packages
+  const msxtIconSrc = useMsxtIcon(filePath, !isDir && isMsxtFile(name));
 
+  const icon = fileIconRegistry.getFileIcon(name, isDir, isOpen);
   const imagePath = icon.type === 'image' ? icon.value : '';
+  const [imgSrc, setImgSrc] = useState<string | null>(() => {
+    if (!imagePath) return null;
+    if (isFilesystemAssetPath(imagePath)) {
+      return iconCache.get(imagePath) ?? null;
+    }
+    return imagePath;
+  });
 
   useEffect(() => {
     let isMounted = true;
@@ -49,20 +96,17 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen }) => {
       return;
     }
 
-    if (imagePath.startsWith('ms-storage://')) {
+    if (isFilesystemAssetPath(imagePath)) {
       if (iconCache.has(imagePath)) {
         setImgSrc(iconCache.get(imagePath)!);
         return;
       }
 
-      fs.readFile(imagePath)
+      const fsPath = imagePath.startsWith('file://') ? imagePath.replace(/^file:\/\//, '') : imagePath;
+      fs.readFile(fsPath)
         .then((content) => {
           if (!isMounted) return;
-          const dataUri = imagePath.endsWith('.svg')
-            ? `data:image/svg+xml;utf8,${encodeURIComponent(content)}`
-            : content.startsWith('data:')
-              ? content
-              : `data:image/png;base64,${content}`;
+          const dataUri = toAssetDataUri(imagePath, content);
           iconCache.set(imagePath, dataUri);
           setImgSrc(dataUri);
         })
@@ -78,7 +122,27 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen }) => {
     };
   }, [imagePath]);
 
-  // 1. TTF / WOFF Font Glyph Renderer (default for all 4 built-in themes + font extensions)
+  // 0. Embedded `.msxt` package icon (from manifest.json/manifest.jsonc inside the archive)
+  if (msxtIconSrc) {
+    return (
+      <img
+        src={msxtIconSrc}
+        alt={name}
+        draggable={false}
+        className="ms-file-icon-img ms-msxt-icon"
+        style={{
+          width: 16,
+          height: 16,
+          objectFit: 'contain',
+          borderRadius: 3,
+          flexShrink: 0,
+          display: 'inline-block',
+        }}
+      />
+    );
+  }
+
+  // 1. TTF / WOFF Font Glyph Renderer (default for built-in themes + font extensions)
   if (icon.type === 'font') {
     return (
       <span
@@ -97,7 +161,21 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen }) => {
     );
   }
 
-  // 2. Image Renderer (SVG/PNG extension file icon themes)
+  // 2. Inline SVG Renderer (SVG-based extension file icon themes)
+  if (icon.type === 'svg') {
+    const svgDataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon.value.trim())}`;
+    return (
+      <img
+        src={svgDataUri}
+        alt={name}
+        draggable={false}
+        className="ms-file-icon-img"
+        style={{ width: 16, height: 16, objectFit: 'contain', flexShrink: 0, display: 'inline-block' }}
+      />
+    );
+  }
+
+  // 3. Image Renderer (SVG/PNG/WebP extension file icon themes)
   if (icon.type === 'image') {
     if (!imgSrc) {
       const fallbackClass = isDir
@@ -112,12 +190,13 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen }) => {
       <img
         src={imgSrc}
         alt={name}
+        draggable={false}
         className="ms-file-icon-img"
         style={{ width: 16, height: 16, objectFit: 'contain', flexShrink: 0, display: 'inline-block' }}
       />
     );
   }
 
-  // 3. CSS class fallback
+  // 4. CSS class fallback
   return <div className={`ms-file-icon ${icon.value}`} style={{ width: 16, height: 16 }} />;
 };

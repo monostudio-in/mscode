@@ -1105,6 +1105,67 @@ export function getSettingOptionSvg(
       );
     }
 
+    case 'workbench.contextMenu.animation': {
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          {/* Anchor dot */}
+          <circle cx="22" cy="18" r="3" fill={SVG_ACCENT} />
+
+          {val === 'scale' && (
+            <>
+              <rect x="24" y="20" width="52" height="44" rx="4" fill="none" stroke={SVG_ACCENT} strokeWidth="1" strokeDasharray="3 2" opacity="0.45" />
+              <rect x="24" y="20" width="76" height="68" rx="5" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.4" />
+              <path d="M84 72 L94 82 M94 74 L94 82 L86 82" fill="none" stroke={SVG_ACCENT} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </>
+          )}
+
+          {val === 'slide' && (
+            <>
+              <rect x="22" y="16" width="76" height="62" rx="5" fill={SVG_SIDE} opacity="0.3" stroke={SVG_BORDER} strokeWidth="1" strokeDasharray="3 2" />
+              <rect x="22" y="28" width="76" height="64" rx="5" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.4" />
+              <path d="M60 12 V24 M56 20 L60 25 L64 20" fill="none" stroke={SVG_ACCENT} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </>
+          )}
+
+          {val === 'fade' && (
+            <>
+              <rect x="22" y="22" width="76" height="68" rx="5" fill={SVG_SIDE} opacity="0.4" />
+              <rect x="22" y="22" width="76" height="68" rx="5" fill={SVG_SIDE} opacity="0.92" stroke={SVG_ACCENT} strokeWidth="1.3" strokeDasharray="4 2" />
+              <circle cx="88" cy="32" r="5" fill={SVG_ACCENT} opacity="0.22" />
+              <circle cx="88" cy="32" r="2.6" fill={SVG_ACCENT} opacity="0.65" />
+            </>
+          )}
+
+          {val === 'spring' && (
+            <>
+              <rect x="20" y="19" width="80" height="72" rx="6" fill="none" stroke={SVG_ACCENT} strokeWidth="1" opacity="0.35" />
+              <rect x="23" y="22" width="74" height="66" rx="5" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.5" />
+              <path d="M74 78 Q80 68 86 76 T94 72" fill="none" stroke={SVG_ACCENT} strokeWidth="1.5" strokeLinecap="round" />
+            </>
+          )}
+
+          {val === 'none' && (
+            <>
+              <rect x="22" y="22" width="76" height="68" rx="5" fill={SVG_SIDE} stroke={SVG_BORDER} strokeWidth="1.3" />
+              <path d="M84 30 L90 30 L85 38 L91 38 L83 47" fill="none" stroke={SVG_ACCENT} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </>
+          )}
+
+          {/* Menu rows inside preview panel */}
+          <rect x="30" y="34" width="44" height="6" rx="2" fill={SVG_BRIGHT} opacity="0.88" />
+          <rect x="30" y="48" width="54" height="11" rx="2.5" fill={SVG_ACCENT} opacity="0.24" />
+          <rect x="34" y="51" width="36" height="5" rx="1.5" fill={SVG_BRIGHT} opacity="0.95" />
+          <rect x="30" y="66" width="40" height="5.5" rx="2" fill={SVG_TEXT} opacity="0.65" />
+          <rect x="30" y="77" width="32" height="5.5" rx="2" fill={SVG_TEXT} opacity="0.5" />
+
+          <text x="60" y="108" textAnchor="middle" fill={SVG_FADED} fontSize="8.5" fontFamily="monospace">
+            {val}
+          </text>
+        </svg>
+      );
+    }
+
     default:
       return null;
   }

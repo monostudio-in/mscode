@@ -103,12 +103,13 @@ export const highlightsPass: RenderPass = {
         }
       }
 
-      if (decorations.length) {
+      const lineDecorations = f.decorationsForLine(line);
+      if (lineDecorations.length) {
         const diagStyle = f.opts.diagnosticUnderlineStyle ?? 'squiggle';
-        for (const d of decorations) {
+        for (let di = 0; di < lineDecorations.length; di++) {
+          const d = lineDecorations[di]!;
           if (d.isDiagnostic && diagStyle !== 'highlight') continue;
           if (!d.background && !d.isWholeLine) continue;
-          if (line < d.range.startLineNumber || line > d.range.endLineNumber) continue;
           if (d.isWholeLine && d.background) {
             ctx.fillStyle = d.background;
             ctx.fillRect(f.contentLeft, y, cssWidth - f.contentLeft, lineHeight);
@@ -125,6 +126,7 @@ export const highlightsPass: RenderPass = {
           if (c2 === c1 && !seg.isLastSegment) continue;
           const x1 = f.segX(content, seg, c1, fromCol < seg.startCol ? 'before' : undefined);
           const x2 = c2 > c1 ? f.segX(content, seg, c2) : x1 + metrics.charWidth;
+          if (x2 < f.contentLeft || x1 > cssWidth) continue;
           const w = Math.max(4, x2 - x1);
           if (d.isDiagnostic) {
             ctx.fillStyle = d.background;

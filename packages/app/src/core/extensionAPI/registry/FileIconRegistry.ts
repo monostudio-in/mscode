@@ -20,7 +20,8 @@ export interface IconFontDefinition {
 }
 
 export interface IconDefinitionEntry {
-  iconPath?: string;
+  iconPath?: string | { light: string; dark: string };
+  svg?: string;
   fontCharacter?: string;
   fontColor?: string;
   fontId?: string;
@@ -68,6 +69,10 @@ export type ResolvedIcon =
     }
   | {
       type: 'image';
+      value: string;
+    }
+  | {
+      type: 'svg';
       value: string;
     }
   | {
@@ -240,9 +245,21 @@ class IconThemeRegistry {
         }
       }
 
+      if (def.svg) {
+        return { type: 'svg', value: def.svg };
+      }
+
       if (def.iconPath) {
-        const resolvedPath = resolveAssetPath(def.iconPath, this.theme.basePath);
-        return { type: 'image', value: resolvedPath };
+        const rawPath =
+          typeof def.iconPath === 'string'
+            ? def.iconPath
+            : isLightThemeActive()
+              ? (def.iconPath.light || def.iconPath.dark)
+              : (def.iconPath.dark || def.iconPath.light);
+        if (rawPath) {
+          const resolvedPath = resolveAssetPath(rawPath, this.theme.basePath);
+          return { type: 'image', value: resolvedPath };
+        }
       }
     }
 
@@ -301,24 +318,96 @@ class IconThemeRegistry {
       cts: 'typescript',
       tsx: 'typescriptreact',
       py: 'python',
+      pyw: 'python',
       rb: 'ruby',
+      rake: 'ruby',
       html: 'html',
+      htm: 'html',
       css: 'css',
       scss: 'scss',
+      sass: 'sass',
+      less: 'less',
       json: 'json',
+      jsonc: 'jsonc',
       md: 'markdown',
+      markdown: 'markdown',
       sh: 'shellscript',
       bash: 'shellscript',
+      zsh: 'shellscript',
       yml: 'yaml',
       yaml: 'yaml',
       xml: 'xml',
       svg: 'svg',
       cpp: 'cpp',
+      cc: 'cpp',
+      cxx: 'cpp',
+      hpp: 'cpp',
       c: 'c',
+      h: 'c',
       java: 'java',
       kt: 'kotlin',
+      kts: 'kotlin',
       rs: 'rust',
       go: 'go',
+      swift: 'swift',
+      php: 'php',
+      sql: 'sql',
+      toml: 'toml',
+      cs: 'csharp',
+      csx: 'csharp',
+      dart: 'dart',
+      scala: 'scala',
+      sc: 'scala',
+      lua: 'lua',
+      pl: 'perl',
+      pm: 'perl',
+      r: 'r',
+      ex: 'elixir',
+      exs: 'elixir',
+      hs: 'haskell',
+      clj: 'clojure',
+      cljs: 'clojure',
+      zig: 'zig',
+      nim: 'nim',
+      ml: 'ocaml',
+      fs: 'fsharp',
+      fsx: 'fsharp',
+      erl: 'erlang',
+      jl: 'julia',
+      groovy: 'groovy',
+      gradle: 'gradle',
+      m: 'objective-c',
+      mm: 'objective-c',
+      sol: 'solidity',
+      graphql: 'graphql',
+      gql: 'graphql',
+      proto: 'protobuf',
+      prisma: 'prisma',
+      tf: 'terraform',
+      hcl: 'terraform',
+      vue: 'vue',
+      svelte: 'svelte',
+      astro: 'astro',
+      mk: 'makefile',
+      cmake: 'cmake',
+      ini: 'ini',
+      cfg: 'ini',
+      conf: 'ini',
+      properties: 'properties',
+      env: 'dotenv',
+      ps1: 'powershell',
+      bat: 'bat',
+      cmd: 'bat',
+      glsl: 'glsl',
+      vert: 'glsl',
+      frag: 'glsl',
+      wgsl: 'glsl',
+      tex: 'latex',
+      sty: 'latex',
+      bib: 'latex',
+      nginx: 'nginx',
+      asm: 'asm',
+      s: 'asm',
     };
 
     const mappedLang = smartMap[ext];
@@ -339,14 +428,62 @@ class IconThemeRegistry {
     return this.resolveIdToIcon(fileId, false, false);
   }
 
-  getLanguageIcon(langId: string): ResolvedIcon {
-    const lowerLangId = langId.toLowerCase();
-    const iconId = this.theme.languageIds?.[lowerLangId] || this.theme.file || 'file';
-    if (!this.theme.iconDefinitions?.[iconId] && iconId === 'file') {
+  getLanguageIcon(langId: string, sampleFileName?: string): ResolvedIcon {
+    const lowerLangId = (langId || '').toLowerCase();
+    const langIds = this.theme.languageIds || {};
+
+    // 1. Direct languageId match in active icon theme
+    if (langIds[lowerLangId]) {
+      return this.resolveIdToIcon(langIds[lowerLangId]);
+    }
+
+    // 2. Canonical language alias table for icon themes (Seti, Material, Fluent, VSCode Icons)
+    const langAliases: Record<string, string[]> = {
+      shell: ['shellscript', 'bash', 'sh'],
+      shellscript: ['shell', 'bash', 'sh'],
+      javascriptreact: ['jsx', 'javascript'],
+      typescriptreact: ['tsx', 'typescript'],
+      csharp: ['cs', 'csharp'],
+      fsharp: ['fs', 'fsharp'],
+      'objective-c': ['objc', 'objective-c', 'c'],
+      hcl: ['terraform', 'tf', 'hcl'],
+      protobuf: ['proto', 'protobuf'],
+      bat: ['batch', 'bat', 'cmd'],
+      latex: ['tex', 'latex'],
+      jsonc: ['json', 'jsonc'],
+      ini: ['properties', 'ini', 'dotenv'],
+      glsl: ['shader', 'glsl', 'hlsl'],
+      asm: ['assembly', 'asm'],
+      plaintext: ['txt', 'text', 'plaintext'],
+    };
+
+    const candidates = langAliases[lowerLangId] || [];
+    for (const cand of candidates) {
+      if (langIds[cand]) return this.resolveIdToIcon(langIds[cand]);
+    }
+
+    // 3. Fallback to file-extension / filename resolution using sampleFileName (e.g. `file.dart`, `Makefile`)
+    if (sampleFileName) {
+      return this.getFileIcon(sampleFileName, false, false);
+    }
+
+    // 4. Direct icon definition or extension match by langId
+    const exts = this.theme.fileExtensions || this.theme.extensions || {};
+    if (exts[lowerLangId]) return this.resolveIdToIcon(exts[lowerLangId]);
+    if (this.theme.iconDefinitions?.[lowerLangId]) return this.resolveIdToIcon(lowerLangId);
+
+    const fileId = this.theme.file || 'file';
+    if (!this.theme.iconDefinitions?.[fileId] && fileId === 'file') {
       return { type: 'class', value: this.defaultFileClass };
     }
-    return this.resolveIdToIcon(iconId);
+    return this.resolveIdToIcon(fileId);
   }
+}
+
+function isLightThemeActive(): boolean {
+  if (typeof document === 'undefined') return false;
+  const dt = (document.documentElement.getAttribute('data-theme') || document.body?.getAttribute('data-theme') || '').toLowerCase();
+  return dt.includes('light') || dt.includes('latte');
 }
 
 export const fileIconRegistry = new IconThemeRegistry();

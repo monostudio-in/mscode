@@ -96,13 +96,19 @@ export function registerDefaultLanguageConfigurations(): void {
   setLanguageConfiguration('javascript', JS_TS_CONFIG);
   setLanguageConfiguration('typescript', JS_TS_CONFIG);
 
-  registerLanguage({ id: 'json', extensions: ['.json', '.jsonc'], aliases: ['JSON', 'jsonc'] });
+  registerLanguage({ id: 'json', extensions: ['.json'], aliases: ['JSON'] });
   setLanguageConfiguration('json', JSON_CONFIG);
+  registerLanguage({ id: 'jsonc', extensions: ['.jsonc'], aliases: ['JSON with Comments', 'jsonc'] });
+  setLanguageConfiguration('jsonc', JSON_CONFIG);
 
-  registerLanguage({ id: 'css', extensions: ['.css', '.scss', '.less'], aliases: ['CSS', 'scss', 'less'] });
+  registerLanguage({ id: 'css', extensions: ['.css'], aliases: ['CSS'] });
   setLanguageConfiguration('css', CSS_CONFIG);
+  registerLanguage({ id: 'scss', extensions: ['.scss', '.sass'], aliases: ['SCSS', 'Sass', 'scss'] });
+  setLanguageConfiguration('scss', CSS_CONFIG);
+  registerLanguage({ id: 'less', extensions: ['.less'], aliases: ['Less', 'less'] });
+  setLanguageConfiguration('less', CSS_CONFIG);
 
-  registerLanguage({ id: 'html', extensions: ['.html', '.htm', '.xml'], aliases: ['HTML', 'htm', 'xml'] });
+  registerLanguage({ id: 'html', extensions: ['.html', '.htm'], aliases: ['HTML', 'htm'] });
   setLanguageConfiguration('html', HTML_CONFIG);
 
   registerLanguage({ id: 'java', extensions: ['.java'], aliases: ['Java'] });
@@ -120,7 +126,7 @@ export function registerDefaultLanguageConfigurations(): void {
   registerLanguage({
     id: 'shell',
     extensions: ['.sh', '.bash', '.zsh'],
-    aliases: ['Shell', 'bash', 'sh', 'zsh', 'shellscript'],
+    aliases: ['Shell Script', 'Shell', 'bash', 'sh', 'zsh', 'shellscript'],
   });
   setLanguageConfiguration('shell', SHELL_CONFIG);
 
@@ -168,4 +174,146 @@ export function registerDefaultLanguageConfigurations(): void {
     aliases: ['Dockerfile', 'docker'],
   });
   setLanguageConfiguration('dockerfile', SHELL_CONFIG);
+
+  // Extended 30+ languages pack
+  registerLanguage({ id: 'csharp', extensions: ['.cs', '.csx'], aliases: ['C#', 'csharp', 'cs'] });
+  setLanguageConfiguration('csharp', JAVA_CONFIG);
+
+  registerLanguage({ id: 'dart', extensions: ['.dart'], aliases: ['Dart'] });
+  setLanguageConfiguration('dart', JAVA_CONFIG);
+
+  registerLanguage({ id: 'scala', extensions: ['.scala', '.sc', '.sbt'], aliases: ['Scala'] });
+  setLanguageConfiguration('scala', JAVA_CONFIG);
+
+  registerLanguage({ id: 'lua', extensions: ['.lua'], aliases: ['Lua'] });
+  setLanguageConfiguration('lua', {
+    ...PYTHON_CONFIG,
+    comments: { lineComment: '--', blockComment: ['--[[', ']]'] },
+  });
+
+  registerLanguage({ id: 'perl', extensions: ['.pl', '.pm', '.t'], aliases: ['Perl'] });
+  setLanguageConfiguration('perl', { ...C_CPP_CONFIG, comments: { lineComment: '#' } });
+
+  registerLanguage({ id: 'r', extensions: ['.r', '.R', '.rmd'], aliases: ['R'] });
+  setLanguageConfiguration('r', { ...C_CPP_CONFIG, comments: { lineComment: '#' } });
+
+  registerLanguage({ id: 'elixir', extensions: ['.ex', '.exs'], aliases: ['Elixir'] });
+  setLanguageConfiguration('elixir', PYTHON_CONFIG);
+
+  registerLanguage({ id: 'haskell', extensions: ['.hs', '.lhs'], aliases: ['Haskell'] });
+  setLanguageConfiguration('haskell', {
+    ...PYTHON_CONFIG,
+    comments: { lineComment: '--', blockComment: ['{-', '-}'] },
+  });
+
+  registerLanguage({ id: 'clojure', extensions: ['.clj', '.cljs', '.cljc', '.edn'], aliases: ['Clojure'] });
+  setLanguageConfiguration('clojure', { ...JS_TS_CONFIG, comments: { lineComment: ';' } });
+
+  registerLanguage({ id: 'zig', extensions: ['.zig'], aliases: ['Zig'] });
+  setLanguageConfiguration('zig', C_CPP_CONFIG);
+
+  registerLanguage({ id: 'nim', extensions: ['.nim', '.nims'], aliases: ['Nim'] });
+  setLanguageConfiguration('nim', PYTHON_CONFIG);
+
+  registerLanguage({ id: 'ocaml', extensions: ['.ml', '.mli'], aliases: ['OCaml'] });
+  setLanguageConfiguration('ocaml', {
+    ...PYTHON_CONFIG,
+    comments: { blockComment: ['(*', '*)'] },
+  });
+
+  registerLanguage({ id: 'fsharp', extensions: ['.fs', '.fsi', '.fsx'], aliases: ['F#', 'fsharp'] });
+  setLanguageConfiguration('fsharp', {
+    ...PYTHON_CONFIG,
+    comments: { lineComment: '//', blockComment: ['(*', '*)'] },
+  });
+
+  registerLanguage({ id: 'erlang', extensions: ['.erl', '.hrl'], aliases: ['Erlang'] });
+  setLanguageConfiguration('erlang', { ...C_CPP_CONFIG, comments: { lineComment: '%' } });
+
+  registerLanguage({ id: 'julia', extensions: ['.jl'], aliases: ['Julia'] });
+  setLanguageConfiguration('julia', {
+    ...PYTHON_CONFIG,
+    comments: { lineComment: '#', blockComment: ['#=', '=#'] },
+  });
+
+  registerLanguage({ id: 'groovy', extensions: ['.groovy', '.gradle'], aliases: ['Groovy'] });
+  setLanguageConfiguration('groovy', JAVA_CONFIG);
+
+  registerLanguage({ id: 'objective-c', extensions: ['.m', '.mm'], aliases: ['Objective-C', 'objc'] });
+  setLanguageConfiguration('objective-c', C_CPP_CONFIG);
+
+  registerLanguage({ id: 'solidity', extensions: ['.sol'], aliases: ['Solidity'] });
+  setLanguageConfiguration('solidity', JAVA_CONFIG);
+
+  registerLanguage({ id: 'graphql', extensions: ['.graphql', '.gql'], aliases: ['GraphQL'] });
+  setLanguageConfiguration('graphql', { ...C_CPP_CONFIG, comments: { lineComment: '#' } });
+
+  registerLanguage({ id: 'protobuf', extensions: ['.proto'], aliases: ['Protocol Buffers', 'Protobuf', 'proto'] });
+  setLanguageConfiguration('protobuf', C_CPP_CONFIG);
+
+  registerLanguage({ id: 'prisma', extensions: ['.prisma'], aliases: ['Prisma'] });
+  setLanguageConfiguration('prisma', C_CPP_CONFIG);
+
+  registerLanguage({ id: 'hcl', extensions: ['.tf', '.tfvars', '.hcl'], aliases: ['Terraform / HCL', 'Terraform', 'HCL'] });
+  setLanguageConfiguration('hcl', { ...C_CPP_CONFIG, comments: { lineComment: '#', blockComment: ['/*', '*/'] } });
+
+  registerLanguage({ id: 'vue', extensions: ['.vue'], aliases: ['Vue'] });
+  setLanguageConfiguration('vue', HTML_CONFIG);
+
+  registerLanguage({ id: 'svelte', extensions: ['.svelte'], aliases: ['Svelte'] });
+  setLanguageConfiguration('svelte', HTML_CONFIG);
+
+  registerLanguage({ id: 'astro', extensions: ['.astro'], aliases: ['Astro'] });
+  setLanguageConfiguration('astro', HTML_CONFIG);
+
+  registerLanguage({
+    id: 'makefile',
+    extensions: ['.mk', '.mak'],
+    filenames: ['Makefile', 'GNUmakefile', 'makefile'],
+    aliases: ['Makefile', 'Make'],
+  });
+  setLanguageConfiguration('makefile', SHELL_CONFIG);
+
+  registerLanguage({
+    id: 'cmake',
+    extensions: ['.cmake'],
+    filenames: ['CMakeLists.txt'],
+    aliases: ['CMake'],
+  });
+  setLanguageConfiguration('cmake', SHELL_CONFIG);
+
+  registerLanguage({
+    id: 'ini',
+    extensions: ['.ini', '.cfg', '.conf', '.properties', '.env'],
+    filenames: ['.env', '.env.local', '.env.example'],
+    aliases: ['INI / Properties', 'INI', 'Properties', 'dotenv'],
+  });
+  setLanguageConfiguration('ini', YAML_CONFIG);
+
+  registerLanguage({ id: 'powershell', extensions: ['.ps1', '.psm1', '.psd1'], aliases: ['PowerShell', 'ps1'] });
+  setLanguageConfiguration('powershell', { ...C_CPP_CONFIG, comments: { lineComment: '#', blockComment: ['<#', '#>'] } });
+
+  registerLanguage({ id: 'bat', extensions: ['.bat', '.cmd'], aliases: ['Batch', 'bat', 'cmd'] });
+  setLanguageConfiguration('bat', { ...SHELL_CONFIG, comments: { lineComment: 'REM ' } });
+
+  registerLanguage({
+    id: 'glsl',
+    extensions: ['.glsl', '.vert', '.frag', '.comp', '.geom', '.tesc', '.tese', '.wgsl'],
+    aliases: ['GLSL', 'Shader'],
+  });
+  setLanguageConfiguration('glsl', C_CPP_CONFIG);
+
+  registerLanguage({ id: 'latex', extensions: ['.tex', '.sty', '.cls', '.bib'], aliases: ['LaTeX', 'TeX', 'tex'] });
+  setLanguageConfiguration('latex', { ...C_CPP_CONFIG, comments: { lineComment: '%' } });
+
+  registerLanguage({
+    id: 'nginx',
+    extensions: ['.nginx'],
+    filenames: ['nginx.conf'],
+    aliases: ['Nginx'],
+  });
+  setLanguageConfiguration('nginx', { ...C_CPP_CONFIG, comments: { lineComment: '#' } });
+
+  registerLanguage({ id: 'asm', extensions: ['.asm', '.s', '.S', '.nasm'], aliases: ['Assembly', 'ASM'] });
+  setLanguageConfiguration('asm', { ...SHELL_CONFIG, comments: { lineComment: ';' } });
 }

@@ -1,33 +1,101 @@
 // src/ui/components/CommandPalette/CommandPalette.tsx
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import './CommandPalette.css';
-import { usePaletteStore, type QuickPickItem } from '@/store/paletteStore';
+import { usePaletteStore, type QuickPickItem, type PaletteProvider } from '@/store/paletteStore';
 import { Icon } from '../Icon/IconRegistry';
-import { useBackButtonStore } from '@/store/backButtonStore'; 
+import { FileIcon } from '../FileIcon/DefaultIconTheme';
+import { fileIconRegistry } from '@/core/extensionAPI/registry/FileIconRegistry';
+import { useBackButtonStore } from '@/store/backButtonStore';
+
+/**
+ * Renders the authentic language icon from the active File Icon Theme
+ * (supports TTF/WOFF font glyphs, SVG/PNG image themes, and filename fallback).
+ */
+const PaletteLanguageIcon: React.FC<{ langId: string; fallbackFileName?: string }> = ({
+  langId,
+  fallbackFileName,
+}) => {
+  const icon = fileIconRegistry.getLanguageIcon(langId, fallbackFileName);
+  if (icon.type === 'font') {
+    return (
+      <span
+        className="ms-file-icon-glyph"
+        aria-hidden="true"
+        style={{
+          fontFamily: icon.fontFamily,
+          color: icon.color || 'inherit',
+          fontSize: icon.fontSize || '15px',
+          fontWeight: icon.fontWeight || 'normal',
+          fontStyle: icon.fontStyle || 'normal',
+          lineHeight: 1,
+        }}
+      >
+        {icon.character}
+      </span>
+    );
+  }
+  if (icon.type === 'svg') {
+    const uri = `data:image/svg+xml;utf8,${encodeURIComponent(icon.value)}`;
+    return (
+      <img
+        src={uri}
+        alt={langId}
+        style={{ width: 15, height: 15, objectFit: 'contain', display: 'inline-block' }}
+      />
+    );
+  }
+  if (fallbackFileName) {
+    return <FileIcon name={fallbackFileName} isDir={false} />;
+  }
+  if (icon.type === 'class') {
+    return <div className={`ms-file-icon ${icon.value}`} style={{ width: 15, height: 15 }} />;
+  }
+  return <Icon name="code" size={14} />;
+};
+
+function matchPaletteProvider(
+  query: string,
+  providers: Record<string, PaletteProvider>,
+): { provider: PaletteProvider | undefined; prefix: string; searchWord: string } {
+  const prefixes = Object.keys(providers)
+    .filter((p) => p.length > 0)
+    .sort((a, b) => b.length - a.length);
+
+  for (const p of prefixes) {
+    if (query.startsWith(p)) {
+      return { provider: providers[p], prefix: p, searchWord: query.slice(p.length) };
+    }
+  }
+
+  return { provider: providers[''], prefix: '', searchWord: query };
+}
 
 export const CommandPalette: React.FC = () => {
-  const { 
-    isOpen, 
-    query, 
-    setQuery, 
-    closePalette, 
+  const {
+    isOpen,
+    query,
+    setQuery,
+    closePalette,
     providers,
-    isQuickPick, 
-    quickPickItems, 
+    isQuickPick,
+    quickPickItems,
     quickPickItemsGenerator,
-    quickPickPlaceholder, 
+    quickPickPlaceholder,
     onQuickPickSelect,
     isInputBox,
     inputBoxPlaceholder,
-    onInputBoxSubmit
+    onInputBoxSubmit,
   } = usePaletteStore();
-  
+
   const [items, setItems] = useState<QuickPickItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const activeMatch = useMemo(() => matchPaletteProvider(query, providers), [query, providers]);
+
   useEffect(() => {
     if (isOpen && items.length > 0 && items[selectedIndex]) {
       const currentItem = items[selectedIndex];
@@ -35,11 +103,20 @@ export const CommandPalette: React.FC = () => {
         currentItem.onFocus();
       }
     }
-  }, [selectedIndex, items, isOpen]); 
+  }, [selectedIndex, items, isOpen]);
+
+  // Keep selected palette row scrolled into view on keyboard navigation
+  useEffect(() => {
+    if (!isOpen || !listRef.current) return;
+    const selectedEl = listRef.current.querySelector('.ms-palette-item.selected') as HTMLElement | null;
+    if (selectedEl && typeof selectedEl.scrollIntoView === 'function') {
+      selectedEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selectedIndex, isOpen, items.length]);
 
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 50);
+      setTimeout(() => inputRef.current?.focus(), 40);
     }
   }, [isOpen]);
 
@@ -47,9 +124,12 @@ export const CommandPalette: React.FC = () => {
     if (isOpen) {
       const handlerId = 'command-palette-close-handler';
       useBackButtonStore.getState().push(handlerId, () => {
-        closePalette(); return true; 
+        closePalette();
+        return true;
       });
-      return () => { useBackButtonStore.getState().remove(handlerId); };
+      return () => {
+        useBackButtonStore.getState().remove(handlerId);
+      };
     }
   }, [isOpen, closePalette]);
 
@@ -63,46 +143,70 @@ export const CommandPalette: React.FC = () => {
     }
 
     if (isQuickPick) {
-      // If a dynamic generator function was passed, let IT handle everything!
+      let next: QuickPickItem[];
       if (quickPickItemsGenerator) {
-        setItems(quickPickItemsGenerator(query));
+        next = quickPickItemsGenerator(query);
       } else {
-        // Fallback to traditional static filtering
         const txt = query.trim().toLowerCase();
         if (!txt) {
-          setItems(quickPickItems);
+          next = quickPickItems;
         } else {
-          setItems(quickPickItems.filter(i => 
-            i.type === 'separator' || 
-            i.label.toLowerCase().includes(txt) || 
-            i.description?.toLowerCase().includes(txt)
-          ));
+          next = quickPickItems.filter(
+            (i) =>
+              i.type === 'separator' ||
+              i.label.toLowerCase().includes(txt) ||
+              i.inlineDetail?.toLowerCase().includes(txt) ||
+              i.description?.toLowerCase().includes(txt),
+          );
         }
       }
-      setSelectedIndex(0);
+      setItems(next);
+      const firstSelectable = next.findIndex((i) => i.type !== 'separator' && !i.readonly);
+      setSelectedIndex(firstSelectable >= 0 ? firstSelectable : 0);
       return;
     }
 
     let alive = true;
-    const trimmed = query.trim();
-    const prefix = query.startsWith('>') ? '>' : (trimmed.match(/^([@:#/])/) ? trimmed[0] : '');
-    const searchWord = prefix ? query.substring(prefix.length) : query;
-
-    const provider = providers[prefix];
-    if (!provider) { setItems([]); return; }
+    const { provider, prefix, searchWord } = activeMatch;
+    if (!provider) {
+      setItems([]);
+      return;
+    }
 
     setIsLoading(true);
     Promise.resolve(provider.provideItems(searchWord))
-      .then(res => { if (alive) { setItems(res); setSelectedIndex(0); } })
-      .catch(err => console.error(`[Palette] Provider '${prefix}' crash:`, err))
-      .finally(() => { if (alive) setIsLoading(false); });
+      .then((res) => {
+        if (alive) {
+          setItems(res);
+          const firstSelectable = res.findIndex((i) => i.type !== 'separator' && !i.readonly);
+          setSelectedIndex(firstSelectable >= 0 ? firstSelectable : 0);
+        }
+      })
+      .catch((err) => console.error(`[Palette] Provider '${prefix}' crash:`, err))
+      .finally(() => {
+        if (alive) setIsLoading(false);
+      });
 
-    return () => { alive = false; };
-  }, [query, isOpen, providers, isQuickPick, quickPickItems, quickPickItemsGenerator, isInputBox]);
+    return () => {
+      alive = false;
+    };
+  }, [
+    query,
+    isOpen,
+    activeMatch,
+    isQuickPick,
+    quickPickItems,
+    quickPickItemsGenerator,
+    isInputBox,
+  ]);
 
   // ── Keyboard Navigation Controls ──────────────────────────────
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { closePalette(); e.preventDefault(); return; }
+    if (e.key === 'Escape') {
+      closePalette();
+      e.preventDefault();
+      return;
+    }
 
     if (isInputBox) {
       if (e.key === 'Enter') {
@@ -110,14 +214,14 @@ export const CommandPalette: React.FC = () => {
         if (onInputBoxSubmit && query.trim()) {
           const submitFn = onInputBoxSubmit;
           const val = query.trim();
-          closePalette(); 
+          closePalette();
           submitFn(val);
         }
       }
       return;
     }
 
-    const selectableItems = items.filter(i => i.type !== 'separator');
+    const selectableItems = items.filter((i) => i.type !== 'separator');
     const currentSelectableIndex = selectableItems.indexOf(items[selectedIndex]);
 
     if (e.key === 'ArrowDown') {
@@ -126,15 +230,14 @@ export const CommandPalette: React.FC = () => {
       const nextSelectableIdx = (currentSelectableIndex + 1) % selectableItems.length;
       const actualIdx = items.indexOf(selectableItems[nextSelectableIdx]);
       setSelectedIndex(actualIdx);
-    } 
-    else if (e.key === 'ArrowUp') {
+    } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (selectableItems.length === 0) return;
-      const prevSelectableIdx = (currentSelectableIndex - 1 + selectableItems.length) % selectableItems.length;
+      const prevSelectableIdx =
+        (currentSelectableIndex - 1 + selectableItems.length) % selectableItems.length;
       const actualIdx = items.indexOf(selectableItems[prevSelectableIdx]);
       setSelectedIndex(actualIdx);
-    } 
-    else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter') {
       e.preventDefault();
       const activeItem = items[selectedIndex];
       if (activeItem && !activeItem.readonly && activeItem.type !== 'separator') {
@@ -151,9 +254,16 @@ export const CommandPalette: React.FC = () => {
 
   if (!isOpen) return null;
 
+  const placeholderText = isInputBox
+    ? inputBoxPlaceholder
+    : isQuickPick
+      ? quickPickPlaceholder
+      : activeMatch.provider?.placeholder ||
+        "Search files by name (type '>' commands, '/' recent, ':' line, '@' symbols, '?' help)";
+
   return (
     <div className="ms-palette-overlay" onClick={closePalette}>
-      <div className="ms-palette-container" onClick={e => e.stopPropagation()}>
+      <div className="ms-palette-container" onClick={(e) => e.stopPropagation()}>
         <div className="ms-palette-input-wrapper">
           <input
             ref={inputRef}
@@ -163,11 +273,7 @@ export const CommandPalette: React.FC = () => {
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
-            placeholder={
-              isInputBox ? inputBoxPlaceholder : 
-              isQuickPick ? quickPickPlaceholder : 
-              "Type '>' to show commands, ':' to go to line..."
-            }
+            placeholder={placeholderText}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -176,17 +282,36 @@ export const CommandPalette: React.FC = () => {
 
         <div className="ms-palette-body">
           {isLoading && <div className="ms-palette-loading">Loading operations…</div>}
-          
+
           {isInputBox ? (
-            <div style={{ padding: '12px 16px', color: 'var(--ms-text-faded)', fontSize: '12.5px', borderTop: '1px solid var(--ms-border-dark, #242424)' }}>
-              Press <span style={{ color: 'var(--ms-accent)', fontWeight: 'bold', fontFamily: 'monospace' }}>Enter</span> to confirm input or <span style={{ color: 'var(--ms-text-bright)', fontWeight: 'bold', fontFamily: 'monospace' }}>Esc</span> to dismiss.
+            <div
+              style={{
+                padding: '12px 16px',
+                color: 'var(--ms-text-faded)',
+                fontSize: '12.5px',
+                borderTop: '1px solid var(--ms-border-dark, #242424)',
+              }}
+            >
+              Press{' '}
+              <span style={{ color: 'var(--ms-accent)', fontWeight: 'bold', fontFamily: 'monospace' }}>
+                Enter
+              </span>{' '}
+              to confirm input or{' '}
+              <span
+                style={{ color: 'var(--ms-text-bright)', fontWeight: 'bold', fontFamily: 'monospace' }}
+              >
+                Esc
+              </span>{' '}
+              to dismiss.
             </div>
           ) : (
-            <div className="ms-palette-list">
+            <div className="ms-palette-list" ref={listRef}>
               {items.map((item, index) => {
                 if (item.type === 'separator') {
                   return (
-                    <div key={item.id || index} className="ms-palette-separator">{item.label}</div>
+                    <div key={item.id || index} className="ms-palette-separator">
+                      {item.label}
+                    </div>
                   );
                 }
 
@@ -199,24 +324,78 @@ export const CommandPalette: React.FC = () => {
                     onMouseEnter={() => setSelectedIndex(index)}
                   >
                     <div className="ms-palette-left">
-                      {item.iconClass ? (
-                        <div className="ms-palette-icon-left"><i className={item.iconClass}></i></div>
+                      {item.languageIconId ? (
+                        <div className="ms-palette-icon-left">
+                          <PaletteLanguageIcon
+                            langId={item.languageIconId}
+                            fallbackFileName={item.fileIconName}
+                          />
+                        </div>
+                      ) : item.fileIconName ? (
+                        <div className="ms-palette-icon-left">
+                          <FileIcon
+                            name={item.fileIconName}
+                            isDir={Boolean(item.fileIconIsDir)}
+                            filePath={item.fileIconPath}
+                          />
+                        </div>
+                      ) : item.iconClass ? (
+                        <div className="ms-palette-icon-left">
+                          <i className={item.iconClass}></i>
+                        </div>
                       ) : item.leftIcon ? (
-                        <div className="ms-palette-icon-left"><Icon name={item.leftIcon} size={14} /></div>
+                        <div className="ms-palette-icon-left">
+                          <Icon name={item.leftIcon} size={14} />
+                        </div>
                       ) : null}
 
-                      <span className="ms-palette-label" style={item.readonly ? { opacity: 0.6, fontStyle: 'italic' } : {}}>{item.label}</span>
-                      
-                      {item.inlineDetail && <span style={{ color: 'var(--ms-text-faded)', marginLeft: '6px', fontSize: '12px' }}>{item.inlineDetail}</span>}
-                      {item.suffix && <span style={{ color: 'var(--ms-text-faded)', fontStyle: 'italic', marginLeft: '6px', fontSize: '12px', opacity: 0.7 }}>{item.suffix}</span>}
-                      {item.description && <span className="ms-palette-description">{item.description}</span>}
+                      <span
+                        className="ms-palette-label"
+                        style={item.readonly ? { opacity: 0.6, fontStyle: 'italic' } : {}}
+                      >
+                        {item.label}
+                      </span>
+
+                      {item.inlineDetail && (
+                        <span
+                          style={{
+                            color: 'var(--ms-text-faded)',
+                            marginLeft: '6px',
+                            fontSize: '12px',
+                          }}
+                        >
+                          {item.inlineDetail}
+                        </span>
+                      )}
+                      {item.suffix && (
+                        <span
+                          style={{
+                            color: 'var(--ms-text-faded)',
+                            fontStyle: 'italic',
+                            marginLeft: '6px',
+                            fontSize: '12px',
+                            opacity: 0.7,
+                          }}
+                        >
+                          {item.suffix}
+                        </span>
+                      )}
+                      {item.description && (
+                        <span className="ms-palette-description">{item.description}</span>
+                      )}
                     </div>
 
                     <div className="ms-palette-right">
                       {item.shortcut ? (
                         <span className="ms-palette-shortcut">{item.shortcut}</span>
                       ) : item.rightIcon ? (
-                        <div className="ms-palette-icon-right" onClick={(e) => { e.stopPropagation(); item.onRightIconClick?.(e); }}>
+                        <div
+                          className="ms-palette-icon-right"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            item.onRightIconClick?.(e);
+                          }}
+                        >
                           <Icon name={item.rightIcon} size={14} />
                         </div>
                       ) : null}
@@ -226,7 +405,7 @@ export const CommandPalette: React.FC = () => {
               })}
 
               {!isLoading && items.length === 0 && (
-                <div className="ms-palette-no-results">No matching workspace actions found</div>
+                <div className="ms-palette-no-results">No matching results found</div>
               )}
             </div>
           )}

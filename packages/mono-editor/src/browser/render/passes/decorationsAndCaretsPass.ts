@@ -1,6 +1,118 @@
 import { selectionSides } from '../virtualSides';
 import type { FrameContext, RenderPass } from '../frameContext';
 
+interface UnderlinePatternEntry {
+  pattern: CanvasPattern | null;
+  tileH: number;
+  yOffset: number;
+}
+
+const underlinePatternCache = new Map<string, UnderlinePatternEntry>();
+const MAX_PATTERN_CACHE = 128;
+
+function getUnderlineTile(
+  ctx: CanvasRenderingContext2D,
+  kind: 'squiggle' | 'squiggle-sm' | 'squiggle-xs' | 'dashed' | 'dots',
+  color: string,
+): UnderlinePatternEntry | null {
+  if (typeof document === 'undefined') return null;
+  const dpr = Math.min(3, Math.max(1, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1));
+  const key = `${kind}|${color}|${dpr}`;
+  const cached = underlinePatternCache.get(key);
+  if (cached) return cached;
+
+  let tileW = 8;
+  let tileH = 7;
+  let yOffset = 3.5;
+
+  const off = document.createElement('canvas');
+  if (kind === 'dashed') {
+    tileW = 7;
+    tileH = 4;
+    yOffset = 2;
+  } else if (kind === 'dots') {
+    tileW = 4;
+    tileH = 4;
+    yOffset = 2;
+  } else if (kind === 'squiggle-xs') {
+    tileW = 4;
+    tileH = 5;
+    yOffset = 2.5;
+  } else if (kind === 'squiggle-sm') {
+    tileW = 6;
+    tileH = 6;
+    yOffset = 3;
+  } else {
+    tileW = 8;
+    tileH = 7;
+    yOffset = 3.5;
+  }
+
+  off.width = Math.max(1, Math.round(tileW * dpr));
+  off.height = Math.max(1, Math.round(tileH * dpr));
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+  octx.scale(dpr, dpr);
+  octx.strokeStyle = color;
+  octx.fillStyle = color;
+
+  if (kind === 'dashed') {
+    octx.fillRect(0, yOffset - 0.8, 4.2, 1.6);
+  } else if (kind === 'dots') {
+    octx.fillRect(0, yOffset - 0.9, 2, 1.8);
+  } else {
+    const cfg =
+      kind === 'squiggle-xs'
+        ? { amp: 1.15, half: 2, lw: 1.15 }
+        : kind === 'squiggle-sm'
+          ? { amp: 1.75, half: 3, lw: 1.4 }
+          : { amp: 2.35, half: 4, lw: 1.65 };
+    octx.lineWidth = cfg.lw;
+    octx.lineJoin = 'round';
+    octx.lineCap = 'round';
+    octx.beginPath();
+    // Draw slightly beyond [0, tileW] so tile seams join seamlessly
+    octx.moveTo(-cfg.half * 0.5, yOffset + cfg.amp * 0.5);
+    octx.lineTo(cfg.half * 0.5, yOffset - cfg.amp);
+    octx.lineTo(cfg.half * 1.5, yOffset + cfg.amp);
+    octx.lineTo(cfg.half * 2.5, yOffset - cfg.amp);
+    octx.stroke();
+  }
+
+  const pattern = ctx.createPattern(off, 'repeat');
+  if (pattern && typeof pattern.setTransform === 'function' && typeof DOMMatrix !== 'undefined') {
+    pattern.setTransform(new DOMMatrix().scale(1 / dpr, 1 / dpr));
+  }
+  const entry: UnderlinePatternEntry = { pattern, tileH, yOffset };
+  if (underlinePatternCache.size >= MAX_PATTERN_CACHE) {
+    const firstKey = underlinePatternCache.keys().next().value;
+    if (firstKey !== undefined) underlinePatternCache.delete(firstKey);
+  }
+  underlinePatternCache.set(key, entry);
+  return entry;
+}
+
+function fillTiledUnderline(
+  ctx: CanvasRenderingContext2D,
+  kind: 'squiggle' | 'squiggle-sm' | 'squiggle-xs' | 'dashed' | 'dots',
+  color: string,
+  x1: number,
+  x2: number,
+  baseY: number,
+): boolean {
+  const entry = getUnderlineTile(ctx, kind, color);
+  if (!entry?.pattern) return false;
+  const width = x2 - x1;
+  if (width <= 0) return true;
+  const topY = baseY - entry.yOffset;
+  ctx.save();
+  ctx.translate(x1, topY);
+  ctx.fillStyle = entry.pattern;
+  ctx.fillRect(0, 0, width, entry.tileH);
+  ctx.restore();
+  return true;
+}
+
 /**
  * Paints diagnostic squiggles/underlines, IME composition underline, and primary/secondary carets
  * across all 6 Monaco cursor styles (`line`, `block`, `underline`, `line-thin`, `block-outline`, `underline-thin`).
@@ -14,7 +126,6 @@ export const decorationsAndCaretsPass: RenderPass = {
       cssHeight,
       metrics,
       theme,
-      decorations = [],
       compositionRange = null,
       cursorStyle = 'line',
       cursorWidth = 2,
@@ -25,6 +136,9 @@ export const decorationsAndCaretsPass: RenderPass = {
     const { lineHeight, charWidth } = metrics;
     const lineWidthPx = Math.max(1, Math.min(10, Math.round(cursorWidth)));
     const scaleY = Math.max(0.15, Math.min(1, cursorScaleY));
+    const diagStyle = f.opts.diagnosticUnderlineStyle ?? 'squiggle';
+    const clipLeft = f.contentLeft;
+    const clipRight = cssWidth;
 
     const paintCaret = (cx: number, y: number, caretColor: string) => {
       ctx.save();
@@ -62,7 +176,7 @@ export const decorationsAndCaretsPass: RenderPass = {
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(f.contentLeft, 0, Math.max(0, cssWidth - f.contentLeft), cssHeight);
+    ctx.rect(clipLeft, 0, Math.max(0, clipRight - clipLeft), cssHeight);
     ctx.clip();
 
     for (let row = f.firstRow; row <= f.lastRow; row++) {
@@ -73,12 +187,13 @@ export const decorationsAndCaretsPass: RenderPass = {
       const line = seg.modelLine;
       const content = model.getLineContent(line);
 
-      if (decorations.length) {
-        const diagStyle = f.opts.diagnosticUnderlineStyle ?? 'squiggle';
-        for (const d of decorations) {
+      const lineDecorations = f.decorationsForLine(line);
+      if (lineDecorations.length) {
+        const baseY = y + lineHeight - 3;
+        for (let di = 0; di < lineDecorations.length; di++) {
+          const d = lineDecorations[di]!;
           if (d.isDiagnostic && diagStyle === 'highlight') continue;
           if (!d.underline || d.underline === 'none') continue;
-          if (line < d.range.startLineNumber || line > d.range.endLineNumber) continue;
           let fromCol = 1;
           let toCol = content.length + 1;
           if (line === d.range.startLineNumber) fromCol = d.range.startColumn;
@@ -87,64 +202,54 @@ export const decorationsAndCaretsPass: RenderPass = {
           const c2 = Math.min(seg.endCol, toCol);
           if (c2 < c1) continue;
           if (c2 === c1 && !seg.isLastSegment) continue;
-          const x1 = f.segX(content, seg, c1, fromCol < seg.startCol ? 'before' : undefined);
-          const x2 = c2 > c1 ? f.segX(content, seg, c2) : x1 + charWidth;
-          const spanEnd = Math.max(x1 + 3, x2);
-          const baseY = y + lineHeight - 3;
-          ctx.strokeStyle = d.color;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
+          const rawX1 = f.segX(content, seg, c1, fromCol < seg.startCol ? 'before' : undefined);
+          const rawX2 = c2 > c1 ? f.segX(content, seg, c2) : rawX1 + charWidth;
+          const rawEnd = Math.max(rawX1 + 3, rawX2);
+          if (rawEnd < clipLeft || rawX1 > clipRight) continue;
+          const x1 = Math.max(clipLeft - 8, rawX1);
+          const spanEnd = Math.min(clipRight + 8, rawEnd);
+          const spanW = spanEnd - x1;
+          if (spanW <= 0) continue;
+
           if (d.isDiagnostic) {
             if (diagStyle === 'solid') {
-              ctx.lineWidth = 1.6;
-              ctx.moveTo(x1, baseY + 0.5);
-              ctx.lineTo(spanEnd, baseY + 0.5);
+              ctx.fillStyle = d.color;
+              ctx.fillRect(x1, baseY - 0.3, spanW, 1.6);
             } else if (diagStyle === 'double') {
-              ctx.lineWidth = 1.15;
-              ctx.moveTo(x1, baseY - 1.5);
-              ctx.lineTo(spanEnd, baseY - 1.5);
-              ctx.moveTo(x1, baseY + 1);
-              ctx.lineTo(spanEnd, baseY + 1);
+              ctx.fillStyle = d.color;
+              ctx.fillRect(x1, baseY - 2.1, spanW, 1.15);
+              ctx.fillRect(x1, baseY + 0.4, spanW, 1.15);
             } else if (diagStyle === 'dashed') {
-              ctx.lineWidth = 1.6;
-              for (let x = x1; x < spanEnd; x += 6.5) {
-                ctx.moveTo(x, baseY + 0.5);
-                ctx.lineTo(Math.min(x + 4, spanEnd), baseY + 0.5);
+              if (!fillTiledUnderline(ctx, 'dashed', d.color, x1, spanEnd, baseY + 0.5)) {
+                ctx.fillStyle = d.color;
+                ctx.fillRect(x1, baseY - 0.3, spanW, 1.6);
               }
             } else {
-              const cfg =
+              const kind =
                 diagStyle === 'squiggle-xs'
-                  ? { amp: 1.15, step: 2.0, lw: 1.15 }
+                  ? 'squiggle-xs'
                   : diagStyle === 'squiggle-sm'
-                    ? { amp: 1.75, step: 3.0, lw: 1.4 }
-                    : { amp: 2.4, step: 4.2, lw: 1.7 };
-              ctx.lineWidth = cfg.lw;
-              let up = true;
-              ctx.moveTo(x1, baseY);
-              for (let x = x1 + cfg.step; x <= spanEnd; x += cfg.step) {
-                ctx.lineTo(x, baseY + (up ? -cfg.amp : cfg.amp));
-                up = !up;
+                    ? 'squiggle-sm'
+                    : 'squiggle';
+              if (!fillTiledUnderline(ctx, kind, d.color, x1, spanEnd, baseY)) {
+                ctx.fillStyle = d.color;
+                ctx.fillRect(x1, baseY - 0.5, spanW, 1.6);
               }
             }
           } else if (d.underline === 'solid') {
-            ctx.moveTo(x1, baseY);
-            ctx.lineTo(Math.max(x1 + 2, x2), baseY);
+            ctx.fillStyle = d.color;
+            ctx.fillRect(x1, baseY - 1, Math.max(2, spanW), 2);
           } else if (d.underline === 'dots') {
-            for (let x = x1; x < x2; x += 4) {
-              ctx.moveTo(x, baseY);
-              ctx.lineTo(Math.min(x + 2, x2), baseY);
+            if (!fillTiledUnderline(ctx, 'dots', d.color, x1, spanEnd, baseY)) {
+              ctx.fillStyle = d.color;
+              ctx.fillRect(x1, baseY - 0.5, spanW, 1.5);
             }
           } else {
-            const amp = 2.4;
-            const step = 4;
-            let up = true;
-            ctx.moveTo(x1, baseY);
-            for (let x = x1 + step; x <= x2; x += step) {
-              ctx.lineTo(x, baseY + (up ? -amp : amp));
-              up = !up;
+            if (!fillTiledUnderline(ctx, 'squiggle', d.color, x1, spanEnd, baseY)) {
+              ctx.fillStyle = d.color;
+              ctx.fillRect(x1, baseY - 0.5, spanW, 1.6);
             }
           }
-          ctx.stroke();
         }
       }
 

@@ -8,6 +8,13 @@ import type { DecorationRenderItem } from './types';
 export class MarkerService {
   /** owner → markers */
   private byOwner = new Map<string, IMarker[]>();
+  private cachedAllMarkers: IMarker[] | null = null;
+  private cachedRenderItems: DecorationRenderItem[] | null = null;
+
+  private invalidateCache(): void {
+    this.cachedAllMarkers = null;
+    this.cachedRenderItems = null;
+  }
 
   setModelMarkers(owner: string, markers: IMarkerData[]): void {
     const list: IMarker[] = markers.map((m) => ({
@@ -16,17 +23,28 @@ export class MarkerService {
     }));
     if (list.length === 0) this.byOwner.delete(owner);
     else this.byOwner.set(owner, list);
+    this.invalidateCache();
   }
 
   getModelMarkers(filter?: {
     owner?: string;
     take?: number;
   }): IMarker[] {
+    if (!filter?.owner && filter?.take == null) {
+      if (!this.cachedAllMarkers) {
+        const all: IMarker[] = [];
+        for (const list of this.byOwner.values()) {
+          for (let i = 0; i < list.length; i++) all.push(list[i]!);
+        }
+        this.cachedAllMarkers = all;
+      }
+      return this.cachedAllMarkers;
+    }
     let out: IMarker[] = [];
     if (filter?.owner) {
       out = [...(this.byOwner.get(filter.owner) ?? [])];
     } else {
-      for (const list of this.byOwner.values()) out.push(...list);
+      out = [...this.getModelMarkers()];
     }
     if (filter?.take != null) out = out.slice(0, filter.take);
     return out;
@@ -35,11 +53,19 @@ export class MarkerService {
   clear(owner?: string): void {
     if (owner) this.byOwner.delete(owner);
     else this.byOwner.clear();
+    this.invalidateCache();
   }
 
   toRenderItems(): DecorationRenderItem[] {
-    const items: DecorationRenderItem[] = [];
-    for (const m of this.getModelMarkers()) {
+    if (this.cachedRenderItems) return this.cachedRenderItems;
+    const markers = this.getModelMarkers();
+    if (markers.length === 0) {
+      this.cachedRenderItems = [];
+      return this.cachedRenderItems;
+    }
+    const items: DecorationRenderItem[] = new Array(markers.length);
+    for (let i = 0; i < markers.length; i++) {
+      const m = markers[i]!;
       const color =
         m.severity >= Sev.Error
           ? '#f14c4c'
@@ -48,7 +74,7 @@ export class MarkerService {
             : m.severity >= Sev.Info
               ? '#3794ff'
               : '#b0b0b0';
-      items.push({
+      items[i] = {
         range: {
           startLineNumber: m.startLineNumber,
           startColumn: m.startColumn,
@@ -65,8 +91,9 @@ export class MarkerService {
         isDiagnostic: true,
         severity: m.severity,
         tags: m.tags,
-      });
+      };
     }
+    this.cachedRenderItems = items;
     return items;
   }
 }

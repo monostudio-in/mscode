@@ -249,13 +249,16 @@ export const textPass: RenderPass = {
       theme.inlayHintBackground ?? (f.dark ? 'rgba(128,128,128,0.15)' : 'rgba(100,116,139,0.10)');
     const linkFg = theme.linkForeground ?? (f.dark ? '#3794ff' : '#006ab1');
 
-    // Index strongest marker per line for Error Lens when enabled
+    // Index strongest marker per visible line for Error Lens when enabled
     let lensByLine: Map<number, IMarker> | null = null;
     if (errorLens?.enabled && markers.length) {
-      lensByLine = new Map();
-      for (const mk of markers) {
-        const cur = lensByLine.get(mk.startLineNumber);
-        if (!cur || mk.severity > cur.severity) lensByLine.set(mk.startLineNumber, mk);
+      for (let i = 0; i < markers.length; i++) {
+        const mk = markers[i]!;
+        const ln = mk.startLineNumber;
+        if (ln < f.firstModelLine || ln > f.lastModelLine) continue;
+        if (!lensByLine) lensByLine = new Map();
+        const cur = lensByLine.get(ln);
+        if (!cur || mk.severity > cur.severity) lensByLine.set(ln, mk);
       }
     }
 
@@ -399,7 +402,10 @@ export const textPass: RenderPass = {
       };
 
       let spans = resolveLineSpans(content.length, tokens, semantics, f.tokenColors, theme.foreground);
-      if (markers.length) spans = applyMarkerTags(spans, line, content.length, markers, showUnused);
+      const lineTaggedMarkers = f.taggedMarkersForLine(line);
+      if (lineTaggedMarkers.length) {
+        spans = applyMarkerTags(spans, line, content.length, lineTaggedMarkers, showUnused);
+      }
       spans = coalesceStyledSpans(spans);
       for (const sp of spans) emitSpan(sp);
 

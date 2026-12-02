@@ -14,11 +14,13 @@ import { ModalEditor } from '@/ui/components/ModalEditor/ModalEditor';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
 import { getSettingOptionSvg } from './settingOptionSvgs';
 import {
+  BuiltinFontFamilyPickerControl,
   CodeLensLivePreview,
   CursorSurroundingLinesLivePreview,
   CursorWidthLivePreview,
   EditorFontSizeLivePreview,
   ErrorLensMaxLengthLivePreview,
+  GlobalContextMenuLivePreview,
   InlayHintsLivePreview,
   LineHeightLivePreview,
   LineNumbersMinCharsLivePreview,
@@ -347,12 +349,24 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         );
       }
 
+      if (setting.id === 'editor.fontFamily' || setting.id === 'terminal.integrated.fontFamily') {
+        return <BuiltinFontFamilyPickerControl value={value} onChange={handleChange} />;
+      }
+
       const liveWidgetPreview = (() => {
         switch (setting.id) {
           case 'editor.fontSize':
             return <EditorFontSizeLivePreview fontSize={value} />;
-          case 'editor.fontFamily':
-            return <EditorFontSizeLivePreview fontFamily={value} />;
+          case 'workbench.contextMenu.animationDuration':
+          case 'workbench.contextMenu.fontSize':
+          case 'workbench.contextMenu.itemHeight':
+          case 'workbench.contextMenu.itemPaddingY':
+          case 'workbench.contextMenu.itemPaddingX':
+          case 'workbench.contextMenu.containerPadding':
+          case 'workbench.contextMenu.minWidth':
+          case 'workbench.contextMenu.maxWidth':
+          case 'workbench.contextMenu.borderRadius':
+            return <GlobalContextMenuLivePreview />;
           case 'editor.lineHeight':
             return <LineHeightLivePreview value={value} />;
           case 'editor.tabSize':

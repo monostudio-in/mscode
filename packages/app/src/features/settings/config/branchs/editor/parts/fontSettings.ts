@@ -21,19 +21,9 @@ export const fontProperties: IConfigurationSection['properties'] = {
     defaultValue: 'Fira Code',
     order: 2,
     tags: ['font', 'mono'],
-    markdownDescription: `Controls the font family. Use a comma-separated list of font names.
+    markdownDescription: `Controls the font family. Pick from **30+ built-in programming fonts** above or type any custom comma-separated font stack.
 
-**Top Programming Fonts:**
-- [Fira Code](https://github.com/tonsky/FiraCode)
-- [Cascadia Code](https://github.com/microsoft/cascadia-code)
-- [JetBrains Mono](https://www.jetbrains.com/lp/mono/)
-
-**More Popular Options:**
-- \`Source Code Pro\`
-- \`Google Sans Code\`
-- \`Fira Mono\`
-- \`Courier New\`
-- \`monospace\` *(Universal Fallback)*`,
+Built-in fonts include \`Fira Code\`, \`JetBrains Mono\`, \`Cascadia Code\`, \`Google Sans Code\`, \`Source Code Pro\`, \`IBM Plex Mono\`, \`Roboto Mono\`, \`Geist Mono\`, \`Victor Mono\`, \`Inconsolata\`, \`Ubuntu Mono\`, \`Space Mono\`, \`Martian Mono\`, \`Azeret Mono\`, \`Red Hat Mono\`, \`Recursive\`, \`Noto Sans Mono\`, \`DM Mono\`, \`Overpass Mono\`, \`B612 Mono\`, and more.`,
   },
 
   'editor.fontWeight': {

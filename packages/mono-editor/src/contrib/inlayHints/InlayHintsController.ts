@@ -61,6 +61,12 @@ export class InlayHintsController implements IEditorContribution {
   private enabled: boolean;
   private onClickMode: InlayClickMode;
   private byLine = new Map<number, ResolvedInlayHint[]>();
+  private cachedModelVersion = -1;
+  private cachedModelUri = '';
+  private measureCache = new Map<string, number>();
+  private fetchedLines = new Set<number>();
+  private isScrolling = false;
+  private scrollIdleTimer: ReturnType<typeof setTimeout> | null = null;
   private liftState = new Map<string, LiftAnimState>();
   private liftRaf = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -76,6 +82,7 @@ export class InlayHintsController implements IEditorContribution {
     host.view.setLineInlayHintsProvider((ln) => this.getHintsForLine(ln));
     this.featuresSub = languageFeatures.onDidChange(() => {
       this.bindProviderEmitters();
+      this.fetchedLines.clear();
       this.scheduleFetch(40);
     });
     this.bindProviderEmitters();
@@ -92,7 +99,10 @@ export class InlayHintsController implements IEditorContribution {
     for (const p of providers) {
       const ev = (p as { onDidChangeInlayHints?: (l: () => void) => { dispose(): void } }).onDidChangeInlayHints;
       if (typeof ev === 'function') {
-        const sub = ev(() => this.scheduleFetch(40));
+        const sub = ev(() => {
+          this.fetchedLines.clear();
+          this.scheduleFetch(40);
+        });
         if (sub && typeof sub.dispose === 'function') this.providerSubs.push(sub);
       }
     }
@@ -100,6 +110,9 @@ export class InlayHintsController implements IEditorContribution {
 
   onModelChange(_model: TextModel): void {
     this.byLine.clear();
+    this.fetchedLines.clear();
+    this.cachedModelVersion = -1;
+    this.cachedModelUri = '';
     this.liftState.clear();
     this.stopLiftAnim();
     this.bindProviderEmitters();
@@ -107,6 +120,7 @@ export class InlayHintsController implements IEditorContribution {
   }
 
   onModelContentChange(_versionId: number): void {
+    this.fetchedLines.clear();
     this.scheduleFetch(140);
   }
 
@@ -117,18 +131,51 @@ export class InlayHintsController implements IEditorContribution {
   }
 
   onScroll(): void {
-    const stickies = this.host.view.lastSticky;
-    if (stickies?.some((s) => !this.byLine.has(s.lineNumber))) {
-      this.scheduleFetch(90);
-    }
+    // Mark scrolling active and defer any inlay fetch until scrolling settles
+    // so mid-scroll frames never stall or trigger wrap/layout jumps.
+    this.isScrolling = true;
+    if (this.scrollIdleTimer) clearTimeout(this.scrollIdleTimer);
+    this.scrollIdleTimer = setTimeout(() => {
+      this.scrollIdleTimer = null;
+      this.isScrolling = false;
+      if (this.needsViewportFetch()) {
+        this.scheduleFetch(50);
+      }
+    }, 140);
   }
 
   onScrollEnd(): void {
-    this.scheduleFetch(90);
+    if (this.scrollIdleTimer) {
+      clearTimeout(this.scrollIdleTimer);
+      this.scrollIdleTimer = null;
+    }
+    this.isScrolling = false;
+    if (this.needsViewportFetch()) {
+      this.scheduleFetch(45);
+    }
   }
 
   onLayout(): void {
-    this.scheduleFetch(120);
+    if (this.needsViewportFetch()) {
+      this.scheduleFetch(120);
+    }
+  }
+
+  private needsViewportFetch(): boolean {
+    if (!this.enabled || this.host.isDisposed()) return false;
+    const model = this.host.getModel();
+    const version = model.getVersionId();
+    const uri = String(this.host.modelAsFeatureLike().uri ?? '');
+    if (version !== this.cachedModelVersion || uri !== this.cachedModelUri) return true;
+    const vis = this.host.view.getVisibleLineRange();
+    const startLine = Math.max(1, vis.startLineNumber - 8);
+    const endLine = Math.min(model.getLineCount(), vis.endLineNumber + 8);
+    for (let ln = startLine; ln <= endLine; ln++) {
+      if (!this.fetchedLines.has(ln)) return true;
+    }
+    const stickies = this.host.view.lastSticky;
+    if (stickies?.some((s) => !this.fetchedLines.has(s.lineNumber))) return true;
+    return false;
   }
 
   onOptionsChange(patch: Partial<MonoEditorOptions>): void {
@@ -137,11 +184,13 @@ export class InlayHintsController implements IEditorContribution {
       this.enabled = val !== false && val !== 'off';
       if (!this.enabled) {
         this.byLine.clear();
+        this.fetchedLines.clear();
         this.liftState.clear();
         this.stopLiftAnim();
         this.host.view.invalidateVirtualLayout();
       } else {
         this.bindProviderEmitters();
+        this.fetchedLines.clear();
         this.scheduleFetch(30);
       }
     }
@@ -156,6 +205,8 @@ export class InlayHintsController implements IEditorContribution {
       }
     }
     if (patch.fontSize !== undefined || patch.fontFamily !== undefined) {
+      this.measureCache.clear();
+      this.fetchedLines.clear();
       this.scheduleFetch(20);
     }
   }
@@ -213,6 +264,10 @@ export class InlayHintsController implements IEditorContribution {
 
   dispose(): void {
     this.cancelTimer();
+    if (this.scrollIdleTimer) {
+      clearTimeout(this.scrollIdleTimer);
+      this.scrollIdleTimer = null;
+    }
     this.stopLiftAnim();
     this.featuresSub?.dispose();
     this.featuresSub = null;
@@ -222,6 +277,8 @@ export class InlayHintsController implements IEditorContribution {
     this.providerSubs = [];
     this.host.view.setLineInlayHintsProvider(null);
     this.byLine.clear();
+    this.fetchedLines.clear();
+    this.measureCache.clear();
     this.liftState.clear();
   }
 
@@ -385,13 +442,46 @@ export class InlayHintsController implements IEditorContribution {
     }, delayMs);
   }
 
+  private measureHintWidth(text: string): number {
+    const cached = this.measureCache.get(text);
+    if (cached !== undefined) return cached;
+    const width = Math.ceil(
+      typeof this.host.view.measureInlayTextWidth === 'function'
+        ? this.host.view.measureInlayTextWidth(text)
+        : this.host.view.measureTextWidth(text) * 0.86,
+    );
+    if (this.measureCache.size >= 1024) this.measureCache.clear();
+    this.measureCache.set(text, width);
+    return width;
+  }
+
+  private areHintListsEqual(a: readonly ResolvedInlayHint[] | undefined, b: readonly ResolvedInlayHint[] | undefined): boolean {
+    const lenA = a?.length ?? 0;
+    const lenB = b?.length ?? 0;
+    if (lenA !== lenB) return false;
+    if (lenA === 0) return true;
+    for (let i = 0; i < lenA; i++) {
+      const ha = a![i]!;
+      const hb = b![i]!;
+      if (ha.column !== hb.column || ha.text !== hb.text || ha.totalAdvancePx !== hb.totalAdvancePx) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   async fetchViewportHints(): Promise<void> {
     if (!this.enabled || this.host.isDisposed()) return;
+    if (this.isScrolling) {
+      this.scheduleFetch(140);
+      return;
+    }
     const model = this.host.getModel();
     const providers = languageFeatures.getInlayHintsProviders(model.getLanguageId());
     if (!providers.length) {
       if (this.byLine.size > 0) {
         this.byLine.clear();
+        this.fetchedLines.clear();
         this.liftState.clear();
         this.host.view.invalidateVirtualLayout();
       }
@@ -399,9 +489,12 @@ export class InlayHintsController implements IEditorContribution {
     }
 
     const my = ++this.seq;
+    const modelVersion = model.getVersionId();
+    const modelUri = String(this.host.modelAsFeatureLike().uri ?? '');
     const vis = this.host.view.getVisibleLineRange();
-    const startLine = Math.max(1, vis.startLineNumber - 10);
-    const endLine = Math.min(model.getLineCount(), vis.endLineNumber + 10);
+    // Generous ±40 line prefetch margin prevents repeated fetches during normal scrolling
+    const startLine = Math.max(1, vis.startLineNumber - 40);
+    const endLine = Math.min(model.getLineCount(), vis.endLineNumber + 40);
     const range = {
       startLineNumber: startLine,
       startColumn: 1,
@@ -411,17 +504,13 @@ export class InlayHintsController implements IEditorContribution {
 
     const modelLike = this.host.modelAsFeatureLike();
     const token = { isCancellationRequested: false };
-    const nextMap = new Map<number, ResolvedInlayHint[]>();
+    const fetchedMap = new Map<number, ResolvedInlayHint[]>();
 
     const resolveHint = (h: InlayHint, ln: number): ResolvedInlayHint | null => {
       const text = flattenHintLabel(h);
       if (!text) return null;
       const parts = typeof h.label === 'string' ? [{ label: h.label }] : h.label;
-      const textW = Math.ceil(
-        typeof this.host.view.measureInlayTextWidth === 'function'
-          ? this.host.view.measureInlayTextWidth(text)
-          : this.host.view.measureTextWidth(text) * 0.86,
-      );
+      const textW = this.measureHintWidth(text);
       const chipW = textW + INLAY_CHIP_PAD_X * 2;
       const padLeft = h.paddingLeft ? INLAY_OUTER_MARGIN : 2;
       const padRight = h.paddingRight ? INLAY_OUTER_MARGIN : 2;
@@ -446,7 +535,7 @@ export class InlayHintsController implements IEditorContribution {
     for (const s of this.host.view.lastSticky ?? []) stickyCandidates.push(s.lineNumber);
     if (this.host.view.lastBottomSticky?.lineNumber) stickyCandidates.push(this.host.view.lastBottomSticky.lineNumber);
     const uncoveredStickyLines = [...new Set(stickyCandidates)]
-      .filter((ln) => ln >= 1 && ln <= model.getLineCount() && (ln < startLine || ln > endLine))
+      .filter((ln) => ln >= 1 && ln <= model.getLineCount() && (ln < startLine || ln > endLine) && !this.fetchedLines.has(ln))
       .sort((a, b) => a - b);
 
     for (const p of providers) {
@@ -461,9 +550,9 @@ export class InlayHintsController implements IEditorContribution {
           const resolved = resolveHint(h, ln);
           if (!resolved) continue;
           coveredByPrimary.add(ln);
-          const arr = nextMap.get(ln) ?? [];
+          const arr = fetchedMap.get(ln) ?? [];
           arr.push(resolved);
-          nextMap.set(ln, arr);
+          fetchedMap.set(ln, arr);
         }
 
         const remainingSticky = uncoveredStickyLines.filter((ln) => !coveredByPrimary.has(ln));
@@ -483,9 +572,9 @@ export class InlayHintsController implements IEditorContribution {
               if (ln !== sln) continue;
               const resolved = resolveHint(h, ln);
               if (!resolved) continue;
-              const arr = nextMap.get(ln) ?? [];
+              const arr = fetchedMap.get(ln) ?? [];
               arr.push(resolved);
-              nextMap.set(ln, arr);
+              fetchedMap.set(ln, arr);
             }
           }
         }
@@ -494,13 +583,68 @@ export class InlayHintsController implements IEditorContribution {
       }
     }
 
-    for (const arr of nextMap.values()) {
+    for (const arr of fetchedMap.values()) {
       arr.sort((a, b) => a.column - b.column);
     }
 
     if (my !== this.seq || this.host.isDisposed()) return;
-    this.byLine = nextMap;
-    this.host.view.invalidateVirtualLayout();
+
+    const versionChanged = modelVersion !== this.cachedModelVersion || modelUri !== this.cachedModelUri;
+    let changed = false;
+
+    if (versionChanged) {
+      // Model changed: replace cache cleanly while checking if anything visibly changed
+      if (this.byLine.size !== fetchedMap.size) {
+        changed = true;
+      } else {
+        for (const [ln, arr] of fetchedMap) {
+          if (!this.areHintListsEqual(this.byLine.get(ln), arr)) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      this.byLine = fetchedMap;
+      this.fetchedLines.clear();
+      this.cachedModelVersion = modelVersion;
+      this.cachedModelUri = modelUri;
+    } else {
+      // Same model version: merge into persistent cache so scrolled lines never disappear or flicker
+      for (let ln = startLine; ln <= endLine; ln++) {
+        const nextArr = fetchedMap.get(ln);
+        const prevArr = this.byLine.get(ln);
+        if (!this.areHintListsEqual(prevArr, nextArr)) {
+          changed = true;
+          if (nextArr && nextArr.length) this.byLine.set(ln, nextArr);
+          else this.byLine.delete(ln);
+        }
+      }
+      for (const sln of uncoveredStickyLines) {
+        const nextArr = fetchedMap.get(sln);
+        const prevArr = this.byLine.get(sln);
+        if (!this.areHintListsEqual(prevArr, nextArr)) {
+          changed = true;
+          if (nextArr && nextArr.length) this.byLine.set(sln, nextArr);
+          else this.byLine.delete(sln);
+        }
+      }
+      // Keep cache bounded on huge files (> 1200 cached lines)
+      if (this.byLine.size > 1200) {
+        for (const ln of this.byLine.keys()) {
+          if (ln < startLine - 200 || ln > endLine + 200) {
+            this.byLine.delete(ln);
+            this.fetchedLines.delete(ln);
+          }
+        }
+      }
+    }
+
+    for (let ln = startLine; ln <= endLine; ln++) this.fetchedLines.add(ln);
+    for (const sln of uncoveredStickyLines) this.fetchedLines.add(sln);
+
+    if (changed) {
+      this.host.view.invalidateVirtualLayout();
+    }
     if (this.onClickMode === 'bubble') {
       this.syncBubbleTargets(false);
     }

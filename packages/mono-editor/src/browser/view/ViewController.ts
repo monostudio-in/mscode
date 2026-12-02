@@ -102,6 +102,7 @@ export class ViewController {
   private onPaintCb: (() => void) | null = null;
   private paintRaf = 0;
   private maxCharsCache: MaxCharsCache | null = null;
+  private maxWidthCache: { key: string; widthPx: number } | null = null;
   // Controller already waited for rAF; paint directly to avoid double-rAF choppiness.
   private readonly cursorAnim = new CursorAnimationController(() => {
     if (this.paintRaf) { cancelAnimationFrame(this.paintRaf); this.paintRaf = 0; }
@@ -334,7 +335,7 @@ export class ViewController {
   }
 
   setModel(model: TextModel): void {
-    this.model = model; this.maxCharsCache = null; this.viewZone = null; this.hiddenAreas = []; this.virtualVersion++;
+    this.model = model; this.maxCharsCache = null; this.maxWidthCache = null; this.viewZone = null; this.hiddenAreas = []; this.virtualVersion++;
     this.cursorAnim.resetTracking(model.getVersionId());
     this.sticky.setModel(model, this.tabSize); this.projection.invalidate();
   }
@@ -575,13 +576,21 @@ export class ViewController {
   private maxContentWidthPx(): number {
     const m = this.getMetrics();
     const hasVirtual = Boolean(this.providers.getLineInlayHints || this.providers.getLineColors || this.providers.getLineGhostInline);
-    const vis = hasVirtual && this.model.getLineCount() > 2000 ? this.getVisibleLineRange() : undefined;
+    const lineCount = this.model.getLineCount();
+    const ghostVer = this.providers.getGhostVersion?.() ?? 0;
+    const cacheKey = `${this.model.getVersionId()}|${this.virtualVersion}|${ghostVer}|${this.wordWrap}|${this.disp.wordWrapColumn}|${this.cssWidth}|${this.contentLeft}|${m.fontSize}|${m.charWidth}`;
+    if (this.maxWidthCache && this.maxWidthCache.key === cacheKey && (!hasVirtual || lineCount <= 2000)) {
+      return this.maxWidthCache.widthPx;
+    }
+    const vis = hasVirtual && lineCount > 2000 ? this.getVisibleLineRange() : undefined;
     const res = computeMaxContentWidthPx(
       this.wordWrap, this.cssWidth, this.contentLeft, m, this.model, this.renderer, this.maxCharsCache,
       hasVirtual ? { getLineVirtualWidthPx: (ln) => computeLineVirtualWidthPx(ln, m, this.renderer, this.providers), visibleLineRange: vis } : undefined,
       this.disp.wordWrapColumn,
     );
-    this.maxCharsCache = res.cache; return res.widthPx;
+    this.maxCharsCache = res.cache;
+    this.maxWidthCache = { key: cacheKey, widthPx: res.widthPx };
+    return res.widthPx;
   }
   private clampScroll(): void {
     this.scrollTop = Math.max(0, Math.min(this.scrollTop, this.getMaxScrollTop()));

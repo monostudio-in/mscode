@@ -11,6 +11,8 @@
 //   --ms-app-font-weight
 //   --ms-product-icon-weight
 
+import { ensureBuiltinFontLoaded } from './builtinFonts';
+
 /** Canonical CSS custom-property names for editor & app typography */
 export const EDITOR_CSS_VARS = {
   fontFamily: '--ms-editor-font-family',
@@ -60,14 +62,25 @@ export function toCssFontWeight(raw: unknown, fallback = DEFAULT_FONT_WEIGHT): s
   return String(raw);
 }
 
+function clampNum(raw: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
 /**
- * Write editor and workbench typography settings onto `:root` (documentElement).
- * Safe to call often — updates editor vars, `--ms-app-font-weight`, and `--ms-product-icon-weight`.
+ * Write editor, workbench typography, and global context menu settings onto `:root` (documentElement).
+ * Safe to call often — updates editor vars, `--ms-app-font-weight`, `--ms-product-icon-weight`,
+ * and `--ms-menu-*` tokens.
  */
 export function applyEditorCssVars(settings: Record<string, unknown> | null | undefined): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const s = settings || {};
+
+  // Ensure any selected built-in editor/terminal font stylesheet is loaded on demand
+  ensureBuiltinFontLoaded(s['editor.fontFamily']);
+  ensureBuiltinFontLoaded(s['terminal.integrated.fontFamily']);
 
   root.style.setProperty(
     EDITOR_CSS_VARS.fontFamily,
@@ -89,6 +102,31 @@ export function applyEditorCssVars(settings: Record<string, unknown> | null | un
     EDITOR_CSS_VARS.productIconWeight,
     toCssFontWeight(s['workbench.productIconWeight'], DEFAULT_PRODUCT_ICON_WEIGHT),
   );
+
+  // Global Context Menu (Mono Studio UI chrome — NOT Mono Editor canvas menu)
+  const menuFontSize = clampNum(s['workbench.contextMenu.fontSize'], 13, 10, 22);
+  const menuItemHeight = clampNum(s['workbench.contextMenu.itemHeight'], 30, 20, 56);
+  const menuItemPadY = clampNum(s['workbench.contextMenu.itemPaddingY'], 4, 0, 20);
+  const menuItemPadX = clampNum(s['workbench.contextMenu.itemPaddingX'], 12, 4, 32);
+  const menuContainerPad = clampNum(s['workbench.contextMenu.containerPadding'], 4, 0, 20);
+  const menuMinWidth = clampNum(s['workbench.contextMenu.minWidth'], 220, 140, 420);
+  const menuMaxWidth = clampNum(s['workbench.contextMenu.maxWidth'], 340, Math.max(menuMinWidth, 180), 560);
+  const menuRadius = clampNum(s['workbench.contextMenu.borderRadius'], 6, 0, 20);
+  const menuAnim = String(s['workbench.contextMenu.animation'] ?? 'scale');
+  const menuEnterMs = menuAnim === 'none' ? 0 : clampNum(s['workbench.contextMenu.animationDuration'], 180, 60, 500);
+  const menuExitMs = menuAnim === 'none' ? 0 : Math.round(menuEnterMs * 0.65);
+
+  root.style.setProperty('--ms-menu-font-size', `${menuFontSize}px`);
+  root.style.setProperty('--ms-menu-item-height', `${menuItemHeight}px`);
+  root.style.setProperty('--ms-menu-item-padding-y', `${menuItemPadY}px`);
+  root.style.setProperty('--ms-menu-item-padding-x', `${menuItemPadX}px`);
+  root.style.setProperty('--ms-menu-padding-y', `${menuContainerPad}px`);
+  root.style.setProperty('--ms-menu-padding-x', `${Math.min(12, Math.floor(menuContainerPad / 2))}px`);
+  root.style.setProperty('--ms-menu-min-width', `${menuMinWidth}px`);
+  root.style.setProperty('--ms-menu-max-width', `${menuMaxWidth}px`);
+  root.style.setProperty('--ms-menu-border-radius', `${menuRadius}px`);
+  root.style.setProperty('--ms-menu-enter-ms', String(menuEnterMs));
+  root.style.setProperty('--ms-menu-exit-ms', String(menuExitMs));
 }
 
 /**

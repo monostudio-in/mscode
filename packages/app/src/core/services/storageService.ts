@@ -150,6 +150,39 @@ export const getFileSafeName = async (filePath: string): Promise<string> => {
   return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 };
 
+export interface DirtyBackupEntry {
+  filePath: string;
+  updatedAt: number;
+}
+
+type DirtyManifestMap = Record<string, DirtyBackupEntry>;
+
+const readDirtyManifest = async (wHash: string): Promise<DirtyManifestMap> => {
+  try {
+    const path = `storage/workspaces/${wHash}/dirtyManifest.json`;
+    const contents = await Filesystem.readFile({ path, directory: Directory.Data, encoding: Encoding.UTF8 });
+    const parsed = JSON.parse(contents.data as string);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const writeDirtyManifest = async (wHash: string, manifest: DirtyManifestMap): Promise<void> => {
+  try {
+    const path = `storage/workspaces/${wHash}/dirtyManifest.json`;
+    await Filesystem.writeFile({
+      path,
+      data: JSON.stringify(manifest, null, 2),
+      directory: Directory.Data,
+      encoding: Encoding.UTF8,
+      recursive: true,
+    });
+  } catch (e) {
+    console.warn('[Backup] Failed to update dirtyManifest.json:', e);
+  }
+};
+
 export const saveFileBackup = async (workspacePath: string | null, filePath: string, content: string) => {
   try {
     const wHash = await getWorkspaceHash(workspacePath);
@@ -160,6 +193,10 @@ export const saveFileBackup = async (workspacePath: string | null, filePath: str
       path, data: content, directory: Directory.Data,
       encoding: Encoding.UTF8, recursive: true
     });
+
+    const manifest = await readDirtyManifest(wHash);
+    manifest[fName] = { filePath, updatedAt: Date.now() };
+    await writeDirtyManifest(wHash, manifest);
   } catch (e) { console.error("[Backup] Failed to save hot-exit draft:", e); }
 };
 
@@ -180,7 +217,13 @@ export const deleteFileBackup = async (workspacePath: string | null, filePath: s
     const fName = await getFileSafeName(filePath);
     const path = `storage/workspaces/${wHash}/backups/${fName}.bak`;
     
-    await Filesystem.deleteFile({ path, directory: Directory.Data });
+    await Filesystem.deleteFile({ path, directory: Directory.Data }).catch(() => {});
+
+    const manifest = await readDirtyManifest(wHash);
+    if (manifest[fName]) {
+      delete manifest[fName];
+      await writeDirtyManifest(wHash, manifest);
+    }
   } catch (e) {}
 };
 
@@ -192,4 +235,76 @@ export const getBackupFilesList = async (workspacePath: string | null): Promise<
     const result = await Filesystem.readdir({ path: dirPath, directory: Directory.Data });
     return result.files.map(f => f.name);
   } catch (e) { return []; }
+};
+
+/**
+ * Returns all files that still have an active hot-exit `.bak` backup on disk.
+ */
+export const getDirtyBackupFiles = async (workspacePath: string | null): Promise<DirtyBackupEntry[]> => {
+  try {
+    const wHash = await getWorkspaceHash(workspacePath);
+    const [manifest, bakFiles] = await Promise.all([
+      readDirtyManifest(wHash),
+      getBackupFilesList(workspacePath),
+    ]);
+    const existingSet = new Set(bakFiles);
+    const result: DirtyBackupEntry[] = [];
+    for (const [hash, entry] of Object.entries(manifest)) {
+      if (entry?.filePath && existingSet.has(`${hash}.bak`)) {
+        result.push(entry);
+      }
+    }
+    return result;
+  } catch {
+    return [];
+  }
+};
+
+// LAYER 7: SAFE MODE ONE-SHOT LAUNCH FLAG
+const SAFE_MODE_FLAG_FILE = 'storage/safe_mode.flag';
+
+/**
+ * Checks whether Android's "Open as Safe Mode" app shortcut (or web `?safeMode=1`)
+ * requested Safe Mode for this launch, and consumes the one-shot flag so subsequent
+ * normal launches behave normally.
+ */
+export const consumeSafeModeFlag = async (): Promise<boolean> => {
+  let triggered = false;
+
+  try {
+    await Filesystem.readFile({
+      path: SAFE_MODE_FLAG_FILE,
+      directory: Directory.Data,
+      encoding: Encoding.UTF8,
+    });
+    triggered = true;
+    await Filesystem.deleteFile({ path: SAFE_MODE_FLAG_FILE, directory: Directory.Data }).catch(() => {});
+  } catch {
+    // Flag file absent — normal launch
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('safeMode') === '1' || params.get('safeMode') === 'true') {
+        triggered = true;
+        params.delete('safeMode');
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+      }
+    } catch {
+      /* ignore URL parse issues */
+    }
+    try {
+      if (localStorage.getItem('mscode.safeMode') === '1') {
+        triggered = true;
+        localStorage.removeItem('mscode.safeMode');
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+  }
+
+  return triggered;
 };

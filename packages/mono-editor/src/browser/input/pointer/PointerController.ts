@@ -27,11 +27,11 @@ export interface PointerExtraCallbacks {
   getSelectWholeUrl?: () => boolean;
 }
 
-const TAP_SLOP = 14;
-const SCROLL_THRESH = 10;
+const TAP_SLOP = 12;
+const SCROLL_THRESH = 8; // Exact Android ViewConfiguration touchSlop = 8dp
 const HANDLE_MOVE_THRESH = 3;
 const LONG_MS = 450;
-const DOUBLE_MS = 400;
+const DOUBLE_MS = 350;
 const DOUBLE_DIST = 36;
 
 /**
@@ -76,6 +76,8 @@ export class PointerController {
   private maxDist = 0;
   private scrolling = false;
   private selecting = false;
+  private caughtFling = false;
+  private cachedRect: DOMRect | null = null;
 
   private longPressTimer: ReturnType<typeof setTimeout> | null = null;
   private longPressFired = false;
@@ -160,7 +162,7 @@ export class PointerController {
   }
 
   hitTest(clientX: number, clientY: number, round = true): { lineNumber: number; column: number } {
-    const rect = this.root.getBoundingClientRect();
+    const rect = this.cachedRect ?? this.root.getBoundingClientRect();
     return this.view.positionAtPoint(clientX - rect.left, clientY - rect.top, round);
   }
 
@@ -249,8 +251,10 @@ export class PointerController {
 
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
-    this.scrollPhysics.stop();
+    const wasFlinging = this.scrollPhysics.stop();
+    this.caughtFling = wasFlinging && e.pointerType === 'touch';
     this.teardrops.stopAutoScroll();
+    this.cachedRect = this.root.getBoundingClientRect();
 
     const now = performance.now();
     this.active = true;
@@ -268,20 +272,22 @@ export class PointerController {
     this.scrollPhysics.resetSamples();
     this.scrollPhysics.pushSample(e.clientX, e.clientY, now);
 
-    this.pendingDouble = this.isWithinDoubleWindow(e.clientX, e.clientY, now);
+    this.pendingDouble = !this.caughtFling && this.isWithinDoubleWindow(e.clientX, e.clientY, now);
     if (this.pendingDouble) this.clearSingleTap();
 
-    if (this.tryHandleOverlayClick(e)) {
+    if (!this.caughtFling && this.tryHandleOverlayClick(e)) {
       this.active = false;
       this.pointerId = null;
+      this.cachedRect = null;
       this.view.setPointerHeld(false);
       return;
     }
 
     this.view.setPointerHeld(true);
-    const hit = this.pendingDouble
-      ? null
-      : this.teardrops.hitTest(this.root, this.getTeardrops(), e.clientX, e.clientY);
+    const hit =
+      this.pendingDouble || this.caughtFling
+        ? null
+        : this.teardrops.hitTest(this.root, this.getTeardrops(), e.clientX, e.clientY);
     if (hit) {
       this.teardrops.beginDrag(hit, this.root, this.selection, e.clientY);
     }
@@ -289,7 +295,7 @@ export class PointerController {
     try { this.root.setPointerCapture(e.pointerId); } catch { /* */ }
 
     this.clearLongPress();
-    if (!this.teardrops.handleDrag && !this.pendingDouble) {
+    if (!this.teardrops.handleDrag && !this.pendingDouble && !this.caughtFling) {
       this.longPressX = e.clientX;
       this.longPressY = e.clientY;
       this.longPressTimer = setTimeout(() => {
@@ -308,7 +314,7 @@ export class PointerController {
   private onMove = (e: PointerEvent): void => {
     this.extra?.onMouseEvent?.('move', e);
     if (e.pointerType !== 'touch') {
-      const rect = this.root.getBoundingClientRect();
+      const rect = this.cachedRect ?? this.root.getBoundingClientRect();
       const localX = e.clientX - rect.left;
       this.view.setGutterHovered(localX >= 0 && localX <= this.view.contentLeft + 4);
     }
@@ -344,13 +350,33 @@ export class PointerController {
         this.startScrollLeft = this.view.scrollLeft;
         const ax = Math.abs(totalDx);
         const ay = Math.abs(totalDy);
-        this.scrollAxis = ax > ay * AXIS_LOCK_RATIO ? 'x' : 'y';
+        const canHorizontal = this.view.getWordWrap() === 'off';
+        if (!canHorizontal) {
+          this.scrollAxis = 'y';
+        } else if (ax > ay * AXIS_LOCK_RATIO) {
+          this.scrollAxis = 'x';
+        } else if (ay > ax * AXIS_LOCK_RATIO) {
+          this.scrollAxis = 'y';
+        } else {
+          // Deliberate diagonal swipe unlocks smooth 2D pan
+          this.scrollAxis = 'both';
+        }
       }
     }
 
     this.lastX = e.clientX;
     this.lastY = e.clientY;
-    this.scrollPhysics.pushSample(e.clientX, e.clientY, now);
+    // Feed high-frequency coalesced touch samples (120Hz/240Hz Android digitizers)
+    // into the zero-allocation Impulse VelocityTracker for accurate fling release velocity
+    const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+    if (coalesced && coalesced.length > 1) {
+      for (let i = 0; i < coalesced.length; i++) {
+        const ce = coalesced[i]!;
+        this.scrollPhysics.pushSample(ce.clientX, ce.clientY, ce.timeStamp || now);
+      }
+    } else {
+      this.scrollPhysics.pushSample(e.clientX, e.clientY, now);
+    }
 
     if (this.teardrops.handleDrag) {
       if (!this.teardrops.handleMoved && dist < HANDLE_MOVE_THRESH) return;
@@ -424,11 +450,14 @@ export class PointerController {
     const wasSelecting = (this.selecting && !tappedHandleType) || this.longPressFired;
     const wasScrolling = this.scrolling;
     const axis = this.scrollAxis;
-    const wasTap = !wasScrolling && this.maxDist <= TAP_SLOP;
+    const wasCaughtFling = this.caughtFling;
+    const wasTap = !wasScrolling && !wasCaughtFling && this.maxDist <= TAP_SLOP;
     const pendingDouble = this.pendingDouble;
 
     this.active = false;
     this.pointerId = null;
+    this.cachedRect = null;
+    this.caughtFling = false;
     this.view.setPointerHeld(false);
     this.teardrops.reset();
     this.pendingDouble = false;
@@ -458,6 +487,13 @@ export class PointerController {
       );
       this.onInteract('scroll');
       if (!this.scrollPhysics.isFlinging) this.onInteract('scrollEnd');
+      this.lastTapT = 0;
+      this.clearSingleTap();
+      return;
+    }
+    if (wasCaughtFling && !wasScrolling) {
+      // Android fling-catch: finger stopped an active fling without dragging → do not place caret
+      this.onInteract('scrollEnd');
       this.lastTapT = 0;
       this.clearSingleTap();
       return;
@@ -547,6 +583,8 @@ export class PointerController {
     this.teardrops.stopAutoScroll();
     this.active = false;
     this.pointerId = null;
+    this.cachedRect = null;
+    this.caughtFling = false;
     this.view.setPointerHeld(false);
     this.teardrops.reset();
     this.pendingDouble = false;
