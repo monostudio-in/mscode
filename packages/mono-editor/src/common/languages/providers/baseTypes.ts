@@ -31,13 +31,49 @@ export interface LocationLink {
   originSelectionRange?: IRange;
 }
 
+export interface WorkspaceEditChangeAnnotation {
+  label: string;
+  needsConfirmation?: boolean;
+  description?: string;
+}
+
 export interface IWorkspaceTextEdit {
   resource?: { toString(): string };
-  textEdit: TextEdit;
+  versionId?: number | null;
+  textEdit: TextEdit & { annotationId?: string };
 }
+
+export interface WorkspaceCreateFileOperation {
+  kind: 'create';
+  uri: { toString(): string } | string;
+  options?: { overwrite?: boolean; ignoreIfExists?: boolean };
+  annotationId?: string;
+}
+
+export interface WorkspaceRenameFileOperation {
+  kind: 'rename';
+  oldUri: { toString(): string } | string;
+  newUri: { toString(): string } | string;
+  options?: { overwrite?: boolean; ignoreIfExists?: boolean };
+  annotationId?: string;
+}
+
+export interface WorkspaceDeleteFileOperation {
+  kind: 'delete';
+  uri: { toString(): string } | string;
+  options?: { recursive?: boolean; ignoreIfNotExists?: boolean };
+  annotationId?: string;
+}
+
+export type WorkspaceResourceOperation =
+  | WorkspaceCreateFileOperation
+  | WorkspaceRenameFileOperation
+  | WorkspaceDeleteFileOperation;
 
 export interface WorkspaceEdit {
   edits: IWorkspaceTextEdit[];
+  resourceOperations?: WorkspaceResourceOperation[];
+  changeAnnotations?: Record<string, WorkspaceEditChangeAnnotation>;
 }
 
 export interface CodeActionCommand {

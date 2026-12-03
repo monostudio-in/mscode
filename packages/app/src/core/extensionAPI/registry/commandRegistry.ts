@@ -35,6 +35,7 @@ class CommandRegistry {
   
   // Global active editor tracker for falling back to Monaco native actions
   private activeMonacoEditor: any = null;
+  private activeEditorDispatchIds = new Set<string>();
 
   // ── Active Monaco editor ────────────────────────────────────────────────────
 
@@ -109,20 +110,36 @@ class CommandRegistry {
     // Prefer app registry for workbench / non-editor commands.
     // Mono getAction used to return a stub for every id, which swallowed these.
     const isWorkbench = id.startsWith('workbench.') || id.startsWith('explorer.');
-    if (!isWorkbench) {
-      const targetEditor = (args[0] && typeof args[0].getAction === 'function') ? args[0] : this.activeMonacoEditor;
-      if (targetEditor) {
-        const action = targetEditor.getAction?.(id);
-        if (action) {
-          targetEditor.focus?.();
-          return await Promise.resolve(action.run());
-        }
+    const isEditorArgOnly = args.length === 1 && typeof args[0]?.getAction === 'function';
+    const hasArgs = args.length > 0 && !isEditorArgOnly;
+    const targetEditor = isEditorArgOnly ? args[0] : this.activeMonacoEditor;
+
+    if (!isWorkbench && !hasArgs && targetEditor) {
+      const action = targetEditor.getAction?.(id);
+      if (action) {
+        targetEditor.focus?.();
+        return await Promise.resolve(action.run());
       }
     }
 
     const cmd = this.commands.get(id);
     if (cmd) {
       return await Promise.resolve(cmd.handler(...args));
+    }
+
+    if (
+      !isWorkbench &&
+      targetEditor &&
+      typeof targetEditor.executeCommand === 'function' &&
+      !this.activeEditorDispatchIds.has(id)
+    ) {
+      this.activeEditorDispatchIds.add(id);
+      try {
+        targetEditor.focus?.();
+        return await Promise.resolve(targetEditor.executeCommand(id, ...args));
+      } finally {
+        this.activeEditorDispatchIds.delete(id);
+      }
     }
 
     console.warn(`[CommandRegistry] Command not found: '${id}'`);

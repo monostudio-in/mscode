@@ -374,6 +374,7 @@ export interface IEditorContributionHost {
   revealPosition(position: IPosition): void;
   revealPositionInCenter(position: IPosition): void;
   executeEdits(source: string | null | undefined, edits: IIdentifiedSingleEditOperation[]): boolean;
+  pushUndoStop(): boolean;
   applyTextEditsAtomic(edits: TextEdit[], source: string): boolean;
   applyWorkspaceEdit(edit: WorkspaceEdit, source: string): boolean;
   jumpToLocation(loc: Location): void;

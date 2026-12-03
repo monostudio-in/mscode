@@ -43,6 +43,30 @@ export class CodeActionController implements IEditorContribution {
       () => this.runQuickFix(),
       { title: 'Quick Fix...', category: 'Refactor' },
     );
+
+    host.commands.registerCommand(
+      'editor.action.refactor',
+      () => this.runCodeActionKind('refactor', false),
+      { title: 'Refactor...', category: 'Refactor' },
+    );
+
+    host.commands.registerCommand(
+      'editor.action.sourceAction',
+      () => this.runCodeActionKind('source', false),
+      { title: 'Source Action...', category: 'Source' },
+    );
+
+    host.commands.registerCommand(
+      'editor.action.organizeImports',
+      () => this.runCodeActionKind('source.organizeImports', true),
+      { title: 'Organize Imports', category: 'Source' },
+    );
+
+    host.commands.registerCommand(
+      'editor.action.fixAll',
+      () => this.runCodeActionKind('source.fixAll', true),
+      { title: 'Fix All', category: 'Source' },
+    );
   }
 
   onKeyDown(e: KeyboardEvent): boolean {
@@ -123,11 +147,22 @@ export class CodeActionController implements IEditorContribution {
   }
 
   async runQuickFix(): Promise<boolean> {
+    return this.runCodeActionKind(undefined, false);
+  }
+
+  async runCodeActionKind(onlyKind?: string, applySingle = false): Promise<boolean> {
     this.syncWidgetFontOptions();
-    const actions = await this.collectCodeActionsAtSelection();
+    const actions = await this.collectCodeActionsAtSelection(onlyKind, 'invoke');
     this.lastActions = actions;
+    if (applySingle) {
+      const enabled = actions.filter((a) => !a.disabled);
+      if (enabled.length === 1) {
+        await this.executeCodeAction(enabled[0]!);
+        return true;
+      }
+    }
     const scr = this.host.view.caretScreenPos();
-    this.widget.openMenu(actions, { x: scr.x, y: scr.y + scr.h }, (act) => this.executeCodeAction(act));
+    this.widget.openMenu(actions, { x: scr.x, y: scr.y + scr.h }, (act) => { void this.executeCodeAction(act); });
     return actions.length > 0;
   }
 
@@ -140,7 +175,10 @@ export class CodeActionController implements IEditorContribution {
     this.widget.dispose();
   }
 
-  private async collectCodeActionsAtSelection(): Promise<CodeAction[]> {
+  private async collectCodeActionsAtSelection(
+    onlyKind?: string,
+    trigger: 'invoke' | 'auto' = 'auto',
+  ): Promise<CodeAction[]> {
     const sel = this.host.getSelection();
     const langId = this.host.getLanguageIdAtPosition(sel.startLineNumber, sel.startColumn);
     const providers = languageFeatures.getCodeActionProviders(langId);
@@ -160,12 +198,20 @@ export class CodeActionController implements IEditorContribution {
     for (const p of providers) {
       try {
         const list = await Promise.resolve(
-          p.provideCodeActions(modelLike, range, { markers: overlappingMarkers }, token),
+          p.provideCodeActions(
+            modelLike,
+            range,
+            { markers: overlappingMarkers, ...(onlyKind ? { only: onlyKind } : {}), trigger },
+            token,
+          ),
         );
         if (!list) continue;
         const found = Array.isArray(list) ? list : (list.actions ?? []);
         for (const a of found) {
-          this.actionProviders.set(a, p as any);
+          if (onlyKind && a.kind && a.kind !== onlyKind && !a.kind.startsWith(`${onlyKind}.`)) {
+            continue;
+          }
+          this.actionProviders.set(a, p);
           actions.push(a);
         }
       } catch (e) {
@@ -175,26 +221,46 @@ export class CodeActionController implements IEditorContribution {
     return actions;
   }
 
-  private executeCodeAction(action: CodeAction): void {
-    void (async () => {
-      let resolved = action;
-      const prov = this.actionProviders.get(action);
-      if (!resolved.edit && prov && typeof prov.resolveCodeAction === 'function') {
-        try {
-          const r = await Promise.resolve(prov.resolveCodeAction(resolved, { isCancellationRequested: false }));
-          if (r) resolved = r;
-        } catch (e) {
-          console.warn('[mono codeAction resolve]', e);
+  private async executeCodeAction(action: CodeAction): Promise<void> {
+    if (action.disabled) return;
+    let resolved = action;
+    const prov = this.actionProviders.get(action);
+    if ((!resolved.edit || !resolved.command) && prov && typeof prov.resolveCodeAction === 'function') {
+      try {
+        const r = await Promise.resolve(prov.resolveCodeAction(resolved, { isCancellationRequested: false }));
+        if (r) resolved = r;
+      } catch (e) {
+        console.warn('[mono codeAction resolve]', e);
+      }
+    }
+    if (resolved.disabled) return;
+
+    if (resolved.edit) {
+      const currentUri = this.host.getModelUriKey();
+      const hasResourceOps = Boolean(resolved.edit.resourceOperations?.length);
+      const hasExternalEdits = Boolean(
+        resolved.edit.edits?.some((item) => item.resource && item.resource.toString() !== currentUri),
+      );
+      this.host.pushUndoStop();
+      try {
+        if (hasResourceOps || hasExternalEdits) {
+          const appliedViaHost = await this.host.executeCommand('mscode.applyWorkspaceEdit', resolved.edit);
+          if (!appliedViaHost) {
+            this.host.applyWorkspaceEdit(resolved.edit, 'codeAction');
+          }
+        } else {
+          this.host.applyWorkspaceEdit(resolved.edit, 'codeAction');
         }
+      } finally {
+        this.host.pushUndoStop();
       }
-      if (resolved.edit) this.host.applyWorkspaceEdit(resolved.edit, 'codeAction');
-      if (resolved.command) {
-        void this.host.executeCommand(resolved.command.id, ...(resolved.command.arguments ?? []));
-      }
-      this.widget.hideAll();
-      this.host.focus();
-      this.scheduleLightbulb();
-    })();
+    }
+    if (resolved.command) {
+      await this.host.executeCommand(resolved.command.id, ...(resolved.command.arguments ?? []));
+    }
+    this.widget.hideAll();
+    this.host.focus();
+    this.scheduleLightbulb();
   }
 
   private scheduleLightbulb(): void {
@@ -219,10 +285,11 @@ export class CodeActionController implements IEditorContribution {
         }
       }
       void (async () => {
-        const actions = await this.collectCodeActionsAtSelection();
+        const actions = await this.collectCodeActionsAtSelection(undefined, 'auto');
         if (this.host.isDisposed() || this.lightbulbMode === 'off') return;
-        if (!actions.length) {
-          this.lastActions = [];
+        const actionable = actions.filter((a) => !a.disabled);
+        if (!actionable.length) {
+          this.lastActions = actions;
           this.widget.hideLightbulb();
           return;
         }
@@ -246,6 +313,6 @@ export class CodeActionController implements IEditorContribution {
     const bulbSize = this.widget.getBulbSize();
     const gutterLeft = Math.max(2, this.host.view.contentLeft - Math.round(bulbSize * 0.9));
     const bulbTop = scr.y + Math.max(0, Math.round((scr.h - bulbSize) / 2));
-    this.widget.showLightbulb(actions, { x: gutterLeft, y: bulbTop }, (act) => this.executeCodeAction(act));
+    this.widget.showLightbulb(actions, { x: gutterLeft, y: bulbTop }, (act) => { void this.executeCodeAction(act); });
   }
 }
