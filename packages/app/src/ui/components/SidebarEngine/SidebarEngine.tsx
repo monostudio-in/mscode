@@ -1,6 +1,6 @@
 // src/ui/components/SidebarEngine/SidebarEngine.tsx
 
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { SidebarHeader }  from '@/ui/components/SidebarHeader/SidebarHeader';
 import { Collapsible }    from '@/ui/components/Collapsible/Collapsible';
 import { Resizer }        from '@/ui/components/Resizer/Resizer';
@@ -15,7 +15,47 @@ import type {
 } from '@/core/extensionAPI/registry/sidebarRegistry';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import { t, useLocale } from '@/core/l10n';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 
+const SECTION_HEADER_HEIGHT = 26;
+
+function fitSectionHeights(
+  sections: SidebarSectionDef[],
+  desires: number[],
+  budget: number
+): number[] {
+  if (sections.length === 0) return [];
+  const safeBudget = Math.max(0, Math.floor(budget));
+  const totalDesire = desires.reduce((a, b) => a + b, 0);
+  if (totalDesire <= safeBudget) return desires;
+
+  const mins = sections.map(s => s.minHeight ?? 50);
+  const totalMin = mins.reduce((a, b) => a + b, 0);
+
+  if (totalMin >= safeBudget) {
+    if (totalDesire <= 0) return sections.map(() => 0);
+    let remaining = safeBudget;
+    return desires.map((d, idx) => {
+      if (idx === desires.length - 1) return Math.max(0, remaining);
+      const h = Math.floor((d * safeBudget) / totalDesire);
+      remaining -= h;
+      return Math.max(0, h);
+    });
+  }
+
+  const extraBudget = safeBudget - totalMin;
+  const extras = desires.map((d, i) => Math.max(0, d - mins[i]));
+  const totalExtra = extras.reduce((a, b) => a + b, 0);
+  if (totalExtra <= 0) return mins;
+
+  let remainingExtra = extraBudget;
+  return desires.map((_, i) => {
+    if (i === desires.length - 1) return mins[i] + Math.max(0, remainingExtra);
+    const share = Math.floor((extras[i] * extraBudget) / totalExtra);
+    remainingExtra -= share;
+    return mins[i] + Math.max(0, share);
+  });
+}
 
 function resolveContent(content: SidebarSectionContent, ctx: SidebarSectionContext): React.ReactNode {
   if (typeof content === 'function') {
@@ -27,12 +67,19 @@ function resolveContent(content: SidebarSectionContent, ctx: SidebarSectionConte
 
 export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDef }) => {
   useLocale();
+  const resizeControl = useSettingsStore(s => s.settings['workbench.sidebar.resizeControl']) ?? 'handle';
+
   const headerMenuId = sidebarMenuId?.header 
     ? sidebarMenuId.header(panelDef.activityBarId) 
     : `sidebar/${panelDef.activityBarId}/header/actions`;
 
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
   const [heightMap, setHeightMap] = useState<Record<string, number | 'auto'>>({});
+  const [containerHeight, setContainerHeight] = useState(0);
+  const [autoContentHeights, setAutoContentHeights] = useState<Record<string, number>>({});
+
+  const sectionsContainerRef = useRef<HTMLDivElement>(null);
+  const contentRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
     const onExpand = (e: Event) => {
@@ -73,18 +120,179 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
   const expandedSections = useMemo(() => visibleSections.filter(s => isExpanded(s)), [visibleSections, isExpanded]);
   const lastExpandedId = expandedSections[expandedSections.length - 1]?.id;
 
-  const handleResize = useCallback((resizerOwnerId: string, delta: number) => {
-    const ownerIndex = expandedSections.findIndex(s => s.id === resizerOwnerId);
-    if (ownerIndex > 0) {
-      const targetSection = expandedSections[ownerIndex - 1]; 
-      setHeightMap(prev => {
-        const currentVal = prev[targetSection.id] ?? targetSection.defaultHeight ?? 150;
-        const oldHeight = typeof currentVal === 'number' ? currentVal : 150;
-        const newHeight = Math.max(targetSection.minHeight ?? 50, oldHeight + delta);
-        return { ...prev, [targetSection.id]: newHeight };
+  // Observe sections container height + intrinsic heights of expanded 'auto' sections
+  useEffect(() => {
+    const containerEl = sectionsContainerRef.current;
+    if (!containerEl || typeof ResizeObserver === 'undefined') return;
+
+    const measure = () => {
+      const nextContainerH = Math.round(containerEl.clientHeight);
+      setContainerHeight(prev => (prev === nextContainerH ? prev : nextContainerH));
+
+      const nextAuto: Record<string, number> = {};
+      let changed = false;
+      for (const s of expandedSections) {
+        const isBlock = !s.title || s.title === '';
+        const shouldFill = s.id === lastExpandedId && !isBlock && s.fillHeight !== false;
+        const h = heightMap[s.id] ?? s.defaultHeight ?? 150;
+        const isAuto = !shouldFill && (h === 'auto' || (isBlock && !s.defaultHeight));
+        if (!isAuto) continue;
+        const el = contentRefs.current[s.id];
+        if (el) {
+          const measured = Math.round(el.scrollHeight || el.offsetHeight);
+          nextAuto[s.id] = measured;
+        }
+      }
+
+      setAutoContentHeights(prev => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(nextAuto);
+        if (prevKeys.length !== nextKeys.length) {
+          changed = true;
+        } else {
+          for (const k of nextKeys) {
+            if (prev[k] !== nextAuto[k]) {
+              changed = true;
+              break;
+            }
+          }
+        }
+        return changed ? nextAuto : prev;
+      });
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(containerEl);
+    for (const s of expandedSections) {
+      const isBlock = !s.title || s.title === '';
+      const shouldFill = s.id === lastExpandedId && !isBlock && s.fillHeight !== false;
+      const h = heightMap[s.id] ?? s.defaultHeight ?? 150;
+      if (!shouldFill && (h === 'auto' || (isBlock && !s.defaultHeight))) {
+        const el = contentRefs.current[s.id];
+        if (el) ro.observe(el);
+      }
+    }
+
+    return () => ro.disconnect();
+  }, [expandedSections, lastExpandedId, heightMap]);
+
+  // Budget expanded sections so multiple open panels adjust within available height
+  // and collapsed sections below (e.g. Tags) always stay visible at the bottom.
+  const { effectiveHeightMap, autoMaxMap } = useMemo(() => {
+    const eff: Record<string, number> = {};
+    const autoMax: Record<string, number> = {};
+    if (containerHeight <= 0) {
+      return { effectiveHeightMap: eff, autoMaxMap: autoMax };
+    }
+
+    const titledCount = visibleSections.filter(s => Boolean(s.title && s.title !== '')).length;
+    const totalHeadersHeight = titledCount * SECTION_HEADER_HEIGHT;
+
+    let fillSection: SidebarSectionDef | null = null;
+    const fixedNumericSections: SidebarSectionDef[] = [];
+    const fixedNumericDesires: number[] = [];
+    const autoSections: { section: SidebarSectionDef; desired: number }[] = [];
+    let blockNumericTotal = 0;
+
+    for (const s of expandedSections) {
+      const isBlock = !s.title || s.title === '';
+      const shouldFill = s.id === lastExpandedId && !isBlock && s.fillHeight !== false;
+      if (shouldFill) {
+        fillSection = s;
+        continue;
+      }
+
+      const rawH = getHeight(s);
+      if (isBlock) {
+        if (typeof rawH === 'number' && s.defaultHeight) {
+          blockNumericTotal += rawH;
+        } else {
+          autoSections.push({ section: s, desired: autoContentHeights[s.id] ?? 36 });
+        }
+      } else if (rawH === 'auto') {
+        const measured = autoContentHeights[s.id] ?? 48;
+        const capped = s.maxHeight ? Math.min(measured, s.maxHeight) : measured;
+        autoSections.push({ section: s, desired: capped });
+      } else {
+        fixedNumericSections.push(s);
+        fixedNumericDesires.push(typeof rawH === 'number' ? rawH : 150);
+      }
+    }
+
+    const fillReserve = fillSection ? (fillSection.minHeight ?? 50) : 0;
+    const availableForNonFill = Math.max(0, containerHeight - totalHeadersHeight - blockNumericTotal - fillReserve);
+
+    const minNeededForNumeric = fixedNumericSections.reduce((sum, s) => sum + (s.minHeight ?? 50), 0);
+    const totalAutoDesire = autoSections.reduce((sum, a) => sum + a.desired, 0);
+    const autoCapTotal = Math.max(0, availableForNonFill - minNeededForNumeric);
+
+    let usedAuto = totalAutoDesire;
+    if (totalAutoDesire > autoCapTotal && autoSections.length > 0) {
+      usedAuto = autoCapTotal;
+      const fittedAuto = fitSectionHeights(
+        autoSections.map(a => a.section),
+        autoSections.map(a => a.desired),
+        autoCapTotal
+      );
+      autoSections.forEach((a, idx) => {
+        autoMax[a.section.id] = fittedAuto[idx];
       });
     }
-  }, [expandedSections]);
+
+    const numericBudget = Math.max(0, availableForNonFill - usedAuto);
+    const fittedNumeric = fitSectionHeights(fixedNumericSections, fixedNumericDesires, numericBudget);
+    fixedNumericSections.forEach((s, idx) => {
+      eff[s.id] = fittedNumeric[idx];
+    });
+
+    return { effectiveHeightMap: eff, autoMaxMap: autoMax };
+  }, [containerHeight, visibleSections, expandedSections, lastExpandedId, getHeight, autoContentHeights]);
+
+  const handleResize = useCallback((resizerOwnerId: string, delta: number) => {
+    const ownerIndex = expandedSections.findIndex(s => s.id === resizerOwnerId);
+    if (ownerIndex <= 0) return;
+
+    const targetSection = expandedSections[ownerIndex - 1];
+    const belowSection = expandedSections[ownerIndex];
+
+    setHeightMap(prev => {
+      const targetDefault = targetSection.defaultHeight ?? 150;
+      const targetStored = prev[targetSection.id] ?? targetDefault;
+      const targetRendered = contentRefs.current[targetSection.id]?.offsetHeight;
+      const targetOld = targetRendered && targetRendered > 0
+        ? targetRendered
+        : (effectiveHeightMap[targetSection.id] ?? (typeof targetStored === 'number' ? targetStored : 150));
+
+      const belowDefault = belowSection.defaultHeight ?? 150;
+      const belowStored = prev[belowSection.id] ?? belowDefault;
+      const belowRendered = contentRefs.current[belowSection.id]?.offsetHeight;
+      const belowOld = belowRendered && belowRendered > 0
+        ? belowRendered
+        : (effectiveHeightMap[belowSection.id] ?? (typeof belowStored === 'number' ? belowStored : 150));
+
+      const targetMin = targetSection.minHeight ?? (targetSection.defaultHeight === 'auto' ? Math.min(28, targetOld) : 50);
+      const belowMin = belowSection.minHeight ?? (belowSection.defaultHeight === 'auto' ? Math.min(28, belowOld) : 50);
+
+      const minDelta = Math.min(0, targetMin - targetOld);
+      const maxDelta = Math.max(0, belowOld - belowMin);
+      const clampedDelta = Math.max(minDelta, Math.min(maxDelta, delta));
+      if (clampedDelta === 0) return prev;
+
+      const next: Record<string, number | 'auto'> = {
+        ...prev,
+        [targetSection.id]: Math.max(targetMin, Math.round(targetOld + clampedDelta)),
+      };
+
+      const belowIsBlock = !belowSection.title || belowSection.title === '';
+      const belowShouldFill = belowSection.id === lastExpandedId && !belowIsBlock && belowSection.fillHeight !== false;
+      if (!belowShouldFill) {
+        next[belowSection.id] = Math.max(belowMin, Math.round(belowOld - clampedDelta));
+      }
+
+      return next;
+    });
+  }, [expandedSections, effectiveHeightMap, lastExpandedId]);
 
   const enhanceActionsWithViews = useCallback((rawActions?: MenuItem[] | (() => MenuItem[])): MenuItem[] => {
     const actions = typeof rawActions === 'function' ? rawActions() : rawActions;
@@ -186,29 +394,51 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
         />
       )}
 
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+      <div
+        ref={sectionsContainerRef}
+        style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}
+      >
         {visibleSections.map((section) => {
           const expanded = isExpanded(section);
           const isLastExpanded = section.id === lastExpandedId;
           const isBlock = !section.title || section.title === '';
-          const height = getHeight(section);
+          const rawHeight = getHeight(section);
+          const effectiveHeight = effectiveHeightMap[section.id] ?? rawHeight;
+          const autoMaxCap = autoMaxMap[section.id];
 
           const ownerIndex = expandedSections.findIndex(s => s.id === section.id);
-          const showResizer = expanded && ownerIndex > 0 && !isBlock;
+          const canResizeWithPrevious = expanded && ownerIndex > 0 && !isBlock;
+          const showResizerHandle = canResizeWithPrevious && resizeControl === 'handle';
+          const enableHeaderResize = canResizeWithPrevious && resizeControl === 'header';
 
-          const ctx: SidebarSectionContext = { height, expanded };
+          const ctx: SidebarSectionContext = { height: effectiveHeight, expanded };
 
           // Check if user explicitly set fillHeight to false
           const shouldFill = expanded && isLastExpanded && !isBlock && section.fillHeight !== false;
 
+          const computedMaxHeight = !shouldFill && effectiveHeight === 'auto'
+            ? (section.maxHeight && autoMaxCap
+                ? `${Math.min(section.maxHeight, autoMaxCap)}px`
+                : section.maxHeight
+                  ? `${section.maxHeight}px`
+                  : autoMaxCap
+                    ? `${autoMaxCap}px`
+                    : undefined)
+            : undefined;
+
           const contentArea = (
-            <div style={{
-              height:    shouldFill ? '100%' : (height === 'auto' || (isBlock && !section.defaultHeight) ? 'auto' : `${height}px`),
-              maxHeight: !shouldFill && height === 'auto' && section.maxHeight ? `${section.maxHeight}px` : undefined,
-              overflowY: (isBlock && !shouldFill && height === 'auto') ? 'visible' : 'auto',
-              overflowX: section.scrollX ? 'auto' : 'hidden',
-              touchAction: 'pan-x pan-y',
-            }}>
+            <div
+              ref={(el) => { contentRefs.current[section.id] = el; }}
+              style={{
+                flex: shouldFill ? '1 1 0%' : (isBlock ? undefined : '1 1 auto'),
+                minHeight: 0,
+                height: shouldFill ? '100%' : (effectiveHeight === 'auto' || (isBlock && !section.defaultHeight) ? 'auto' : `${effectiveHeight}px`),
+                maxHeight: computedMaxHeight,
+                overflowY: (isBlock && !shouldFill && effectiveHeight === 'auto') ? 'visible' : 'auto',
+                overflowX: section.scrollX ? 'auto' : 'hidden',
+                touchAction: 'pan-x pan-y',
+              }}
+            >
               <div style={{
                 ...(section.scrollX ? { minWidth: '100%' } : {}),
                 flex: 1, display: 'flex', flexDirection: 'column', minHeight: '100%'
@@ -224,11 +454,11 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
 
           return (
             <React.Fragment key={section.id}>
-              {showResizer && <Resizer onResize={(delta) => handleResize(section.id, delta)} />}
+              {showResizerHandle && <Resizer onResize={(delta) => handleResize(section.id, delta)} />}
               <div style={{
                 display: 'flex', flexDirection: 'column',
                 flexGrow: shouldFill ? 1 : 0,
-                flexShrink: isBlock && !shouldFill ? 0 : 1,
+                flexShrink: (!expanded || (isBlock && !shouldFill)) ? 0 : 1,
                 flexBasis: shouldFill ? '0%' : 'auto',
                 minHeight: 0,
                 overflow: isBlock ? 'visible' : 'hidden',
@@ -240,11 +470,13 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
                     expanded={expanded}
                     onToggle={(state) => handleToggle(section.id, state)}
                     fillHeight={shouldFill}
+                    constrainHeight={expanded && !shouldFill}
                     showGuideLine={true}
                     makeSticky={section.sticky}
                     stickyTop={section.stickyTop ?? 0}
                     stickyZIndex={section.stickyZIndex ?? 10}
                     headerClassName="ms-sidebar-section-header"
+                    onHeaderDragResize={enableHeaderResize ? (delta) => handleResize(section.id, delta) : undefined}
                     title={
                       typeof section.title === 'string'
                         ? <span style={{ fontSize: '11.5px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>{t(section.title)}</span>

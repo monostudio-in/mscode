@@ -26,6 +26,8 @@ export interface MSCodeUIColors {
   'ms-activity-hover':  string;
   'ms-tab-inactive-bg': string;
   'ms-tab-active-bg':   string;
+  /** Background color for sidebar section headers. Optional: defaults to --ms-bg-side. */
+  'ms-sidebar-section-header-bg': string;
 
   // ── Typography & System Text Fields ──
   'ms-text-main':   string;

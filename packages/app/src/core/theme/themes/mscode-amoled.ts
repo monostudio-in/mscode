@@ -55,6 +55,7 @@ export const mscodeAmoledTheme: ThemeDefinition = {
     'ms-activity-hover':  '#626262',
     'ms-tab-inactive-bg': '#0d0d0d',
     'ms-tab-active-bg':   '#000000', // active tab = editor background
+    'ms-sidebar-section-header-bg': '#111111',
 
     // Text
     'ms-text-main':   '#d4d4d4',

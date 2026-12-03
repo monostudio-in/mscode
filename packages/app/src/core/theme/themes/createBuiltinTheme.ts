@@ -70,6 +70,7 @@ export function createBuiltinTheme(p: BuiltinThemePaletteSpec): ThemeDefinition 
     'ms-activity-hover': p.bgHover,
     'ms-tab-inactive-bg': p.bgSide,
     'ms-tab-active-bg': p.bg,
+    'ms-sidebar-section-header-bg': p.bgActivity,
 
     'ms-text-main': p.fg,
     'ms-text-side': p.fg,

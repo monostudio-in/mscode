@@ -47,6 +47,7 @@ export const mscodeLightTheme: ThemeDefinition = {
     'ms-activity-hover':  '#9e9e9e',
     'ms-tab-inactive-bg': '#ececec',
     'ms-tab-active-bg':   '#ffffff',
+    'ms-sidebar-section-header-bg': '#f3f3f3',
 
     // Text
     'ms-text-main':   '#333333',

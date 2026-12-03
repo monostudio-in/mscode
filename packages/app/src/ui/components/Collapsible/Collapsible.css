@@ -26,11 +26,18 @@
   min-height: 24px;
   padding: 1px 0;
   font-size: 12px;
+  background-color: var(--ms-sidebar-section-header-bg, var(--ms-bg-side));
+  color: var(--ms-text-main);
 }
 
 .ms-collapsible-header:hover {
   background-color: var(--ms-bg-activity);
   color: var(--ms-text-activity);
+}
+
+.ms-collapsible-header.ms-sidebar-section-header:hover {
+  background-color: var(--ms-sidebar-section-header-bg, var(--ms-bg-side));
+  color: var(--ms-text-main);
 }
 
 .ms-collapsible-header:focus {
@@ -78,6 +85,11 @@
   opacity: 1;
 }
 
+.ms-collapsible-header.ms-sidebar-section-header .ms-collapsible-actions,
+.ms-collapsible-header.ms-sidebar-section-header:hover .ms-collapsible-actions {
+  opacity: 0.92;
+}
+
 .ms-collapsible-content {
   display: flex;
   flex-direction: column;
@@ -86,6 +98,14 @@
 .ms-collapsible-container.fill-height {
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+}
+
+.ms-collapsible-container.constrain-height {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
 }
 
 .ms-collapsible-content.with-guide-line {
@@ -119,4 +139,10 @@
 .ms-collapsible-header.is-sticky:hover {
   background-color: var(--ms-bg-activity);
   color: var(--ms-text-activity);
+}
+
+.ms-collapsible-header.ms-sidebar-section-header.is-sticky,
+.ms-collapsible-header.ms-sidebar-section-header.is-sticky:hover {
+  background-color: var(--ms-sidebar-section-header-bg, var(--ms-bg-side));
+  color: var(--ms-text-main);
 }

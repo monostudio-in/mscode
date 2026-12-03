@@ -44,7 +44,7 @@
  * ──────────────────────────────────────────────────────────────────────────────
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import './Collapsible.css';
 import { Icon } from '../Icon/IconRegistry';
 import { SidebarActions } from '../SidebarEngine/SidebarActions';
@@ -71,6 +71,8 @@ export interface CollapsibleProps {
 
   /** Allows the content area to consume remaining flex space */
   fillHeight?: boolean; 
+  /** Constrains the content area so it can shrink inside a flex container and scroll internally */
+  constrainHeight?: boolean;
   /** Shows a vertical line on the left side of the content */
   showGuideLine?: boolean; 
   
@@ -122,6 +124,8 @@ export interface CollapsibleProps {
   onHeaderTouchMove?: (e: React.TouchEvent) => void;
   onHeaderTouchEnd?: (e: React.TouchEvent) => void;
   onHeaderTouchCancel?: (e: React.TouchEvent) => void;
+  /** Enables dragging the section header vertically to resize the adjacent section */
+  onHeaderDragResize?: (deltaY: number) => void;
 }
 
 export const Collapsible: React.FC<CollapsibleProps> = ({ 
@@ -133,6 +137,7 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
   iconExpanded = 'chevron-down',
   iconCollapsed = 'chevron-right',
   fillHeight = false,
+  constrainHeight = false,
   showGuideLine = false, 
   makeSticky = false, 
   stickyTop = 0, 
@@ -164,10 +169,89 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
   onHeaderTouchMove,
   onHeaderTouchEnd,
   onHeaderTouchCancel,
+  onHeaderDragResize,
   titleStyle 
 }) => {
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
   const isExpanded = expanded !== undefined ? expanded : internalExpanded;
+  const didDragRef = useRef(false);
+  const onHeaderDragResizeRef = useRef(onHeaderDragResize);
+  onHeaderDragResizeRef.current = onHeaderDragResize;
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+    };
+  }, []);
+
+  const startHeaderResizeTrack = (startY: number, isTouch: boolean) => {
+    if (!onHeaderDragResizeRef.current) return;
+    dragCleanupRef.current?.();
+
+    let lastY = startY;
+    let dragging = false;
+
+    const getY = (ev: MouseEvent | TouchEvent): number | null => {
+      if ('touches' in ev) {
+        return ev.touches[0]?.clientY ?? null;
+      }
+      return ev.clientY;
+    };
+
+    const onMove = (ev: MouseEvent | TouchEvent) => {
+      const y = getY(ev);
+      if (y === null) return;
+      if (!dragging) {
+        if (Math.abs(y - startY) < 5) return;
+        dragging = true;
+        didDragRef.current = true;
+        document.body.style.cursor = 'ns-resize';
+      }
+      if ('touches' in ev && ev.cancelable) {
+        ev.preventDefault();
+      }
+      const delta = y - lastY;
+      lastY = y;
+      if (delta !== 0) {
+        onHeaderDragResizeRef.current?.(delta);
+      }
+    };
+
+    const cleanup = () => {
+      if (isTouch) {
+        window.removeEventListener('touchmove', onMove);
+        window.removeEventListener('touchend', onEnd);
+        window.removeEventListener('touchcancel', onEnd);
+      } else {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onEnd);
+      }
+      if (dragCleanupRef.current === cleanup) {
+        dragCleanupRef.current = null;
+      }
+    };
+
+    const onEnd = () => {
+      cleanup();
+      if (dragging) {
+        document.body.style.cursor = '';
+        window.setTimeout(() => {
+          didDragRef.current = false;
+        }, 80);
+      }
+    };
+
+    dragCleanupRef.current = cleanup;
+    if (isTouch) {
+      window.addEventListener('touchmove', onMove, { passive: false });
+      window.addEventListener('touchend', onEnd);
+      window.addEventListener('touchcancel', onEnd);
+    } else {
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onEnd);
+    }
+  };
 
   const handleToggle = () => {
     if (!isCollapsible) return; // Block toggling if not collapsible
@@ -194,12 +278,27 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
   const iconContent = renderIcon();
 
   return (
-    <div className={`ms-collapsible-container ${fillHeight ? 'fill-height' : ''}`} style={style}>
+    <div
+      className={`ms-collapsible-container ${fillHeight ? 'fill-height' : ''} ${constrainHeight ? 'constrain-height' : ''}`}
+      style={style}
+    >
       <div 
         className={`ms-collapsible-header ${makeSticky ? 'is-sticky' : ''} ${!isCollapsible ? 'not-collapsible' : ''} ${headerClassName}`} 
         draggable={headerDraggable}
         {...headerDataAttrs}
+        onMouseDown={(e) => {
+          if (e.button !== 0 || !onHeaderDragResizeRef.current) return;
+          if ((e.target as HTMLElement | null)?.closest('.ms-collapsible-actions')) return;
+          didDragRef.current = false;
+          startHeaderResizeTrack(e.clientY, false);
+        }}
         onClick={(e) => {
+          if (didDragRef.current) {
+            didDragRef.current = false;
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
           if (toggleOnHeaderClick) handleToggle();
           if (onHeaderClick) onHeaderClick(e);
         }}
@@ -209,13 +308,20 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
         onDragLeave={onHeaderDragLeave}
         onDrop={onHeaderDrop}
         onDragEnd={onHeaderDragEnd}
-        onTouchStart={onHeaderTouchStart}
+        onTouchStart={(e) => {
+          if (onHeaderTouchStart) onHeaderTouchStart(e);
+          if (!onHeaderDragResizeRef.current || e.touches.length !== 1) return;
+          if ((e.target as HTMLElement | null)?.closest('.ms-collapsible-actions')) return;
+          didDragRef.current = false;
+          startHeaderResizeTrack(e.touches[0].clientY, true);
+        }}
         onTouchMove={onHeaderTouchMove}
         onTouchEnd={onHeaderTouchEnd}
         onTouchCancel={onHeaderTouchCancel}
         tabIndex={isCollapsible ? 0 : -1} // Only focusable if it's actionable
         style={{
           cursor: isCollapsible ? 'pointer' : 'default', // Change cursor dynamically
+          touchAction: onHeaderDragResize ? 'none' : undefined,
           ...(makeSticky ? { 
             top: stickyTop, 
             zIndex: stickyZIndex, 
@@ -271,8 +377,10 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
 
       {/* Content Rendering */}
       {isExpanded && (
-        <div className={`ms-collapsible-content ${showGuideLine ? 'with-guide-line' : ''}`} 
-             style={fillHeight ? { flex: 1, minHeight: 0 } : {}}>
+        <div
+          className={`ms-collapsible-content ${showGuideLine ? 'with-guide-line' : ''}`}
+          style={(fillHeight || constrainHeight) ? { flex: 1, minHeight: 0, overflow: 'hidden' } : {}}
+        >
           {children}
         </div>
       )}

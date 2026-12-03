@@ -10,6 +10,7 @@
   --ms-activity-hover: #444444;
   --ms-tab-inactive-bg: #2d2d2d;
   --ms-tab-active-bg: #1e1e1e;
+  --ms-sidebar-section-header-bg: var(--ms-bg-side);
   --ms-text-main: #cccccc;
   --ms-text-faded: #858585;
   --ms-text-bright: #ffffff;
@@ -103,6 +104,7 @@ i.codicon {
   --ms-activity-hover: #3a3f4b;
   --ms-tab-inactive-bg: #21252b;
   --ms-tab-active-bg: #282c34;
+  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
   --ms-text-main: #abb2bf;
   --ms-text-faded: #5c6370;
   --ms-text-bright: #ffffff;
@@ -136,6 +138,7 @@ i.codicon {
   --ms-activity-hover: #21262d;
   --ms-tab-inactive-bg: #010409;
   --ms-tab-active-bg: #0d1117;
+  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
   --ms-text-main: #c9d1d9;
   --ms-text-faded: #8b949e;
   --ms-text-bright: #ffffff;
@@ -169,6 +172,7 @@ i.codicon {
   --ms-activity-hover: #403e41;
   --ms-tab-inactive-bg: #221f22;
   --ms-tab-active-bg: #2d2a2e;
+  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
   --ms-text-main: #fcfcfa;
   --ms-text-faded: #727072;
   --ms-text-bright: #ffffff;
@@ -202,6 +206,7 @@ i.codicon {
   --ms-activity-hover: #434c5e;
   --ms-tab-inactive-bg: #3b4252;
   --ms-tab-active-bg: #2e3440;
+  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
   --ms-text-main: #d8dee9;
   --ms-text-faded: #4c566a;
   --ms-text-bright: #eceff4;
@@ -235,6 +240,7 @@ i.codicon {
   --ms-activity-hover: #073642;
   --ms-tab-inactive-bg: #073642;
   --ms-tab-active-bg: #002b36;
+  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
   --ms-text-main: #839496;
   --ms-text-faded: #586e75;
   --ms-text-bright: #fdf6e3;
@@ -268,6 +274,7 @@ i.codicon {
   --ms-activity-hover: #44475a;
   --ms-tab-inactive-bg: #21222c;
   --ms-tab-active-bg: #282a36;
+  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
   --ms-text-main: #f8f8f2;
   --ms-text-faded: #6272a4;
   --ms-text-bright: #ffffff;
@@ -301,6 +308,7 @@ i.codicon {
   --ms-activity-hover: #444444;
   --ms-tab-inactive-bg: #ececec;
   --ms-tab-active-bg: #ffffff;
+  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
   --ms-text-main: #333333;
   --ms-text-faded: #6e6e6e;
   --ms-text-bright: #000000;

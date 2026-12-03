@@ -312,7 +312,27 @@ export const workbenchSection: IConfigurationSection = {
       type: 'boolean',
       defaultValue: false,
       markdownDescription: 'Keep an overlay on the editor when the sidebar is expanded.'
-    }, 
+    },
+
+    'workbench.sidebar.resizeControl': {
+      title: 'Sidebar Resize Control',
+      subCategory: 'Sidebar',
+      type: 'image_select_option',
+      defaultValue: 'handle',
+      markdownDescription: 'Choose how expanded sidebar sections are resized vertically.',
+      options: [
+        {
+          label: 'Narrow Handle',
+          value: 'handle',
+          description: 'Drag the thin divider handle between expanded sections.'
+        },
+        {
+          label: 'Section Header Drag',
+          value: 'header',
+          description: 'Drag a section header vertically to resize; tapping still toggles and header actions stay clickable.'
+        }
+      ]
+    },
     // ── Quick Keyboard (Mobile) ──────────────────────────────────────────────
    'workbench.editor.quickKeyboard.keys': {
     title: 'Quick Keyboard: Row 1 Keys',
