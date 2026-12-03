@@ -122,11 +122,12 @@ const AUTH_FILE = 'storage/user/github_auth.json';
 
 async function applyGitConfig(name: string, email: string): Promise<void> {
   if (!name || !email) return;
+  const q = (v: string) => `'${String(v).replace(/'/g, `'\\''`)}'`;
   const run = (cmd: string) => new Promise<void>(res => {
       taskManager.execute(cmd, '/', () => {}).result.then(() => res()).catch(() => res());
   });
-  await run(`git config --global user.name  "${name.replace(/"/g, '\\"')}"`);
-  await run(`git config --global user.email "${email.replace(/"/g, '\\"')}"`);
+  await run(`git config --global user.name ${q(name)}`);
+  await run(`git config --global user.email ${q(email)}`);
 }
 
 export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({

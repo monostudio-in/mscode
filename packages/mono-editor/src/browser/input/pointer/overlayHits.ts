@@ -49,7 +49,7 @@ export function hitTestFoldChevron(
   localY: number,
 ): number | null {
   for (const fh of view.getFoldHits()) {
-    if (localX >= fh.x - 4 && localX <= fh.x + fh.w + 4 && localY >= fh.y && localY <= fh.y + fh.h) {
+    if (localX >= fh.x - 4 && localX <= fh.x + fh.w && localY >= fh.y && localY <= fh.y + fh.h) {
       return fh.lineNumber;
     }
   }

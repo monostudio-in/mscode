@@ -1,6 +1,6 @@
 // src/features/git/core/gitTags.ts
 
-import { run, runVisible, getAuthPrefix } from './gitRunner';
+import { run, runVisible, getAuthPrefix, shellQuote } from './gitRunner';
 
 /** Returns all tag names in the repo (silent, for polling). */
 export async function getTags(cwd: string): Promise<string[]> {
@@ -18,15 +18,15 @@ export async function getTags(cwd: string): Promise<string[]> {
  */
 export async function createTag(cwd: string, name: string, message?: string): Promise<void> {
   if (message?.trim()) {
-    await runVisible(`tag -a "${name}" -m "${message.replace(/"/g, '\\"')}"`, cwd);
+    await runVisible(`tag -a ${shellQuote(name)} -m ${shellQuote(message)}`, cwd);
   } else {
-    await runVisible(`tag "${name}"`, cwd);
+    await runVisible(`tag ${shellQuote(name)}`, cwd);
   }
 }
 
 /** Deletes a local tag. */
 export async function deleteTag(cwd: string, name: string): Promise<void> {
-  await runVisible(`tag -d "${name}"`, cwd);
+  await runVisible(`tag -d ${shellQuote(name)}`, cwd);
 }
 
 /** Pushes all local tags to the remote, using OAuth auth when available. */

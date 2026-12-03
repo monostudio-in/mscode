@@ -1,6 +1,6 @@
 // src/ui/components/SidebarEngine/SidebarEngine.tsx
 
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { SidebarHeader }  from '@/ui/components/SidebarHeader/SidebarHeader';
 import { Collapsible }    from '@/ui/components/Collapsible/Collapsible';
 import { Resizer }        from '@/ui/components/Resizer/Resizer';
@@ -33,6 +33,17 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
 
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
   const [heightMap, setHeightMap] = useState<Record<string, number | 'auto'>>({});
+
+  useEffect(() => {
+    const onExpand = (e: Event) => {
+      const detail = (e as CustomEvent<{ activityBarId?: string; sectionId: string; expanded?: boolean }>).detail;
+      if (!detail?.sectionId) return;
+      if (detail.activityBarId && detail.activityBarId !== panelDef.activityBarId) return;
+      setExpandedMap(prev => ({ ...prev, [detail.sectionId]: detail.expanded ?? true }));
+    };
+    window.addEventListener('ms-sidebar-expand-section', onExpand);
+    return () => window.removeEventListener('ms-sidebar-expand-section', onExpand);
+  }, [panelDef.activityBarId]);
 
   const isExpanded = useCallback((s: SidebarSectionDef) => {
     const isBlock = !s.title || s.title === '';
@@ -75,9 +86,10 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
     }
   }, [expandedSections]);
 
-  const enhanceActionsWithViews = useCallback((actions?: MenuItem[]): MenuItem[] => {
+  const enhanceActionsWithViews = useCallback((rawActions?: MenuItem[] | (() => MenuItem[])): MenuItem[] => {
+    const actions = typeof rawActions === 'function' ? rawActions() : rawActions;
     if (!actions) return [];
-    
+
     const validActions = actions.filter(a => {
       if (a.when === undefined) return true;
       if (typeof a.when === 'boolean') return a.when;
@@ -86,8 +98,6 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
 
     return validActions.flatMap(action => {
       const newAction = { ...action };
-    // return actions.flatMap(action => {
-      // const newAction = { ...action };
 
       if (newAction.children) {
         newAction.children = enhanceActionsWithViews(newAction.children);
@@ -160,9 +170,13 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
         <SidebarHeader
           title={panelDef.header.title}
           rightActions={
-            panelDef.header.actions?.length ? (
+            panelDef.header.actions ? (
               <SidebarActions
-                actions={enhanceActionsWithViews(panelDef.header.actions)}
+                actions={
+                  typeof panelDef.header.actions === 'function'
+                    ? () => enhanceActionsWithViews(panelDef.header!.actions)
+                    : enhanceActionsWithViews(panelDef.header.actions)
+                }
                 menuId={headerMenuId}
                 maxOverflow={panelDef.header.maxOverflow}
                 menuOrigin={panelDef.header.menuOrigin ?? 'top-right'}
@@ -236,7 +250,13 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
                         ? <span style={{ fontSize: '11.5px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>{t(section.title)}</span>
                         : section.title
                     }
-                    actions={section.actions?.length ? enhanceActionsWithViews(section.actions) : undefined}
+                    actions={
+                      section.actions
+                        ? (typeof section.actions === 'function'
+                            ? () => enhanceActionsWithViews(section.actions)
+                            : enhanceActionsWithViews(section.actions))
+                        : undefined
+                    }
                     actionMenuId={sectionMenuId}
                     maxOverflow={section.maxOverflow ?? 4}
                     actionIconSize={18}

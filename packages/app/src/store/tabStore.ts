@@ -29,6 +29,11 @@ export interface Tab {
     modifiedContent: string | null;
     readOnly: boolean;
     filePath: string;
+    gitDiffContext?: {
+      cwd: string;
+      filePath: string;
+      isStaged: boolean;
+    };
   };
 }
 

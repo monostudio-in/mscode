@@ -174,6 +174,14 @@ export {
   trimTrailingWhitespace,
 } from './common/editOperations/lineTransforms';
 export { computeDiff, computeLineDiff } from './common/diff/myersDiff';
+export {
+  buildHunkPatch,
+  buildSelectedLinesPatch,
+  buildUnifiedPatch,
+  computeGutterDiffHunks,
+  normalizeGitRelPath,
+} from './common/diff/unifiedPatch';
+export type { DiffHunkKind, IGutterDiffHunk } from './common/diff/unifiedPatch';
 export type {
   DiffChangeHunk,
   DiffHunk,

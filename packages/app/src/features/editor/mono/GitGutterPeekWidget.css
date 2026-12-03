@@ -1,0 +1,141 @@
+.ms-git-peek {
+  min-width: 260px;
+  max-width: min(480px, 88vw);
+  border: 1px solid var(--ms-border-color, rgba(128, 128, 128, 0.35));
+  border-radius: 6px;
+  background: var(--ms-bg-side, #252526);
+  color: var(--ms-text-main, #cccccc);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42);
+  font-family: var(--sans, system-ui, sans-serif);
+  font-size: 12px;
+  overflow: hidden;
+  z-index: 40;
+}
+
+.ms-git-peek-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: var(--ms-bg-panel, rgba(255, 255, 255, 0.04));
+  border-bottom: 1px solid var(--ms-border-color, rgba(128, 128, 128, 0.25));
+}
+
+.ms-git-peek-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ms-text-main, #cccccc);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-git-peek-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.ms-git-peek-badge--added {
+  background: rgba(46, 160, 67, 0.22);
+  color: #73c991;
+}
+
+.ms-git-peek-badge--modified {
+  background: rgba(55, 148, 255, 0.2);
+  color: #4fc1ff;
+}
+
+.ms-git-peek-badge--deleted {
+  background: rgba(241, 76, 76, 0.22);
+  color: #f48771;
+}
+
+.ms-git-peek-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.ms-git-peek-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ms-text-main, #cccccc);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ms-git-peek-btn:hover:not(:disabled) {
+  background: var(--ms-bg-hover, rgba(255, 255, 255, 0.1));
+}
+
+.ms-git-peek-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ms-git-peek-btn--accent {
+  color: #73c991;
+}
+
+.ms-git-peek-btn--danger {
+  color: #f48771;
+}
+
+.ms-git-peek-body {
+  max-height: 190px;
+  overflow: auto;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  line-height: 1.45;
+  background: var(--ms-editor-background, #1e1e1e);
+}
+
+.ms-git-peek-line {
+  display: flex;
+  align-items: flex-start;
+  padding: 1px 8px;
+  white-space: pre;
+  min-width: max-content;
+}
+
+.ms-git-peek-line--del {
+  background: rgba(241, 76, 76, 0.18);
+  color: #f48771;
+}
+
+.ms-git-peek-line--add {
+  background: rgba(46, 160, 67, 0.18);
+  color: #89d185;
+}
+
+.ms-git-peek-sign {
+  display: inline-block;
+  width: 14px;
+  flex-shrink: 0;
+  opacity: 0.85;
+  user-select: none;
+}
+
+.ms-git-peek-empty {
+  padding: 8px 10px;
+  font-style: italic;
+  color: var(--ms-text-faded, #888);
+}

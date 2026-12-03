@@ -212,9 +212,10 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   const ownDecoration = decorations[targetPath] ?? decorations[file.path] ?? null;
 
   // For folders: check if any direct/nested child path has propagate:true
+  const normDirPrefix = normTargetPath.endsWith('/') ? normTargetPath : `${normTargetPath}/`;
   const propagatedColor = isDir
     ? Object.entries(decorations).find(
-        ([path, dec]) => dec.propagate && path.startsWith(targetPath + '/')
+        ([path, dec]) => dec.propagate && normalizePath(path).startsWith(normDirPrefix)
       )?.[1]?.color ?? null
     : null;
 
@@ -233,11 +234,14 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     clipboardItems.find((i) => i.path === targetPath) ??
     (clipboardFile?.path === targetPath ? clipboardFile : null);
   const isBeingDragged   = draggingPaths.includes(targetPath);
+  const isDimmed         = Boolean(ownDecoration?.dimmed);
   const itemOpacity      = isBeingDragged
     ? 0.45
     : clipboardEntry
       ? (clipboardEntry.action === 'cut' ? 0.4 : 0.7)
-      : 1;
+      : isDimmed
+        ? 0.48
+        : 1;
 
   const isDropTarget = isDir && dragOverPath === targetPath;
 
@@ -580,7 +584,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
             </span>
 
             {/* Own decoration badge (e.g. folder-level error count '2') */}
-            {ownDecoration && (
+            {ownDecoration && ownDecoration.badge && (
               <DecorationBadge
                 badge={ownDecoration.badge}
                 color={ownDecoration.color}
@@ -589,7 +593,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
             )}
 
             {/* Propagated child dot — only shown when folder is collapsed */}
-            {!ownDecoration && propagatedColor && !isOpen && (
+            {!ownDecoration?.badge && propagatedColor && !isOpen && (
               <FolderDot color={propagatedColor} />
             )}
           </div>
@@ -727,7 +731,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
       )}
 
       {/* Badge: 'M', 'U', 'A', 'D' etc. */}
-      {ownDecoration && (
+      {ownDecoration && ownDecoration.badge && (
         <DecorationBadge
           badge={ownDecoration.badge}
           color={ownDecoration.color}

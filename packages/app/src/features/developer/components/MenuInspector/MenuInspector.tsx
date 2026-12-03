@@ -239,7 +239,8 @@ export const MenuInspector: React.FC = () => {
   const dynamicHistory = useMenuStore(state => state.dynamicHistory);
 
   // ── Sidebar views parser (unchanged) ──────────────────────────────────────
-  const parseSidebarViews = useCallback((actions: MenuItem[], panelDef: any): MenuItem[] => {
+  const parseSidebarViews = useCallback((rawActions: MenuItem[] | (() => MenuItem[]), panelDef: any): MenuItem[] => {
+    const actions = typeof rawActions === 'function' ? rawActions() : rawActions;
     if (!actions) return [];
     return actions.flatMap(action => {
       const newAction = { ...action };

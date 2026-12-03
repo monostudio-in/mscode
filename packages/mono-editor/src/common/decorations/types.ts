@@ -62,12 +62,19 @@ export interface IModelDecorationOptions {
   /** Mono canvas: optional single-char or icon symbol in glyph margin (e.g. `●`, `◆`, `▸`). */
   glyphMarginSymbol?: string;
   linesDecorationsClassName?: string | null;
+  /** Mono canvas: semantic gutter diff bar kind */
+  linesDecorationsKind?: 'added' | 'modified' | 'deleted';
+  /** Mono canvas: direct gutter change bar color */
+  linesDecorationsColor?: string;
   stickiness?: TrackedRangeStickiness;
   zIndex?: number;
   /** Mono canvas: explicit underline style */
   monoUnderline?: 'none' | 'squiggle' | 'solid' | 'dots';
   monoUnderlineColor?: string;
   monoBackgroundColor?: string;
+  /** Mono canvas: optional trailing inline annotation rendered after end-of-line (e.g. Git Blame). */
+  monoAfterText?: string;
+  monoAfterColor?: string;
 }
 
 export interface IModelDeltaDecoration {
@@ -87,6 +94,8 @@ export interface DecorationRenderItem {
   underline: 'none' | 'squiggle' | 'solid' | 'dots';
   color: string;
   background?: string;
+  afterText?: string;
+  afterColor?: string;
   isWholeLine?: boolean;
   isDiagnostic?: boolean;
   severity?: MarkerSeverity;
@@ -94,6 +103,9 @@ export interface DecorationRenderItem {
   glyphMarginColor?: string;
   glyphMarginSymbol?: string;
   glyphMarginClassName?: string | null;
+  linesDecorationsClassName?: string | null;
+  linesDecorationsKind?: 'added' | 'modified' | 'deleted';
+  linesDecorationsColor?: string;
 }
 
 export interface IEditorDecorationsCollection {

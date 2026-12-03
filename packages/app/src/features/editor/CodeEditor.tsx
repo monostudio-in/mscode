@@ -15,6 +15,9 @@ import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore'
 import { useTerminalBoot } from '@/features/termis/components/terminal/hooks/useTerminalBoot';
 import { useMonoPaletteProviders } from './hooks/useMonoPaletteProviders';
 import { useMonoEditorBridge } from './hooks/useMonoEditorBridge';
+import { useEditorGitDecorations } from './hooks/useEditorGitDecorations';
+import { useEditorGitBlame } from './hooks/useEditorGitBlame';
+import { useMergeConflictCodeLens } from './mono/mergeConflictProvider';
 import { useLspSync } from './hooks/useLspSync';
 import { buildMonoEditorOptions } from './mono/monoOptions';
 import { usePaletteStore } from '@/store/paletteStore';
@@ -80,6 +83,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
     tabReadOnly,
   });
   useLspSync(paletteHost, tabId);
+  useEditorGitDecorations(paletteHost, filePath, tabReadOnly);
+  useEditorGitBlame(paletteHost, tabId, filePath);
+  useMergeConflictCodeLens(paletteHost, filePath, tabReadOnly);
 
   const language = useMemo(() => guessLanguage(filePath), [filePath]);
 

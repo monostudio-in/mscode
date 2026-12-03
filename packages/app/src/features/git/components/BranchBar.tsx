@@ -87,37 +87,33 @@ export const BranchBar: React.FC<BranchBarProps> = ({
 }) => {
   useLocale();
   const current = branches.find(b => b.isCurrent);
-  const { checkoutViaPalette } = useGitStore();
-  
+  const { checkoutViaPalette, hasUpstream, publishBranch } = useGitStore();
+
   return (
     <Collapsible
       title={
-        <div 
+        <div
           style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', width: '100%' }}
           onClick={(e) => {
-            isLoading ? isLoading : isLoading ;
             e.stopPropagation();
-            // ক্লিক করলেই VS Code এর মতো প্যালেট খুলবে!
-            checkoutViaPalette(); 
+            checkoutViaPalette();
           }}
         >
-          {/* branch icon (codicon fallback) */}
           <Icon name="git-branch" size={13} style={{ flexShrink: 0, opacity: 0.8 }} />
           <span style={{
-            flex:         1,
-            overflow:     'hidden',
+            flex: 1,
+            overflow: 'hidden',
             textOverflow: 'ellipsis',
-            whiteSpace:   'nowrap',
-            fontWeight:   600,
+            whiteSpace: 'nowrap',
+            fontWeight: 600,
           }}>
             {currentBranch}
           </span>
 
-          {/* Upstream ahead/behind pill */}
           {current && (current.ahead > 0 || current.behind > 0) && (
-            <span style={{ fontSize: '10px', color: 'var(--ms-text-faded)', flexShrink: 0 }}>
+            <span style={{ fontSize: '10px', color: 'var(--ms-text-faded)', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
               {current.behind > 0 && `↓${current.behind} `}
-              {current.ahead  > 0 && `↑${current.ahead}`}
+              {current.ahead > 0 && `↑${current.ahead}`}
             </span>
           )}
         </div>
@@ -126,20 +122,32 @@ export const BranchBar: React.FC<BranchBarProps> = ({
       showGuideLine={true}
       rightActions={
         <div style={{ display: 'flex', gap: '2px' }} onClick={e => e.stopPropagation()}>
-          <span
-            title={t('Pull')}
-            onClick={onPull}
-            style={{ display: 'flex', alignItems: 'center', padding: '2px 3px', cursor: 'pointer', color: 'var(--ms-text-faded)', borderRadius: '2px' }}
-          >
-            <Icon name="arrow-down" size={14} />
-          </span>
-          <span
-            title={t('Push')}
-            onClick={onPush}
-            style={{ display: 'flex', alignItems: 'center', padding: '2px 3px', cursor: 'pointer', color: 'var(--ms-text-faded)', borderRadius: '2px' }}
-          >
-            <Icon name="arrow-up" size={14} />
-          </span>
+          {!hasUpstream ? (
+            <span
+              title={t('Publish Branch')}
+              onClick={() => { if (!isLoading) void publishBranch(); }}
+              style={{ display: 'flex', alignItems: 'center', padding: '2px 4px', cursor: isLoading ? 'default' : 'pointer', color: 'var(--ms-accent)', borderRadius: '2px' }}
+            >
+              <Icon name="cloud-upload" size={14} />
+            </span>
+          ) : (
+            <>
+              <span
+                title={t('Pull')}
+                onClick={onPull}
+                style={{ display: 'flex', alignItems: 'center', padding: '2px 3px', cursor: 'pointer', color: 'var(--ms-text-faded)', borderRadius: '2px' }}
+              >
+                <Icon name="arrow-down" size={14} />
+              </span>
+              <span
+                title={t('Push')}
+                onClick={onPush}
+                style={{ display: 'flex', alignItems: 'center', padding: '2px 3px', cursor: 'pointer', color: 'var(--ms-text-faded)', borderRadius: '2px' }}
+              >
+                <Icon name="arrow-up" size={14} />
+              </span>
+            </>
+          )}
         </div>
       }
     >

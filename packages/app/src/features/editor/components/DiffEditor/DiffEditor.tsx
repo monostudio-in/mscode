@@ -1,10 +1,13 @@
 // src/features/editor/components/DiffEditor/DiffEditor.tsx
-// Native MonoDiffEditor (@mono/editor) — replaces legacy Monaco DiffEditor & custom menus.
+// Native MonoDiffEditor (@mono/editor) — supports Git hunk / selected-line staging & unstaging.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  buildSelectedLinesPatch,
+  computeGutterDiffHunks,
   editor as monoEditorApi,
   monoThemeService,
+  normalizeGitRelPath,
   registerBuiltinThemes,
   Uri,
   type IMonoDiffEditor,
@@ -15,6 +18,11 @@ import { useTabStore } from '@/store/tabStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useThemeStore } from '@/core/theme/store/themeStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
+import { GitBackend } from '@/features/git/core/GitBackend';
+import { useGitStore } from '@/features/git/store/gitStore';
+import { useNotificationStore } from '@/store/notificationStore';
+import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { t, useLocale } from '@/core/l10n';
 import { buildMonoEditorOptions } from '../../mono/monoOptions';
 import { fs } from '@/core/fileSystem';
 import {
@@ -43,13 +51,16 @@ function guessDiffLanguage(filePath: string): string {
 }
 
 export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
-  const tab = useTabStore((s) => s.tabs.find((t) => t.id === tabId));
+  useLocale();
+  const tab = useTabStore((s) => s.tabs.find((tb) => tb.id === tabId));
   const diffData = tab?.diffData;
+  const gitCtx = diffData?.gitDiffContext;
 
   const [originalContent, setOriginalContent] = useState('');
   const [modifiedContent, setModifiedContent] = useState('');
   const [language, setLanguage] = useState('plaintext');
   const [isReady, setIsReady] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
 
   const settings = useSettingsStore((s) => s.settings);
   const activeThemeId = useThemeStore((s) => s.activeThemeId);
@@ -143,9 +154,7 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
               await fs.writeFile(diffData.filePath, currentVal);
               setCleanContentFingerprint(diffCleanKey, currentVal);
               useEditorViewStateStore.getState().setTabDirty(diffData.filePath, false);
-              import('@/features/git/store/gitStore').then(({ useGitStore }) => {
-                useGitStore.getState().refresh();
-              });
+              void useGitStore.getState().refresh();
             }
           },
         }),
@@ -197,6 +206,116 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
     });
   }, [settings, activeThemeId, diffData?.readOnly]);
 
+  const applyPartialIndexChange = useCallback(async (mode: 'hunk' | 'selection') => {
+    const de = diffEditorRef.current;
+    const models = modelsRef.current;
+    if (!de || !models || !gitCtx || busyAction) return;
+
+    const { cwd, filePath, isStaged } = gitCtx;
+    const origText = models.orig.getValue();
+    const modText = models.mod.getValue();
+    const rel = normalizeGitRelPath(cwd, filePath);
+
+    const origEditor = de.getOriginalEditor();
+    const modEditor = de.getModifiedEditor();
+    const modSel = modEditor.getSelection();
+    const origSel = origEditor.getSelection();
+
+    const toLineRange = (sel: ReturnType<typeof modEditor.getSelection> | undefined | null) => {
+      if (!sel) return null;
+      const start = Math.min(sel.startLineNumber, sel.endLineNumber);
+      const end = Math.max(sel.startLineNumber, sel.endLineNumber);
+      return { startLineNumber: start, endLineNumber: end };
+    };
+
+    let patch = '';
+    if (!isStaged) {
+      // Working Tree diff: Original=INDEX, Modified=WorkingTree
+      const modRange = toLineRange(modSel);
+      const origRange = toLineRange(origSel);
+      if (mode === 'selection') {
+        patch = buildSelectedLinesPatch(rel, origText, modText, modRange, origRange);
+      } else {
+        const hunks = computeGutterDiffHunks(origText, modText);
+        if (hunks.length === 0) return;
+        const cursorLine = modRange?.startLineNumber ?? origRange?.startLineNumber ?? 1;
+        const targetHunk =
+          hunks.find((h) =>
+            h.kind === 'deleted'
+              ? h.anchorLineNumber === cursorLine
+              : cursorLine >= h.modifiedStartLineNumber && cursorLine <= h.modifiedEndLineNumber,
+          ) ?? hunks[0]!;
+        const hunkModRange =
+          targetHunk.modifiedEndLineNumber > 0
+            ? { startLineNumber: targetHunk.modifiedStartLineNumber, endLineNumber: targetHunk.modifiedEndLineNumber }
+            : null;
+        const hunkOrigRange =
+          targetHunk.originalEndLineNumber > 0
+            ? { startLineNumber: targetHunk.originalStartLineNumber, endLineNumber: targetHunk.originalEndLineNumber }
+            : null;
+        patch = buildSelectedLinesPatch(rel, origText, modText, hunkModRange, hunkOrigRange);
+      }
+    } else {
+      // Staged Index diff: Original=HEAD (left), Modified=INDEX (right).
+      // Reverse the comparison to compute INDEX -> INDEX_with_selected_reverted_to_HEAD.
+      const modRange = toLineRange(modSel);   // selection in INDEX
+      const origRange = toLineRange(origSel); // selection in HEAD
+      if (mode === 'selection') {
+        patch = buildSelectedLinesPatch(rel, modText, origText, origRange, modRange);
+      } else {
+        const hunks = computeGutterDiffHunks(modText, origText);
+        if (hunks.length === 0) return;
+        const cursorLine = modRange?.startLineNumber ?? origRange?.startLineNumber ?? 1;
+        const targetHunk =
+          hunks.find((h) =>
+            h.originalEndLineNumber > 0 &&
+            cursorLine >= h.originalStartLineNumber &&
+            cursorLine <= h.originalEndLineNumber,
+          ) ?? hunks[0]!;
+        const hunkHeadRange =
+          targetHunk.modifiedEndLineNumber > 0
+            ? { startLineNumber: targetHunk.modifiedStartLineNumber, endLineNumber: targetHunk.modifiedEndLineNumber }
+            : null;
+        const hunkIndexRange =
+          targetHunk.originalEndLineNumber > 0
+            ? { startLineNumber: targetHunk.originalStartLineNumber, endLineNumber: targetHunk.originalEndLineNumber }
+            : null;
+        patch = buildSelectedLinesPatch(rel, modText, origText, hunkHeadRange, hunkIndexRange);
+      }
+    }
+
+    if (!patch) {
+      useNotificationStore.getState().addNotification({
+        type: 'info',
+        title: t('Git Diff'),
+        source: t('Git'),
+        message: t('Move cursor or select changed lines inside a hunk first.'),
+      });
+      return;
+    }
+
+    setBusyAction(true);
+    try {
+      await GitBackend.applyPatch(cwd, patch, { cached: true });
+      const nextIndex = await GitBackend.getFileContent(cwd, 'INDEX', filePath);
+      if (!isStaged) {
+        setOriginalContent((nextIndex || '').replace(/\r\n/g, '\n'));
+      } else {
+        setModifiedContent((nextIndex || '').replace(/\r\n/g, '\n'));
+      }
+      void useGitStore.getState().refresh();
+    } catch (e: any) {
+      useNotificationStore.getState().addNotification({
+        type: 'error',
+        title: isStaged ? t('Unstage Failed') : t('Stage Failed'),
+        source: t('Git'),
+        message: e?.message ?? t('Could not apply partial patch.'),
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  }, [gitCtx, busyAction]);
+
   if (!isReady || !diffData) return null;
 
   return (
@@ -212,6 +331,70 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
         background: 'var(--ms-editor-background, #1e1e1e)',
       }}
     >
+      {gitCtx && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            padding: '4px 10px',
+            borderBottom: '1px solid var(--ms-border-dark, #2d2d2d)',
+            background: 'var(--ms-bg-secondary, rgba(0, 0, 0, 0.22))',
+            fontSize: '11.5px',
+            flexShrink: 0,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ color: 'var(--ms-text-faded)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {gitCtx.isStaged ? t('Staged Changes (HEAD ↔ Index)') : t('Working Tree Changes (Index ↔ Working Tree)')}
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => void applyPartialIndexChange('hunk')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '3px 8px',
+                fontSize: '11px',
+                borderRadius: '3px',
+                border: '1px solid var(--ms-border-dark, #3c3c3c)',
+                background: 'var(--ms-button-secondary-bg, #2c2c2e)',
+                color: 'var(--ms-text-bright, #e5e5e5)',
+                cursor: busyAction ? 'wait' : 'pointer',
+                opacity: busyAction ? 0.6 : 1,
+              }}
+            >
+              <Icon name={gitCtx.isStaged ? 'remove' : 'add'} size={12} />
+              <span>{gitCtx.isStaged ? t('Unstage Hunk') : t('Stage Hunk')}</span>
+            </button>
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => void applyPartialIndexChange('selection')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '3px 8px',
+                fontSize: '11px',
+                borderRadius: '3px',
+                border: '1px solid var(--ms-border-dark, #3c3c3c)',
+                background: 'var(--ms-accent, #0078d4)',
+                color: '#ffffff',
+                cursor: busyAction ? 'wait' : 'pointer',
+                opacity: busyAction ? 0.6 : 1,
+              }}
+            >
+              <Icon name={gitCtx.isStaged ? 'remove' : 'check'} size={12} />
+              <span>{gitCtx.isStaged ? t('Unstage Selected Lines') : t('Stage Selected Lines')}</span>
+            </button>
+          </div>
+        </div>
+      )}
       <div ref={hostRef} style={{ flex: 1, minHeight: 0, width: '100%' }} />
     </div>
   );

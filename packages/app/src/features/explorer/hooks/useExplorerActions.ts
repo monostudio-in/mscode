@@ -11,6 +11,8 @@ import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import { useNotificationStore } from '@/store/notificationStore';
 import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
 import { useFilePickerStore } from '@/store/filePickerStore';
+import { useGitStore } from '@/features/git/store/gitStore';
+import { toast } from '@/store/toastStore';
 import { detectMediaMode } from '@/core/media/mediaKinds';
 import { migrateFileMetadata, recordFileEdited } from '@/core/services/fileMetadataService';
 import { confirmAndOpenFileWithBinaryGuard } from '@/core/services/binaryFileGuard';
@@ -418,6 +420,48 @@ export function useExplorerActions() {
           { id: 'copypath', label: 'Copy Path',          icon: 'link',      onClick: () => void handleCopyPath(clickedFile.path) },
           { id: 'copyrel',  label: 'Copy Relative Path', icon: 'link',      onClick: () => void handleCopyRelativePath(clickedFile.path) },
           { id: 'copytree', label: 'Copy Tree',          icon: 'list-tree', onClick: () => void copySelectedTree([clickedFile.path]) },
+          ...(useGitStore.getState().isGitRepo ? [{
+            id: 'add-to-gitignore',
+            label: 'Add to .gitignore',
+            icon: 'eye-closed',
+            onClick: async () => {
+              if (!workspacePath) return;
+              const relRaw = toRelativePath(clickedFile.path, workspacePath).replace(/\\/g, '/').replace(/^\/+/, '');
+              if (!relRaw) return;
+              const pattern = clickedFile.isDirectory ? `${relRaw.replace(/\/+$/, '')}/` : relRaw;
+              const gitignorePath = `${workspacePath.replace(/\/+$/, '')}/.gitignore`;
+              try {
+                let existing = '';
+                try {
+                  const raw = await fs.readFile(gitignorePath);
+                  existing = typeof raw === 'string'
+                    ? raw
+                    : raw && (raw as any).byteLength
+                      ? new TextDecoder().decode(raw as any)
+                      : String(raw ?? '');
+                } catch {
+                  existing = '';
+                }
+                const lines = existing.split(/\r?\n/).map((l) => l.trim());
+                if (lines.includes(pattern)) {
+                  toast.info(t('Already in .gitignore: {0}', pattern));
+                  return;
+                }
+                const prefix = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
+                await fs.writeFile(gitignorePath, `${existing}${prefix}${pattern}\n`);
+                toast.success(t('Added "{0}" to .gitignore', pattern));
+                triggerRefresh();
+                void useGitStore.getState().refresh();
+              } catch (err: any) {
+                useNotificationStore.getState().addNotification({
+                  type: 'error',
+                  title: t('Add to .gitignore'),
+                  source: t('Git'),
+                  message: err?.message ?? t('Could not update .gitignore'),
+                });
+              }
+            },
+          }] : []),
         ] : []
       },
       {

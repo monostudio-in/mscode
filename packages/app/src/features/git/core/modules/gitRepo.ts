@@ -3,10 +3,11 @@
 // Repository lifecycle: prefer normal .git on disk.
 // On shared-storage permission failure → ask user → optional virtual gitdir.
 
-import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
 import {
   run,
   runVisible,
+  runShellOutput,
+  shellQuote,
   isSharedStorage,
   askVirtualGitConsent,
   enableVirtualGit,
@@ -37,7 +38,7 @@ function isPermissionError(msg: string): boolean {
  */
 export async function init(cwd: string, defaultBranch = 'main'): Promise<void> {
   try {
-    await runVisible(`init -b ${defaultBranch}`, cwd);
+    await runVisible(`init -b ${shellQuote(defaultBranch)}`, cwd);
     await applyCoreConfig(cwd);
     return;
   } catch (e: any) {
@@ -61,10 +62,10 @@ export async function init(cwd: string, defaultBranch = 'main'): Promise<void> {
  * git clone — try normal; on permission failure offer virtual separate-git-dir.
  */
 export async function clone(url: string, parentDir: string): Promise<void> {
-  const targetName = url.split('/').pop()?.replace('.git', '') || 'repo';
+  const targetName = url.split('/').pop()?.replace(/\.git$/i, '') || 'repo';
 
   try {
-    await runVisible(`clone "${url}" "${targetName}"`, parentDir);
+    await runVisible(`clone ${shellQuote(url)} ${shellQuote(targetName)}`, parentDir);
   } catch (e: any) {
     const msg = e?.message || String(e);
     if (!isSharedStorage(parentDir) || !isPermissionError(msg)) {
@@ -77,12 +78,12 @@ export async function clone(url: string, parentDir: string): Promise<void> {
     );
     if (!ok) throw e;
 
-    await taskManager.execute(`mkdir -p "${GIT_REPOS_BASE}"`, '/', () => {}).result;
+    await runShellOutput(`mkdir -p ${shellQuote(GIT_REPOS_BASE)}`);
     const uniqueHash = `repo_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
     const internalGitDir = `${GIT_REPOS_BASE}/${uniqueHash}`;
 
     await runVisible(
-      `clone --separate-git-dir="${internalGitDir}" "${url}" "${targetName}"`,
+      `clone --separate-git-dir=${shellQuote(internalGitDir)} ${shellQuote(url)} ${shellQuote(targetName)}`,
       parentDir,
     );
   }
@@ -95,8 +96,8 @@ export async function createGithubRepo(name: string, isPrivate: boolean, token: 
   const res = await fetch('https://api.github.com/user/repos', {
     method: 'POST',
     headers: {
-      Authorization:  `token ${token}`,
-      Accept:         'application/vnd.github.v3+json',
+      Authorization: `token ${token}`,
+      Accept: 'application/vnd.github.v3+json',
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ name, private: isPrivate, auto_init: false }),

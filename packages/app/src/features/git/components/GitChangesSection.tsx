@@ -160,7 +160,17 @@ export const openGitDiff = async (file: GitChangedFile, isStaged: boolean) => {
       title:    isStaged ? t('{0} (Index)', file.name) : t('{0} (Working Tree)', file.name),
       icon:     'git-compare',
       filePath: file.path,
-      diffData: { originalContent, modifiedContent, readOnly: isStaged, filePath: file.path },
+      diffData: {
+        originalContent,
+        modifiedContent,
+        readOnly: isStaged,
+        filePath: file.path,
+        gitDiffContext: {
+          cwd,
+          filePath: file.path,
+          isStaged,
+        },
+      },
     } as any);
   } catch (e: any) {
     console.error('[openGitDiff]', e);

@@ -1,10 +1,10 @@
 // src/features/git/core/gitStash.ts
 
-import { run, runVisible } from './gitRunner';
+import { run, runVisible, shellQuote } from './gitRunner';
 
 /** Returns all stash entries as structured objects (silent, for polling). */
 export async function getStashes(
-  cwd: string
+  cwd: string,
 ): Promise<{ index: number; description: string }[]> {
   try {
     const out = await run('stash list', cwd, true);
@@ -25,7 +25,7 @@ export async function getStashes(
 /** Returns the list of file paths affected by the given stash entry (silent). */
 export async function getStashFiles(cwd: string, index: number): Promise<string[]> {
   try {
-    const out = await run(`stash show --name-only stash@{${index}}`, cwd, true);
+    const out = await run(`stash show --name-only ${shellQuote(`stash@{${index}}`)}`, cwd, true);
     if (!out.trim()) return [];
     return out.split('\n').map(l => l.trim()).filter(Boolean);
   } catch {
@@ -40,30 +40,30 @@ export async function stash(
   cwd: string,
   message?: string,
   includeUntracked = false,
-  onlyStaged = false
+  onlyStaged = false,
 ): Promise<void> {
   let cmd = 'stash push';
   if (includeUntracked) cmd += ' --include-untracked';
-  if (onlyStaged)       cmd += ' --staged';
-  if (message?.trim())  cmd += ` -m "${message.replace(/"/g, '\\"')}"`;
+  if (onlyStaged) cmd += ' --staged';
+  if (message?.trim()) cmd += ` -m ${shellQuote(message)}`;
   await runVisible(cmd, cwd);
 }
 
 /** Applies a stash entry without removing it from the stash list. */
 export async function stashApply(cwd: string, index?: number): Promise<void> {
-  const target = index !== undefined ? `stash@{${index}}` : '';
-  await runVisible(`stash apply ${target}`, cwd);
+  const target = index !== undefined ? ` ${shellQuote(`stash@{${index}}`)}` : '';
+  await runVisible(`stash apply${target}`, cwd);
 }
 
 /** Applies a stash entry and removes it from the stash list. */
 export async function stashPop(cwd: string, index?: number): Promise<void> {
-  const target = index !== undefined ? `stash@{${index}}` : '';
-  await runVisible(`stash pop ${target}`, cwd);
+  const target = index !== undefined ? ` ${shellQuote(`stash@{${index}}`)}` : '';
+  await runVisible(`stash pop${target}`, cwd);
 }
 
 /** Removes a specific stash entry. */
 export async function stashDrop(cwd: string, index: number): Promise<void> {
-  await runVisible(`stash drop stash@{${index}}`, cwd);
+  await runVisible(`stash drop ${shellQuote(`stash@{${index}}`)}`, cwd);
 }
 
 /** Removes all stash entries. */

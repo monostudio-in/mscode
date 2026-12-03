@@ -113,15 +113,36 @@ export class DecorationsCollection {
         else if (/book|info|blue/i.test(gc)) glyphColor = '#3794ff';
         else glyphColor = '#4ec9b0';
       }
+      let linesKind = o.linesDecorationsKind;
+      let linesColor = o.linesDecorationsColor;
+      if (!linesKind && o.linesDecorationsClassName) {
+        const lc = o.linesDecorationsClassName;
+        if (/add|insert|green/i.test(lc)) linesKind = 'added';
+        else if (/del|remove|red/i.test(lc)) linesKind = 'deleted';
+        else if (/mod|change|blue|dirty/i.test(lc)) linesKind = 'modified';
+      }
+      if (linesKind && !linesColor) {
+        linesColor =
+          linesKind === 'added'
+            ? '#2ea043'
+            : linesKind === 'deleted'
+              ? '#f14c4c'
+              : '#1b81a8';
+      }
       items.push({
         range: d.range,
         underline,
         color,
         background: o.monoBackgroundColor,
+        afterText: o.monoAfterText,
+        afterColor: o.monoAfterColor,
         isWholeLine: o.isWholeLine,
         glyphMarginColor: glyphColor,
         glyphMarginSymbol: o.glyphMarginSymbol,
         glyphMarginClassName: o.glyphMarginClassName,
+        linesDecorationsClassName: o.linesDecorationsClassName,
+        linesDecorationsKind: linesKind,
+        linesDecorationsColor: linesColor,
       });
     }
     return items;

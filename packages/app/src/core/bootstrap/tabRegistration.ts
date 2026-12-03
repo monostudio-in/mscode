@@ -10,6 +10,7 @@ import { TermisPanel } from '@/features/termis/TermisPanel';
 import { CodeEditor } from '@/features/editor';
 import { DiffEditor } from '@/features/editor/components/DiffEditor/DiffEditor';
 import { ExtensionDetailPage } from '@/features/extensions/detail/ExtensionDetailPage';
+import { GitGraphView } from '@/features/git/components/GitGraphView';
 
 export function bootstrapTab() {
   
@@ -19,6 +20,7 @@ export function bootstrapTab() {
   // 2. Core Editor Views
   tabRegistry.registerTab('code', CodeEditor);
   tabRegistry.registerTab('diff', DiffEditor);
+  tabRegistry.registerTab('gitGraph', GitGraphView);
   
   // 3. System Utility Views
   tabRegistry.registerTab('settings', SettingsView);

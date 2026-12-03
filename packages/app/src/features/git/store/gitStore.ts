@@ -58,7 +58,14 @@ useGitStore.subscribe((state, prevState) => {
     state.unstagedFiles !== prevState.unstagedFiles ||
     state.currentBranch !== prevState.currentBranch ||
     state.stashes !== prevState.stashes ||
-    state.isLoading !== prevState.isLoading
+    state.tags !== prevState.tags ||
+    state.isLoading !== prevState.isLoading ||
+    state.isRebasing !== prevState.isRebasing ||
+    state.isMerging !== prevState.isMerging ||
+    state.hasConflicts !== prevState.hasConflicts ||
+    state.hasUpstream !== prevState.hasUpstream ||
+    state.ahead !== prevState.ahead ||
+    state.behind !== prevState.behind
   ) {
     msEvents.emit('onDidChangeGitState');
   }

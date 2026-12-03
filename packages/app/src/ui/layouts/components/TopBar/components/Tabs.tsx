@@ -13,6 +13,7 @@ import { useBackButtonStore } from '@/store/backButtonStore';
 import { useMenuStore } from '@/store/menuStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { toast } from '@/store/toastStore';
 import {
   requestCloseTab,
@@ -629,6 +630,19 @@ export const Tabs: React.FC = () => {
                   toast.info(
                     nextRo ? `Read-only mode enabled (${tab.title})` : `Read-only mode disabled (${tab.title})`,
                   );
+                },
+              },
+            ]
+          : []),
+        ...(tab.filePath
+          ? [
+              { id: 'tab-sep-history', type: 'separator', label: '' },
+              {
+                id: 'tab-file-history',
+                label: 'File History',
+                icon: 'history',
+                onClick: () => {
+                  void commands.executeCommand('workbench.action.showFileHistory', tab.filePath);
                 },
               },
             ]

@@ -219,7 +219,8 @@ export function computeTargetAtLocalPoint(
     if (glyphW > 0 && localX < glyphW) {
       return { element, type: MouseTargetType.GUTTER_GLYPH_MARGIN, position: pos, mouseColumn: 1, range };
     }
-    if (foldW > 0 && localX >= ctx.contentLeft - foldW) {
+    const decoW = Math.max(foldW, 10);
+    if (localX >= ctx.contentLeft - decoW) {
       return { element, type: MouseTargetType.GUTTER_LINE_DECORATIONS, position: pos, mouseColumn: 1, range };
     }
     return { element, type: MouseTargetType.GUTTER_LINE_NUMBERS, position: pos, mouseColumn: 1, range };

@@ -29,6 +29,9 @@ export interface FileDecoration {
    * and inherit ambient dot markers or partial tint overlays inside the Tree layout.
    */
   propagate?: boolean;
+
+  /** Visual dimming flag (e.g. files matched by `.gitignore`). */
+  dimmed?: boolean;
 }
 
 /**

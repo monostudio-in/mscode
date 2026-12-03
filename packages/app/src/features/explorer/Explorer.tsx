@@ -12,6 +12,7 @@ import { onDidChangeLocale, t, useLocale } from '@/core/l10n';
 import { FileTree }             from './components/FileTree/FileTree';
 import { SymbolsPanel }         from './components/Symbols/SymbolsPanel';
 import { GenericTreeView }      from './components/GenericTreeView/GenericTreeView';
+import { ExplorerTimelineView } from './components/Timeline/ExplorerTimelineView';
 import type { MenuItem }        from '@/store/menuStore';
 import {
   copySelectedRelativePaths,
@@ -20,15 +21,6 @@ import {
   stageSelectedForClipboard,
   toggleSelectAllExplorerItems,
 } from './utils/explorerOperations';
-
-const TimelineEmptyView: React.FC = () => {
-  useLocale();
-  return (
-    <div style={{ padding: '10px 20px', color: 'var(--ms-text-faded)', fontSize: '12px' }}>
-      {t('No timeline info.')}
-    </div>
-  );
-};
 
 const NORMAL_FILES_ACTIONS: MenuItem[] = [
   {
@@ -227,10 +219,18 @@ export function bootstrapExplorer() {
       {
         id: 'timeline',
         title: 'Timeline',
-        content: TimelineEmptyView,
+        content: ExplorerTimelineView,
         defaultExpanded: false,
-        defaultHeight: 80,
+        defaultHeight: 160,
         minHeight: 50,
+        actions: [
+          {
+            id: 'timeline-refresh',
+            icon: 'refresh',
+            label: 'Refresh Timeline',
+            onClick: () => window.dispatchEvent(new CustomEvent('ms-timeline-refresh')),
+          },
+        ],
       },
     ],
   });

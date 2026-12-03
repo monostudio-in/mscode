@@ -456,5 +456,31 @@ export const gitSection: IConfigurationSection = {
       enumItemLabels:   ['Discovery Time (Default)', 'Name (Alphabetical)', 'File Path', 'Git Status'],
     },
 
+    // ══════════════════════════════════════════════════════════════
+    // BLAME
+    // ══════════════════════════════════════════════════════════════
+
+    'git.blame.enabled': {
+      title:            'Inline Git Blame',
+      subCategory:      'Blame',
+      type:             'boolean',
+      defaultValue:     true,
+      order:            70,
+      tags:             ['git', 'blame', 'editor'],
+      markdownDescription:
+        'Show author, relative time, and commit summary inline at the end of the active editor line.',
+    },
+
+    'git.blame.statusBar': {
+      title:            'Status Bar Blame',
+      subCategory:      'Blame',
+      type:             'boolean',
+      defaultValue:     false,
+      order:            71,
+      tags:             ['git', 'blame', 'statusbar'],
+      markdownDescription:
+        'Show Git blame attribution for the current cursor line in the bottom Status Bar.',
+    },
+
   },
 };

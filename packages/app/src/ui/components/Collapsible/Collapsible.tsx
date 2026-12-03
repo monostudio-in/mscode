@@ -88,8 +88,8 @@ export interface CollapsibleProps {
   children: React.ReactNode;
   
   // ── Actions ──
-  /** Dynamic MS Code MenuItems to render on the right side */
-  actions?: MenuItem[];
+  /** Dynamic MS Code MenuItems (or factory) to render on the right side */
+  actions?: MenuItem[] | (() => MenuItem[]);
   /** Custom ID for the action menu registration */
   actionMenuId?: string;
   /** Max inline actions before grouping into a dropdown */

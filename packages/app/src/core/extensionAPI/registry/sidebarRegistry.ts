@@ -50,7 +50,7 @@ export interface SidebarSectionDef {
   //   menuStore.registerMenuItem('sidebar/files/file-tree/actions', { id: '...', ... })
   //
   // Supports: icon buttons, separators (→ inline `|`), submenus, disabled state.
-  actions?:      MenuItem[];
+  actions?:      MenuItem[] | (() => MenuItem[]);
   maxOverflow?:  number;       // @default 3
   /**
    * Context-menu scale origin for overflow / submenu.
@@ -68,7 +68,7 @@ export interface SidebarPanelHeader {
   // Menu ID: "sidebar/<activityBarId>/header/actions"
   // Inject externally: menuStore.registerMenuItem('sidebar/files/header/actions', item)
   //
-  actions?:     MenuItem[];
+  actions?:     MenuItem[] | (() => MenuItem[]);
   maxOverflow?: number;        // @default 3
   /** Overflow menu animation origin. Default in engine: `'top-right'`. */
   menuOrigin?:  MenuOrigin;

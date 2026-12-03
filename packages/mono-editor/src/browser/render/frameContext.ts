@@ -25,7 +25,7 @@ import type {
   OccurrenceHighlight,
 } from '../../common/editOperations/CodeFeatures';
 import type { IRange } from '../../common/core/types';
-import type { IMarker, MarkerTag } from '../../common/decorations/types';
+import type { DecorationRenderItem, IMarker, MarkerTag } from '../../common/decorations/types';
 import { DEFAULT_TOKEN_COLORS, type MonoToken } from '../../common/languages/tokenization/tokenTypes';
 import type { SemanticTokenSpan } from '../../common/languages/semanticTokens';
 import type { TextModel } from '../../common/model/TextModel';
@@ -111,18 +111,7 @@ export interface OrderedSelectionSlice {
   endCol: number;
 }
 
-export interface PaintDecorationSpec {
-  range: { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number };
-  underline: 'none' | 'squiggle' | 'solid' | 'dots';
-  color: string;
-  background?: string;
-  isWholeLine?: boolean;
-  isDiagnostic?: boolean;
-  tags?: MarkerTag[];
-  glyphMarginColor?: string;
-  glyphMarginSymbol?: string;
-  glyphMarginClassName?: string | null;
-}
+export type PaintDecorationSpec = DecorationRenderItem;
 
 export interface PaintOptions {
   model: TextModel;

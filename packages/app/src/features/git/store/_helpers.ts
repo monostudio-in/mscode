@@ -28,13 +28,70 @@ export const notifySuccess = (message: string) =>
 
 // ─── Decorations ──────────────────────────────────────────────────────────────
 
+let lastGitDecoratedPaths = new Set<string>();
+let lastIgnoredDecoratedPaths = new Set<string>();
+
 export function syncDecorations(staged: GitChangedFile[], unstaged: GitChangedFile[]) {
-  const entries: Record<string, { badge: string; color: string; tooltip: string; propagate: boolean }> = {};
+  const store = useDecorationStore.getState();
+  const nextPaths = new Set<string>();
+  const entries: Record<string, { badge: string; color: string; tooltip: string; propagate: boolean; dimmed?: boolean }> = {};
+
   [...staged, ...unstaged].forEach(f => {
     const meta = GIT_STATUS_META[f.status];
-    entries[f.path] = { badge: meta.badge, color: meta.color, tooltip: meta.label, propagate: true };
+    nextPaths.add(f.path);
+    entries[f.path] = { badge: meta.badge, color: meta.color, tooltip: meta.label, propagate: true, dimmed: false };
   });
-  useDecorationStore.getState().setDecorations(entries);
+
+  // Remove stale git decorations for files that returned to clean state (preserve dimmed markers if still ignored)
+  for (const prevPath of lastGitDecoratedPaths) {
+    if (!nextPaths.has(prevPath) && !lastIgnoredDecoratedPaths.has(prevPath)) {
+      store.setDecoration(prevPath, null);
+    }
+  }
+  lastGitDecoratedPaths = nextPaths;
+  store.setDecorations(entries);
+}
+
+export function clearIgnoredDecorations() {
+  if (lastIgnoredDecoratedPaths.size === 0) return;
+  const store = useDecorationStore.getState();
+  const cur = store.decorations;
+  for (const p of lastIgnoredDecoratedPaths) {
+    if (cur[p]?.dimmed && !lastGitDecoratedPaths.has(p)) {
+      store.setDecoration(p, null);
+    }
+  }
+  lastIgnoredDecoratedPaths = new Set<string>();
+}
+
+export function syncIgnoredDecorations(ignoredAbsPaths: Set<string>) {
+  const store = useDecorationStore.getState();
+  const cur = store.decorations;
+  const nextEntries: Record<string, { badge: string; color: string; tooltip: string; propagate: boolean; dimmed: boolean }> = {};
+
+  for (const prev of lastIgnoredDecoratedPaths) {
+    if (!ignoredAbsPaths.has(prev) && cur[prev]?.dimmed && !lastGitDecoratedPaths.has(prev)) {
+      store.setDecoration(prev, null);
+    }
+  }
+
+  const nextSet = new Set<string>();
+  for (const p of ignoredAbsPaths) {
+    nextSet.add(p);
+    if (!lastGitDecoratedPaths.has(p)) {
+      nextEntries[p] = {
+        badge: '',
+        color: 'var(--ms-text-faded)',
+        tooltip: t('Ignored (.gitignore)'),
+        propagate: false,
+        dimmed: true,
+      };
+    }
+  }
+  lastIgnoredDecoratedPaths = nextSet;
+  if (Object.keys(nextEntries).length > 0) {
+    store.setDecorations(nextEntries);
+  }
 }
 
 // ─── Platform guard ───────────────────────────────────────────────────────────

@@ -2,26 +2,22 @@
 
 import React from 'react';
 import { sidebarRegistry } from '@/core/extensionAPI/registry/sidebarRegistry';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { t, useLocale } from '@/core/l10n';
 import { useGitStore } from './store/gitStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
-// import { commands } from '@/core/extensionAPI/registry/commandRegistry';
-// import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
-// import { useSidebarStore } from '@/store/sidebarStore';
-// import { useNotificationStore } from '@/store/notificationStore';
 
-import { changesActions } from './menu/actions';
+import { getChangesActions } from './menu/actions';
 
-// Components
 import { GitChangesSection } from './components/GitChangesSection';
 import { GitRepositoriesSection } from './components/GitRepositoriesSection';
 import { GitHistorySection } from './components/GitHistorySection';
 import { GitStashesSection } from './components/GitStashesSection';
+import { GitTagsSection } from './components/GitTagsSection';
 import { GitEmptyState } from './components/GitEmptyState';
 
 import './Git.css';
 
-// ─── Headers ────────────────────────────────────────────────────────────────
 const CommitsTitle: React.FC = () => {
   useLocale();
   const recentCommits = useGitStore(state => state.recentCommits) || [];
@@ -32,7 +28,6 @@ const CommitsTitle: React.FC = () => {
   );
 };
 
-// New Stashes Header
 const StashesTitle: React.FC = () => {
   useLocale();
   const stashes = useGitStore(state => state.stashes) || [];
@@ -43,161 +38,217 @@ const StashesTitle: React.FC = () => {
   );
 };
 
-// ─── Bootstrap ────────────────────────────────────────────────────────────────
+const TagsTitle: React.FC = () => {
+  useLocale();
+  const tags = useGitStore(state => state.tags) || [];
+  return (
+    <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+      {t('Tags ({0})', tags.length)}
+    </span>
+  );
+};
+
 export function bootstrapGitPanel() {
+  const registerSidebarView = (isGitRepo: boolean) => {
     const settings = useSettingsStore.getState().settings;
     const isEnabled = settings['git.enabled'] ?? true;
-    
-    const registerSidebarView = (isGitRepo: boolean) => {
-        if (!isGitRepo) {
-            // ── Not a Git Repo: Show Empty State ──
-            sidebarRegistry.registerPanel({
-                activityBarId: 'git',
-                header: { title: 'Source Control' },
-                sections: [
-                    {
-                        id: 'git-empty',
-                        title: '', 
-                        content: GitEmptyState,
-                        defaultExpanded: true,
-                        fillHeight: true
-                    }
-                ]
-            });
-        } else {
-            // ── Is a Git Repo: Show Full Git Panels ──
-        sidebarRegistry.registerPanel({
+
+    if (!isGitRepo) {
+      sidebarRegistry.registerPanel({
         activityBarId: 'git',
+        header: { title: 'Source Control' },
+        sections: [
+          {
+            id: 'git-empty',
+            title: '',
+            content: GitEmptyState,
+            defaultExpanded: true,
+            fillHeight: true,
+          },
+        ],
+      });
+      return;
+    }
 
-        // ── Panel header: "SOURCE CONTROL" ─────────────────────────────────────
-        header: {
-            title: 'Source Control',
-            maxOverflow: 2,
-            actions: isEnabled ? [
-                {
-                    id: 'git-refresh',
-                    icon: 'refresh',
-                    label: 'Refresh',
-                    onClick: () => useGitStore.getState().refresh(),
-                },
-            ] : [],
-        },
-
-        sections: isEnabled ? [
-            // ── REPOSITORIES ───────────────────────────────────────────────────────
-            {
-                id: 'repositories',
-                title: 'Repositories',
-                content: GitRepositoriesSection,
-                defaultExpanded: true,
-                maxOverflow: 0,
-                fillHeight: false,
-                defaultHeight: 'auto',
-                scrollX: true,
-                sticky: true,
-                stickyTop: 0,
-                stickyZIndex: 40,
-                actions: [
-                    {
-                        id: 'discovery',
-                        label: 'Sort by Discovery Time',
-                        checked: useGitStore.getState().sortMode === 'discovery', 
-                        onClick: () => {
-                            useGitStore.getState().setSortMode('discovery');
-                            sidebarRegistry.updateSection('git', 'repositories', {}); 
-                        },
-                    },
-                    {
-                        id: 'name',
-                        label: 'Sort by Name',
-                        checked: useGitStore.getState().sortMode === 'name',
-                        onClick: () => {
-                            useGitStore.getState().setSortMode('name');
-                            sidebarRegistry.updateSection('git', 'repositories', {});
-                        },
-                    },
-                    {
-                        id: 'path',
-                        label: 'Sort by Path',
-                        checked: useGitStore.getState().sortMode === 'path',
-                        onClick: () => {
-                            useGitStore.getState().setSortMode('path');
-                            sidebarRegistry.updateSection('git', 'repositories', {});
-                        },
-                    },
-                ],
-            },
-
-            // ── CHANGES ────────────────────────────────────────────────────────────
-            {
-                id: 'changes',
-                title: 'Changes',
-                content: GitChangesSection,
-                fillHeight: true,
-                defaultExpanded: true,
-                maxOverflow: 2,
-                defaultHeight: 330,
-                // Match Explorer FileTree: allow horizontal scroll for deep paths
-                scrollX: true,
-                sticky: true,
-                stickyTop: 0,
-                stickyZIndex: 40,
-                actions: changesActions,
-            },
-            
-            // ── COMMITS ────────────────────────────────────────────────────────────
-            {
-                id: 'commits',
-                title: <CommitsTitle />,
-                content: GitHistorySection,
-                defaultExpanded: false,
-                maxOverflow: 0,
-                fillHeight: true,
-                scrollX: true,
-                sticky: true,
-                stickyTop: 0,
-                stickyZIndex: 40,
-                defaultHeight: 230,
-            },
-            
-            // ── STASHES  ────────────────────────────────────────────────────────
-            {
-                id: 'stashes',
-                title: <StashesTitle />,
-                content: GitStashesSection,
-                defaultExpanded: false,
-                maxOverflow: 1,
-                fillHeight: true,
-                scrollX: true,
-                sticky: true,
-                stickyTop: 0,
-                stickyZIndex: 40,
-                actions: [
-                    {
-                        id: 'drop-all',
-                        icon: 'trash',
-                        label: 'Drop All Stashes',
-                        onClick: () => {
-                            const state = useGitStore.getState() as any;
-                            if(state.dropAllStashes) state.dropAllStashes();
-                        },
-                    }
-                ]
-            },
-            
+    sidebarRegistry.registerPanel({
+      activityBarId: 'git',
+      header: {
+        title: 'Source Control',
+        maxOverflow: 2,
+        actions: isEnabled ? () => [
+          {
+            id: 'git-refresh',
+            icon: 'refresh',
+            label: 'Refresh',
+            onClick: () => useGitStore.getState().refresh(),
+          },
         ] : [],
+      },
+      sections: isEnabled ? [
+        {
+          id: 'repositories',
+          title: 'Repositories',
+          content: GitRepositoriesSection,
+          defaultExpanded: true,
+          maxOverflow: 0,
+          fillHeight: false,
+          defaultHeight: 'auto',
+          scrollX: true,
+          sticky: true,
+          stickyTop: 0,
+          stickyZIndex: 40,
+          actions: () => {
+            const sortMode = useGitStore.getState().sortMode;
+            return [
+              {
+                id: 'discovery',
+                label: 'Sort by Discovery Time',
+                checked: sortMode === 'discovery',
+                onClick: () => {
+                  useGitStore.getState().setSortMode('discovery');
+                  sidebarRegistry.updateSection('git', 'repositories', {});
+                },
+              },
+              {
+                id: 'name',
+                label: 'Sort by Name',
+                checked: sortMode === 'name',
+                onClick: () => {
+                  useGitStore.getState().setSortMode('name');
+                  sidebarRegistry.updateSection('git', 'repositories', {});
+                },
+              },
+              {
+                id: 'path',
+                label: 'Sort by Path',
+                checked: sortMode === 'path',
+                onClick: () => {
+                  useGitStore.getState().setSortMode('path');
+                  sidebarRegistry.updateSection('git', 'repositories', {});
+                },
+              },
+            ];
+          },
+        },
+        {
+          id: 'changes',
+          title: 'Changes',
+          content: GitChangesSection,
+          fillHeight: true,
+          defaultExpanded: true,
+          maxOverflow: 2,
+          defaultHeight: 330,
+          scrollX: true,
+          sticky: true,
+          stickyTop: 0,
+          stickyZIndex: 40,
+          actions: getChangesActions,
+        },
+        {
+          id: 'commits',
+          title: <CommitsTitle />,
+          content: GitHistorySection,
+          defaultExpanded: false,
+          maxOverflow: 1,
+          fillHeight: true,
+          scrollX: true,
+          sticky: true,
+          stickyTop: 0,
+          stickyZIndex: 40,
+          defaultHeight: 230,
+          actions: () => [
+            {
+              id: 'git-open-graph',
+              icon: 'repo-forked',
+              label: 'Open Commit Graph',
+              onClick: () => commands.executeCommand('git.openGraph'),
+            },
+          ],
+        },
+        {
+          id: 'stashes',
+          title: <StashesTitle />,
+          content: GitStashesSection,
+          defaultExpanded: false,
+          maxOverflow: 1,
+          fillHeight: true,
+          scrollX: true,
+          sticky: true,
+          stickyTop: 0,
+          stickyZIndex: 40,
+          actions: () => [
+            {
+              id: 'drop-all',
+              icon: 'trash',
+              label: 'Drop All Stashes',
+              disabled: useGitStore.getState().stashes.length === 0,
+              onClick: () => useGitStore.getState().dropAllStashes(),
+            },
+          ],
+        },
+        {
+          id: 'tags',
+          title: <TagsTitle />,
+          content: GitTagsSection,
+          defaultExpanded: false,
+          maxOverflow: 2,
+          fillHeight: true,
+          scrollX: true,
+          sticky: true,
+          stickyTop: 0,
+          stickyZIndex: 40,
+          actions: () => {
+            const st = useGitStore.getState();
+            return [
+              {
+                id: 'create-tag',
+                icon: 'add',
+                label: 'Create Tag...',
+                onClick: () => st.createTag(),
+              },
+              {
+                id: 'push-tags',
+                icon: 'cloud-upload',
+                label: 'Push Tags',
+                disabled: st.tags.length === 0 || !st.hasUpstream,
+                onClick: () => st.pushTags(),
+              },
+              {
+                id: 'delete-tag',
+                icon: 'trash',
+                label: 'Delete Tag...',
+                disabled: st.tags.length === 0,
+                onClick: () => st.deleteTag(),
+              },
+            ];
+          },
+        },
+      ] : [],
     });
-        }
-    };
+  };
 
-    // Initial Setup
-    const initialState = useGitStore.getState();
-    registerSidebarView(initialState.isGitRepo);
+  const initialState = useGitStore.getState();
+  registerSidebarView(initialState.isGitRepo);
 
-    // Reactive Subscription
-    useGitStore.subscribe((state, prevState) => {
-        if (state.isGitRepo !== prevState.isGitRepo) {
-            registerSidebarView(state.isGitRepo);
-        }
-    });
+  useGitStore.subscribe((state, prevState) => {
+    if (state.isGitRepo !== prevState.isGitRepo) {
+      registerSidebarView(state.isGitRepo);
+      return;
+    }
+    if (!state.isGitRepo) return;
+
+    if (
+      state.stagedFiles !== prevState.stagedFiles ||
+      state.unstagedFiles !== prevState.unstagedFiles ||
+      state.isRebasing !== prevState.isRebasing ||
+      state.hasUpstream !== prevState.hasUpstream ||
+      state.stashes !== prevState.stashes ||
+      state.tags !== prevState.tags ||
+      state.recentCommits !== prevState.recentCommits
+    ) {
+      sidebarRegistry.updateSection('git', 'changes', {});
+      sidebarRegistry.updateSection('git', 'stashes', {});
+      sidebarRegistry.updateSection('git', 'tags', {});
+    }
+  });
 }

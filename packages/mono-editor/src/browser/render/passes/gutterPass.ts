@@ -55,98 +55,141 @@ export const gutterPass: RenderPass = {
     const numRightX = gutterWidth - foldGutterWidth - gutterNumberPad;
     const highlightGutter = renderLineHighlight === 'gutter' || renderLineHighlight === 'all';
 
-    // Pre-index glyph margin decorations by start line for O(1) lookup
+    // Pre-index glyph margin and gutter diff bar decorations by line for O(1) lookup
     let glyphByLine: Map<number, PaintDecorationSpec> | null = null;
-    if (glyphMargin && decorations.length) {
+    let diffByLine: Map<number, PaintDecorationSpec> | null = null;
+    if (decorations.length) {
       for (const d of decorations) {
-        if (d.glyphMarginColor || d.glyphMarginSymbol || d.glyphMarginClassName) {
+        if (glyphMargin && (d.glyphMarginColor || d.glyphMarginSymbol || d.glyphMarginClassName)) {
           if (!glyphByLine) glyphByLine = new Map();
           glyphByLine.set(d.range.startLineNumber, d);
         }
+        if (d.linesDecorationsKind || d.linesDecorationsColor || d.linesDecorationsClassName) {
+          if (!diffByLine) diffByLine = new Map();
+          for (let ln = d.range.startLineNumber; ln <= d.range.endLineNumber; ln++) {
+            diffByLine.set(ln, d);
+          }
+        }
       }
     }
+
+    const deleteTriangles: Array<{ y: number; edge: 'top' | 'bottom'; color: string }> = [];
 
     for (let row = firstRow; row <= lastRow; row++) {
       const y = rowTopY(row);
       if (y + lineHeight < 0 || y > cssHeight) continue;
       const seg = getVisualLine(row);
-      if (seg.isVirtualGhost || !seg.isFirstSegment) continue;
+      if (seg.isVirtualGhost) continue;
 
       const line = seg.modelLine;
-      const isActiveLine = orderedSelections.some((os) => os.caretLine === line);
+      const diffDeco = diffByLine?.get(line);
 
-      if (highlightGutter && isActiveLine) {
-        ctx.fillStyle = theme.lineHighlight;
-        ctx.fillRect(0, y, gutterWidth, lineHeight);
-      }
+      if (seg.isFirstSegment) {
+        const isActiveLine = orderedSelections.some((os) => os.caretLine === line);
 
-      // Glyph margin column (breakpoints, bookmarks, custom icons)
-      if (glyphMargin && glyphByLine) {
-        const gd = glyphByLine.get(line);
-        if (gd) {
-          const gcx = Math.round(glyphMarginWidth / 2);
-          const gcy = Math.round(y + lineHeight / 2);
-          const color = gd.glyphMarginColor ?? '#e51400';
-          if (gd.glyphMarginSymbol) {
-            ctx.fillStyle = color;
-            ctx.textAlign = 'center';
-            ctx.fillText(gd.glyphMarginSymbol, gcx, y + (lineHeight - fontSize) / 2);
-          } else {
-            ctx.fillStyle = color;
+        if (highlightGutter && isActiveLine) {
+          ctx.fillStyle = theme.lineHighlight;
+          ctx.fillRect(0, y, gutterWidth, lineHeight);
+        }
+
+        // Glyph margin column (breakpoints, bookmarks, custom icons)
+        if (glyphMargin && glyphByLine) {
+          const gd = glyphByLine.get(line);
+          if (gd) {
+            const gcx = Math.round(glyphMarginWidth / 2);
+            const gcy = Math.round(y + lineHeight / 2);
+            const color = gd.glyphMarginColor ?? '#e51400';
+            if (gd.glyphMarginSymbol) {
+              ctx.fillStyle = color;
+              ctx.textAlign = 'center';
+              ctx.fillText(gd.glyphMarginSymbol, gcx, y + (lineHeight - fontSize) / 2);
+            } else {
+              ctx.fillStyle = color;
+              ctx.beginPath();
+              ctx.arc(gcx, gcy, Math.min(5, Math.max(3.5, lineHeight * 0.24)), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+
+        if (showLineNumbers) {
+          const label = formatLineNumber(lineNumbersMode, line, caretLine);
+          if (label) {
+            ctx.fillStyle = isActiveLine ? theme.foreground : theme.gutterForeground;
+            ctx.globalAlpha = isActiveLine ? 0.92 : 1;
+            ctx.textAlign = 'right';
+            ctx.fillText(label, numRightX, y + (lineHeight - fontSize) / 2);
+            ctx.globalAlpha = 1;
+          }
+        }
+
+        if (showLineNumbers && folding?.enabled && folding.isFoldable(line) && showFoldingControls !== 'never') {
+          const collapsed = folding.isCollapsed(line);
+          const visible = showFoldingControls === 'always' || collapsed || gutterHovered;
+          if (visible) {
+            const cx = gutterWidth - foldGutterWidth / 2 - 2;
+            const cy = y + lineHeight / 2;
+            ctx.save();
+            ctx.strokeStyle = collapsed ? theme.foreground : theme.gutterForeground;
+            ctx.globalAlpha = collapsed ? 0.95 : 0.72;
+            ctx.lineWidth = 1.4;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
             ctx.beginPath();
-            ctx.arc(gcx, gcy, Math.min(5, Math.max(3.5, lineHeight * 0.24)), 0, Math.PI * 2);
-            ctx.fill();
+            if (collapsed) {
+              ctx.moveTo(cx - 2, cy - 3.5);
+              ctx.lineTo(cx + 2, cy);
+              ctx.lineTo(cx - 2, cy + 3.5);
+            } else {
+              ctx.moveTo(cx - 3.5, cy - 2);
+              ctx.lineTo(cx, cy + 2);
+              ctx.lineTo(cx + 3.5, cy - 2);
+            }
+            ctx.stroke();
+            ctx.restore();
           }
+
+          const foldHitW = Math.max(18, foldGutterWidth + 2);
+          foldHits.push({
+            lineNumber: line,
+            x: gutterWidth - foldHitW - (diffDeco ? 2 : 0),
+            y,
+            w: diffDeco ? Math.max(10, foldHitW - 4.5) : foldHitW + 2,
+            h: lineHeight,
+            kind: 'chevron',
+          });
         }
       }
 
-      if (showLineNumbers) {
-        const label = formatLineNumber(lineNumbersMode, line, caretLine);
-        if (label) {
-          ctx.fillStyle = isActiveLine ? theme.foreground : theme.gutterForeground;
-          ctx.globalAlpha = isActiveLine ? 0.92 : 1;
-          ctx.textAlign = 'right';
-          ctx.fillText(label, numRightX, y + (lineHeight - fontSize) / 2);
-          ctx.globalAlpha = 1;
-        }
-      }
-
-      if (showLineNumbers && folding?.enabled && folding.isFoldable(line) && showFoldingControls !== 'never') {
-        const collapsed = folding.isCollapsed(line);
-        const visible = showFoldingControls === 'always' || collapsed || gutterHovered;
-        if (visible) {
-          const cx = gutterWidth - foldGutterWidth / 2 - 1;
-          const cy = y + lineHeight / 2;
-          ctx.save();
-          ctx.strokeStyle = collapsed ? theme.foreground : theme.gutterForeground;
-          ctx.globalAlpha = collapsed ? 0.95 : 0.72;
-          ctx.lineWidth = 1.4;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.beginPath();
-          if (collapsed) {
-            ctx.moveTo(cx - 2, cy - 3.5);
-            ctx.lineTo(cx + 2, cy);
-            ctx.lineTo(cx - 2, cy + 3.5);
-          } else {
-            ctx.moveTo(cx - 3.5, cy - 2);
-            ctx.lineTo(cx, cy + 2);
-            ctx.lineTo(cx + 3.5, cy - 2);
+      if (diffDeco) {
+        const barColor =
+          diffDeco.linesDecorationsColor ??
+          (diffDeco.linesDecorationsKind === 'added'
+            ? '#2ea043'
+            : diffDeco.linesDecorationsKind === 'deleted'
+              ? '#f14c4c'
+              : '#1b81a8');
+        if (diffDeco.linesDecorationsKind === 'deleted') {
+          if (seg.isLastSegment) {
+            const edge = /top/i.test(diffDeco.linesDecorationsClassName ?? '') ? 'top' : 'bottom';
+            deleteTriangles.push({ y, edge, color: barColor });
           }
-          ctx.stroke();
-          ctx.restore();
+        } else {
+          ctx.fillStyle = barColor;
+          ctx.fillRect(gutterWidth - 3.5, y, 3, lineHeight);
         }
-
-        const foldHitW = Math.max(18, foldGutterWidth + 2);
-        foldHits.push({
-          lineNumber: line,
-          x: gutterWidth - foldHitW,
-          y,
-          w: foldHitW,
-          h: lineHeight,
-          kind: 'chevron',
-        });
       }
+    }
+
+    for (const tri of deleteTriangles) {
+      const seamY = tri.edge === 'top' ? Math.max(4, tri.y + 1) : Math.min(cssHeight - 4, tri.y + lineHeight);
+      ctx.fillStyle = tri.color;
+      ctx.beginPath();
+      ctx.moveTo(gutterWidth - 5.5, seamY - 4);
+      ctx.lineTo(gutterWidth - 0.5, seamY);
+      ctx.lineTo(gutterWidth - 5.5, seamY + 4);
+      ctx.closePath();
+      ctx.fill();
     }
 
     ctx.textAlign = 'left';

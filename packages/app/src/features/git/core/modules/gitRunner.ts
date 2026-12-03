@@ -155,6 +155,50 @@ async function ensureGitInstalled(): Promise<void> {
   return installPromise;
 }
 
+/**
+ * Single-quote wraps an argument safely for POSIX shells (`sh -c`).
+ * Prevents command substitution (`$(...)`), backtick expansion, globbing, and word splitting.
+ */
+export function shellQuote(value: string): string {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+export function getSafeCwd(cwd: string): string {
+  return cwd.startsWith('/storage/emulated/0')
+    ? cwd
+    : cwd.replace('/sdcard', '/storage/emulated/0');
+}
+
+export async function runShellOutput(command: string, cwd = '/'): Promise<{ exitCode: number; output: string }> {
+  let output = '';
+  const safeCwd = cwd === '/' ? '/' : getSafeCwd(cwd);
+  const res = await taskManager.execute(command, safeCwd, (data) => {
+    output += data;
+  }).result;
+  return { exitCode: res.exitCode, output };
+}
+
+/**
+ * Runs an operation with a patch payload written safely into a temporary file,
+ * guaranteeing removal in `finally`. Avoids inline CLI string injection & length limits.
+ */
+export async function withTempPatchFile<T>(
+  patchContent: string,
+  fn: (tempFilePath: string) => Promise<T>,
+): Promise<T> {
+  const tmpPath = `/tmp/.mscode_git_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.patch`;
+  const writeCmd = `printf '%s' ${shellQuote(patchContent)} > ${shellQuote(tmpPath)}`;
+  const { exitCode, output } = await runShellOutput(writeCmd, '/');
+  if (exitCode !== 0) {
+    throw new Error(output.trim() || `Failed to create temporary patch file (exit ${exitCode})`);
+  }
+  try {
+    return await fn(tmpPath);
+  } finally {
+    await runShellOutput(`rm -f ${shellQuote(tmpPath)}`, '/').catch(() => {});
+  }
+}
+
 // ─── Virtual Git (opt-in fallback) ───────────────────────────────────────────
 
 /**
@@ -162,28 +206,31 @@ async function ensureGitInstalled(): Promise<void> {
  * Real .git on sdcard is preferred until permission fails + user confirms.
  */
 async function validateVirtualGitLinks(cwd: string): Promise<void> {
-  const gitFilePath = `${cwd}/.git`;
+  const safeCwd = getSafeCwd(cwd);
+  const gitFilePath = `${safeCwd}/.git`;
 
-  let existsOut = '';
-  await taskManager.execute(`[ -e "${gitFilePath}" ] && echo "yes" || echo "no"`, '/', (data) => { existsOut += data; }).result;
+  const { output: existsOut } = await runShellOutput(
+    `[ -e ${shellQuote(gitFilePath)} ] && echo "yes" || echo "no"`,
+  );
   if (existsOut.trim() !== 'yes') return;
 
-  let dirOut = '';
-  await taskManager.execute(`[ -d "${gitFilePath}" ] && echo "dir" || echo "file"`, '/', (data) => { dirOut += data; }).result;
+  const { output: dirOut } = await runShellOutput(
+    `[ -d ${shellQuote(gitFilePath)} ] && echo "dir" || echo "file"`,
+  );
   if (dirOut.trim() === 'dir') return; // real .git — leave alone
 
-  let contentOut = '';
-  await taskManager.execute(`cat "${gitFilePath}"`, '/', (data) => { contentOut += data; }).result;
+  const { output: contentOut } = await runShellOutput(`cat ${shellQuote(gitFilePath)}`);
   const content = contentOut.trim();
 
   if (!content.startsWith('gitdir: ')) return;
 
   const targetPath = content.replace('gitdir: ', '').trim();
-  let targetExistsOut = '';
-  await taskManager.execute(`[ -d "${targetPath}" ] && echo "yes" || echo "no"`, '/', (data) => { targetExistsOut += data; }).result;
+  const { output: targetExistsOut } = await runShellOutput(
+    `[ -d ${shellQuote(targetPath)} ] && echo "yes" || echo "no"`,
+  );
 
   if (targetExistsOut.trim() === 'no') {
-    await taskManager.execute(`rm -f "${gitFilePath}"`, '/', () => {}).result;
+    await runShellOutput(`rm -f ${shellQuote(gitFilePath)}`);
     logGit('Virtual Git', `Removed broken virtual link → ${targetPath}`);
     virtualApproved.delete(cwd);
   } else {
@@ -239,28 +286,29 @@ export function askVirtualGitConsent(cwd: string, reason?: string): Promise<bool
  * Or create separate-git-dir for a fresh repo.
  */
 export async function enableVirtualGit(cwd: string, opts?: { initBranch?: string }): Promise<string> {
-  const gitFilePath = `${cwd}/.git`;
+  const safeCwd = getSafeCwd(cwd);
+  const gitFilePath = `${safeCwd}/.git`;
   const uniqueHash = `repo_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
   const linuxRepoPath = `${GIT_REPOS_BASE}/${uniqueHash}`;
 
-  await taskManager.execute(`mkdir -p "${GIT_REPOS_BASE}"`, '/', () => {}).result;
+  await runShellOutput(`mkdir -p ${shellQuote(GIT_REPOS_BASE)}`);
 
-  let isDirOut = '';
-  await taskManager.execute(`[ -d "${gitFilePath}" ] && echo "dir" || echo "no"`, '/', (data) => { isDirOut += data; }).result;
+  const { output: isDirOut } = await runShellOutput(
+    `[ -d ${shellQuote(gitFilePath)} ] && echo "dir" || echo "no"`,
+  );
 
   if (isDirOut.trim() === 'dir') {
-    await taskManager.execute(`mv "${gitFilePath}" "${linuxRepoPath}"`, '/', () => {}).result;
-    await taskManager.execute(`echo "gitdir: ${linuxRepoPath}" > "${gitFilePath}"`, '/', () => {}).result;
+    await runShellOutput(`mv ${shellQuote(gitFilePath)} ${shellQuote(linuxRepoPath)}`);
+    await runShellOutput(`printf 'gitdir: %s\n' ${shellQuote(linuxRepoPath)} > ${shellQuote(gitFilePath)}`);
     logGit('Virtual Git', `Migrated .git → ${linuxRepoPath}`);
   } else {
     // No .git or already a file — (re)init with separate-git-dir
-    await taskManager.execute(`rm -rf "${gitFilePath}"`, '/', () => {}).result;
+    await runShellOutput(`rm -rf ${shellQuote(gitFilePath)}`);
     const branch = opts?.initBranch || 'main';
-    await taskManager.execute(
-      `git -c safe.directory="*" init -b ${branch} --separate-git-dir="${linuxRepoPath}"`,
-      cwd,
-      () => {},
-    ).result;
+    await runShellOutput(
+      `git -c safe.directory="*" init -b ${shellQuote(branch)} --separate-git-dir=${shellQuote(linuxRepoPath)}`,
+      safeCwd,
+    );
     logGit('Virtual Git', `Init with separate-git-dir → ${linuxRepoPath}`);
   }
 
@@ -370,12 +418,9 @@ export async function run(command: string, cwd: string, hideLog = false): Promis
           const errMessage = clean || `git ${command} failed (exit ${exitCode})`;
 
           if (errMessage.includes('fatal: not a git repository')) {
-            let existsOut = '';
-            await taskManager.execute(
-              `[ -e "${safeCwd}/.git" ] && echo "yes" || echo "no"`,
-              '/',
-              (data) => { existsOut += data; },
-            ).result;
+            const { output: existsOut } = await runShellOutput(
+              `[ -e ${shellQuote(`${safeCwd}/.git`)} ] && echo "yes" || echo "no"`,
+            );
 
             if (existsOut.trim() === 'yes') {
               handleBrokenRepoRecovery(cwd, command, hideLog).then(resolve).catch(reject);

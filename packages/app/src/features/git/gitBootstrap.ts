@@ -5,6 +5,7 @@ import { useActivityBarStore } from '@/store/activityBarStore';
 import { useMenuStore } from '@/store/menuStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { usePaletteStore } from '@/store/paletteStore';
+import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { useGitStore } from './store/gitStore';
@@ -13,22 +14,137 @@ import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { bootstrapGitPanel } from './GitSkeleton';
 import { gitAccess } from './gitAccess';
-import { t } from '@/core/l10n';
+import { GitBackend } from './core/GitBackend';
+import { clearIgnoredDecorations, getCwd, syncIgnoredDecorations } from './store/_helpers';
+import { onDidChangeLocale, t } from '@/core/l10n';
 
 
-let autoFetchInterval: any = null; 
+let autoFetchInterval: any = null;
 /** Debounce rapid saves so we don't spam `git status` */
 let saveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let ignoredScanTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleIgnoredScan() {
+    if (ignoredScanTimer) clearTimeout(ignoredScanTimer);
+    ignoredScanTimer = setTimeout(async () => {
+        ignoredScanTimer = null;
+        const git = useGitStore.getState();
+        const settings = useSettingsStore.getState().settings;
+        const decEnabled = (settings['git.enabled'] ?? true) && (settings['git.decorations.enabled'] ?? true);
+        const cwd = getCwd();
+        if (!decEnabled || !git.isGitRepo || !cwd || !Capacitor.isNativePlatform()) {
+            clearIgnoredDecorations();
+            return;
+        }
+        const loaded = useExplorerStore.getState().loadedDirEntries;
+        const allPaths: string[] = [];
+        for (const entries of Object.values(loaded)) {
+            for (const entry of entries) {
+                allPaths.push(entry.path);
+            }
+        }
+        if (allPaths.length === 0) {
+            clearIgnoredDecorations();
+            return;
+        }
+        const ignored = await GitBackend.getIgnoredPaths(cwd, allPaths);
+        syncIgnoredDecorations(ignored);
+    }, 220);
+}
+
+function syncGitStatusBarItems() {
+    const s = useGitStore.getState();
+    const { registerItem, updateItem } = useStatusBarStore.getState();
+    const existing = useStatusBarStore.getState().items;
+
+    const gitEnabled = useSettingsStore.getState().settings['git.enabled'] ?? true;
+    const visible = Boolean(s.isGitRepo && gitEnabled);
+    const isDirty = (s.stagedFiles.length + s.unstagedFiles.length) > 0;
+    const stateTag = s.hasConflicts
+        ? ` (${t('CONFLICTS')})`
+        : s.isRebasing
+            ? ` (${t('REBASING')})`
+            : s.isMerging
+                ? ` (${t('MERGING')})`
+                : '';
+
+    const branchLabel = `${s.currentBranch || 'main'}${isDirty ? '*' : ''}${stateTag}`;
+    const branchColor = (s.hasConflicts || s.isRebasing || s.isMerging)
+        ? 'var(--ms-warning, #e2c08d)'
+        : undefined;
+    const branchIcon = s.isRebasing || s.isMerging ? 'git-merge' : 'git-branch';
+    const branchTooltip = s.upstream
+        ? t('{0} → {1} (Click to checkout branch)', s.currentBranch, s.upstream)
+        : t('{0} (Click to checkout branch)', s.currentBranch);
+
+    const branchItem = {
+        id: 'git.branch',
+        alignment: 'left' as const,
+        priority: 10050,
+        hidden: !visible,
+        icon: branchIcon,
+        label: branchLabel,
+        color: branchColor,
+        tooltip: branchTooltip,
+        onClick: () => useGitStore.getState().openBranchPalette(),
+    };
+
+    if (!existing['git.branch']) registerItem(branchItem);
+    else updateItem('git.branch', branchItem);
+
+    let syncIcon = 'sync';
+    let syncLabel = '';
+    let syncTooltip = t('Synchronize Changes');
+    let syncClick = () => useGitStore.getState().sync();
+
+    if (!s.hasUpstream) {
+        syncIcon = s.isLoading ? 'sync' : 'cloud-upload';
+        syncTooltip = t('Publish Branch to Remote');
+        syncClick = () => useGitStore.getState().publishBranch();
+    } else {
+        const parts: string[] = [];
+        if (s.behind > 0) parts.push(`${s.behind}↓`);
+        if (s.ahead > 0) parts.push(`${s.ahead}↑`);
+        syncLabel = parts.join(' ');
+        syncTooltip = parts.length > 0
+            ? t('Synchronize Changes ({0} behind, {1} ahead)', s.behind, s.ahead)
+            : t('Synchronize Changes');
+    }
+
+    const syncItem = {
+        id: 'git.sync',
+        alignment: 'left' as const,
+        priority: 10040,
+        hidden: !visible,
+        icon: syncIcon,
+        spin: s.isLoading,
+        label: syncLabel,
+        tooltip: syncTooltip,
+        className: 'ms-statusbar-tabular',
+        onClick: syncClick,
+    };
+
+    if (!existing['git.sync']) registerItem(syncItem);
+    else updateItem('git.sync', syncItem);
+}
 
 export function bootstrapGit() {
     bootstrapGitPanel();
+    syncGitStatusBarItems();
+
+    useGitStore.subscribe(syncGitStatusBarItems);
+    onDidChangeLocale(syncGitStatusBarItems);
+    useSettingsStore.subscribe((state, prev) => {
+        if (state.settings['git.enabled'] !== prev.settings['git.enabled']) {
+            syncGitStatusBarItems();
+        }
+    });
 
     commands.registerCommand('git.refresh', () => useGitStore.getState().refresh(), { title: 'Refresh', category: 'Git', icon: 'refresh' });
     commands.registerCommand('git.stageAll', () => useGitStore.getState().stageAll(), { title: 'Stage All Changes', category: 'Git', icon: 'add' });
 
     commands.registerCommand('git.commit', async () => {
-        const { stagedFiles, commitMessage, stageAll, commit } = useGitStore.getState();
-        const settings = useSettingsStore.getState().settings;
+        const { commitMessage, commit } = useGitStore.getState();
         const notif = useNotificationStore.getState();
 
         if (!commitMessage.trim()) {
@@ -36,29 +152,50 @@ export function bootstrapGit() {
             return;
         }
 
-        if (!stagedFiles.length) {
-            const enableSmartCommit = settings['git.enableSmartCommit'] ?? false;
-            if (enableSmartCommit) await stageAll();
-            else {
-                notif.addNotification({ type: 'error', title: t('Git'), source: t('Git'), message: t('No staged changes. Enable Smart Commit in settings to auto-stage.') });
-                return;
-            }
-        }
-
-        // Git Feature Requests Access before committing (Optional but good practice)
-        const token = await useGithubAuthStore.getState().requestToken('mscode.git', t('MSCode Source Control'));
-        if (token) commit();
-        else notif.addNotification({ type: 'warning', title: t('Git'), source: t('Git'), message: t('GitHub access required to commit.') });
-
+        // Local commit runs offline with no GitHub token requirement;
+        // _validateUserConfig inside commit() enforces Smart Commit & local/global identity checks.
+        await commit();
     }, { title: 'Commit', category: 'Git', icon: 'check' });
 
     commands.registerCommand('git.checkout', () => useGitStore.getState().openBranchPalette(), { title: 'Checkout to...', category: 'Git', icon: 'git-branch' });
+    commands.registerCommand('git.sync', () => useGitStore.getState().sync(), { title: 'Sync Changes', category: 'Git', icon: 'sync' });
+    commands.registerCommand('git.publishBranch', () => useGitStore.getState().publishBranch(), { title: 'Publish Branch', category: 'Git', icon: 'cloud-upload' });
     commands.registerCommand('git.pull', () => useGitStore.getState().pull(), { title: 'Pull', category: 'Git', icon: 'arrow-down' });
     commands.registerCommand('git.push', () => useGitStore.getState().push(), { title: 'Push', category: 'Git', icon: 'arrow-up' });
     commands.registerCommand('git.fetch', () => useGitStore.getState().fetch(), { title: 'Fetch', category: 'Git', icon: 'sync' });
     commands.registerCommand('git.clone', () => useGitStore.getState().cloneRepo(), { title: 'Clone Repository...', category: 'Git', icon: 'repo-clone' });
     commands.registerCommand('git.init', () => useGitStore.getState().initRepo(), { title: 'Initialize Repository', category: 'Git', icon: 'repo' });
     commands.registerCommand('git.showOutput', () => { commands.executeCommand('workbench.action.output.toggleOutput'); }, { title: 'Show Git Output', category: 'Git', icon: 'output' });
+    commands.registerCommand('git.openGraph', () => {
+        import('@/store/tabStore').then(({ useTabStore }) => {
+            useTabStore.getState().addTab({
+                id: 'git-graph',
+                type: 'gitGraph',
+                title: t('Commit Graph'),
+                icon: 'repo-forked',
+                showBreadcrumb: false,
+                showStatusBar: true,
+            });
+        });
+    }, { title: 'Open Commit Graph', category: 'Git', icon: 'repo-forked' });
+    commands.registerCommand('workbench.action.showFileHistory', (filePath?: string) => {
+        import('@/store/sidebarStore').then(({ useSidebarStore }) => {
+            useSidebarStore.setState({ activePanel: 'explorer', state: 'expanded', lastActiveState: 'expanded' });
+        });
+        import('@/core/extensionAPI/registry/sidebarRegistry').then(({ sidebarRegistry }) => {
+            sidebarRegistry.updateSection('explorer', 'timeline', { defaultExpanded: true });
+        });
+        requestAnimationFrame(() => {
+            window.dispatchEvent(new CustomEvent('ms-sidebar-expand-section', {
+                detail: { activityBarId: 'explorer', sectionId: 'timeline', expanded: true },
+            }));
+            if (typeof filePath === 'string' && filePath) {
+                window.dispatchEvent(new CustomEvent('ms-timeline-show-file', {
+                    detail: { filePath },
+                }));
+            }
+        });
+    }, { title: 'View File History', category: 'Git', icon: 'history' });
 
     commands.registerCommand('github.signIn', () => _signInFlow(), { title: 'Sign In to GitHub', category: 'GitHub', icon: 'github' });
     commands.registerCommand('github.signOut', () => _signOutFlow(), { title: 'Sign Out of GitHub', category: 'GitHub', icon: 'sign-out' });
@@ -71,10 +208,28 @@ export function bootstrapGit() {
     useGithubAuthStore.getState().initAuth();
 
     useExplorerStore.subscribe((state, prev) => {
-        if (state.workspacePath !== prev.workspacePath) setTimeout(() => useGitStore.getState().refresh(), 300);
+        if (state.workspacePath !== prev.workspacePath) {
+            clearIgnoredDecorations();
+            setTimeout(() => useGitStore.getState().refresh(), 300);
+        }
+        if (state.loadedDirEntries !== prev.loadedDirEntries) {
+            scheduleIgnoredScan();
+        }
     });
 
-    // Editor already emits onDidSaveTextDocument — refresh SCM without coupling editor → git
+    msEvents.on('onDidChangeGitState', () => {
+        scheduleIgnoredScan();
+    });
+
+    useSettingsStore.subscribe((s, prev) => {
+        if (
+            s.settings['git.enabled'] !== prev.settings['git.enabled'] ||
+            s.settings['git.decorations.enabled'] !== prev.settings['git.decorations.enabled']
+        ) {
+            scheduleIgnoredScan();
+        }
+    });
+
     msEvents.on('onDidSaveTextDocument', () => {
         const state = useGitStore.getState();
         if (!state.isGitRepo) return;

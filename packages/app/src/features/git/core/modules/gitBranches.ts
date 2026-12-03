@@ -1,6 +1,6 @@
 // src/features/git/core/gitBranches.ts
 
-import { run, runVisible, getAuthPrefix } from './gitRunner';
+import { run, runVisible, getAuthPrefix, shellQuote } from './gitRunner';
 import type { GitBranch } from '../../types';
 
 /** Returns the name of the currently checked-out branch (silent, for polling). */
@@ -54,7 +54,7 @@ export async function listBranches(cwd: string): Promise<GitBranch[]> {
 
 /** Checks out an existing branch. */
 export async function checkout(cwd: string, branch: string): Promise<void> {
-  await runVisible(`checkout "${branch}"`, cwd);
+  await runVisible(`checkout ${shellQuote(branch)}`, cwd);
 }
 
 /**
@@ -63,41 +63,43 @@ export async function checkout(cwd: string, branch: string): Promise<void> {
  */
 export async function createBranch(cwd: string, name: string, fromBranch?: string): Promise<void> {
   if (fromBranch) {
-    await runVisible(`checkout -b "${name}" "${fromBranch}"`, cwd);
+    await runVisible(`checkout -b ${shellQuote(name)} ${shellQuote(fromBranch)}`, cwd);
   } else {
-    await runVisible(`checkout -b "${name}"`, cwd);
+    await runVisible(`checkout -b ${shellQuote(name)}`, cwd);
   }
 }
 
 /** Force-deletes a local branch (mirrors VS Code's -D behaviour). */
 export async function deleteBranch(cwd: string, name: string): Promise<void> {
-  await runVisible(`branch -D "${name}"`, cwd);
+  await runVisible(`branch -D ${shellQuote(name)}`, cwd);
 }
 
 /** Deletes a branch from the remote, using OAuth auth when available. */
 export async function deleteRemoteBranch(cwd: string, remote: string, branch: string): Promise<void> {
+  const qRemote = shellQuote(remote);
+  const qBranch = shellQuote(branch);
   try {
     const authPrefix = await getAuthPrefix();
-    await runVisible(`${authPrefix} push ${remote} --delete "${branch}"`, cwd);
+    await runVisible(`${authPrefix} push ${qRemote} --delete ${qBranch}`, cwd);
   } catch (e: any) {
     if (e?.message?.includes('Authentication required') || e?.message?.includes('access denied')) {
       throw e;
     }
-    await runVisible(`push ${remote} --delete "${branch}"`, cwd);
+    await runVisible(`push ${qRemote} --delete ${qBranch}`, cwd);
   }
 }
 
 /** Renames a branch. */
 export async function renameBranch(cwd: string, oldName: string, newName: string): Promise<void> {
-  await runVisible(`branch -m "${oldName}" "${newName}"`, cwd);
+  await runVisible(`branch -m ${shellQuote(oldName)} ${shellQuote(newName)}`, cwd);
 }
 
 /** Merges the given branch into the current branch. */
 export async function merge(cwd: string, branch: string): Promise<void> {
-  await runVisible(`merge "${branch}"`, cwd);
+  await runVisible(`merge ${shellQuote(branch)}`, cwd);
 }
 
 /** Rebases the current branch onto the given branch. */
 export async function rebase(cwd: string, branch: string): Promise<void> {
-  await runVisible(`rebase "${branch}"`, cwd);
+  await runVisible(`rebase ${shellQuote(branch)}`, cwd);
 }

@@ -492,27 +492,32 @@ export const textPass: RenderPass = {
         }
       }
 
-      // Inline Error Lens diagnostic suffix at end of line
-      if (lensByLine && seg.isLastSegment) {
-        const mk = lensByLine.get(line);
-        if (mk) {
+      // Inline Error Lens & Trailing Line Annotations (e.g. Git Blame)
+      let eolExtraStartX = f.segX(content, seg, seg.endCol) + 18;
+      if (seg.isLastSegment) {
+        const eolFontSize = Math.max(11, fontSize - 1);
+        const mk = lensByLine?.get(line);
+        if (mk && eolExtraStartX < cssWidth - 20) {
           const maxLen = errorLens?.maxLength ?? 90;
-          const msg =
-            mk.message.length > maxLen ? mk.message.slice(0, maxLen - 1) + '…' : mk.message;
-          const endX = f.segX(content, seg, seg.endCol) + 18;
-          if (endX < cssWidth - 20) {
-            const lensColor =
-              mk.severity >= MarkerSeverity.Error
-                ? (f.dark ? 'rgba(248, 113, 113, 0.84)' : 'rgba(220, 38, 38, 0.84)')
-                : mk.severity >= MarkerSeverity.Warning
-                  ? (f.dark ? 'rgba(251, 191, 36, 0.84)' : 'rgba(180, 83, 9, 0.84)')
-                  : (f.dark ? 'rgba(96, 165, 250, 0.82)' : 'rgba(37, 99, 235, 0.82)');
-            const lensFontSize = Math.max(11, fontSize - 1);
-            ctx.font = `italic ${lensFontSize}px ${resolvedFontFamily}`;
-            ctx.fillStyle = lensColor;
-            ctx.fillText(`  ${msg}`, endX, y + (lineHeight - lensFontSize) / 2);
-            ctx.font = baseFont;
-          }
+          const msg = mk.message.length > maxLen ? mk.message.slice(0, maxLen - 1) + '…' : mk.message;
+          const fullText = `  ${msg}`;
+          ctx.font = `italic ${eolFontSize}px ${resolvedFontFamily}`;
+          ctx.fillStyle = mk.severity >= MarkerSeverity.Error
+            ? (f.dark ? 'rgba(248, 113, 113, 0.84)' : 'rgba(220, 38, 38, 0.84)')
+            : mk.severity >= MarkerSeverity.Warning
+              ? (f.dark ? 'rgba(251, 191, 36, 0.84)' : 'rgba(180, 83, 9, 0.84)')
+              : (f.dark ? 'rgba(96, 165, 250, 0.82)' : 'rgba(37, 99, 235, 0.82)');
+          ctx.fillText(fullText, eolExtraStartX, y + (lineHeight - eolFontSize) / 2);
+          eolExtraStartX += ctx.measureText(fullText).width + 12;
+          ctx.font = baseFont;
+        }
+        for (const deco of f.decorationsForLine(line)) {
+          if (!deco.afterText || eolExtraStartX >= cssWidth - 24) continue;
+          ctx.font = `italic ${eolFontSize}px ${resolvedFontFamily}`;
+          ctx.fillStyle = deco.afterColor ?? (f.dark ? 'rgba(148, 163, 184, 0.48)' : 'rgba(100, 116, 139, 0.56)');
+          ctx.fillText(deco.afterText, eolExtraStartX, y + (lineHeight - eolFontSize) / 2);
+          eolExtraStartX += ctx.measureText(deco.afterText).width + 12;
+          ctx.font = baseFont;
         }
       }
 
