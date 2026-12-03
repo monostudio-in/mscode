@@ -1,21 +1,25 @@
 // src/ui/components/SidebarHeader/SidebarHeader.tsx
 import React from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { t, useLocale } from '@/core/l10n';
 import './SidebarHeader.css';
 
 export const SidebarAction: React.FC<{ 
   icon: string; 
   title?: string;
   onClick?: (e: React.MouseEvent) => void 
-}> = ({ icon, title, onClick }) => (
-  <div 
-    className="ms-sidebar-action-icon" 
-    onClick={onClick} 
-    title={title}
-  >
-    <Icon name={icon as any} size={16} />
-  </div>
-);
+}> = ({ icon, title, onClick }) => {
+  useLocale();
+  return (
+    <div 
+      className="ms-sidebar-action-icon" 
+      onClick={onClick} 
+      title={title ? t(title) : undefined}
+    >
+      <Icon name={icon as any} size={16} />
+    </div>
+  );
+};
 
 interface SidebarHeaderProps {
   title: string;
@@ -23,9 +27,10 @@ interface SidebarHeaderProps {
 }
 
 export const SidebarHeader: React.FC<SidebarHeaderProps> = ({ title, rightActions }) => {
+  useLocale();
   return (
     <div className="ms-sidebar-header">
-      <span style={{ fontWeight: '600', letterSpacing: '0.5px' }}>{title}</span>
+      <span style={{ fontWeight: '600', letterSpacing: '0.5px' }}>{t(title)}</span>
       {rightActions && (
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           {rightActions}

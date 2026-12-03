@@ -3,10 +3,11 @@ import React, { useMemo, useState } from 'react';
 import { Icon } from '../Icon/IconRegistry';
 import { InputAction } from '../InputBox/InputBox';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
+import { t, useLocale } from '@/core/l10n';
 
 /** Decode SAF / normal paths for display — last `maxSegments` parts only. */
 export function formatPickerPath(path: string, maxSegments = 3): string {
-  if (!path || path === 'ROOT') return 'Computer / Workspaces';
+  if (!path || path === 'ROOT') return t('Computer / Workspaces');
 
   let raw = path;
   if (path.startsWith('content://')) {
@@ -93,6 +94,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
   onCompress,
   maxOverflow = 4,
 }) => {
+  const locale = useLocale();
   const openMenu = useMenuStore((s) => s.openMenuDirect);
   const [searchOpen, setSearchOpen] = useState(false);
 
@@ -153,7 +155,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
       list.push({
         id: 'cancel-mark',
         icon: 'close',
-        title: 'Cancel mark',
+        title: t('Cancel mark'),
         onClick: () => onCancelMark(),
         show: true,
       });
@@ -162,7 +164,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
       list.push({
         id: 'compress',
         icon: 'file-zip',
-        title: 'Compress…',
+        title: t('Compress…'),
         onClick: () => onCompress(),
         show: true,
       });
@@ -171,7 +173,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
       list.push({
         id: 'add-storage',
         icon: 'root-folder-opened',
-        title: 'Add Storage',
+        title: t('Add Storage'),
         onClick: () => onAddStorage(),
         show: true,
       });
@@ -181,14 +183,14 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
         {
           id: 'new-file',
           icon: 'new-file',
-          title: 'New File',
+          title: t('New File'),
           onClick: () => onCreateFile(),
           show: true,
         },
         {
           id: 'new-folder',
           icon: 'new-folder',
-          title: 'New Folder',
+          title: t('New Folder'),
           onClick: () => onCreateFolder(),
           show: true,
         },
@@ -199,14 +201,14 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
         {
           id: 'search',
           icon: 'search',
-          title: 'Search in list',
+          title: t('Search in list'),
           onClick: () => setSearchOpen((v) => !v),
           show: true,
         },
         {
           id: 'select-all',
           icon: 'checklist',
-          title: selectedCount > 0 && selectedCount === totalCount ? 'Clear selection' : 'Select all',
+          title: selectedCount > 0 && selectedCount === totalCount ? t('Clear selection') : t('Select all'),
           onClick: () => {
             if (selectedCount > 0 && selectedCount === totalCount) onClearSelection();
             else onSelectAll();
@@ -216,14 +218,14 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
         {
           id: 'toggle-hidden',
           icon: showHidden ? 'eye' : 'eye-closed',
-          title: showHidden ? 'Hide hidden files' : 'Show hidden files',
+          title: showHidden ? t('Hide hidden files') : t('Show hidden files'),
           onClick: () => onToggleHidden(),
           show: true,
         },
         {
           id: 'sort',
           icon: 'filter',
-          title: 'Sort',
+          title: t('Sort'),
           onClick: (e) => openSortMenu(e as React.MouseEvent),
           show: true,
         },
@@ -232,12 +234,13 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
     list.push({
       id: 'refresh',
       icon: 'refresh',
-      title: 'Refresh',
+      title: t('Refresh'),
       onClick: () => onRefresh(),
       show: true,
     });
     return list.filter((a) => a.show);
   }, [
+    locale,
     currentPath,
     allowCreate,
     onAddStorage,
@@ -246,7 +249,6 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
     showHidden,
     sortMode,
     markMode,
-    selectedCount,
     onCompress,
   ]);
 
@@ -291,7 +293,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
             borderRadius: '4px',
             flexShrink: 0,
           }}
-          title="Go Up"
+          title={t('Go Up')}
         >
           <Icon name="arrow-up" size={16} />
         </div>
@@ -310,7 +312,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
             </div>
           ))}
           {overflow.length > 0 && (
-            <div title="More" style={{ display: 'inline-flex' }}>
+            <div title={t('More')} style={{ display: 'inline-flex' }}>
               <InputAction
                 icon={<Icon name="ellipsis" size={16} />}
                 onClick={(e) => openOverflow(e as any)}
@@ -325,7 +327,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
           <Icon name="search" size={14} />
           <input
             className="ms-filepicker-search-input"
-            placeholder="Filter files…"
+            placeholder={t('Filter files…')}
             value={searchQuery}
             autoFocus
             onChange={(e) => onSearchQuery(e.target.value)}
@@ -334,7 +336,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
             <span
               className="ms-filepicker-search-clear"
               onClick={() => onSearchQuery('')}
-              title="Clear"
+              title={t('Clear')}
             >
               <Icon name="close" size={12} />
             </span>

@@ -5,6 +5,7 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { useSidebarStore } from '@/store/sidebarStore';
 import { useNotificationStore } from '@/store/notificationStore';
+import { t } from '@/core/l10n';
 
 
 const s = useGitStore.getState() as any;
@@ -69,15 +70,15 @@ export const changesActions: MenuItem[] = [
                                     const notif = useNotificationStore.getState();
                                     let nid = '';
                                     nid = notif.addNotification({
-                                        type: 'confirmation', title: 'Discard All Changes', source: 'Git',
-                                        message: 'Discard ALL unstaged changes? This cannot be undone.',
+                                        type: 'confirmation', title: t('Discard All Changes'), source: t('Git'),
+                                        message: t('Discard ALL unstaged changes? This cannot be undone.'),
                                         actions: [
                                             {
-                                                label: 'Discard', variant: 'type1',
+                                                label: t('Discard'), variant: 'type1',
                                                 customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' },
                                                 onClick: () => { notif.removeNotification(nid); s.discardAll(); },
                                             },
-                                            { label: 'Cancel', onClick: () => notif.removeNotification(nid) },
+                                            { label: t('Cancel'), onClick: () => notif.removeNotification(nid) },
                                         ],
                                     });
                                 },

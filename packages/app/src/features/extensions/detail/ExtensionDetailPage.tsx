@@ -9,6 +9,7 @@ import { ContributionsTab }   from './sections/ContributionsTab';
 import { ReviewTab }          from './sections/ReviewTab'
 
 import type { DetailTab }     from '../types';
+import { t, useLocale } from '@/core/l10n';
 import './ExtensionDetailPage.css';
 
 interface ExtensionDetailPageProps {
@@ -24,6 +25,7 @@ const TABS: { id: DetailTab | 'reviews'; label: string }[] = [
 ];
 
 export const ExtensionDetailPage: React.FC<ExtensionDetailPageProps> = ({ extensionId }) => {
+  useLocale();
   const { data, isLoading, error } = useExtensionDetail(extensionId);
   const [activeTab, setActiveTab] = useState<DetailTab | 'reviews'>('details');
 
@@ -31,7 +33,7 @@ export const ExtensionDetailPage: React.FC<ExtensionDetailPageProps> = ({ extens
     return (
       <div className="ms-ext-detail-loading">
         <Icon name="refresh" size={24} className="ms-ext-spin" />
-        <span>Loading extension details…</span>
+        <span>{t('Loading extension details…')}</span>
       </div>
     );
   }
@@ -40,7 +42,7 @@ export const ExtensionDetailPage: React.FC<ExtensionDetailPageProps> = ({ extens
     return (
       <div className="ms-ext-detail-error">
         <Icon name="warning" size={24} color="#ff4d4d" />
-        <span>{error ?? 'Extension not found.'}</span>
+        <span>{error ?? t('Extension not found.')}</span>
       </div>
     );
   }
@@ -59,7 +61,7 @@ export const ExtensionDetailPage: React.FC<ExtensionDetailPageProps> = ({ extens
             className={`ms-ext-detail-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
             onClick={() => setActiveTab(tab.id)}
           >
-            {tab.label}
+            {t(tab.label)}
             {tab.id === 'contributions' && (
               <span className="ms-ext-detail-tab-badge">
                 {(data.contributions.languages?.length ?? 0) + 

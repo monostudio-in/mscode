@@ -14,26 +14,30 @@ import { useActivityBarStore }    from '@/store/activityBarStore';
 import { sidebarRegistry }        from '@/core/extensionAPI/registry/sidebarRegistry';
 import { SidebarEngine }          from '@/ui/components/SidebarEngine/SidebarEngine';
 import { ActivityBar }            from '../ActivityBar/ActivityBar';
+import { t, useLocale }           from '@/core/l10n';
 
 // ─── Fallback ─────────────────────────────────────────────────────────────────
 
-const DefaultPanelFallback: React.FC<{ label: string }> = ({ label }) => (
-  <div style={{
-    flex:           1,
-    display:        'flex',
-    alignItems:     'center',
-    justifyContent: 'center',
-    flexDirection:  'column',
-    gap:            '12px',
-    color:          'var(--ms-text-faded)',
-    fontSize:       '13px',
-    padding:        '24px',
-    textAlign:      'center',
-  }}>
-    <span style={{ fontSize: '32px', opacity: 0.3 }}>☰</span>
-    <span>{label}</span>
-  </div>
-);
+const DefaultPanelFallback: React.FC<{ label: string }> = ({ label }) => {
+  useLocale();
+  return (
+    <div style={{
+      flex:           1,
+      display:        'flex',
+      alignItems:     'center',
+      justifyContent: 'center',
+      flexDirection:  'column',
+      gap:            '12px',
+      color:          'var(--ms-text-faded)',
+      fontSize:       '13px',
+      padding:        '24px',
+      textAlign:      'center',
+    }}>
+      <span style={{ fontSize: '32px', opacity: 0.3 }}>☰</span>
+      <span>{t(label)}</span>
+    </div>
+  );
+};
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 

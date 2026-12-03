@@ -18,6 +18,7 @@ import { GitBackend }           from '../core/GitBackend';
 import { getCwd }               from '../store/_helpers';
 import { useTabStore }          from '@/store/tabStore';
 import type { GitChangedFile }  from '../store/gitStore';
+import { t, useLocale }         from '@/core/l10n';
 import {
   buildChangeTree,
   collectFilePaths,
@@ -137,8 +138,8 @@ export const openGitDiff = async (file: GitChangedFile, isStaged: boolean) => {
   // Directories must never open a file diff — readFile fails on dirs
   if (file.isDirectory || file.path.endsWith('/')) {
     useNotificationStore.getState().addNotification({
-      type: 'info', title: 'Git', source: 'Git',
-      message: 'Expand the folder to open individual file diffs.',
+      type: 'info', title: t('Git'), source: t('Git'),
+      message: t('Expand the folder to open individual file diffs.'),
     });
     return;
   }
@@ -156,7 +157,7 @@ export const openGitDiff = async (file: GitChangedFile, isStaged: boolean) => {
     useTabStore.getState().addTab({
       id:       `diff-${isStaged ? 'staged' : 'unstaged'}-${file.path}`,
       type:     'diff' as any,
-      title:    `${file.name} (${isStaged ? 'Index' : 'Working Tree'})`,
+      title:    isStaged ? t('{0} (Index)', file.name) : t('{0} (Working Tree)', file.name),
       icon:     'git-compare',
       filePath: file.path,
       diffData: { originalContent, modifiedContent, readOnly: isStaged, filePath: file.path },
@@ -164,8 +165,8 @@ export const openGitDiff = async (file: GitChangedFile, isStaged: boolean) => {
   } catch (e: any) {
     console.error('[openGitDiff]', e);
     useNotificationStore.getState().addNotification({
-      type: 'error', title: 'Git Diff', source: 'Git',
-      message: e?.message ?? 'Could not open diff',
+      type: 'error', title: t('Git Diff'), source: t('Git'),
+      message: e?.message ?? t('Could not open diff'),
     });
   }
 };
@@ -190,6 +191,7 @@ const TreeNodeRow: React.FC<{
   actionIcon, actionTitle, onAction,
   action2Icon, action2Title, onAction2,
 }) => {
+  useLocale();
   const [hovered, setHovered] = useState(false);
   // Persist folder expand/collapse in git store (survives activity-tab switches)
   const collapsedChangeFolders = useGitStore(s => s.collapsedChangeFolders);
@@ -199,6 +201,13 @@ const TreeNodeRow: React.FC<{
   if (node.isDirectory) {
     const childFiles = collectFilePaths(node);
     const meta = node.status ? GIT_STATUS_META[node.status] : null;
+    const folderActionTitle =
+      actionTitle === 'Unstage' ? t('Unstage Folder')
+      : actionTitle === 'Stage' ? t('Stage Folder')
+      : t(actionTitle);
+    const folderAction2Title =
+      action2Title === 'Discard Changes' ? t('Discard Folder Changes')
+      : action2Title ? t(action2Title) : undefined;
 
     return (
       <Collapsible
@@ -235,7 +244,7 @@ const TreeNodeRow: React.FC<{
             >
               {action2Icon && onAction2 && (
                 <span
-                  title={`${action2Title} folder`}
+                  title={folderAction2Title}
                   onClick={() => childFiles.forEach(p => onAction2(p))}
                   style={{ display: 'flex', padding: 2, color: 'var(--ms-text-faded)' }}
                 >
@@ -243,7 +252,7 @@ const TreeNodeRow: React.FC<{
                 </span>
               )}
               <span
-                title={`${actionTitle} folder`}
+                title={folderActionTitle}
                 onClick={() => childFiles.forEach(p => onAction(p))}
                 style={{ display: 'flex', padding: 2, color: 'var(--ms-text-faded)' }}
               >
@@ -252,7 +261,7 @@ const TreeNodeRow: React.FC<{
             </div>
             {meta && (
               <span
-                title={meta.label}
+                title={t(meta.label)}
                 style={{
                   fontSize: 11,
                   fontWeight: 700,
@@ -362,6 +371,7 @@ const ChangeTreeList: React.FC<{
 // ─── Staged subsection ────────────────────────────────────────────────────────
 
 const StagedSection: React.FC = () => {
+  useLocale();
   const stagedFiles = useGitStore(s => s.stagedFiles);
   const unstageFile = useGitStore(s => s.unstageFile);
   const unstageAll = useGitStore(s => s.unstageAll);
@@ -373,7 +383,7 @@ const StagedSection: React.FC = () => {
     <Collapsible
       title={
         <span style={{ fontSize: '11px', fontWeight: 600 }}>
-          Staged Changes&nbsp;
+          {t('Staged Changes')}&nbsp;
           <span style={{
             background: 'var(--ms-bg-activity)', borderRadius: '10px',
             padding: '0 5px', fontSize: '10px', color: 'var(--ms-text-faded)',
@@ -389,7 +399,7 @@ const StagedSection: React.FC = () => {
       rightActions={
         <span
           onClick={e => { e.stopPropagation(); unstageAll(); }}
-          title="Unstage All"
+          title={t('Unstage All')}
           style={{ display: 'flex', alignItems: 'center', padding: '2px', cursor: 'pointer', color: 'var(--ms-text-faded)' }}
         >
           <Icon name="remove" size={13} />
@@ -410,6 +420,7 @@ const StagedSection: React.FC = () => {
 // ─── Unstaged subsection ──────────────────────────────────────────────────────
 
 const UnstagedSection: React.FC = () => {
+  useLocale();
   const unstagedFiles = useGitStore(s => s.unstagedFiles);
   const stageFile = useGitStore(s => s.stageFile);
   const stageAll = useGitStore(s => s.stageAll);
@@ -422,11 +433,11 @@ const UnstagedSection: React.FC = () => {
     const notif = useNotificationStore.getState();
     let nid = '';
     nid = notif.addNotification({
-      type: 'confirmation', title: 'Discard All Changes', source: 'Git',
-      message: 'Discard ALL unstaged changes? This cannot be undone.',
+      type: 'confirmation', title: t('Discard All Changes'), source: t('Git'),
+      message: t('Discard ALL unstaged changes? This cannot be undone.'),
       actions: [
         {
-          label: 'Discard All', variant: 'type1',
+          label: t('Discard All'), variant: 'type1',
           customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' },
           onClick: async () => {
             notif.removeNotification(nid);
@@ -435,7 +446,7 @@ const UnstagedSection: React.FC = () => {
             });
           },
         },
-        { label: 'Cancel', onClick: () => notif.removeNotification(nid) },
+        { label: t('Cancel'), onClick: () => notif.removeNotification(nid) },
       ],
     });
   };
@@ -444,7 +455,7 @@ const UnstagedSection: React.FC = () => {
     <Collapsible
       title={
         <span style={{ fontSize: '11px', fontWeight: 600 }}>
-          Changes&nbsp;
+          {t('Changes')}&nbsp;
           <span style={{
             background: 'var(--ms-bg-activity)', borderRadius: '10px',
             padding: '0 5px', fontSize: '10px', color: 'var(--ms-text-faded)',
@@ -461,14 +472,14 @@ const UnstagedSection: React.FC = () => {
         <div style={{ display: 'flex', gap: '2px' }}>
           <span
             onClick={e => { e.stopPropagation(); handleDiscardAll(); }}
-            title="Discard All"
+            title={t('Discard All')}
             style={{ display: 'flex', alignItems: 'center', padding: '2px', cursor: 'pointer', color: 'var(--ms-text-faded)' }}
           >
             <Icon name="discard" size={13} />
           </span>
           <span
             onClick={e => { e.stopPropagation(); stageAll(); }}
-            title="Stage All"
+            title={t('Stage All')}
             style={{ display: 'flex', alignItems: 'center', padding: '2px', cursor: 'pointer', color: 'var(--ms-text-faded)' }}
           >
             <Icon name="add" size={13} />

@@ -1,5 +1,6 @@
 // src/ui/components/FilePicker/filePickerMeta.ts
 import { fs } from '@/core/fileSystem';
+import { getLocale, t, tn } from '@/core/l10n';
 
 export interface FolderMetaSummary {
   folderCount: number;
@@ -45,14 +46,19 @@ export function formatSmartTimestamp(epochMs?: number, now = Date.now()): string
   const diff = now - epochMs;
 
   if (diff >= 0 && diff < DAY_MS) {
-    if (diff < 60_000) return 'Just now';
-    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-    return `${Math.floor(diff / 3_600_000)}h ago`;
+    if (diff < 60_000) return t('Just now');
+    if (diff < 3_600_000) return t('{0}m ago', Math.floor(diff / 60_000));
+    return t('{0}h ago', Math.floor(diff / 3_600_000));
   }
 
   const d = new Date(epochMs);
   const nowYear = new Date(now).getFullYear();
-  const mon = MONTHS[d.getMonth()];
+  let mon = MONTHS[d.getMonth()];
+  try {
+    mon = new Intl.DateTimeFormat(getLocale(), { month: 'short' }).format(d);
+  } catch {
+    mon = MONTHS[d.getMonth()];
+  }
   const day = d.getDate();
   const hh = pad2(d.getHours());
   const mm = pad2(d.getMinutes());
@@ -67,10 +73,10 @@ export function formatSmartTimestamp(epochMs?: number, now = Date.now()): string
  * Formats folder child counts cleanly (`Empty`, `2 folders`, `5 files`, `2 folders, 5 files`).
  */
 export function formatFolderCounts(folderCount: number, fileCount: number): string {
-  if (folderCount === 0 && fileCount === 0) return 'Empty';
+  if (folderCount === 0 && fileCount === 0) return t('Empty');
   const parts: string[] = [];
-  if (folderCount > 0) parts.push(`${folderCount} ${folderCount === 1 ? 'folder' : 'folders'}`);
-  if (fileCount > 0) parts.push(`${fileCount} ${fileCount === 1 ? 'file' : 'files'}`);
+  if (folderCount > 0) parts.push(tn('{0} folder', '{0} folders', folderCount, folderCount));
+  if (fileCount > 0) parts.push(tn('{0} file', '{0} files', fileCount, fileCount));
   return parts.join(', ');
 }
 

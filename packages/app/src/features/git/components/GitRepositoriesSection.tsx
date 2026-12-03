@@ -7,10 +7,12 @@ import { Icon }        from '@/ui/components/Icon/IconRegistry';
 import { sidebarRegistry } from '@/core/extensionAPI/registry/sidebarRegistry';
 import { useGitStore } from '../store/gitStore';
 import type { GitRepository } from '../store/gitStore';
+import { t, useLocale } from '@/core/l10n';
 
 // ─── Single repo row ──────────────────────────────────────────────────────────
 
 const RepoItem: React.FC<{ repo: GitRepository }> = ({ repo }) => {
+  useLocale();
   const [hovered, setHovered] = useState(false);
   const { refresh, isLoading, openBranchPalette } = useGitStore();
 
@@ -72,7 +74,7 @@ const RepoItem: React.FC<{ repo: GitRepository }> = ({ repo }) => {
 
       {/* Refresh — visible on hover */}
       <span
-        title="Refresh"
+        title={t('Refresh')}
         onClick={e => { e.stopPropagation(); refresh(); }}
         style={{
           display:    'flex',
@@ -93,6 +95,7 @@ const RepoItem: React.FC<{ repo: GitRepository }> = ({ repo }) => {
 // ─── Section content ──────────────────────────────────────────────────────────
 
 export const GitRepositoriesSection: React.FC = () => {
+  useLocale();
   const { repositories, sortMode, setSortMode } = useGitStore();
 
   //  Sync sort actions with the menu so ticks update instantly inside SidebarEngine
@@ -130,7 +133,7 @@ export const GitRepositoriesSection: React.FC = () => {
   if (sorted.length === 0) {
     return (
       <div style={{ padding: '6px 16px', fontSize: '12px', color: 'var(--ms-text-faded)' }}>
-        No repositories detected.
+        {t('No repositories detected.')}
       </div>
     );
   }

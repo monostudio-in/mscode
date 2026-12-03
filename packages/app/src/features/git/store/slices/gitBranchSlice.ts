@@ -8,6 +8,7 @@ import { GitBackend }           from '../../core/GitBackend';
 import { handleGitAuthErrors }  from '../../utils/gitErrorHandler';
 import { getCwd, notifyError, notifySuccess, assertNative } from '../_helpers';
 import type { GitState, BranchSlice } from '../../types';
+import { t } from '@/core/l10n';
 
 export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (set, get) => ({
   currentBranch: 'main',
@@ -23,7 +24,7 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
       await get().refresh();
     } catch (e: any) {
       set({ isLoading: false });
-      handleGitAuthErrors(e, `Checkout Failed: ${branchName}`);
+      handleGitAuthErrors(e, t('Checkout Failed: {0}', branchName));
     }
   },
 
@@ -33,9 +34,9 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
     const settings = useSettingsStore.getState().settings;
 
     const actionItems: any[] = [
-      { id: 'create-branch', label: 'Create new branch', leftIcon: 'plus', onSelect: createBranch },
-      { id: 'create-branch-from', label: 'Create new branch from...', leftIcon: 'repo-forked', onSelect: createBranchFrom },
-      { id: 'publish-branch', label: 'Publish Branch', description: 'Push branch to GitHub', leftIcon: 'cloud-upload', onSelect: publishBranch },
+      { id: 'create-branch', label: t('Create new branch'), leftIcon: 'plus', onSelect: createBranch },
+      { id: 'create-branch-from', label: t('Create new branch from...'), leftIcon: 'repo-forked', onSelect: createBranchFrom },
+      { id: 'publish-branch', label: t('Publish Branch'), description: t('Push branch to GitHub'), leftIcon: 'cloud-upload', onSelect: publishBranch },
       { id: 'sep-branches', type: 'separator' }
     ];
 
@@ -54,14 +55,14 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
     const branchItems = filteredBranches.map((b: any) => ({
       id:          b.name,
       label:       b.name,
-      description: b.isCurrent ? 'Current Branch' : b.isRemote ? 'Remote Branch' : 'Local Branch',
+      description: b.isCurrent ? t('Current Branch') : b.isRemote ? t('Remote Branch') : t('Local Branch'),
       leftIcon:    b.isCurrent ? 'check' : 'git-branch',
       focusStyle:  (b.isCurrent ? 'highlight' : 'normal') as 'highlight' | 'normal',
       onSelect:    async () => { if (b.name !== currentBranch) await checkout(b.name); }
     }));
 
     usePaletteStore.getState().openQuickPick(
-      'Select a branch or action',
+      t('Select a branch or action'),
       [...actionItems, ...branchItems],
       async (selected: any) => {
         if (selected.onSelect) selected.onSelect();
@@ -93,7 +94,7 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
       try {
         const regex = new RegExp(regexStr);
         if (!regex.test(name)) {
-          notifyError('Invalid Branch Name', `Branch name "${name}" does not match the required format: ${regexStr}`);
+          notifyError(t('Invalid Branch Name'), t('Branch name "{0}" does not match the required format: {1}', name, regexStr));
           return null;
         }
       } catch (e) {
@@ -106,7 +107,7 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
   // ── createBranch ──────────────────────────────────────────────────────────
   createBranch: async () => {
     usePaletteStore.getState().openInputBox(
-      'New branch name (creates from current HEAD)',
+      t('New branch name (creates from current HEAD)'),
       async (rawName) => {
         const name = (get() as any)._formatBranchName(rawName);
         if (!name) return;
@@ -117,10 +118,10 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
         try {
           await GitBackend.createBranch(cwd, name);
           await get().refresh();
-          notifySuccess(`Switched to new branch "${name}".`);
+          notifySuccess(t('Switched to new branch "{0}".', name));
         } catch (e: any) {
           set({ isLoading: false });
-          handleGitAuthErrors(e, 'Create Branch Failed');
+          handleGitAuthErrors(e, t('Create Branch Failed'));
         }
       }
     );
@@ -132,10 +133,10 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
     const { branches } = get();
 
     usePaletteStore.getState().openQuickPick(
-      'Select a branch to create from',
+      t('Select a branch to create from'),
       branches.map(b => ({ id: b.name, label: b.name, leftIcon: 'git-branch' })),
       (selectedBase) => {
-        usePaletteStore.getState().openInputBox(`New branch name (base: ${selectedBase.id})`, async (rawName) => {
+        usePaletteStore.getState().openInputBox(t('New branch name (base: {0})', selectedBase.id), async (rawName) => {
           const name = (get() as any)._formatBranchName(rawName);
           if (!name) return;
 
@@ -143,11 +144,11 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
           try { 
             await GitBackend.createBranch(cwd, name, selectedBase.id); 
             await get().refresh(); 
-            notifySuccess(`Created and switched to branch "${name}"`);
+            notifySuccess(t('Created and switched to branch "{0}"', name));
           } 
           catch (e: any) { 
             set({ isLoading: false }); 
-            handleGitAuthErrors(e, 'Create Branch Failed');
+            handleGitAuthErrors(e, t('Create Branch Failed'));
           }
         });
       }
@@ -161,18 +162,18 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
     const otherBranches = branches.filter(b => !b.isCurrent);
 
     usePaletteStore.getState().openQuickPick(
-      `Select a branch to merge into ${currentBranch}`,
+      t('Select a branch to merge into {0}', currentBranch),
       otherBranches.map(b => ({ id: b.name, label: b.name, leftIcon: 'git-merge' })),
       async (selected) => {
         set({ isLoading: true });
         try { 
           await GitBackend.merge(cwd, selected.id); 
-          notifySuccess(`Merged ${selected.id} into ${currentBranch}`); 
+          notifySuccess(t('Merged {0} into {1}', selected.id, currentBranch)); 
           await get().refresh(); 
         } 
         catch (e: any) { 
           set({ isLoading: false }); 
-          handleGitAuthErrors(e, 'Merge Failed');
+          handleGitAuthErrors(e, t('Merge Failed'));
         }
       }
     );
@@ -184,18 +185,18 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
     const otherBranches = branches.filter(b => !b.isCurrent);
 
     usePaletteStore.getState().openQuickPick(
-      `Select a branch to rebase ${currentBranch} onto`,
+      t('Select a branch to rebase {0} onto', currentBranch),
       otherBranches.map(b => ({ id: b.name, label: b.name, leftIcon: 'repo-forked' })),
       async (selected) => {
         set({ isLoading: true });
         try { 
           await GitBackend.rebase(cwd, selected.id); 
-          notifySuccess(`Rebased ${currentBranch} onto ${selected.id}`); 
+          notifySuccess(t('Rebased {0} onto {1}', currentBranch, selected.id)); 
           await get().refresh(); 
         } 
         catch (e: any) { 
           set({ isLoading: false }); 
-          handleGitAuthErrors(e, 'Rebase Failed');
+          handleGitAuthErrors(e, t('Rebase Failed'));
         }
       }
     );
@@ -204,7 +205,7 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
   renameBranch: async () => {
     const { currentBranch } = get();
     usePaletteStore.getState().openInputBox(
-      `Rename "${currentBranch}" to:`,
+      t('Rename "{0}" to:', currentBranch),
       async (rawName) => {
         const newName = (get() as any)._formatBranchName(rawName);
         if (!newName || newName === currentBranch) return;
@@ -217,7 +218,7 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
           await get().refresh();
         } catch (e: any) {
           set({ isLoading: false });
-          handleGitAuthErrors(e, 'Rename Branch Failed'); 
+          handleGitAuthErrors(e, t('Rename Branch Failed')); 
         }
       }
     );
@@ -229,13 +230,13 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
     const deletable = branches.filter(b => !b.isCurrent && !b.isRemote);
 
     if (deletable.length === 0) {
-      useNotificationStore.getState().addNotification({ type: 'info', title: 'Git', source: 'Git', message: 'No local branches available to delete.' });
+      useNotificationStore.getState().addNotification({ type: 'info', title: t('Git'), source: t('Git'), message: t('No local branches available to delete.') });
       return;
     }
 
     usePaletteStore.getState().openQuickPick(
-      'Select branch to delete',
-      deletable.map(b => ({ id: b.name, label: b.name, description: 'Local Branch', leftIcon: 'git-branch' })),
+      t('Select branch to delete'),
+      deletable.map(b => ({ id: b.name, label: b.name, description: t('Local Branch'), leftIcon: 'git-branch' })),
       async (selected) => {
         const cwd = getCwd(); if (!cwd || !assertNative('deleteBranch')) return;
 
@@ -243,9 +244,9 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
           try {
             await GitBackend.deleteBranch(cwd, selected.id);
             await get().refresh();
-            notifySuccess(`Deleted branch ${selected.id}`);
+            notifySuccess(t('Deleted branch {0}', selected.id));
           } catch (e: any) {
-            handleGitAuthErrors(e, 'Delete Branch Failed');
+            handleGitAuthErrors(e, t('Delete Branch Failed'));
           }
         };
 
@@ -253,12 +254,12 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
         const settings = useSettingsStore.getState().settings;
         if (settings['git.confirmBranchDelete'] ?? true) {
           const notif = useNotificationStore.getState();
-          let nid = notif.addNotification({
-            type: 'confirmation', title: 'Delete Branch', source: 'Git',
-            message: `Delete local branch "${selected.id}"? This cannot be undone.`,
+          const nid = notif.addNotification({
+            type: 'confirmation', title: t('Delete Branch'), source: t('Git'),
+            message: t('Delete local branch "{0}"? This cannot be undone.', selected.id),
             actions: [
-              { label: 'Delete', variant: 'type1', customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' }, onClick: () => { notif.removeNotification(nid); performDelete(); } },
-              { label: 'Cancel', variant: 'type2', onClick: () => notif.removeNotification(nid) },
+              { label: t('Delete'), variant: 'type1', customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' }, onClick: () => { notif.removeNotification(nid); performDelete(); } },
+              { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) },
             ],
           });
         } else {
@@ -273,10 +274,10 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
     const cwd = getCwd(); if (!cwd || !assertNative('deleteRemoteBranch')) return;
     const remoteBranches = get().branches.filter(b => b.isRemote);
 
-    if (!remoteBranches.length) { notifyError('Delete Remote Branch', 'No remote branches found.'); return; }
+    if (!remoteBranches.length) { notifyError(t('Delete Remote Branch'), t('No remote branches found.')); return; }
 
     usePaletteStore.getState().openQuickPick(
-      'Select a remote branch to delete',
+      t('Select a remote branch to delete'),
       remoteBranches.map(b => ({ id: b.name, label: b.name, leftIcon: 'cloud' })),
       async (selected) => {
         const parts = selected.id.split('/'); 
@@ -288,11 +289,11 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
           set({ isLoading: true });
           try { 
             await GitBackend.deleteRemoteBranch(cwd, remote, branchName); 
-            notifySuccess(`Deleted remote branch ${selected.id}`); 
+            notifySuccess(t('Deleted remote branch {0}', selected.id)); 
             await get().refresh(); 
           } catch (e: any) { 
             set({ isLoading: false }); 
-            handleGitAuthErrors(e, 'Delete Remote Branch Failed');
+            handleGitAuthErrors(e, t('Delete Remote Branch Failed'));
           }
         };
 
@@ -300,12 +301,12 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
         const settings = useSettingsStore.getState().settings;
         if (settings['git.confirmBranchDelete'] ?? true) {
           const notif = useNotificationStore.getState();
-          let nid = notif.addNotification({
-            type: 'confirmation', title: 'Delete Remote Branch', source: 'Git',
-            message: `Delete remote branch "${selected.id}" from GitHub? This cannot be undone.`,
+          const nid = notif.addNotification({
+            type: 'confirmation', title: t('Delete Remote Branch'), source: t('Git'),
+            message: t('Delete remote branch "{0}" from GitHub? This cannot be undone.', selected.id),
             actions: [
-              { label: 'Delete', variant: 'type1', customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' }, onClick: () => { notif.removeNotification(nid); performDelete(); } },
-              { label: 'Cancel', variant: 'type2', onClick: () => notif.removeNotification(nid) }
+              { label: t('Delete'), variant: 'type1', customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' }, onClick: () => { notif.removeNotification(nid); performDelete(); } },
+              { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) }
             ]
           });
         } else {

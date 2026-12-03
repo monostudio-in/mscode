@@ -8,6 +8,7 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { taskManager }          from '@/core/extensionAPI/tasks/taskManager';
 import { supabase }             from '@/core/server/supabaseClient'; 
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
+import { t } from '@/core/l10n';
 
 
 
@@ -19,7 +20,7 @@ App.addListener('appUrlOpen', async (event) => {
     // Error Check
     const errorDesc = url.searchParams.get('error_description') || new URLSearchParams(url.hash.substring(1)).get('error_description');
     if (errorDesc) {
-       useNotificationStore.getState().addNotification({ type: 'error', title: 'GitHub Auth Error', source: 'Auth', message: decodeURIComponent(errorDesc).replace(/\+/g, ' ') });
+       useNotificationStore.getState().addNotification({ type: 'error', title: t('GitHub Auth Error'), source: t('Auth'), message: decodeURIComponent(errorDesc).replace(/\+/g, ' ') });
        useGithubAuthStore.setState({ isAuthenticating: false });
        return;
     }
@@ -29,7 +30,7 @@ App.addListener('appUrlOpen', async (event) => {
     if (code) {
        const { data, error } = await supabase.auth.exchangeCodeForSession(code);
        if (error) {
-          useNotificationStore.getState().addNotification({ type: 'error', title: 'Session Error', source: 'Auth', message: error.message });
+          useNotificationStore.getState().addNotification({ type: 'error', title: t('Session Error'), source: t('Auth'), message: error.message });
           useGithubAuthStore.setState({ isAuthenticating: false });
           return;
        }
@@ -65,14 +66,14 @@ App.addListener('appUrlOpen', async (event) => {
         
         // success 
         useNotificationStore.getState().addNotification({
-           type: 'success', title: 'Login Successful', source: 'Auth', 
-           message: 'GitHub connected with Repository access!'
+           type: 'success', title: t('Login Successful'), source: t('Auth'), 
+           message: t('GitHub connected with Repository access!')
         });
       } else {
         console.error("❌ Logged in, but provider_token is completely missing!");
         useNotificationStore.getState().addNotification({
-           type: 'error', title: 'Token Missing', source: 'Auth', 
-           message: 'GitHub logged in, but no access token was provided. Please use PAT.'
+           type: 'error', title: t('Token Missing'), source: t('Auth'), 
+           message: t('GitHub logged in, but no access token was provided. Please use PAT.')
         });
         useGithubAuthStore.setState({ isAuthenticating: false });
       }
@@ -200,7 +201,7 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
 
     if (error) {
       set({ isAuthenticating: false });
-      useNotificationStore.getState().addNotification({ type: 'error', title: 'GitHub Sign In Failed', source: 'Auth', message: error.message });
+      useNotificationStore.getState().addNotification({ type: 'error', title: t('GitHub Sign In Failed'), source: t('Auth'), message: error.message });
       return;
     }
     if (data?.url) await Browser.open({ url: data.url });
@@ -213,7 +214,7 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
       const res = await fetch('https://api.github.com/user', {
         headers: { Authorization: `token ${token}`, Accept: 'application/vnd.github.v3+json' },
       });
-      if (!res.ok) throw new Error(res.status === 401 ? 'Invalid token.' : 'Token lacks required scopes.');
+      if (!res.ok) throw new Error(res.status === 401 ? t('Invalid token.') : t('Token lacks required scopes.'));
       
       const data = await res.json();
       const user: GitHubUser = { login: data.login, name: data.name || data.login, email, avatar_url: data.avatar_url ?? '' };
@@ -257,14 +258,14 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
 
       useNotificationStore.getState().addNotification({
         type: 'confirmation',
-        title: isPreviouslyDenied ? 'Re-enable Access' : 'Extension Access Request',
-        source: 'Gatekeeper',
+        title: isPreviouslyDenied ? t('Re-enable Access') : t('Extension Access Request'),
+        source: t('Gatekeeper'),
         message: isPreviouslyDenied 
-          ? `You previously disabled access for "${extName}". Do you want to allow it to access your GitHub account now?`
-          : `The extension "${extName}" wants to access your GitHub account.`,
+          ? t('You previously disabled access for "{0}". Do you want to allow it to access your GitHub account now?', extName)
+          : t('The extension "{0}" wants to access your GitHub account.', extName),
         actions: [
           {
-            label: 'Allow', variant: 'type1', onClick: async () => {
+            label: t('Allow'), variant: 'type1', onClick: async () => {
               const newExts = { ...get().trustedExtensions, [extId]: { id: extId, name: extName, granted: true } };
               set({ trustedExtensions: newExts });
               await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8 });
@@ -273,7 +274,7 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
             }
           },
           {
-            label: 'Deny', variant: 'type2', onClick: async () => {
+            label: t('Deny'), variant: 'type2', onClick: async () => {
               const newExts = { ...get().trustedExtensions, [extId]: { id: extId, name: extName, granted: false } };
               set({ trustedExtensions: newExts });
               await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8 });

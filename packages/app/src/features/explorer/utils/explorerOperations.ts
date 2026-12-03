@@ -19,6 +19,7 @@ import {
   normalizePath,
   pruneRedundantDescendants,
 } from './explorerTreeCopy';
+import { t, tn } from '@/core/l10n';
 
 function showQuickToast(
   title: string,
@@ -32,7 +33,7 @@ function showQuickToast(
     id,
     type,
     title,
-    source: 'Explorer',
+    source: t('Explorer'),
     message,
   });
   setTimeout(() => {
@@ -137,8 +138,10 @@ export async function moveOrCopyPaths(
 
   if (failed > 0 && succeeded === 0) {
     showQuickToast(
-      mode === 'move' ? 'Move Failed' : 'Copy Failed',
-      `Could not ${mode} selected item${validSources.length === 1 ? '' : 's'}.`,
+      mode === 'move' ? t('Move Failed') : t('Copy Failed'),
+      mode === 'move'
+        ? tn('Could not move selected item.', 'Could not move selected items.', validSources.length)
+        : tn('Could not copy selected item.', 'Could not copy selected items.', validSources.length),
       'error',
       3000,
     );
@@ -146,10 +149,18 @@ export async function moveOrCopyPaths(
   }
 
   if (succeeded > 0) {
-    const verb = mode === 'move' ? 'Moved' : 'Copied';
+    const title = mode === 'move' ? t('Moved') : t('Copied');
+    const msg =
+      mode === 'move'
+        ? failed
+          ? tn('Moved {0} item ({1} failed).', 'Moved {0} items ({1} failed).', succeeded, failed)
+          : tn('Moved {0} item.', 'Moved {0} items.', succeeded)
+        : failed
+          ? tn('Copied {0} item ({1} failed).', 'Copied {0} items ({1} failed).', succeeded, failed)
+          : tn('Copied {0} item.', 'Copied {0} items.', succeeded);
     showQuickToast(
-      verb,
-      `${verb} ${succeeded} item${succeeded === 1 ? '' : 's'}${failed ? ` (${failed} failed)` : ''}.`,
+      title,
+      msg,
       failed ? 'warning' : 'success',
     );
   }
@@ -181,10 +192,12 @@ export function stageSelectedForClipboard(action: 'copy' | 'cut', explicitPaths?
   useClipboardStore.getState().setClipboardItems(paths, action);
   store.exitSelectionMode();
 
-  const label = action === 'copy' ? 'Copied' : 'Cut';
+  const label = action === 'copy' ? t('Copied') : t('Cut');
   showQuickToast(
     label,
-    `${label} ${paths.length} item${paths.length === 1 ? '' : 's'}. Open any folder menu to Paste.`,
+    action === 'copy'
+      ? tn('Copied {0} item. Open any folder menu to Paste.', 'Copied {0} items. Open any folder menu to Paste.', paths.length)
+      : tn('Cut {0} item. Open any folder menu to Paste.', 'Cut {0} items. Open any folder menu to Paste.', paths.length),
     'info',
   );
 }
@@ -249,18 +262,18 @@ export function deletePathsWithConfirmation(paths: string[]): void {
   const notifId = `delete_${Date.now()}`;
 
   const message = isSingle
-    ? `Are you sure you want to permanently delete '${singleName}'?`
-    : `Are you sure you want to permanently delete ${pruned.length} selected items?`;
+    ? t("Are you sure you want to permanently delete '{0}'?", singleName)
+    : t('Are you sure you want to permanently delete {0} selected items?', pruned.length);
 
   useNotificationStore.getState().addNotification({
     id: notifId,
     type: 'confirmation',
-    title: 'Delete Permanently?',
-    source: 'Explorer',
+    title: t('Delete Permanently?'),
+    source: t('Explorer'),
     message,
     actions: [
       {
-        label: isSingle ? 'Delete' : `Delete (${pruned.length})`,
+        label: isSingle ? t('Delete') : t('Delete ({0})', pruned.length),
         variant: 'type1',
         customStyle: { backgroundColor: '#d32f2f', color: '#ffffff', borderColor: '#d32f2f' },
         onClick: async () => {
@@ -273,9 +286,9 @@ export function deletePathsWithConfirmation(paths: string[]): void {
               await fs.delete(target);
               removeFileMetadata(target);
               useExplorerStore.getState().clearBinaryWarningPath(target);
-              tabs.forEach((t) => {
-                if (t.id === target || t.id.startsWith(`${target}/`)) {
-                  closeTab(t.id);
+              tabs.forEach((tabItem) => {
+                if (tabItem.id === target || tabItem.id.startsWith(`${target}/`)) {
+                  closeTab(tabItem.id);
                 }
               });
             } catch (error) {
@@ -293,17 +306,17 @@ export function deletePathsWithConfirmation(paths: string[]): void {
           if (failed > 0) {
             useNotificationStore.getState().addNotification({
               type: 'error',
-              title: 'Delete Failed',
-              source: 'Explorer',
+              title: t('Delete Failed'),
+              source: t('Explorer'),
               message: isSingle
-                ? `Failed to delete '${singleName}'.`
-                : `Failed to delete ${failed} of ${pruned.length} items.`,
+                ? t("Failed to delete '{0}'.", singleName)
+                : t('Failed to delete {0} of {1} items.', failed, pruned.length),
             });
           }
         },
       },
       {
-        label: 'Cancel',
+        label: t('Cancel'),
         variant: 'type2',
         onClick: () => useNotificationStore.getState().removeNotification(notifId),
       },
@@ -323,8 +336,8 @@ export async function copySelectedRelativePaths(explicitPaths?: string[]): Promi
   await copyTextToClipboard(formatted);
   const count = formatted.split('\n').length;
   showQuickToast(
-    'Copied Path' + (count === 1 ? '' : 's'),
-    `Copied ${count} relative path${count === 1 ? '' : 's'} to clipboard.`,
+    count === 1 ? t('Copied Path') : t('Copied Paths'),
+    tn('Copied {0} relative path to clipboard.', 'Copied {0} relative paths to clipboard.', count),
     'success',
   );
 }
@@ -348,8 +361,8 @@ export async function copySelectedTree(explicitPaths?: string[]): Promise<void> 
 
   await copyTextToClipboard(treeText);
   showQuickToast(
-    'Copied Tree',
-    `Copied tree structure for ${paths.length} selected item${paths.length === 1 ? '' : 's'}.`,
+    t('Copied Tree'),
+    tn('Copied tree structure for {0} selected item.', 'Copied tree structure for {0} selected items.', paths.length),
     'success',
   );
 }

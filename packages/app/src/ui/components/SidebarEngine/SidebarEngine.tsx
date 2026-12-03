@@ -14,6 +14,7 @@ import type {
   SidebarSectionContext,
 } from '@/core/extensionAPI/registry/sidebarRegistry';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
+import { t, useLocale } from '@/core/l10n';
 
 
 function resolveContent(content: SidebarSectionContent, ctx: SidebarSectionContext): React.ReactNode {
@@ -25,6 +26,7 @@ function resolveContent(content: SidebarSectionContent, ctx: SidebarSectionConte
 }
 
 export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDef }) => {
+  useLocale();
   const headerMenuId = sidebarMenuId?.header 
     ? sidebarMenuId.header(panelDef.activityBarId) 
     : `sidebar/${panelDef.activityBarId}/header/actions`;
@@ -231,7 +233,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
                     headerClassName="ms-sidebar-section-header"
                     title={
                       typeof section.title === 'string'
-                        ? <span style={{ fontSize: '11.5px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>{section.title}</span>
+                        ? <span style={{ fontSize: '11.5px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>{t(section.title)}</span>
                         : section.title
                     }
                     actions={section.actions?.length ? enhanceActionsWithViews(section.actions) : undefined}

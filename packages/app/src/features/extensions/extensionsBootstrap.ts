@@ -7,6 +7,7 @@ import { MarketplaceSection } from './components/MarketplaceSection';
 import { InstalledSection } from './components/InstalledSection';
 import { ExtensionSearchWrapper } from './components/ExtensionSearchWrapper';
 import { useThemeStore } from '@/core/theme/store/themeStore';
+import { t } from '@/core/l10n';
 import './ExtensionsPanel.css';
 
 export function bootstrapExtensions() {
@@ -40,9 +41,9 @@ export function bootstrapExtensions() {
                 const { useNotificationStore } = await import('@/store/notificationStore');
                 useNotificationStore.getState().addNotification({
                   type: 'error',
-                  title: 'Invalid Extension Package',
-                  message: 'Please select a .msxt or .zip extension package.',
-                  source: 'Extensions',
+                  title: t('Invalid Extension Package'),
+                  message: t('Please select a .msxt or .zip extension package.'),
+                  source: t('Extensions'),
                 });
               } else {
                 await useExtensionStore.getState().installLocalExtension(selectedPath);

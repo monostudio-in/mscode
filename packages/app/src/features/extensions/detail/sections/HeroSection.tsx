@@ -5,6 +5,7 @@ import { Icon }   from '@/ui/components/Icon/IconRegistry';
 import { useExtensionStore } from '../../store/extensionStore';
 import type { Extension }    from '../../types';
 import { ExtensionIcon } from '../../components/ExtensionIcon';
+import { t, useLocale } from '@/core/l10n';
 
 interface HeroSectionProps {
   manifest: Extension;
@@ -18,6 +19,7 @@ const formatDownloads = (n: number) => {
 };
 
 export const HeroSection: React.FC<HeroSectionProps> = ({ manifest }) => {
+  useLocale();
   const { records, install, uninstall, enable, disable } = useExtensionStore();
   const record = records[manifest.id];
   const state  = record?.state ?? 'not-installed';
@@ -47,8 +49,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ manifest }) => {
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <h1 style={{ margin: 0, fontSize: '22px', color: 'var(--ms-text-bright)' }}>{manifest.name}</h1>
-          {manifest.isVerified && <Icon name="check" size={14} color="var(--ms-accent)" title="Verified Publisher" />}
-          {manifest.isBuiltIn && <span style={{ fontSize: '10px', background: 'var(--ms-bg-activity)', padding: '2px 6px', borderRadius: '4px' }}>Built-in</span>}
+          {manifest.isVerified && <Icon name="check" size={14} color="var(--ms-accent)" title={t('Verified Publisher')} />}
+          {manifest.isBuiltIn && <span style={{ fontSize: '10px', background: 'var(--ms-bg-activity)', padding: '2px 6px', borderRadius: '4px' }}>{t('Built-in')}</span>}
         </div>
         
         <div style={{ fontSize: '12px', color: 'var(--ms-text-faded)', margin: '4px 0 8px 0' }}>{manifest.id}</div>
@@ -69,23 +71,23 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ manifest }) => {
         {/* ── Action Buttons ── */}
         <div style={{ display: 'flex', gap: '10px', marginTop: 'auto' }}>
           {state === 'not-installed' && (
-            <Button variant="type1" onClick={() => install(manifest.id)}>Install</Button>
+            <Button variant="type1" onClick={() => install(manifest.id)}>{t('Install')}</Button>
           )}
           {state === 'installed-enabled' && !manifest.isBuiltIn && (
             <>
-              <Button variant="type2" onClick={() => disable(manifest.id)}>Disable</Button>
-              <Button variant="type2" onClick={() => uninstall(manifest.id)} customStyle={{ color: '#ff4d4d' }}>Uninstall</Button>
+              <Button variant="type2" onClick={() => disable(manifest.id)}>{t('Disable')}</Button>
+              <Button variant="type2" onClick={() => uninstall(manifest.id)} customStyle={{ color: '#ff4d4d' }}>{t('Uninstall')}</Button>
             </>
           )}
           {state === 'installed-enabled' && manifest.isBuiltIn && (
             <span style={{ fontSize: '12px', color: 'var(--ms-text-faded)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Icon name="info" size={12} /> Built-in extension cannot be removed
+              <Icon name="info" size={12} /> {t('Built-in extension cannot be removed')}
             </span>
           )}
           {state === 'installed-disabled' && (
             <>
-              <Button variant="type1" onClick={() => enable(manifest.id)}>Enable</Button>
-              {!manifest.isBuiltIn && <Button variant="type2" onClick={() => uninstall(manifest.id)} customStyle={{ color: '#ff4d4d' }}>Uninstall</Button>}
+              <Button variant="type1" onClick={() => enable(manifest.id)}>{t('Enable')}</Button>
+              {!manifest.isBuiltIn && <Button variant="type2" onClick={() => uninstall(manifest.id)} customStyle={{ color: '#ff4d4d' }}>{t('Uninstall')}</Button>}
             </>
           )}
         </div>

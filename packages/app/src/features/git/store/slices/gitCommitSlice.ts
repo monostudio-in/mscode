@@ -10,6 +10,7 @@ import { handleGitAuthErrors }  from '../../utils/gitErrorHandler';
 import { getCwd, notifyError, assertNative } from '../_helpers';
 import type { GitState, CommitSlice } from '../../types';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
+import { t } from '@/core/l10n';
 
 export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (set, get) => ({
   recentCommits: [],
@@ -41,7 +42,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
           if (!name || !email) throw new Error();
         } catch (e) {
           // Trigger the smart menu instead of generic error
-          handleGitAuthErrors(new Error('user.name missing'), 'Commit Failed');
+          handleGitAuthErrors(new Error('user.name missing'), t('Commit Failed'));
           return false;
         }
       }
@@ -56,7 +57,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
     if (!cwd || !assertNative('commit')) return;
 
     if (!commitMessage.trim()) {
-      notifyError('Commit Failed', 'Commit message cannot be empty.');
+      notifyError(t('Commit Failed'), t('Commit message cannot be empty.'));
       return;
     }
 
@@ -65,13 +66,13 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
     // Handle "Commit All" logic
     if (opts?.all) {
       if (stagedFiles.length === 0 && unstagedFiles.length === 0) {
-        notifyError('Commit Failed', 'No changes to commit.');
+        notifyError(t('Commit Failed'), t('No changes to commit.'));
         return;
       }
       set({ isLoading: true });
       try { await GitBackend.stageAll(cwd); } catch(e) {}
     } else if (stagedFiles.length === 0) {
-      notifyError('Commit Failed', 'No staged changes to commit.');
+      notifyError(t('Commit Failed'), t('No staged changes to commit.'));
       return;
     }
 
@@ -84,8 +85,8 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
       await GitBackend.commit(cwd, commitMessage, { signoff: opts?.signoff });
       set({ commitMessage: '' });
       useNotificationStore.getState().addNotification({
-        type: 'success', title: 'Git', source: 'Git',
-        message: 'Committed successfully.',
+        type: 'success', title: t('Git'), source: t('Git'),
+        message: t('Committed successfully.'),
       });
       await get().refresh();
       const latestCommit = get().recentCommits[0];
@@ -100,7 +101,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
       await get()._executePostCommit(); // Auto Post-Commit Execution
     } catch (e: any) {
       set({ isLoading: false });
-      handleGitAuthErrors(e, 'Commit Failed');
+      handleGitAuthErrors(e, t('Commit Failed'));
     }
   },
 
@@ -112,7 +113,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
     if(unstagedFiles) {}; // dummy usage to prevent warning
 
     if (recentCommits.length === 0) {
-      notifyError('Amend Failed', 'No commits to amend.');
+      notifyError(t('Amend Failed'), t('No commits to amend.'));
       return;
     }
 
@@ -122,7 +123,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
       set({ isLoading: true });
       try { await GitBackend.stageAll(cwd); } catch(e) {}
     } else if (stagedFiles.length === 0 && !commitMessage.trim()) {
-      notifyError('Amend Failed', 'No staged changes or new message to amend.');
+      notifyError(t('Amend Failed'), t('No staged changes or new message to amend.'));
       return;
     }
 
@@ -132,8 +133,8 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
       await GitBackend.commitAmend(cwd, commitMessage, { signoff: opts?.signoff });
       set({ commitMessage: '' });
       useNotificationStore.getState().addNotification({
-        type: 'success', title: 'Git', source: 'Git',
-        message: 'Commit amended successfully.',
+        type: 'success', title: t('Git'), source: t('Git'),
+        message: t('Commit amended successfully.'),
       });
       await get().refresh();
       const latestCommit = get().recentCommits[0];
@@ -149,15 +150,15 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
       await get()._executePostCommit();
     } catch (e: any) {
       set({ isLoading: false });
-      handleGitAuthErrors(e, 'Amend Failed');
+      handleGitAuthErrors(e, t('Amend Failed'));
     }
   },
 
   // ── commitAndPush ─────────────────────────────────────────────────────────
   commitAndPush: async () => {
     const { commit, push, stagedFiles, commitMessage } = get();
-    if (!commitMessage.trim()) { notifyError('Commit Failed', 'Commit message cannot be empty.'); return; }
-    if (!stagedFiles.length)   { notifyError('Commit Failed', 'No staged changes to commit.'); return; }
+    if (!commitMessage.trim()) { notifyError(t('Commit Failed'), t('Commit message cannot be empty.')); return; }
+    if (!stagedFiles.length)   { notifyError(t('Commit Failed'), t('No staged changes to commit.')); return; }
     await commit();
     if (!get().commitMessage) await push();
   },
@@ -165,8 +166,8 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
   // ── commitAndSync ─────────────────────────────────────────────────────────
   commitAndSync: async () => {
     const { commit, sync, stagedFiles, commitMessage } = get();
-    if (!commitMessage.trim()) { notifyError('Commit Failed', 'Commit message cannot be empty.'); return; }
-    if (!stagedFiles.length)   { notifyError('Commit Failed', 'No staged changes to commit.'); return; }
+    if (!commitMessage.trim()) { notifyError(t('Commit Failed'), t('Commit message cannot be empty.')); return; }
+    if (!stagedFiles.length)   { notifyError(t('Commit Failed'), t('No staged changes to commit.')); return; }
     await commit();
     if (!get().commitMessage) {
       await sync();
@@ -180,18 +181,18 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
 
     const { recentCommits } = get();
     if (recentCommits.length === 0) {
-      notifyError('Undo Failed', 'No commits to undo.');
+      notifyError(t('Undo Failed'), t('No commits to undo.'));
       return;
     }
 
     const notif = useNotificationStore.getState();
     let nid = '';
     nid = notif.addNotification({
-      type: 'confirmation', title: 'Undo Last Commit', source: 'Git',
-      message: `Move "${recentCommits[0]?.message}" back to staged changes? (soft reset — changes are kept)`,
+      type: 'confirmation', title: t('Undo Last Commit'), source: t('Git'),
+      message: t('Move "{0}" back to staged changes? (soft reset — changes are kept)', recentCommits[0]?.message ?? ''),
       actions: [
         {
-          label: 'Undo Commit', variant: 'type1',
+          label: t('Undo Commit'), variant: 'type1',
           onClick: async () => {
             notif.removeNotification(nid);
             set({ isLoading: true });
@@ -200,11 +201,11 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
               await get().refresh();
             } catch (e: any) {
               set({ isLoading: false });
-              notifyError('Undo Failed', e?.message ?? 'Could not undo last commit');
+              notifyError(t('Undo Failed'), e?.message ?? t('Could not undo last commit'));
             }
           },
         },
-        { label: 'Cancel', variant: 'type2', onClick: () => notif.removeNotification(nid) },
+        { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) },
       ],
     });
   },
@@ -217,13 +218,13 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
     try {
       await GitBackend.abortRebase(cwd);
       useNotificationStore.getState().addNotification({
-        type: 'success', title: 'Git', source: 'Git',
-        message: 'Rebase aborted successfully.',
+        type: 'success', title: t('Git'), source: t('Git'),
+        message: t('Rebase aborted successfully.'),
       });
       await get().refresh();
     } catch (e: any) {
       set({ isLoading: false });
-      notifyError('Abort Failed', e?.message ?? 'Could not abort rebase');
+      notifyError(t('Abort Failed'), e?.message ?? t('Could not abort rebase'));
     }
   },
   

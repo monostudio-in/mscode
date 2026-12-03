@@ -33,6 +33,7 @@ import { registerPlugin } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 const NativeTerminal = registerPlugin<any>('NativeTerminal');
 const SafStorage = registerPlugin<any>('SafStorage');
+import { t, useLocale } from '@/core/l10n';
 import './CompressModal.css';
 
 /** App-writable tmp for staging (never rely on /data/local/tmp alone). */
@@ -112,6 +113,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
   onComplete,
   onConfirm,
 }) => {
+  useLocale();
   const [opts, setOpts] = useState<CompressOptions>(() =>
     defaultCompressOptions(sources, outputDir),
   );
@@ -168,8 +170,8 @@ export const CompressModal: React.FC<CompressModalProps> = ({
       killRef.current();
       killRef.current = null;
       setBusy(false);
-      setStatusLine('Cancelled');
-      setError('Compress cancelled.');
+      setStatusLine(t('Cancelled'));
+      setError(t('Compress cancelled.'));
       return;
     }
     onClose();
@@ -196,7 +198,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
     // Foreign absolute path without content:// — cannot read from this app
     if (isForeignAppPath(srcPath)) {
       throw new Error(
-        'Termux/private path needs SAF (content://). Re-open that folder via Add Storage.',
+        t('Termux/private path needs SAF (content://). Re-open that folder via Add Storage.'),
       );
     }
 
@@ -252,11 +254,11 @@ export const CompressModal: React.FC<CompressModalProps> = ({
 
   const handleSubmit = async () => {
     if (!opts.archiveName.trim()) {
-      setError('Archive name is required.');
+      setError(t('Archive name is required.'));
       return;
     }
     if (!sources.length) {
-      setError('No files selected.');
+      setError(t('No files selected.'));
       return;
     }
 
@@ -264,9 +266,9 @@ export const CompressModal: React.FC<CompressModalProps> = ({
     setError(null);
     setDoneMsg(null);
     setPercent(0);
-    setStatusLine('Starting…');
+    setStatusLine(t('Starting…'));
     setPhase('checking');
-    progressState.current = { percent: 0, status: 'Checking…', phase: 'checking' };
+    progressState.current = { percent: 0, status: t('Checking…'), phase: 'checking' };
 
     const appTmp = await resolveAppTmpDir();
     const tmpHint = appTmp;
@@ -280,10 +282,10 @@ export const CompressModal: React.FC<CompressModalProps> = ({
     // Replace placeholder / empty base with real app tmp
     if (staging.needsStage) {
       setPhase('staging');
-      setStatusLine('Staging files for compress…');
+      setStatusLine(t('Staging files for compress…'));
       progressState.current = {
         percent: 0,
-        status: 'Staging…',
+        status: t('Staging…'),
         phase: 'staging',
       };
       stageDir = staging.stageDir.includes('__APP_TMP__')
@@ -307,7 +309,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
         const mk = await mkResult;
         if (mk.exitCode !== 0) {
           throw new Error(
-            'Cannot create stage dir: ' + stageDir + ' (exit ' + mk.exitCode + ')',
+            t('Cannot create stage dir: {0} (exit {1})', stageDir, mk.exitCode),
           );
         }
 
@@ -315,18 +317,18 @@ export const CompressModal: React.FC<CompressModalProps> = ({
         let i = 0;
         for (const s of staging.toStage) {
           i++;
-          setStatusLine(`Staging [${i}/${staging.toStage.length}] ${s.name}`);
+          setStatusLine(t('Staging [{0}/{1}] {2}', i, staging.toStage.length, s.name));
           setPercent(
             Math.round((i * 100) / Math.max(1, staging.toStage.length)),
           );
           try {
             staged.push(await stageOne(s, stageDir));
           } catch (e: any) {
+            const hint = isContentUri(s.path) || isForeignAppPath(s.path)
+              ? t('Open that folder via File Picker → Add Storage (SAF), then try again.')
+              : t('Check storage permission.');
             setError(
-              `Cannot stage "${s.name}": ${e?.message || e}. ` +
-                (isContentUri(s.path) || isForeignAppPath(s.path)
-                  ? 'Open that folder via File Picker → Add Storage (SAF), then try again.'
-                  : 'Check storage permission.'),
+              t('Cannot stage "{0}": {1}. {2}', s.name, e?.message || e, hint),
             );
             setBusy(false);
             setPhase('failed');
@@ -340,9 +342,9 @@ export const CompressModal: React.FC<CompressModalProps> = ({
           }
         }
         effectiveSources = staged;
-        setStatusLine('Staging done');
+        setStatusLine(t('Staging done'));
       } catch (e: any) {
-        setError(e?.message || 'Staging failed.');
+        setError(e?.message || t('Staging failed.'));
         setBusy(false);
         setPhase('failed');
         return;
@@ -369,7 +371,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
         { tmpDir: tmpHint, stageDir },
       );
     } catch (e: any) {
-      setError(e?.message || 'Failed to prepare archive.');
+      setError(e?.message || t('Failed to prepare archive.'));
       setBusy(false);
       if (stageDir) {
         taskManager.execute(
@@ -392,20 +394,20 @@ export const CompressModal: React.FC<CompressModalProps> = ({
     // Install missing tools via native pkgInstall (shell pkg has no wrapper in bg jobs)
     if (plan.requiredPackages?.length) {
       setPhase('installing');
-      setStatusLine('Installing: ' + plan.requiredPackages.join(', '));
+      setStatusLine(t('Installing: {0}', plan.requiredPackages.join(', ')));
       progressState.current = {
         percent: 0,
-        status: 'Installing packages…',
+        status: t('Installing packages…'),
         phase: 'installing',
       };
       try {
         await NativeTerminal.pkgInstall({ packages: plan.requiredPackages });
-        setStatusLine('Packages ready');
+        setStatusLine(t('Packages ready'));
         setPercent(100);
       } catch (e: any) {
         // Continue — tool may already be present; shell check will decide
         setStatusLine(
-          'Install note: ' + (e?.message || String(e)) + ' — retrying compress…',
+          t('Install note: {0} — retrying compress…', e?.message || String(e)),
         );
       }
     }
@@ -436,21 +438,21 @@ export const CompressModal: React.FC<CompressModalProps> = ({
       setBusy(false);
       if (exitCode === 0) {
         setPercent(100);
-        setStatusLine(progressState.current.status || 'Done');
+        setStatusLine(progressState.current.status || t('Done'));
         setPhase('done');
-        setDoneMsg(`Created ${previewName}`);
+        setDoneMsg(t('Created {0}', previewName));
         await onComplete?.(plan, exitCode);
         // brief moment then close
         setTimeout(() => onClose(), 700);
       } else {
         setPhase('failed');
-        setError(`Compress failed (exit ${exitCode}).`);
-        setStatusLine(progressState.current.status || `Failed (exit ${exitCode})`);
+        setError(t('Compress failed (exit {0}).', exitCode));
+        setStatusLine(progressState.current.status || t('Failed (exit {0})', exitCode));
       }
     } catch (e: any) {
       killRef.current = null;
       setBusy(false);
-      setError(e?.message || 'Compress task error.');
+      setError(e?.message || t('Compress task error.'));
     }
   };
 
@@ -458,16 +460,16 @@ export const CompressModal: React.FC<CompressModalProps> = ({
     <Modal
       isOpen={isOpen}
       type="modal"
-      title="Compress"
+      title={t('Compress')}
       iconName="file-zip"
       onClose={handleCancel}
       footerActions={
         <>
           <Button variant="type2" onClick={handleCancel}>
-            {busy ? 'Cancel job' : 'Close'}
+            {busy ? t('Cancel job') : t('Close')}
           </Button>
           <Button variant="type1" onClick={handleSubmit} disabled={busy}>
-            {busy ? 'Compressing…' : 'Compress'}
+            {busy ? t('Compressing…') : t('Compress')}
           </Button>
         </>
       }
@@ -478,14 +480,14 @@ export const CompressModal: React.FC<CompressModalProps> = ({
           className={`ms-compress-progress ${busy || doneMsg || percent > 0 ? 'active' : ''} phase-${phase}`}
         >
           <div className="ms-compress-phase-label">
-            {phase === 'checking' && 'Checking…'}
-            {phase === 'installing' && 'Installing packages…'}
-            {phase === 'compressing' && 'Compressing…'}
-            {phase === 'done' && 'Done'}
-            {(phase === 'idle' || phase === 'failed') && (busy ? 'Working…' : '')}
+            {phase === 'checking' && t('Checking…')}
+            {phase === 'installing' && t('Installing packages…')}
+            {phase === 'compressing' && t('Compressing…')}
+            {phase === 'done' && t('Done')}
+            {(phase === 'idle' || phase === 'failed') && (busy ? t('Working…') : '')}
           </div>
           <div className="ms-compress-status-line" title={statusLine}>
-            {statusLine || (busy ? 'Working…' : '\u00A0')}
+            {statusLine || (busy ? t('Working…') : '\u00A0')}
           </div>
           <div className="ms-compress-bar-track">
             <div
@@ -499,7 +501,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
         {doneMsg && <div className="ms-compress-done">{doneMsg}</div>}
 
         <section className="ms-compress-section">
-          <div className="ms-compress-label">Items ({sources.length})</div>
+          <div className="ms-compress-label">{t('Items ({0})', sources.length)}</div>
           <ul className="ms-compress-sources">
             {sources.slice(0, 8).map((s) => (
               <li key={s.path}>
@@ -508,13 +510,13 @@ export const CompressModal: React.FC<CompressModalProps> = ({
               </li>
             ))}
             {sources.length > 8 && (
-              <li className="ms-compress-more">+{sources.length - 8} more</li>
+              <li className="ms-compress-more">{t('+{0} more', sources.length - 8)}</li>
             )}
           </ul>
         </section>
 
         <section className="ms-compress-section">
-          <div className="ms-compress-label">Archive name</div>
+          <div className="ms-compress-label">{t('Archive name')}</div>
           <InputBox
             value={opts.archiveName}
             onChange={(v) => set('archiveName', v)}
@@ -522,52 +524,56 @@ export const CompressModal: React.FC<CompressModalProps> = ({
             disabled={busy}
           />
           <div className="ms-compress-hint">
-            Output: <code>{previewName}</code>
+            {t('Output:')} <code>{previewName}</code>
             <span className="ms-compress-hint-dir"> → {outputDir}</span>
           </div>
         </section>
 
         <section className="ms-compress-row">
           <div className="ms-compress-field">
-            <div className="ms-compress-label">Format</div>
+            <div className="ms-compress-label">{t('Format')}</div>
             <Select
               value={opts.format}
               onChange={handleFormat}
               disabled={busy}
               options={ARCHIVE_FORMAT_OPTIONS.map((f) => ({
                 value: f.value,
-                label: f.label,
-                description: f.description,
+                label: t(f.label),
+                description: t(f.description),
               }))}
             />
           </div>
           <div className="ms-compress-field">
-            <div className="ms-compress-label">Level</div>
+            <div className="ms-compress-label">{t('Level')}</div>
             <Select
               value={String(opts.level)}
               onChange={(v) => set('level', Number(v) as CompressionLevel)}
               disabled={busy}
-              options={LEVEL_OPTIONS}
+              options={LEVEL_OPTIONS.map((l) => ({
+                value: l.value,
+                label: t(l.label),
+                description: t(l.description),
+              }))}
             />
           </div>
         </section>
 
         <section className="ms-compress-row">
           <div className="ms-compress-field">
-            <div className="ms-compress-label">Method</div>
+            <div className="ms-compress-label">{t('Method')}</div>
             <Select
               value={opts.method}
               onChange={(v) => set('method', v as CompressionMethod)}
               disabled={busy}
               options={METHOD_OPTIONS.map((m) => ({
                 value: m.value,
-                label: m.label,
-                description: m.description,
+                label: t(m.label),
+                description: t(m.description),
               }))}
             />
           </div>
           <div className="ms-compress-field">
-            <div className="ms-compress-label">Split (MB, 0 = off)</div>
+            <div className="ms-compress-label">{t('Split (MB, 0 = off)')}</div>
             <InputBox
               value={String(opts.splitSizeMb || 0)}
               onChange={(v) => set('splitSizeMb', Math.max(0, parseInt(v, 10) || 0))}
@@ -579,11 +585,11 @@ export const CompressModal: React.FC<CompressModalProps> = ({
         </section>
 
         <section className="ms-compress-section">
-          <div className="ms-compress-label">Password (optional)</div>
+          <div className="ms-compress-label">{t('Password (optional)')}</div>
           <InputBox
             value={opts.password || ''}
             onChange={(v) => set('password', v)}
-            placeholder="Leave empty for no encryption"
+            placeholder={t('Leave empty for no encryption')}
             type="password"
             disabled={busy}
           />
@@ -597,7 +603,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
               onChange={(e) => set('includeHidden', e.target.checked)}
               disabled={busy}
             />
-            Include hidden files
+            {t('Include hidden files')}
           </label>
           <label className="ms-compress-toggle">
             <input
@@ -606,7 +612,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
               onChange={(e) => set('followSymlinks', e.target.checked)}
               disabled={busy}
             />
-            Follow symlinks
+            {t('Follow symlinks')}
           </label>
           <label className="ms-compress-toggle">
             <input
@@ -615,7 +621,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
               onChange={(e) => set('solid', e.target.checked)}
               disabled={busy || opts.format !== '7z'}
             />
-            Solid archive (7z)
+            {t('Solid archive (7z)')}
           </label>
         </section>
 

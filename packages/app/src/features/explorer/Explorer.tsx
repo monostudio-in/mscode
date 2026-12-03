@@ -7,6 +7,7 @@ import { commands }             from '@/core/extensionAPI/registry/commandRegist
 import { useExplorerStore }     from '@/features/explorer/store/exploreStore';
 import { contextKeyService }    from '@/core/keybindings/contextKeyService';
 import { useTreeViewRegistry }  from '@/core/extensionAPI/registry/treeViewRegistry';
+import { onDidChangeLocale, t, useLocale } from '@/core/l10n';
 
 import { FileTree }             from './components/FileTree/FileTree';
 import { SymbolsPanel }         from './components/Symbols/SymbolsPanel';
@@ -19,6 +20,15 @@ import {
   stageSelectedForClipboard,
   toggleSelectAllExplorerItems,
 } from './utils/explorerOperations';
+
+const TimelineEmptyView: React.FC = () => {
+  useLocale();
+  return (
+    <div style={{ padding: '10px 20px', color: 'var(--ms-text-faded)', fontSize: '12px' }}>
+      {t('No timeline info.')}
+    </div>
+  );
+};
 
 const NORMAL_FILES_ACTIONS: MenuItem[] = [
   {
@@ -217,11 +227,7 @@ export function bootstrapExplorer() {
       {
         id: 'timeline',
         title: 'Timeline',
-        content: () => React.createElement(
-          'div', 
-          { style: { padding: '10px 20px', color: 'var(--ms-text-faded)', fontSize: '12px' } }, 
-          'No timeline info.'
-        ),
+        content: TimelineEmptyView,
         defaultExpanded: false,
         defaultHeight: 80,
         minHeight: 50,
@@ -235,7 +241,7 @@ export function bootstrapExplorer() {
 
     if (selectionMode) {
       sidebarRegistry.updateSection('explorer', 'files', {
-        title: selectedPaths.length > 0 ? `${selectedPaths.length} Selected` : 'Select',
+        title: selectedPaths.length > 0 ? t('{0} Selected', selectedPaths.length) : t('Select'),
         actions: buildSelectionFilesActions(selectedPaths.length),
         maxOverflow: 4,
       });
@@ -247,6 +253,12 @@ export function bootstrapExplorer() {
       });
     }
   };
+
+  onDidChangeLocale(() => {
+    if (useExplorerStore.getState().selectionMode) {
+      syncFilesSectionHeader();
+    }
+  });
 
   useExplorerStore.subscribe((state, prevState) => {
     if (state.workspacePath !== prevState.workspacePath) {

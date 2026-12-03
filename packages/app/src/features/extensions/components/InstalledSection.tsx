@@ -6,8 +6,10 @@ import { getSections } from '../store/selectors';
 import { ExtensionCard } from './ExtensionCard';
 import { useTabStore } from '@/store/tabStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { t, useLocale } from '@/core/l10n';
 
 export const InstalledSection: React.FC = () => {
+  useLocale();
   const store = useExtensionStore();
   const { addTab } = useTabStore();
   const { installed } = getSections(store.allExtensions, store.records, store.filter);
@@ -25,16 +27,16 @@ export const InstalledSection: React.FC = () => {
   return (
     <div style={{ height: '100%', overflowY: 'auto' }}>
        {store.isLoading && installed.length === 0 && (
-        <div style={{ padding: 10, color: 'var(--ms-text-faded)', fontSize: 12 }}>Loading local extensions...</div>
+        <div style={{ padding: 10, color: 'var(--ms-text-faded)', fontSize: 12 }}>{t('Loading local extensions...')}</div>
        )}
        {store.error && (
          <div className="ms-ext-status ms-ext-status--error">
           <Icon name="warning" size={14} /><span>{store.error}</span>
-          <span className="ms-ext-retry" onClick={() => store.fetchMarketplace(0, true)}>Retry</span>
+          <span className="ms-ext-retry" onClick={() => store.fetchMarketplace(0, true)}>{t('Retry')}</span>
         </div>
       )}
       {installed.length === 0 && !store.isLoading ? (
-        <div className="ms-ext-empty">No installed extensions.</div>
+        <div className="ms-ext-empty">{t('No installed extensions.')}</div>
       ) : (
         installed.map(ext => (
           <ExtensionCard key={ext.id} ext={ext} record={store.records[ext.id]} hasUpdate={!!store.updatesAvailable[ext.id]} {...cardActions} />

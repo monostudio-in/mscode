@@ -8,7 +8,7 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/core/server/supabaseClient';
-import { formatDate, useLocale } from '@/core/l10n';
+import { formatDate, t, tn, useLocale } from '@/core/l10n';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -163,7 +163,7 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({ extensionId, avgRating = 0
       if (sbError) throw sbError;
       setReviews((data as Review[]) ?? []);
     } catch (err: any) {
-      setError(err.message ?? 'Failed to load reviews.');
+      setError(err.message ?? t('Failed to load reviews.'));
     } finally {
       setLoading(false);
     }
@@ -200,16 +200,16 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({ extensionId, avgRating = 0
             </div>
             <StarDisplay value={displayRating} />
             <div style={{ fontSize: '10px', color: 'var(--ms-text-faded, #6b6b6b)', marginTop: '4px' }}>
-              {totalReviews} review{totalReviews !== 1 ? 's' : ''}
+              {tn('{0} review', '{0} reviews', totalReviews, totalReviews)}
             </div>
           </div>
 
           {/* Breakdown */}
           {totalReviews > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
-              <RatingRow label="User Experience"  value={avgUx}   />
-              <RatingRow label="Performance"       value={avgPerf} />
-              <RatingRow label="Bug Free"          value={avgBug}  />
+              <RatingRow label={t('User Experience')}  value={avgUx}   />
+              <RatingRow label={t('Performance')}       value={avgPerf} />
+              <RatingRow label={t('Bug Free')}          value={avgBug}  />
             </div>
           )}
         </div>
@@ -228,7 +228,7 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({ extensionId, avgRating = 0
           flexWrap: 'wrap',
         }}>
           <span style={{ fontSize: '12px', color: 'var(--ms-text-faded, #6b6b6b)' }}>
-            To rate or write a review, visit the Mono Studio Store website.
+            {t('To rate or write a review, visit the Mono Studio Store website.')}
           </span>
           <button
             onClick={() => openExternal(reviewPageUrl)}
@@ -245,7 +245,7 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({ extensionId, avgRating = 0
               flexShrink: 0,
             }}
           >
-            Write a Review ↗
+            {t('Write a Review ↗')}
           </button>
         </div>
       </div>
@@ -253,7 +253,7 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({ extensionId, avgRating = 0
       {/* ── Loading / error states ── */}
       {isLoading && (
         <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--ms-text-faded, #6b6b6b)', fontSize: '13px' }}>
-          Loading reviews…
+          {t('Loading reviews…')}
         </div>
       )}
 
@@ -275,14 +275,14 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({ extensionId, avgRating = 0
             onClick={fetchReviews}
             style={{ background: 'none', border: 'none', color: '#ff4d4d', cursor: 'pointer', fontSize: '11px', textDecoration: 'underline', padding: 0 }}
           >
-            Retry
+            {t('Retry')}
           </button>
         </div>
       )}
 
       {!isLoading && !error && totalReviews === 0 && (
         <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--ms-text-faded, #6b6b6b)', fontSize: '13px' }}>
-          No reviews yet. Be the first to review this extension on the store!
+          {t('No reviews yet. Be the first to review this extension on the store!')}
         </div>
       )}
 
@@ -300,7 +300,7 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({ extensionId, avgRating = 0
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--ms-text-bright, #d4d4d4)' }}>
-                  {rev.user_name || 'Anonymous'}
+                  {rev.user_name || t('Anonymous')}
                 </span>
                 <span style={{ fontSize: '10px', color: 'var(--ms-text-faded, #6b6b6b)' }}>
                   {formatDate(rev.created_at)}
@@ -325,9 +325,9 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({ extensionId, avgRating = 0
             fontSize: '11px',
           }}>
             {[
-              { label: 'UX',   value: rev.ux_rating   },
-              { label: 'Perf', value: rev.perf_rating  },
-              { label: 'Bugs', value: rev.bug_rating   },
+              { label: t('UX'),   value: rev.ux_rating   },
+              { label: t('Perf'), value: rev.perf_rating  },
+              { label: t('Bugs'), value: rev.bug_rating   },
             ].map(({ label, value }) => (
               <div key={label} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <span style={{ color: 'var(--ms-text-faded, #6b6b6b)' }}>{label}</span>

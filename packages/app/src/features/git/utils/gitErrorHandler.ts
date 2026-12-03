@@ -2,8 +2,9 @@
 
 import { showGitAuthMenu } from './gitAuthMenu';
 import { useNotificationStore } from '@/store/notificationStore';
+import { t } from '@/core/l10n';
 
-export const handleGitAuthErrors = (error: any, fallbackTitle: string = 'Git Error') => {
+export const handleGitAuthErrors = (error: any, fallbackTitle: string = t('Git Error')) => {
   const errorMsg = error?.message || error?.toString() || '';
 
   // ── 1. Author Identity Missing (Commit Error) ──
@@ -14,8 +15,8 @@ export const handleGitAuthErrors = (error: any, fallbackTitle: string = 'Git Err
     errorMsg.includes('tell me who you are')
   ) {
     showGitAuthMenu(
-      'Commit Failed',
-      'Git user.name and user.email must be set. Sign in to GitHub to set them automatically.'
+      t('Commit Failed'),
+      t('Git user.name and user.email must be set. Sign in to GitHub to set them automatically.')
     );
     return true; // Error Handled
   }
@@ -29,8 +30,8 @@ export const handleGitAuthErrors = (error: any, fallbackTitle: string = 'Git Err
     errorMsg.includes('403')
   ) {
     showGitAuthMenu(
-      'Authentication Required',
-      'GitHub Authentication failed. Please sign in or provide a valid PAT.'
+      t('Authentication Required'),
+      t('GitHub Authentication failed. Please sign in or provide a valid PAT.')
     );
     return true; // Error Handled
   }
@@ -39,7 +40,7 @@ export const handleGitAuthErrors = (error: any, fallbackTitle: string = 'Git Err
   useNotificationStore.getState().addNotification({
     type: 'error',
     title: fallbackTitle,
-    source: 'Git',
+    source: t('Git'),
     message: errorMsg
   });
   

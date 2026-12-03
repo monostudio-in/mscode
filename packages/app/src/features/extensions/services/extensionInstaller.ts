@@ -3,7 +3,7 @@
 import { Filesystem } from '@capacitor/filesystem';
 import JSZip from 'jszip';
 import { fs } from '@/core/fileSystem';
-import { getLocale } from '@/core/l10n';
+import { getLocale, t } from '@/core/l10n';
 import type { Extension, ExtensionManifest } from '../types';
 import { parseJSONC } from '@/utils/jsoncUtils';
 import {
@@ -78,7 +78,7 @@ export const installExtensionFromLocal = async (
 
     const found = findManifestEntry(zip);
     if (!found) {
-      throw new Error('Invalid .msxt package: manifest.json(c) is missing.');
+      throw new Error(t('Invalid .msxt package: manifest.json(c) is missing.'));
     }
 
     const manifestStr = await found.entry.async('string');
@@ -129,7 +129,7 @@ export const installExtensionFromLocal = async (
 
     return { manifest: completeExtension, storeDir };
   } catch (error: any) {
-    throw new Error(`Failed to install extension: ${error.message}`);
+    throw new Error(t('Failed to install extension: {0}', error.message));
   }
 };
 
@@ -143,12 +143,12 @@ export const installExtensionFromLocal = async (
 export const installExtensionFromCloud = async (extension: Extension): Promise<string> => {
   try {
     if (!extension.fileUrl) {
-      throw new Error('Download URL is missing for this extension.');
+      throw new Error(t('Download URL is missing for this extension.'));
     }
 
     const response = await fetch(extension.fileUrl);
     if (!response.ok) {
-      throw new Error(`Failed to download from server. Status: ${response.status}`);
+      throw new Error(t('Failed to download from server. Status: {0}', response.status));
     }
 
     const blob = await response.blob();
@@ -194,6 +194,6 @@ export const installExtensionFromCloud = async (extension: Extension): Promise<s
 
   } catch (error: any) {
     console.error('Cloud Installation Error:', error);
-    throw new Error(`Failed to install from cloud: ${error.message}`);
+    throw new Error(t('Failed to install from cloud: {0}', error.message));
   }
 };

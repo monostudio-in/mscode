@@ -6,8 +6,10 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { useGitStore } from '../store/gitStore';
 import { GitBackend } from '../core/GitBackend';
 import { getCwd } from '../store/_helpers';
+import { t, useLocale } from '@/core/l10n';
 
 export const GitStashesSection: React.FC = () => {
+  useLocale();
   const stashes = useGitStore(s => s.stashes) || [];
   const refresh = useGitStore(s => s.refresh);
 
@@ -17,28 +19,29 @@ export const GitStashesSection: React.FC = () => {
     if (!cwd) return;
     
     const notif = useNotificationStore.getState();
+    const stashRef = `stash@{${index}}`;
     
     // Drop Stash needs a warning confirmation
     if (action === 'drop') {
-      let nid = notif.addNotification({
-        type: 'confirmation', title: 'Drop Stash', source: 'Git',
-        message: `Are you sure you want to drop stash@{${index}}? This cannot be undone.`,
+      const nid = notif.addNotification({
+        type: 'confirmation', title: t('Drop Stash'), source: t('Git'),
+        message: t('Are you sure you want to drop {0}? This cannot be undone.', stashRef),
         actions: [
           { 
-            label: 'Drop', variant: 'type1', 
+            label: t('Drop'), variant: 'type1', 
             customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' },
             onClick: async () => {
               notif.removeNotification(nid);
               try { 
                 await GitBackend.stashDrop(cwd, index); 
-                notif.addNotification({ type: 'success', title: 'Git', source: 'Git', message: `stash@{${index}} dropped.` });
+                notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('{0} dropped.', stashRef) });
                 await refresh(); 
               } catch(e: any) {
-                notif.addNotification({ type: 'error', title: 'Stash Error', source: 'Git', message: e?.message });
+                notif.addNotification({ type: 'error', title: t('Stash Error'), source: t('Git'), message: e?.message || t('Failed to execute stash action.') });
               }
             }
           },
-          { label: 'Cancel', onClick: () => notif.removeNotification(nid) }
+          { label: t('Cancel'), onClick: () => notif.removeNotification(nid) }
         ]
       });
       return;
@@ -50,14 +53,14 @@ export const GitStashesSection: React.FC = () => {
       if (action === 'pop') await GitBackend.stashPop(cwd, index);
       await refresh();
     } catch (e: any) {
-      notif.addNotification({ type: 'error', title: 'Stash Error', source: 'Git', message: e?.message || 'Failed to execute stash action.' });
+      notif.addNotification({ type: 'error', title: t('Stash Error'), source: t('Git'), message: e?.message || t('Failed to execute stash action.') });
     }
   };
 
   if (stashes.length === 0) {
     return (
       <div style={{ padding: '10px 15px', color: 'var(--ms-text-faded)', fontSize: '11px', textAlign: 'center' }}>
-        No stashes found.
+        {t('No stashes found.')}
       </div>
     );
   }
@@ -73,6 +76,7 @@ export const GitStashesSection: React.FC = () => {
 
 // ─── Individual Stash Item (With VS Code Hover UX) ───────────────────────────
 const StashItem: React.FC<{ stash: any, onAction: (a: 'apply' | 'pop' | 'drop', i: number) => void }> = ({ stash, onAction }) => {
+  useLocale();
   const [isHovered, setIsHovered] = useState(false);
 
   return (
@@ -97,13 +101,13 @@ const StashItem: React.FC<{ stash: any, onAction: (a: 'apply' | 'pop' | 'drop', 
       {/* Reveal Actions on Hover */}
       {isHovered && (
         <div style={{ display: 'flex', gap: '8px', marginLeft: '8px' }}>
-          <span onClick={(e) => { e.stopPropagation(); onAction('apply', stash.index); }} title="Apply Stash" style={{ color: 'var(--ms-text-bright)' }}>
+          <span onClick={(e) => { e.stopPropagation(); onAction('apply', stash.index); }} title={t('Apply Stash')} style={{ color: 'var(--ms-text-bright)' }}>
             <Icon name="check" size={14} />
           </span>
-          <span onClick={(e) => { e.stopPropagation(); onAction('pop', stash.index); }} title="Pop Stash" style={{ color: 'var(--ms-text-bright)' }}>
+          <span onClick={(e) => { e.stopPropagation(); onAction('pop', stash.index); }} title={t('Pop Stash')} style={{ color: 'var(--ms-text-bright)' }}>
             <Icon name="arrow-up" size={14} />
           </span>
-          <span onClick={(e) => { e.stopPropagation(); onAction('drop', stash.index); }} title="Drop Stash" style={{ color: 'var(--ms-text-bright)' }}>
+          <span onClick={(e) => { e.stopPropagation(); onAction('drop', stash.index); }} title={t('Drop Stash')} style={{ color: 'var(--ms-text-bright)' }}>
             <Icon name="trash" size={14} />
           </span>
         </div>

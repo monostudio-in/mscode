@@ -9,6 +9,7 @@ import { gitAccess }            from '../../gitAccess';
 import { showGitAuthMenu }      from '../../utils/gitAuthMenu';
 import { getCwd, notifyError, notifySuccess, assertNative } from '../_helpers';
 import type { GitState, RemoteSlice } from '../../types';
+import { t } from '@/core/l10n';
 
 export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (set, get) => ({
 
@@ -26,22 +27,22 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
           await GitBackend.pull(cwd);
         }
         await GitBackend.push(cwd);
-        notifySuccess('Sync complete.');
+        notifySuccess(t('Sync complete.'));
         await get().refresh();
       } catch (e: any) {
         set({ isLoading: false });
-        notifyError('Sync Failed', e?.message ?? 'Could not sync with remote');
+        notifyError(t('Sync Failed'), e?.message ?? t('Could not sync with remote'));
       }
     };
 
     if (settings['git.confirmSync'] ?? true) {
       const notif = useNotificationStore.getState();
-      let nid = notif.addNotification({
-        type: 'confirmation', title: 'Sync Changes', source: 'Git',
-        message: 'This will push and pull commits to and from the remote branch. Are you sure?',
+      const nid = notif.addNotification({
+        type: 'confirmation', title: t('Sync Changes'), source: t('Git'),
+        message: t('This will push and pull commits to and from the remote branch. Are you sure?'),
         actions: [
-          { label: 'Sync', variant: 'type1', onClick: () => { notif.removeNotification(nid); performSync(); } },
-          { label: 'Cancel', variant: 'type2', onClick: () => notif.removeNotification(nid) }
+          { label: t('Sync'), variant: 'type1', onClick: () => { notif.removeNotification(nid); performSync(); } },
+          { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) }
         ]
       });
     } else {
@@ -61,24 +62,24 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
       } else {
         await GitBackend.fetch(cwd); 
       }
-      notifySuccess('Fetch complete.'); 
+      notifySuccess(t('Fetch complete.')); 
       await get().refresh(); 
     } 
-    catch (e: any) { set({ isLoading: false }); notifyError('Fetch Failed', e?.message); }
+    catch (e: any) { set({ isLoading: false }); notifyError(t('Fetch Failed'), e?.message); }
   },
 
   fetchPrune: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('fetchPrune')) return;
     set({ isLoading: true });
-    try { await GitBackend.fetchPrune(cwd); notifySuccess('Fetch (Prune) complete.'); await get().refresh(); } 
-    catch (e: any) { set({ isLoading: false }); notifyError('Fetch Failed', e?.message); }
+    try { await GitBackend.fetchPrune(cwd); notifySuccess(t('Fetch (Prune) complete.')); await get().refresh(); } 
+    catch (e: any) { set({ isLoading: false }); notifyError(t('Fetch Failed'), e?.message); }
   },
 
   fetchAll: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('fetchAll')) return;
     set({ isLoading: true });
-    try { await GitBackend.fetchAll(cwd); notifySuccess('Fetch All complete.'); await get().refresh(); } 
-    catch (e: any) { set({ isLoading: false }); notifyError('Fetch Failed', e?.message); }
+    try { await GitBackend.fetchAll(cwd); notifySuccess(t('Fetch All complete.')); await get().refresh(); } 
+    catch (e: any) { set({ isLoading: false }); notifyError(t('Fetch Failed'), e?.message); }
   },
 
   // ── Pull Variants ─────────────────────────────────────────────────────────
@@ -92,33 +93,33 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
         await GitBackend.fetch(cwd);
       }
       await GitBackend.pull(cwd); 
-      notifySuccess('Pull complete.'); 
+      notifySuccess(t('Pull complete.')); 
       await get().refresh(); 
     } 
-    catch (e: any) { set({ isLoading: false }); notifyError('Pull Failed', e?.message); }
+    catch (e: any) { set({ isLoading: false }); notifyError(t('Pull Failed'), e?.message); }
   },
 
   pullRebase: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('pullRebase')) return;
     set({ isLoading: true });
-    try { await GitBackend.pullRebase(cwd); notifySuccess('Pull (Rebase) complete.'); await get().refresh(); } 
-    catch (e: any) { set({ isLoading: false }); notifyError('Pull Failed', e?.message); }
+    try { await GitBackend.pullRebase(cwd); notifySuccess(t('Pull (Rebase) complete.')); await get().refresh(); } 
+    catch (e: any) { set({ isLoading: false }); notifyError(t('Pull Failed'), e?.message); }
   },
 
   pullFrom: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('pullFrom')) return;
     const remotes = await GitBackend.getRemotes(cwd);
-    if (!remotes.length) { notifyError('Pull', 'No remotes configured.'); return; }
+    if (!remotes.length) { notifyError(t('Pull'), t('No remotes configured.')); return; }
 
     usePaletteStore.getState().openQuickPick(
-      'Pick a remote to pull the branch from',
+      t('Pick a remote to pull the branch from'),
       remotes.map(r => ({ id: r, label: r, leftIcon: 'repo' })),
       (remote) => {
-        usePaletteStore.getState().openInputBox(`Branch to pull from ${remote.id} (e.g. main)`, async (branch) => {
+        usePaletteStore.getState().openInputBox(t('Branch to pull from {0} (e.g. main)', remote.id), async (branch) => {
           if (!branch.trim()) return;
           set({ isLoading: true });
-          try { await GitBackend.pullFrom(cwd, remote.id, branch.trim()); notifySuccess('Pull complete.'); await get().refresh(); } 
-          catch (e: any) { set({ isLoading: false }); notifyError('Pull Failed', e?.message); }
+          try { await GitBackend.pullFrom(cwd, remote.id, branch.trim()); notifySuccess(t('Pull complete.')); await get().refresh(); } 
+          catch (e: any) { set({ isLoading: false }); notifyError(t('Pull Failed'), e?.message); }
         });
       }
     );
@@ -135,26 +136,26 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
         await GitBackend.pull(cwd);
       }
       await GitBackend.push(cwd); 
-      notifySuccess('Push complete.'); 
+      notifySuccess(t('Push complete.')); 
       await get().refresh(); 
     } 
-    catch (e: any) { set({ isLoading: false }); notifyError('Push Failed', e?.message); }
+    catch (e: any) { set({ isLoading: false }); notifyError(t('Push Failed'), e?.message); }
   },
 
   pushTo: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('pushTo')) return;
     const remotes = await GitBackend.getRemotes(cwd);
-    if (!remotes.length) { notifyError('Push', 'No remotes configured.'); return; }
+    if (!remotes.length) { notifyError(t('Push'), t('No remotes configured.')); return; }
 
     usePaletteStore.getState().openQuickPick(
-      'Pick a remote to push the branch to',
+      t('Pick a remote to push the branch to'),
       remotes.map(r => ({ id: r, label: r, leftIcon: 'repo' })),
       (remote) => {
-        usePaletteStore.getState().openInputBox(`Branch to push to ${remote.id} (e.g. main)`, async (branch) => {
+        usePaletteStore.getState().openInputBox(t('Branch to push to {0} (e.g. main)', remote.id), async (branch) => {
           if (!branch.trim()) return;
           set({ isLoading: true });
-          try { await GitBackend.pushTo(cwd, remote.id, branch.trim()); notifySuccess('Push complete.'); await get().refresh(); } 
-          catch (e: any) { set({ isLoading: false }); notifyError('Push Failed', e?.message); }
+          try { await GitBackend.pushTo(cwd, remote.id, branch.trim()); notifySuccess(t('Push complete.')); await get().refresh(); } 
+          catch (e: any) { set({ isLoading: false }); notifyError(t('Push Failed'), e?.message); }
         });
       }
     );
@@ -173,16 +174,16 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
     const performAddRemote = (url: string) => {
       if (!url.trim()) return;
       usePaletteStore.getState().openInputBox(
-        'Provide a remote name (e.g. origin, upstream)',
+        t('Provide a remote name (e.g. origin, upstream)'),
         async (name) => {
           const finalName = name.trim() || 'origin';
           set({ isLoading: true });
           try { 
             await GitBackend.addRemote(cwd, url.trim(), finalName); 
-            notifySuccess(`Remote "${finalName}" added.`); 
+            notifySuccess(t('Remote "{0}" added.', finalName)); 
             await get().refresh(); 
           } 
-          catch (e: any) { set({ isLoading: false }); notifyError('Add Remote Failed', e?.message); }
+          catch (e: any) { set({ isLoading: false }); notifyError(t('Add Remote Failed'), e?.message); }
         }
       );
     };
@@ -213,8 +214,8 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
       const isGloballyAuth = gitAccess.isGloballyAuthenticated();
       initialOptions.push({ 
         id: 'auth', 
-        label: isGloballyAuth ? 'Grant Source Control Access' : 'Sign in to GitHub', 
-        description: 'Connect GitHub to see and add your repositories as a remote', 
+        label: isGloballyAuth ? t('Grant Source Control Access') : t('Sign in to GitHub'), 
+        description: t('Connect GitHub to see and add your repositories as a remote'), 
         leftIcon: isGloballyAuth ? 'shield' : 'github' 
       });
     } else {
@@ -222,7 +223,7 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
         initialOptions.push({
           id: r.clone_url,
           label: r.full_name,
-          description: r.private ? 'Private Repository' : 'Public Repository',
+          description: r.private ? t('Private Repository') : t('Public Repository'),
           leftIcon: r.private ? 'lock' : 'repo',
           data: { url: r.clone_url }
         });
@@ -231,15 +232,15 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
 
     initialOptions.push({ 
       id: 'custom-url-static', 
-      label: 'Add remote from custom URL...', 
-      description: 'Type a repository URL manually', 
+      label: t('Add remote from custom URL...'), 
+      description: t('Type a repository URL manually'), 
       leftIcon: 'link' 
     });
 
     // 3. Open Dynamic QuickPick Palette
     const palette = usePaletteStore.getState();
     palette.openQuickPick(
-      'Enter Remote URL to add...',
+      t('Enter Remote URL to add...'),
       
       // Dynamic Generator Function
       (query: string) => {
@@ -247,7 +248,7 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
         if (q.length > 0) {
           const isStrictUrl = q.startsWith('http') || q.startsWith('git@') || q.includes('://') || q.startsWith('github.com');
           const dynamicItem: QuickPickItem = {
-            id: 'custom-url-dynamic', label: 'Add remote URL', description: q, leftIcon: 'link', data: { url: q }
+            id: 'custom-url-dynamic', label: t('Add remote URL'), description: q, leftIcon: 'link', data: { url: q }
           };
           if (isStrictUrl) return [dynamicItem];
           return [dynamicItem, ...initialOptions];
@@ -258,9 +259,9 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
       // On Select Handler
       (selected) => {
         if (selected.id === 'auth') {
-          showGitAuthMenu('Add Remote', 'Please sign in or grant access to view your repositories.');
+          showGitAuthMenu(t('Add Remote'), t('Please sign in or grant access to view your repositories.'));
         } else if (selected.id === 'custom-url-static') {
-          palette.openInputBox('Provide a remote URL (e.g. https://github.com/...)', performAddRemote);
+          palette.openInputBox(t('Provide a remote URL (e.g. https://github.com/...)'), performAddRemote);
         } else {
           performAddRemote(selected.data?.url || selected.id);
         }
@@ -273,19 +274,19 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
     const cwd = getCwd(); if (!cwd || !assertNative('removeRemote')) return;
     const remotes = await GitBackend.getRemotes(cwd);
     
-    if (!remotes.length) { notifyError('Remove Remote', 'No remotes configured.'); return; }
+    if (!remotes.length) { notifyError(t('Remove Remote'), t('No remotes configured.')); return; }
 
     usePaletteStore.getState().openQuickPick(
-      'Select a remote to remove',
+      t('Select a remote to remove'),
       remotes.map(r => ({ id: r, label: r, leftIcon: 'repo' })),
       async (remote) => {
         set({ isLoading: true });
         try { 
           await GitBackend.removeRemote(cwd, remote.id); 
-          notifySuccess(`Remote "${remote.id}" removed.`); 
+          notifySuccess(t('Remote "{0}" removed.', remote.id)); 
           await get().refresh(); 
         } 
-        catch (e: any) { set({ isLoading: false }); notifyError('Remove Remote Failed', e?.message); }
+        catch (e: any) { set({ isLoading: false }); notifyError(t('Remove Remote Failed'), e?.message); }
       }
     );
   }

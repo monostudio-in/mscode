@@ -25,6 +25,7 @@ import {
   isDescendantPath,
   normalizePath,
 } from '../../../utils/explorerTreeCopy';
+import { t, useLocale } from '@/core/l10n';
 
 // ─── Props ───────────────────────────────────────────────────────────────────
 
@@ -53,7 +54,7 @@ const DecorationBadge: React.FC<{ badge: string; color: string; tooltip?: string
   hasLeftSibling = false,
 }) => (
   <span
-    title={tooltip}
+    title={tooltip ? t(tooltip) : undefined}
     style={{
       fontSize:      '10px',
       fontWeight:    700,
@@ -131,6 +132,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   onLongPress,
   onDropMoveOrCopy,
 }) => {
+  useLocale();
   const [children, setChildren] = useState<FileStat[]>([]);
 
   const {

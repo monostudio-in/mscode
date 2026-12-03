@@ -154,10 +154,12 @@ export const InputAction: React.FC<{
   icon: React.ReactNode; 
   /** Toggles active UI state styles (e.g., selected filters/regex mode). */
   active?: boolean; 
+  /** Tooltip text displayed on hover. */
+  title?: string;
   /** Click action event capture callback. */
   onClick?: (e: React.MouseEvent) => void 
-}> = ({ icon, active, onClick }) => (
-  <div className={`ms-inputbox-action-icon ${active ? 'active' : ''}`} onClick={onClick}>
+}> = ({ icon, active, title, onClick }) => (
+  <div className={`ms-inputbox-action-icon ${active ? 'active' : ''}`} title={title} onClick={onClick}>
     {icon}
   </div>
 );

@@ -5,8 +5,10 @@ import { getSections } from '../store/selectors';
 import { ExtensionCard } from './ExtensionCard';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useTabStore } from '@/store/tabStore';
+import { t, useLocale } from '@/core/l10n';
 
 export const MarketplaceSection: React.FC = () => {
+  useLocale();
   const store = useExtensionStore();
   const { addTab } = useTabStore();
   const { marketplace } = getSections(store.allExtensions, store.records, store.filter);
@@ -54,7 +56,7 @@ export const MarketplaceSection: React.FC = () => {
   return (
     <div style={{ height: '100%', overflowY: 'auto', paddingBottom: '20px' }} onScroll={handleScroll}>
       {marketplace.length === 0 ? (
-        <div className="ms-ext-empty">No extensions found.</div>
+        <div className="ms-ext-empty">{t('No extensions found.')}</div>
       ) : (
         marketplace.map(ext => (
           <ExtensionCard key={ext.id} ext={ext} record={store.records[ext.id]} hasUpdate={!!store.updatesAvailable[ext.id]} {...cardActions} />
@@ -67,7 +69,7 @@ export const MarketplaceSection: React.FC = () => {
       {/* ── Loading Indicator ── */}
       {store.isLoadingMore && (
         <div style={{ padding: '15px', textAlign: 'center', color: 'var(--ms-text-faded)', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-           <Icon name="refresh" size={12} className="ms-ext-spin" /> Fetching more...
+           <Icon name="refresh" size={12} className="ms-ext-spin" /> {t('Fetching more...')}
         </div>
       )}
 
@@ -78,7 +80,7 @@ export const MarketplaceSection: React.FC = () => {
               onClick={() => store.fetchMarketplace(store.storePage + 1)}
               style={{ background: 'transparent', border: '1px solid var(--ms-border-color)', color: 'var(--ms-text-faded)', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer' }}
             >
-              Load More Extensions
+              {t('Load More Extensions')}
             </button>
          </div>
       )}

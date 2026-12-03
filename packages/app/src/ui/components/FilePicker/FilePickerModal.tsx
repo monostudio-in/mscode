@@ -19,6 +19,14 @@ import { folderMetaCache } from './filePickerMeta';
 import './FilePicker.css';
 import { CompressModal } from './compress';
 import type { CompressSource } from './compress';
+import { Button } from '../Button/Button';
+import { t, useLocale } from '@/core/l10n';
+
+type PickerDialogState =
+  | { kind: 'notice'; title: string; message: string }
+  | { kind: 'confirm-delete'; item: FileStat }
+  | { kind: 'rename-storage'; item: FileStat; value: string }
+  | null;
 
 const LAST_DIR_STORAGE_KEY = 'mscode.filePicker.lastDir';
 const LAST_STACK_STORAGE_KEY = 'mscode.filePicker.lastNavStack';
@@ -51,6 +59,7 @@ function saveLastDir(path: string, stack: string[]): void {
 }
 
 export const FilePickerModal: React.FC = () => {
+  useLocale();
   const { isOpen, options, closePicker } = useFilePickerStore();
   // Preserve last options during close so <Modal> plays its full Material 3 exit animation
   const cachedOptionsRef = useRef(options);
@@ -97,6 +106,7 @@ export const FilePickerModal: React.FC = () => {
   const [markMode, setMarkMode] = useState(false);
   const [compressOpen, setCompressOpen] = useState(false);
   const [compressSources, setCompressSources] = useState<CompressSource[]>([]);
+  const [dialogState, setDialogState] = useState<PickerDialogState>(null);
 
   // Scroll & back-navigation memory + metadata refresh state
   const listRef = useRef<FilePickerListHandle>(null);
@@ -135,6 +145,7 @@ export const FilePickerModal: React.FC = () => {
       setSelectedPaths(new Set());
       setActiveFilterIndex(0);
       setInlineEdit(null);
+      setDialogState(null);
       setRootView('storage');
       setSearchQuery('');
       scheduleScroll(start, 0);
@@ -142,6 +153,7 @@ export const FilePickerModal: React.FC = () => {
       // confirm stays disabled until at least one item is marked.
       setMarkMode(options.mode === 'multiFile');
     } else if (!isOpen) {
+      setDialogState(null);
       // Release cached folder stats & scroll history after exit animation completes
       const t = setTimeout(() => {
         scrollPositionsRef.current.clear();
@@ -561,7 +573,11 @@ export const FilePickerModal: React.FC = () => {
       }
     } catch (e) {
       console.warn('[FilePicker] openWith failed', e);
-      window.alert('Open With is not available on this device.');
+      setDialogState({
+        kind: 'notice',
+        title: t('Open With'),
+        message: t('Open With is not available on this device.'),
+      });
     }
   };
 
@@ -580,20 +596,7 @@ export const FilePickerModal: React.FC = () => {
           label: 'Rename',
           icon: 'edit',
           onClick: () => {
-            const next = window.prompt('Rename storage', item.name);
-            if (!next || !next.trim()) return;
-            try {
-              const raw = localStorage.getItem('mscode.extraStorages');
-              const list: Array<{ name: string; path: string }> = raw ? JSON.parse(raw) : [];
-              const i = list.findIndex((x) => x.path === item.path);
-              if (i >= 0) {
-                list[i].name = next.trim();
-                localStorage.setItem('mscode.extraStorages', JSON.stringify(list));
-              }
-            } catch {}
-            setRootStorages((prev) =>
-              prev.map((r) => (r.path === item.path ? { ...r, name: next.trim() } : r)),
-            );
+            setDialogState({ kind: 'rename-storage', item, value: item.name });
           },
         },
         {
@@ -703,7 +706,7 @@ export const FilePickerModal: React.FC = () => {
       }
       itemsMenu.push(
         { id: 'r', label: 'Rename', icon: 'edit', onClick: () => setInlineEdit({ isNew: false, isFolder: item.isDirectory, initialName: item.name, targetPath: item.path }) },
-        { id: 'd', label: 'Delete', icon: 'trash', onClick: async () => { if(confirm(`Delete ${item.name}?`)) { await fs.delete(item.path); refreshFiles(); } } }
+        { id: 'd', label: 'Delete', icon: 'trash', onClick: () => setDialogState({ kind: 'confirm-delete', item }) }
       );
       openMenu('filepicker/item', e.clientX, e.clientY, itemsMenu);
     }
@@ -720,7 +723,37 @@ export const FilePickerModal: React.FC = () => {
         await (fs as any).copy(clipboard.path, newPath); 
       }
       refreshFiles();
-    } catch (e) { alert("Paste failed!"); }
+    } catch {
+      setDialogState({
+        kind: 'notice',
+        title: t('Paste'),
+        message: t('Paste failed!'),
+      });
+    }
+  };
+
+  const handleRenameStorageConfirm = (item: FileStat, rawValue: string) => {
+    const trimmed = rawValue.trim();
+    setDialogState(null);
+    if (!trimmed) return;
+    try {
+      const raw = localStorage.getItem('mscode.extraStorages');
+      const list: Array<{ name: string; path: string }> = raw ? JSON.parse(raw) : [];
+      const i = list.findIndex((x) => x.path === item.path);
+      if (i >= 0) {
+        list[i].name = trimmed;
+        localStorage.setItem('mscode.extraStorages', JSON.stringify(list));
+      }
+    } catch {}
+    setRootStorages((prev) =>
+      prev.map((r) => (r.path === item.path ? { ...r, name: trimmed } : r)),
+    );
+  };
+
+  const handleDeleteConfirm = async (item: FileStat) => {
+    setDialogState(null);
+    await fs.delete(item.path);
+    refreshFiles();
   };
 
   // ── 8. MAGIC: Auto Swap Extension ──
@@ -768,6 +801,10 @@ export const FilePickerModal: React.FC = () => {
   useEffect(() => {
     if (isOpen) {
       useBackButtonStore.getState().push('ms-file-picker', () => {
+        if (dialogState) {
+          setDialogState(null);
+          return true;
+        }
         if (inlineEdit) {
           setInlineEdit(null);
           return true;
@@ -788,7 +825,7 @@ export const FilePickerModal: React.FC = () => {
     return () => {
       useBackButtonStore.getState().remove('ms-file-picker');
     };
-  }, [isOpen, currentPath, rootStorages, inlineEdit, markMode]);
+  }, [isOpen, currentPath, rootStorages, inlineEdit, markMode, dialogState]);
 
 
   // Never return null while closing — let <Modal> finish its Material 3 exit animation
@@ -808,11 +845,11 @@ export const FilePickerModal: React.FC = () => {
       <Modal 
       isOpen={isOpen && Boolean(options)}
       type="page" 
-      title={activeOptions.title || (activeOptions.mode === 'saveAs' ? 'Save As...' : 'Select File')} 
+      title={activeOptions.title ? t(activeOptions.title) : (activeOptions.mode === 'saveAs' ? t('Save As...') : t('Select File'))} 
       iconName={activeOptions.icon || 'folder'}
       onClose={() => closePicker(null)}
     >
-      <div className="ms-filepicker-layout">
+      <div className="ms-filepicker-layout" style={{ position: 'relative' }}>
         
         {/* TOP TOOLBAR */}
         <FilePickerToolbar
@@ -895,7 +932,7 @@ export const FilePickerModal: React.FC = () => {
                 borderBottom: rootView === 'storage' ? '2px solid var(--ms-accent-color)' : '2px solid transparent'
               }}
             >
-              Storage Locations
+              {t('Storage Locations')}
             </div>
             {showRecentTab && (
               <div 
@@ -906,7 +943,7 @@ export const FilePickerModal: React.FC = () => {
                   borderBottom: rootView === 'recent' ? '2px solid var(--ms-accent-color)' : '2px solid transparent'
                 }}
               >
-                Recent Workspaces
+                {t('Recent Workspaces')}
               </div>
             )}
           </div>
@@ -966,6 +1003,83 @@ export const FilePickerModal: React.FC = () => {
           onConfirm={handleConfirm}
           isConfirmDisabled={isConfirmDisabled}
         />
+
+        {dialogState && (
+          <div
+            className="ms-filepicker-dialog-backdrop"
+            onClick={() => setDialogState(null)}
+          >
+            <div
+              className="ms-filepicker-dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {dialogState.kind === 'notice' && (
+                <>
+                  <div className="ms-filepicker-dialog-title">{dialogState.title}</div>
+                  <div className="ms-filepicker-dialog-message">{dialogState.message}</div>
+                  <div className="ms-filepicker-dialog-actions">
+                    <Button variant="type1" onClick={() => setDialogState(null)}>
+                      {t('OK')}
+                    </Button>
+                  </div>
+                </>
+              )}
+
+              {dialogState.kind === 'confirm-delete' && (
+                <>
+                  <div className="ms-filepicker-dialog-title">{t('Delete')}</div>
+                  <div className="ms-filepicker-dialog-message">
+                    {t('Delete "{0}"?', dialogState.item.name)}
+                  </div>
+                  <div className="ms-filepicker-dialog-actions">
+                    <Button variant="type2" onClick={() => setDialogState(null)}>
+                      {t('Cancel')}
+                    </Button>
+                    <Button variant="type1" onClick={() => void handleDeleteConfirm(dialogState.item)}>
+                      {t('Delete')}
+                    </Button>
+                  </div>
+                </>
+              )}
+
+              {dialogState.kind === 'rename-storage' && (
+                <>
+                  <div className="ms-filepicker-dialog-title">{t('Rename storage')}</div>
+                  <input
+                    className="ms-filepicker-dialog-input"
+                    value={dialogState.value}
+                    autoFocus
+                    onChange={(e) =>
+                      setDialogState((prev) =>
+                        prev && prev.kind === 'rename-storage'
+                          ? { ...prev, value: e.target.value }
+                          : prev,
+                      )
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        handleRenameStorageConfirm(dialogState.item, dialogState.value);
+                      } else if (e.key === 'Escape') {
+                        setDialogState(null);
+                      }
+                    }}
+                  />
+                  <div className="ms-filepicker-dialog-actions">
+                    <Button variant="type2" onClick={() => setDialogState(null)}>
+                      {t('Cancel')}
+                    </Button>
+                    <Button
+                      variant="type1"
+                      onClick={() => handleRenameStorageConfirm(dialogState.item, dialogState.value)}
+                    >
+                      {t('Save')}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </Modal>
 

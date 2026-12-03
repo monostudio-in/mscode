@@ -15,7 +15,7 @@ import {
 } from '../builtin/builtinExtensions';
 import { loadManifestSafely } from '../services/extensionLoader';
 import { reResolveExtensionsForLocale } from '../services/extensionNls';
-import { onDidChangeLocale } from '@/core/l10n';
+import { onDidChangeLocale, t } from '@/core/l10n';
 import { fs }                                               from '@/core/fileSystem';
 import { supabase }                                         from '@/core/server/supabaseClient';
 import { useNotificationStore }                             from '@/store/notificationStore';
@@ -202,12 +202,12 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                 updates[remoteExt.id] = remoteExt.version;
                 useNotificationStore.getState().addNotification({
                   type:    'info',
-                  title:   'Update Available',
-                  message: `${remoteExt.name} has a new version.`,
-                  source:  'Marketplace',
+                  title:   t('Update Available'),
+                  message: t('{0} has a new version.', remoteExt.name),
+                  source:  t('Marketplace'),
                   iconUrl: remoteExt.icon,
                   actions: [{
-                    label:   'Update',
+                    label:   t('Update'),
                     variant: 'type1',
                     onClick: () => get().updateExtension(remoteExt.id),
                   }],
@@ -285,12 +285,12 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               updates[id] = remoteExt.version;
               useNotificationStore.getState().addNotification({
                 type:    'info',
-                title:   'Update Available',
-                message: `${remoteExt.name} has a new version (v${remoteExt.version}).`,
-                source:  'Marketplace',
+                title:   t('Update Available'),
+                message: t('{0} has a new version (v{1}).', remoteExt.name, remoteExt.version),
+                source:  t('Marketplace'),
                 iconUrl: remoteExt.icon,
                 actions: [{
-                  label:   'Update Now',
+                  label:   t('Update Now'),
                   variant: 'type1',
                   onClick: () => get().updateExtension(id),
                 }],
@@ -321,7 +321,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           await ExtensionHost.initAllEnabledExtensions(finalRecords);
 
         } catch {
-          set({ isLoading: false, error: 'Failed to load extensions.' });
+          set({ isLoading: false, error: t('Failed to load extensions.') });
         }
       },
 
@@ -331,7 +331,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         set({ isLoading: true, error: null });
         try {
           const ext = get().allExtensions.find(e => e.id === id);
-          if (!ext) throw new Error('Extension not found.');
+          if (!ext) throw new Error(t('Extension not found.'));
 
           const storeDir   = await installExtensionFromCloud(ext);
           const updatedExt = { ...ext, storeDir };
@@ -397,7 +397,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         try {
           const ext       = get().allExtensions.find(e => e.id === id);
           const oldRecord = get().records[id];
-          if (!ext || !oldRecord) throw new Error('Update data missing.');
+          if (!ext || !oldRecord) throw new Error(t('Update data missing.'));
 
           // 1 — download new files
           const newStoreDir = await installExtensionFromCloud(ext);
@@ -434,9 +434,9 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           // 5 — success notification
           useNotificationStore.getState().addNotification({
             type:    'info',
-            title:   'Update Successful',
-            message: `${ext.name} updated to v${ext.version}.`,
-            source:  'System',
+            title:   t('Update Successful'),
+            message: t('{0} updated to v{1}.', ext.name, ext.version),
+            source:  t('System'),
           });
 
         } catch (err: any) {
@@ -501,7 +501,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           await ExtensionHost.activateExtension(completeManifest.id, storeDir);
 
         } catch (error: any) {
-          set({ isLoading: false, error: `Installation failed: ${error.message}` });
+          set({ isLoading: false, error: t('Installation failed: {0}', error.message) });
         }
       },
       
@@ -514,7 +514,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           // 1. Manifest read
           const rawManifest = await loadManifestSafely(folderPath) as ExtensionManifest;
           if (!rawManifest || !rawManifest.id) {
-            throw new Error('Invalid extension directory: manifest.json is missing or malformed.');
+            throw new Error(t('Invalid extension directory: manifest.json is missing or malformed.'));
           }
 
           // hydrated Extension object
@@ -553,7 +553,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           console.log(` Successfully linked dev extension: ${completeManifest.name}`);
 
         } catch (error: any) {
-          set({ isLoading: false, error: `Linking failed: ${error.message}` });
+          set({ isLoading: false, error: t('Linking failed: {0}', error.message) });
         }
       },
 

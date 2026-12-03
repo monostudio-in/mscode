@@ -5,6 +5,7 @@ import { Icon }    from '@/ui/components/Icon/IconRegistry';
 import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
 import type { GitBranch } from '../store/gitStore';
 import { useGitStore } from '../store/gitStore';
+import { t, useLocale } from '@/core/l10n';
 // ─── Props ────────────────────────────────────────────────────────────────────
 
 interface BranchBarProps {
@@ -84,6 +85,7 @@ const BranchRow: React.FC<{
 export const BranchBar: React.FC<BranchBarProps> = ({
   currentBranch, branches, onCheckout, onPull, onPush, isLoading,
 }) => {
+  useLocale();
   const current = branches.find(b => b.isCurrent);
   const { checkoutViaPalette } = useGitStore();
   
@@ -125,14 +127,14 @@ export const BranchBar: React.FC<BranchBarProps> = ({
       rightActions={
         <div style={{ display: 'flex', gap: '2px' }} onClick={e => e.stopPropagation()}>
           <span
-            title="Pull"
+            title={t('Pull')}
             onClick={onPull}
             style={{ display: 'flex', alignItems: 'center', padding: '2px 3px', cursor: 'pointer', color: 'var(--ms-text-faded)', borderRadius: '2px' }}
           >
             <Icon name="arrow-down" size={14} />
           </span>
           <span
-            title="Push"
+            title={t('Push')}
             onClick={onPush}
             style={{ display: 'flex', alignItems: 'center', padding: '2px 3px', cursor: 'pointer', color: 'var(--ms-text-faded)', borderRadius: '2px' }}
           >

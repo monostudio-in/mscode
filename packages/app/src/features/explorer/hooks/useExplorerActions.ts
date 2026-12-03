@@ -26,6 +26,7 @@ import {
   uniqueDestPath,
 } from '../utils/explorerOperations';
 import { copyTextToClipboard, toRelativePath } from '../utils/explorerTreeCopy';
+import { t, tn } from '@/core/l10n';
 
 export function useExplorerActions() {
   const { addTab } = useTabStore();
@@ -54,7 +55,7 @@ export function useExplorerActions() {
 
   const handleOpenAsText = (file: FileStat) => {
     if (!file.isDirectory) {
-      addTab({ id: `text-${file.path}`, type: 'fallback_text', title: `(Text) ${file.name}`, filePath: file.path } as any);
+      addTab({ id: `text-${file.path}`, type: 'fallback_text', title: t('(Text) {0}', file.name), filePath: file.path } as any);
     }
   };
 
@@ -134,9 +135,9 @@ export function useExplorerActions() {
    */
   const handleInsert = async (targetParentPath: string) => {
     const picked = await useFilePickerStore.getState().showMultiPicker({
-      title: 'Insert Files & Folders',
+      title: t('Insert Files & Folders'),
       icon: 'add',
-      buttonText: 'Insert',
+      buttonText: t('Insert'),
       allowCreate: false,
     });
     if (!picked || picked.length === 0) return;
@@ -148,20 +149,20 @@ export function useExplorerActions() {
     notif.addNotification({
       id: notifId,
       type: 'loading',
-      title: 'Inserting…',
-      message: `0 / ${picked.length}`,
-      source: 'Explorer',
+      title: t('Inserting…'),
+      message: `${0} / ${picked.length}`,
+      source: t('Explorer'),
       progress: 0,
       actions: [
         {
-          label: 'Cancel',
+          label: t('Cancel'),
           variant: 'type2',
           onClick: () => {
             cancelled = true;
             notif.updateNotification(notifId, {
               type: 'warning',
-              title: 'Insert cancelled',
-              message: 'Stopping after current item…',
+              title: t('Insert cancelled'),
+              message: t('Stopping after current item…'),
               progress: undefined,
               actions: [],
             });
@@ -195,7 +196,9 @@ export function useExplorerActions() {
       const pct = Math.round((done / picked.length) * 100);
       if (!cancelled) {
         notif.updateNotification(notifId, {
-          message: `${done} / ${picked.length}${failed ? ` (${failed} failed)` : ''}`,
+          message: failed
+            ? t('{0} / {1} ({2} failed)', done, picked.length, failed)
+            : `${done} / ${picked.length}`,
           progress: pct,
         });
       }
@@ -206,8 +209,10 @@ export function useExplorerActions() {
     if (cancelled) {
       notif.updateNotification(notifId, {
         type: 'warning',
-        title: 'Insert cancelled',
-        message: `${done} of ${picked.length} completed${failed ? `, ${failed} failed` : ''}.`,
+        title: t('Insert cancelled'),
+        message: failed
+          ? t('{0} of {1} completed, {2} failed.', done, picked.length, failed)
+          : t('{0} of {1} completed.', done, picked.length),
         progress: undefined,
         actions: [],
       });
@@ -217,11 +222,11 @@ export function useExplorerActions() {
 
     notif.updateNotification(notifId, {
       type: failed === picked.length ? 'error' : failed > 0 ? 'warning' : 'success',
-      title: failed === picked.length ? 'Insert failed' : failed > 0 ? 'Insert finished with errors' : 'Insert complete',
+      title: failed === picked.length ? t('Insert failed') : failed > 0 ? t('Insert finished with errors') : t('Insert complete'),
       message:
         failed === 0
-          ? `${done} item${done === 1 ? '' : 's'} inserted.`
-          : `${done - failed} inserted, ${failed} failed.`,
+          ? tn('{0} item inserted.', '{0} items inserted.', done)
+          : t('{0} inserted, {1} failed.', done - failed, failed),
       progress: undefined,
       actions: [],
     });
@@ -340,7 +345,7 @@ export function useExplorerActions() {
       },
       {
         options: hasCustomPreviewer && clickedFile ? [
-          { id: 'open-preview', label: `Open in ${previewerName}`, icon: 'open-preview', onClick: () => handleFileClick(clickedFile) },
+          { id: 'open-preview', label: t('Open in {0}', previewerName), icon: 'open-preview', onClick: () => handleFileClick(clickedFile) },
           { id: 'open-text', label: 'Open as Text', icon: 'file-text', onClick: () => handleOpenAsText(clickedFile) }
         ] : []
       },
@@ -395,7 +400,7 @@ export function useExplorerActions() {
         options: [
           {
             id: 'paste',
-            label: activeClipboardCount > 1 ? `Paste (${activeClipboardCount} items)` : 'Paste',
+            label: activeClipboardCount > 1 ? t('Paste ({0} items)', activeClipboardCount) : 'Paste',
             icon: 'clippy',
             disabled: !hasClipboard,
             onClick: () => { void handlePaste(targetParentPath); ensureOpen(); },

@@ -21,6 +21,7 @@ import { SearchPanel }          from '@/features/search/SearchPanel';
 import { bootstrapExtensions }  from '@/features/extensions/extensionsBootstrap';
 import { bootstrapGit }         from '@/features/git/gitBootstrap';
 import { useGithubAuthStore }   from '@/store/githubAuthStore';
+import { t }                    from '@/core/l10n';
 
 export function bootstrapActivity() {
   const { registerItem } = useActivityBarStore.getState();
@@ -68,15 +69,15 @@ function _handleAccountClick(e?: MouseEvent) {
   // Activity-bar bottom items → grow upward from bottom-left
   if (isAuthenticated && user) {
     useMenuStore.getState().openMenu('activitybar/account', x, y, [
-      { id: 'acc-user', label: `${user.login} (GitHub)`, icon: 'github', disabled: true },
+      { id: 'acc-user', label: t('{0} (GitHub)', user.login), icon: 'github', disabled: true },
       { type: 'separator', id: 'sep1' },
-      { id: 'acc-manage', label: 'Manage Trusted Extensions', icon: 'shield', onClick: () => _manageTrustedExtensions() },
+      { id: 'acc-manage', label: t('Manage Trusted Extensions'), icon: 'shield', onClick: () => _manageTrustedExtensions() },
       { type: 'separator', id: 'sep2' },
-      { id: 'acc-logout', label: 'Sign Out', icon: 'sign-out', onClick: () => commands.executeCommand('github.signOut') }
+      { id: 'acc-logout', label: t('Sign Out'), icon: 'sign-out', onClick: () => commands.executeCommand('github.signOut') }
     ], 'bottom-left');
   } else {
     useMenuStore.getState().openMenu('activitybar/account', x, y, [
-      { id: 'acc-login', label: 'Sign in with GitHub to use MSCode Sync', icon: 'account', onClick: () => signInWithGitHub() }
+      { id: 'acc-login', label: t('Sign in with GitHub to use MSCode Sync'), icon: 'account', onClick: () => signInWithGitHub() }
     ], 'bottom-left');
   }
   
@@ -96,8 +97,8 @@ function _manageTrustedExtensions() {
   }>;
 
   if (exts.length === 0) {
-    usePaletteStore.getState().openQuickPick('Manage Trusted Extensions', [
-      { id: 'none', label: 'No extensions have requested access yet.', leftIcon: 'info', readonly: true }
+    usePaletteStore.getState().openQuickPick(t('Manage Trusted Extensions'), [
+      { id: 'none', label: t('No extensions have requested access yet.'), leftIcon: 'info', readonly: true }
     ], () => {});
     return;
   }
@@ -105,7 +106,7 @@ function _manageTrustedExtensions() {
   const items = exts.map(ext => ({
     id: ext.id,
     label: ext.name,
-    description: ext.granted ? 'Allowed (Click to Revoke)' : 'Denied (Click to Allow)',
+    description: ext.granted ? t('Allowed (Click to Revoke)') : t('Denied (Click to Allow)'),
     leftIcon: ext.granted ? 'check' : 'close',
     onSelect: () => {
       toggleExtensionAccess(ext.id);
@@ -114,7 +115,7 @@ function _manageTrustedExtensions() {
     }
   }));
 
-  usePaletteStore.getState().openQuickPick('Toggle GitHub Access for Extensions', items, (selected) => {
+  usePaletteStore.getState().openQuickPick(t('Toggle GitHub Access for Extensions'), items, (selected) => {
     if (selected.onSelect) selected.onSelect();
   });
 }

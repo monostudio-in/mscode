@@ -376,6 +376,63 @@
   opacity: 0.6;
 }
 
+/* ── In-Modal Confirmation / Prompt / Notice Dialog ── */
+.ms-filepicker-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.ms-filepicker-dialog {
+  width: 100%;
+  max-width: 360px;
+  background: var(--ms-bg-side);
+  border: 1px solid var(--ms-border-light);
+  border-radius: 8px;
+  padding: 16px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ms-filepicker-dialog-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ms-text-bright, var(--ms-text-main));
+}
+
+.ms-filepicker-dialog-message {
+  font-size: 13px;
+  color: var(--ms-text-main);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.ms-filepicker-dialog-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--ms-input-bg, var(--ms-bg-main));
+  border: 1px solid var(--ms-accent);
+  color: var(--ms-text-bright, var(--ms-text-main));
+  padding: 7px 10px;
+  border-radius: 4px;
+  outline: none;
+  font-size: 13px;
+}
+
+.ms-filepicker-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ms-filepicker-item {
     transition: none;

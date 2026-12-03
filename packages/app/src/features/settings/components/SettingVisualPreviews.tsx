@@ -22,6 +22,7 @@ import {
   ensureAllBuiltinFontsLoaded,
   ensureBuiltinFontLoaded,
 } from '@/core/theme/builtinFonts';
+import { t, tn, useLocale } from '@/core/l10n';
 
 const SVG_BG = 'var(--ms-bg-main, #1e1e1e)';
 const SVG_SIDE = 'var(--ms-bg-side, #252526)';
@@ -47,8 +48,8 @@ export const LineHeightLivePreview: React.FC<{ value: unknown }> = ({ value }) =
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Effective line height</span>
-        <strong>{rawLh <= 0 || !Number.isFinite(rawLh) ? `Auto (${effectivePx}px)` : `${effectivePx}px`}</strong>
+        <span>{t('Effective line height')}</span>
+        <strong>{rawLh <= 0 || !Number.isFinite(rawLh) ? t('Auto ({0}px)', effectivePx) : `${effectivePx}px`}</strong>
       </div>
       <svg
         viewBox={`0 0 280 ${totalHeight}`}
@@ -104,8 +105,8 @@ export const TabSizeLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Indent width</span>
-        <strong>{tabSize} space{tabSize === 1 ? '' : 's'}</strong>
+        <span>{t('Indent width')}</span>
+        <strong>{tn('{0} space', '{0} spaces', tabSize)}</strong>
       </div>
       <svg
         viewBox="0 0 280 86"
@@ -146,7 +147,7 @@ export const TerminalFontSizePreview: React.FC<{ fontSize: unknown }> = ({ fontS
   return (
     <div className="ms-terminal-preview-box">
       <div className="ms-terminal-preview-header">
-        <span>Terminal Preview</span>
+        <span>{t('Terminal Preview')}</span>
         <span style={{ fontVariantNumeric: 'tabular-nums' }}>{resolvedSize}px</span>
       </div>
       <div
@@ -193,7 +194,7 @@ export const EditorFontSizeLivePreview: React.FC<{ fontSize?: unknown; fontFamil
   return (
     <div className="ms-terminal-preview-box">
       <div className="ms-terminal-preview-header">
-        <span>Live Code Typography</span>
+        <span>{t('Live Code Typography')}</span>
         <span style={{ fontVariantNumeric: 'tabular-nums' }}>{resolvedSize}px · {resolvedWeight}</span>
       </div>
       <div
@@ -236,7 +237,7 @@ export const CursorWidthLivePreview: React.FC<{ value: unknown }> = ({ value }) 
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Caret width</span>
+        <span>{t('Caret width')}</span>
         <strong>{width}px</strong>
       </div>
       <svg
@@ -263,8 +264,8 @@ export const VerticalScrollbarMinLinesLivePreview: React.FC<{ value: unknown }> 
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Vertical scrollbar threshold</span>
-        <strong>{minLines <= 0 ? 'Always allowed (0)' : `Hidden under ${minLines} lines`}</strong>
+        <span>{t('Vertical scrollbar threshold')}</span>
+        <strong>{minLines <= 0 ? t('Always allowed (0)') : t('Hidden under {0} lines', minLines)}</strong>
       </div>
       <svg
         viewBox="0 0 280 86"
@@ -313,7 +314,7 @@ export const ScrollbarSizeLivePreview: React.FC<{ value: unknown; orientation: '
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>{orientation === 'vertical' ? 'Vertical track thickness' : 'Horizontal track thickness'}</span>
+        <span>{orientation === 'vertical' ? t('Vertical track thickness') : t('Horizontal track thickness')}</span>
         <strong>{px}px</strong>
       </div>
       <svg
@@ -366,8 +367,8 @@ export const CursorSurroundingLinesLivePreview: React.FC<{ value: unknown }> = (
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Scrolloff buffer</span>
-        <strong>{lines === 0 ? 'Disabled (0 lines)' : `${lines} line${lines === 1 ? '' : 's'} padding`}</strong>
+        <span>{t('Scrolloff buffer')}</span>
+        <strong>{lines === 0 ? t('Disabled (0 lines)') : tn('{0} line padding', '{0} lines padding', lines)}</strong>
       </div>
       <svg
         viewBox="0 0 240 76"
@@ -398,8 +399,8 @@ export const WordWrapColumnLivePreview: React.FC<{ value: unknown }> = ({ value 
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Wrap column boundary</span>
-        <strong>Col {cols}</strong>
+        <span>{t('Wrap column boundary')}</span>
+        <strong>{t('Col {0}', cols)}</strong>
       </div>
       <svg
         viewBox="0 0 240 60"
@@ -468,6 +469,7 @@ export const TopBarActionsVisualControl: React.FC<{
   onChange: (val: unknown) => void;
   onOpenModal: () => void;
 }> = ({ value, onChange, onOpenModal }) => {
+  const localeKey = useLocale();
   const activePresetId = useMemo(() => {
     const arr = Array.isArray(value) ? value : [];
     const serialized = JSON.stringify(arr);
@@ -479,22 +481,21 @@ export const TopBarActionsVisualControl: React.FC<{
     return 'full';
   }, [value]);
 
-  const options: ImageSelectOption[] = useMemo(
-    () =>
-      TOPBAR_ACTION_PRESETS.map((p) => ({
-        value: p.id,
-        label: p.label,
-        description: p.description,
-      })),
-    [],
-  );
+  const options: ImageSelectOption[] = useMemo(() => {
+    void localeKey;
+    return TOPBAR_ACTION_PRESETS.map((p) => ({
+      value: p.id,
+      label: t(p.label),
+      description: t(p.description),
+    }));
+  }, [localeKey]);
 
   return (
     <div style={{ marginTop: '8px', width: '100%' }}>
       <ImageSelect
         options={options}
         value={activePresetId}
-        ariaLabel="Top Bar Quick Actions"
+        ariaLabel={t('Top Bar Quick Actions')}
         onChange={(picked) => {
           const found = TOPBAR_ACTION_PRESETS.find((p) => p.id === String(picked));
           if (found) onChange(found.actions);
@@ -503,7 +504,7 @@ export const TopBarActionsVisualControl: React.FC<{
       />
       <div style={{ marginTop: '6px' }}>
         <Button variant="type2" onClick={onOpenModal} icon={<Icon name="edit" size={14} />}>
-          Edit JSON Array
+          {t('Edit JSON Array')}
         </Button>
       </div>
     </div>
@@ -616,7 +617,7 @@ export const ThemeWorkbenchPreviewControl: React.FC<{
       <div
         className="ms-theme-swatch-strip"
         role="radiogroup"
-        aria-label="Color Theme"
+        aria-label={t('Color Theme')}
       >
         {themes.map(({ definition }) => {
           const isSelected = definition.id === currentThemeId;
@@ -666,8 +667,8 @@ export const LineNumbersMinCharsLivePreview: React.FC<{ value: unknown }> = ({ v
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Gutter minimum columns</span>
-        <strong>{minChars} char{minChars === 1 ? '' : 's'} ({gutterW}px)</strong>
+        <span>{t('Gutter minimum columns')}</span>
+        <strong>{t('{0} ({1}px)', tn('{0} char', '{0} chars', minChars), gutterW)}</strong>
       </div>
       <svg
         viewBox="0 0 260 66"
@@ -726,8 +727,8 @@ export const RulersLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Vertical column rulers</span>
-        <strong>{cols.length > 0 ? cols.map((c) => `Col ${c}`).join(', ') : 'None (Empty)'}</strong>
+        <span>{t('Vertical column rulers')}</span>
+        <strong>{cols.length > 0 ? cols.map((c) => t('Col {0}', c)).join(', ') : t('None (Empty)')}</strong>
       </div>
       <svg
         viewBox="0 0 280 74"
@@ -786,7 +787,7 @@ export const MinimapWidthLivePreview: React.FC<{ value: unknown }> = ({ value })
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Minimap width ({side})</span>
+        <span>{t('Minimap width ({0})', side)}</span>
         <strong>{px}px</strong>
       </div>
       <svg
@@ -847,8 +848,8 @@ export const StickyScrollMaxLinesLivePreview: React.FC<{ value: unknown }> = ({ 
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Max pinned scope headers</span>
-        <strong>Up to {maxLines} line{maxLines === 1 ? '' : 's'}</strong>
+        <span>{t('Max pinned scope headers')}</span>
+        <strong>{tn('Up to {0} line', 'Up to {0} lines', maxLines)}</strong>
       </div>
       <svg
         viewBox={`0 0 280 ${totalH}`}
@@ -888,8 +889,8 @@ export const ScrollbarThumbHeightLivePreview: React.FC<{ value: unknown }> = ({ 
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Vertical thumb height</span>
-        <strong>{isAuto ? 'Auto (proportional)' : `${thumbPx}px fixed`}</strong>
+        <span>{t('Vertical thumb height')}</span>
+        <strong>{isAuto ? t('Auto (proportional)') : t('{0}px fixed', thumbPx)}</strong>
       </div>
       <svg
         viewBox="0 0 240 66"
@@ -921,8 +922,8 @@ export const ErrorLensMaxLengthLivePreview: React.FC<{ value: unknown }> = ({ va
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Inline error lens truncation</span>
-        <strong>{maxLen} chars max</strong>
+        <span>{t('Inline error lens truncation')}</span>
+        <strong>{t('{0} chars max', maxLen)}</strong>
       </div>
       <div className="ms-live-code-strip">
         <span className="ms-live-code-src">
@@ -953,9 +954,9 @@ export const InlayHintsLivePreview: React.FC = () => {
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Inlay hint chips ({enabled ? 'Visible' : 'Off'})</span>
+        <span>{t('Inlay hint chips ({0})', enabled ? t('Visible') : t('Off'))}</span>
         <strong>
-          {hintFontSetting > 0 ? `${chipFontSize}px` : `Auto (${chipFontSize}px)`} · {hintPadding ? 'Padded' : 'Compact'}
+          {hintFontSetting > 0 ? `${chipFontSize}px` : t('Auto ({0}px)', chipFontSize)} · {hintPadding ? t('Padded') : t('Compact')}
         </strong>
       </div>
       <div
@@ -1021,8 +1022,8 @@ export const CodeLensLivePreview: React.FC = () => {
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Code Lens annotation</span>
-        <strong>{enabled ? `${lensFontSize}px` : 'Disabled'}</strong>
+        <span>{t('Code Lens annotation')}</span>
+        <strong>{enabled ? `${lensFontSize}px` : t('Disabled')}</strong>
       </div>
       <div className="ms-live-code-strip" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '2px' }}>
         {enabled && (
@@ -1198,6 +1199,7 @@ function renderMatchedPrefixLabel(label: string, filter: string, highlightColor:
 }
 
 export const SuggestWidgetLiveDemo: React.FC = memo(() => {
+  useLocale();
   const settings = useSettingsStore((s) => s.settings);
   const [selectedId, setSelectedId] = useState<string>('querySelector');
   const [docsOpen, setDocsOpen] = useState<boolean>(true);
@@ -1281,14 +1283,14 @@ export const SuggestWidgetLiveDemo: React.FC = memo(() => {
   return (
     <div className="ms-suggest-demo-card">
       <div className="ms-suggest-demo-header">
-        <span>Live Suggest Widget Demo</span>
+        <span>{t('Live Suggest Widget Demo')}</span>
         <div className="ms-suggest-demo-chips">
           <span className="ms-suggest-demo-chip">
-            {isQuickOff ? 'Auto: Off' : isInlineOnly ? 'Ghost Text' : 'Palette'}
+            {isQuickOff ? t('Auto: Off') : isInlineOnly ? t('Ghost Text') : t('Palette')}
           </span>
-          <span className="ms-suggest-demo-chip">Docs: {docsMode}</span>
+          <span className="ms-suggest-demo-chip">{t('Docs: {0}', docsMode)}</span>
           <span className="ms-suggest-demo-chip">
-            {fontSize}px · row {rowHeight}px
+            {fontSize}px · {t('row {0}px', rowHeight)}
           </span>
           {quickSuggestions === 'off' && (
             <button
@@ -1296,7 +1298,7 @@ export const SuggestWidgetLiveDemo: React.FC = memo(() => {
               className="ms-suggest-demo-trigger-btn"
               onClick={() => setManualTriggerOnOff((v) => !v)}
             >
-              {manualTriggerOnOff ? 'Reset' : 'Simulate Ctrl+Space'}
+              {manualTriggerOnOff ? t('Reset') : t('Simulate Ctrl+Space')}
             </button>
           )}
         </div>
@@ -1328,13 +1330,13 @@ export const SuggestWidgetLiveDemo: React.FC = memo(() => {
 
       {isQuickOff && (
         <div className="ms-suggest-demo-muted-banner">
-          Quick suggestions are turned off while typing — press Ctrl+Space to open completions manually.
+          {t('Quick suggestions are turned off while typing — press Ctrl+Space to open completions manually.')}
         </div>
       )}
 
       {isInlineOnly && !isQuickOff && (
         <div className="ms-suggest-demo-muted-banner">
-          Inline ghost completion shown directly at the caret without opening a popup list.
+          {t('Inline ghost completion shown directly at the caret without opening a popup list.')}
         </div>
       )}
 
@@ -1344,7 +1346,7 @@ export const SuggestWidgetLiveDemo: React.FC = memo(() => {
           <div
             className="ms-suggest-demo-widget"
             role="listbox"
-            aria-label="Live Completion Preview"
+            aria-label={t('Live Completion Preview')}
             style={{ fontFamily, fontSize: `${fontSize}px` }}
           >
             <div className="ms-suggest-demo-list">
@@ -1378,7 +1380,7 @@ export const SuggestWidgetLiveDemo: React.FC = memo(() => {
                         type="button"
                         className="ms-suggest-demo-info-btn"
                         aria-pressed={docsOpen}
-                        title="Toggle Documentation"
+                        title={t('Toggle Documentation')}
                         onClick={(e) => {
                           e.stopPropagation();
                           setDocsOpen((prev) => !prev);
@@ -1394,8 +1396,8 @@ export const SuggestWidgetLiveDemo: React.FC = memo(() => {
 
             {showStatusBar && (
               <div className="ms-suggest-demo-statusbar">
-                <span>Insert (Tab / Enter)</span>
-                <span>Docs ({docsMode})</span>
+                <span>{t('Insert (Tab / Enter)')}</span>
+                <span>{t('Docs ({0})', docsMode)}</span>
               </div>
             )}
           </div>
@@ -1425,6 +1427,7 @@ export const SuggestWidgetLiveDemo: React.FC = memo(() => {
 // ─── Global Context Menu Live Interactive Preview ───────────────────────────
 
 export const GlobalContextMenuLivePreview: React.FC = memo(() => {
+  useLocale();
   const settings = useSettingsStore((s) => s.settings);
   const [replayNonce, setReplayNonce] = useState(0);
 
@@ -1441,17 +1444,17 @@ export const GlobalContextMenuLivePreview: React.FC = memo(() => {
   const iconPx = Math.max(12, Math.min(20, Math.round(fontSize * 1.08)));
 
   const previewItems = [
-    { id: 'new-file', label: 'New File…', icon: 'new-file', shortcut: 'Ctrl+N' },
-    { id: 'rename', label: 'Rename', icon: 'edit', shortcut: 'F2', active: true },
+    { id: 'new-file', label: t('New File…'), icon: 'new-file', shortcut: 'Ctrl+N' },
+    { id: 'rename', label: t('Rename'), icon: 'edit', shortcut: 'F2', active: true },
     { id: 'sep', separator: true },
-    { id: 'install', label: 'Install Extension', icon: 'extensions' },
-    { id: 'delete', label: 'Delete Permanently', icon: 'trash', shortcut: 'Del' },
+    { id: 'install', label: t('Install Extension'), icon: 'extensions' },
+    { id: 'delete', label: t('Delete Permanently'), icon: 'trash', shortcut: 'Del' },
   ];
 
   return (
     <div className="ms-setting-live-svg-card">
       <div className="ms-setting-live-meta">
-        <span>Global Context Menu Preview</span>
+        <span>{t('Global Context Menu Preview')}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <strong>
             {animation} · {fontSize}px · {itemHeight}px · {minWidth}–{maxWidth}px
@@ -1469,7 +1472,7 @@ export const GlobalContextMenuLivePreview: React.FC = memo(() => {
               cursor: 'pointer',
             }}
           >
-            Replay
+            {t('Replay')}
           </button>
         </div>
       </div>
@@ -1533,6 +1536,7 @@ export const BuiltinFontFamilyPickerControl: React.FC<{
   value: unknown;
   onChange: (next: string) => void;
 }> = memo(({ value, onChange }) => {
+  useLocale();
   const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState('');
   const fontSize = Number(useSettingsStore((s) => s.settings['editor.fontSize']) ?? 13) || 13;
@@ -1560,7 +1564,7 @@ export const BuiltinFontFamilyPickerControl: React.FC<{
   return (
     <div className="ms-setting-live-svg-card" style={{ gap: '8px' }}>
       <div className="ms-setting-live-meta">
-        <span>Built-in Font Preview ({BUILTIN_FONTS.length} fonts)</span>
+        <span>{t('Built-in Font Preview ({0} fonts)', BUILTIN_FONTS.length)}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <strong>{primaryName}</strong>
           <button
@@ -1576,7 +1580,7 @@ export const BuiltinFontFamilyPickerControl: React.FC<{
               cursor: 'pointer',
             }}
           >
-            {expanded ? 'Hide Fonts' : `Browse ${BUILTIN_FONTS.length} Fonts`}
+            {expanded ? t('Hide Fonts') : t('Browse {0} Fonts', BUILTIN_FONTS.length)}
           </button>
         </div>
       </div>
@@ -1608,7 +1612,7 @@ export const BuiltinFontFamilyPickerControl: React.FC<{
         type="text"
         value={currentValue}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Font family or comma-separated stack..."
+        placeholder={t('Font family or comma-separated stack...')}
         style={{
           width: '100%',
           maxWidth: '380px',
@@ -1661,7 +1665,7 @@ export const BuiltinFontFamilyPickerControl: React.FC<{
             type="text"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Search built-in fonts (e.g. JetBrains, ligatures, IBM, Victor)..."
+            placeholder={t('Search built-in fonts (e.g. JetBrains, ligatures, IBM, Victor)...')}
             style={{
               width: '100%',
               boxSizing: 'border-box',
@@ -1694,7 +1698,7 @@ export const BuiltinFontFamilyPickerControl: React.FC<{
                     onChange(f.name);
                   }}
                   style={{
-                    textAlign: 'left',
+                    textAlign: 'start',
                     background: active ? 'rgba(0, 122, 204, 0.18)' : 'var(--ms-bg-main)',
                     border: `1px solid ${active ? 'var(--ms-accent)' : 'var(--ms-border-light)'}`,
                     borderRadius: '5px',

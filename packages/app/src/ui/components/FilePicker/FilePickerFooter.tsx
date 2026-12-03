@@ -4,6 +4,7 @@ import { InputBox } from '../InputBox/InputBox';
 import { Select } from '../Select/Select';
 import { Button } from '../Button/Button';
 import type { PickerOptions } from '@/store/filePickerStore';
+import { t, useLocale } from '@/core/l10n';
 
 interface FooterProps {
   options: PickerOptions;
@@ -19,12 +20,13 @@ interface FooterProps {
 export const FilePickerFooter: React.FC<FooterProps> = ({
   options, fileName, setFileName, activeFilterIndex, setActiveFilterIndex, onCancel, onConfirm, isConfirmDisabled
 }) => {
+  useLocale();
   const isSaveAs = options.mode === 'saveAs';
   const hasFilters = options.filters && options.filters.length > 0;
 
   const selectOptions = options.filters?.map((f, i) => ({
     value: String(i),
-    label: f.label + (f.extensions.length ? ` (*.${f.extensions.join(', *.')})` : ' (*.*)')
+    label: (f.label ? t(f.label) : '') + (f.extensions.length ? ` (*.${f.extensions.join(', *.')})` : ' (*.*)')
   })) || [];
 
   return (
@@ -36,12 +38,12 @@ export const FilePickerFooter: React.FC<FooterProps> = ({
           
           {isSaveAs && (
             <div className="ms-filepicker-footer-controls">
-              <span className="ms-filepicker-footer-label">File name:</span>
+              <span className="ms-filepicker-footer-label">{t('File name:')}</span>
               <div style={{ flex: 1 }}>
                 <InputBox 
                   value={fileName} 
                   onChange={setFileName} 
-                  placeholder={options.fileNamePlaceholder || "Enter file name..."}
+                  placeholder={options.fileNamePlaceholder ? t(options.fileNamePlaceholder) : t('Enter file name...')}
                 />
               </div>
             </div>
@@ -49,7 +51,7 @@ export const FilePickerFooter: React.FC<FooterProps> = ({
 
           {hasFilters && (
             <div className="ms-filepicker-footer-controls">
-              <span className="ms-filepicker-footer-label">Format:</span>
+              <span className="ms-filepicker-footer-label">{t('Format:')}</span>
               <div style={{ flex: 1 }}>
                 <Select 
                   value={String(activeFilterIndex)} 
@@ -66,9 +68,11 @@ export const FilePickerFooter: React.FC<FooterProps> = ({
 
       {/* ── Action Buttons ── */}
       <div className="ms-filepicker-actions">
-        <Button variant="type2" onClick={onCancel}>Cancel</Button>
+        <Button variant="type2" onClick={onCancel}>{t('Cancel')}</Button>
         <Button variant="type1" disabled={isConfirmDisabled} onClick={onConfirm}>
-          {options.buttonText || (options.mode === 'folder' ? 'Select Folder' : options.mode === 'saveAs' ? 'Save' : 'Open')}
+          {options.buttonText
+            ? t(options.buttonText)
+            : (options.mode === 'folder' ? t('Select Folder') : options.mode === 'saveAs' ? t('Save') : t('Open'))}
         </Button>
       </div>
 

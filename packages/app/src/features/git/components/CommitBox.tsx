@@ -5,8 +5,10 @@ import { Icon }             from '@/ui/components/Icon/IconRegistry';
 import { Button }           from '@/ui/components/Button/Button';
 import { useGitStore }      from '../store/gitStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { t, useLocale } from '@/core/l10n';
 
 export const CommitBox: React.FC = () => {
+  useLocale();
   const {
     commitMessage, setCommitMessage,
     stagedFiles, unstagedFiles, isLoading, hasUpstream,
@@ -72,7 +74,7 @@ export const CommitBox: React.FC = () => {
           value={commitMessage}
           onChange={e => setCommitMessage(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Message (Ctrl+Enter to commit)"
+          placeholder={t('Message (Ctrl+Enter to commit)')}
           rows={1}
           style={{
             ...textareaStyle,
@@ -98,11 +100,11 @@ export const CommitBox: React.FC = () => {
         // ── Clean State: Publish or Sync ──
         !hasUpstream ? (
           <Button fullWidth variant="type2" icon={<Icon name="cloud-upload" size={13}/>} onClick={publishBranch} disabled={isLoading}>
-            Publish Branch
+            {t('Publish Branch')}
           </Button>
         ) : (ahead > 0 || behind > 0) ? (
           <Button fullWidth variant="type2" icon={<Icon name="sync" size={13}/>} onClick={handleSync} disabled={isLoading}>
-            Sync Changes {behind > 0 ? `↓ ${behind}` : ''} {ahead > 0 ? `↑ ${ahead}` : ''}
+            {t('Sync Changes')}{behind > 0 ? ` ↓ ${behind}` : ''}{ahead > 0 ? ` ↑ ${ahead}` : ''}
           </Button>
         ) : null // Fully Synced: Show nothing! (VS Code behavior)
       ) : (
@@ -114,7 +116,7 @@ export const CommitBox: React.FC = () => {
             disabled={isLoading}
             splits={[
               { 
-                label: `Commit ${stagedFiles.length > 0 ? `(${stagedFiles.length})` : ''}`, 
+                label: stagedFiles.length > 0 ? t('Commit ({0})', stagedFiles.length) : t('Commit'), 
                 // Wrapped in arrow function to block MouseEvent
                 onClick: () => commit() 
               },
@@ -132,10 +134,10 @@ export const CommitBox: React.FC = () => {
             <div style={dropdownOverlayStyle}>
               {[
                 // Wrapped all in arrow functions to block MouseEvent from mapping
-                { label: 'Commit',           onClick: () => commit() },
-                { label: 'Commit (Amend)',   onClick: () => commitAmend() },
-                { label: 'Commit & Push',    onClick: () => commitAndPush() },
-                { label: 'Commit & Sync',    onClick: () => commitAndSync() },
+                { label: t('Commit'),           onClick: () => commit() },
+                { label: t('Commit (Amend)'),   onClick: () => commitAmend() },
+                { label: t('Commit & Push'),    onClick: () => commitAndPush() },
+                { label: t('Commit & Sync'),    onClick: () => commitAndSync() },
               ].map((opt, i) => (
                 <button
                   key={i}

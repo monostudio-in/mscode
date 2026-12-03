@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { sidebarRegistry } from '@/core/extensionAPI/registry/sidebarRegistry';
+import { t, useLocale } from '@/core/l10n';
 import { useGitStore } from './store/gitStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 // import { commands } from '@/core/extensionAPI/registry/commandRegistry';
@@ -22,20 +23,22 @@ import './Git.css';
 
 // ─── Headers ────────────────────────────────────────────────────────────────
 const CommitsTitle: React.FC = () => {
+  useLocale();
   const recentCommits = useGitStore(state => state.recentCommits) || [];
   return (
     <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-      Commit History ({recentCommits.length})
+      {t('Commit History ({0})', recentCommits.length)}
     </span>
   );
 };
 
 // New Stashes Header
 const StashesTitle: React.FC = () => {
+  useLocale();
   const stashes = useGitStore(state => state.stashes) || [];
   return (
     <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-      Stashes ({stashes.length})
+      {t('Stashes ({0})', stashes.length)}
     </span>
   );
 };
@@ -50,7 +53,7 @@ export function bootstrapGitPanel() {
             // ── Not a Git Repo: Show Empty State ──
             sidebarRegistry.registerPanel({
                 activityBarId: 'git',
-                header: { title: 'SOURCE CONTROL' },
+                header: { title: 'Source Control' },
                 sections: [
                     {
                         id: 'git-empty',

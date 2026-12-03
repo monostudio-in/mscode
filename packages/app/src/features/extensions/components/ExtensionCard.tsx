@@ -6,6 +6,7 @@ import type { Extension, ExtensionRecord } from '../types';
 import { formatDownloads } from '../store/selectors';
 import { ExtensionIcon } from './ExtensionIcon';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+import { t, useLocale } from '@/core/l10n';
 
 interface ExtensionCardProps {
   ext:         Extension;
@@ -22,6 +23,7 @@ interface ExtensionCardProps {
 export const ExtensionCard: React.FC<ExtensionCardProps> = ({
   ext, record, onInstall, onUninstall, onEnable, onDisable, onOpenDetail, onUpdate, hasUpdate
 }) => {
+  useLocale();
   const state = record?.state ?? 'not-installed';
   const isDisabled = state === 'installed-disabled';
 
@@ -44,12 +46,12 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
         <div className="ms-ext-card__name-row">
           <span className="ms-ext-card__name">{ext.name}</span>
           {ext.isVerified && (
-            <span className="ms-ext-card__badge ms-ext-card__badge--verified" title="Verified Publisher">
+            <span className="ms-ext-card__badge ms-ext-card__badge--verified" title={t('Verified Publisher')}>
               <Icon name="check" size={10} />
             </span>
           )}
-          {ext.isBuiltIn && <span className="ms-ext-card__badge ms-ext-card__badge--builtin">built-in</span>}
-          {isDisabled && <span className="ms-ext-card__badge ms-ext-card__badge--disabled">disabled</span>}
+          {ext.isBuiltIn && <span className="ms-ext-card__badge ms-ext-card__badge--builtin">{t('built-in')}</span>}
+          {isDisabled && <span className="ms-ext-card__badge ms-ext-card__badge--disabled">{t('disabled')}</span>}
         </div>
 
         <div className="ms-ext-card__desc">{ext.description}</div>
@@ -60,7 +62,7 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
           <Icon name="cloud-download" size={11} style={{ opacity: 0.6 }} />
           <span className="ms-ext-card__stat">{formatDownloads(ext.downloads)}</span>
           <span className="ms-ext-card__dot">·</span>
-          <span className="ms-ext-card__rating" title={`${ext.rating} / 5`}>
+          <span className="ms-ext-card__rating" title={t('{0} / 5', ext.rating)}>
             {'★'.repeat(Math.round(ext.rating))}
           </span>
           <span className="ms-ext-card__stat">{ext.rating.toFixed(1)}</span>
@@ -80,7 +82,7 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
             onClick={() => onUpdate(ext.id)}
             className="ms-ext-btn-install"
           >
-            Update
+            {t('Update')}
           </Button>
         ) : (
           <>
@@ -92,7 +94,7 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
                 onClick={() => onInstall(ext.id)}
                 className="ms-ext-btn-install"
               >
-                Install
+                {t('Install')}
               </Button>
             )}
 
@@ -103,7 +105,7 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
                   name="settings"
                   size={14}
                   className="ms-ext-action-icon"
-                  title="Extension Settings"
+                  title={t('Extension Settings')}
                   onClick={(e: React.MouseEvent) => {
                     e.stopPropagation();
                     // Open Settings tab filtered to this extension (e.g. @ext:language-support.html)
@@ -116,14 +118,14 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
                       name="circle-slash"
                       size={14}
                       className="ms-ext-action-icon"
-                      title="Disable"
+                      title={t('Disable')}
                       onClick={() => onDisable(ext.id)}
                     />
                     <Icon
                       name="trash"
                       size={14}
                       className="ms-ext-action-icon ms-ext-action-icon--danger"
-                      title="Uninstall"
+                      title={t('Uninstall')}
                       onClick={() => onUninstall(ext.id)}
                     />
                   </>
@@ -139,13 +141,13 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
                   narrow
                   onClick={() => onEnable(ext.id)}
                 >
-                  Enable
+                  {t('Enable')}
                 </Button>
                 <Icon
                   name="trash"
                   size={14}
                   className="ms-ext-action-icon ms-ext-action-icon--danger"
-                  title="Uninstall"
+                  title={t('Uninstall')}
                   onClick={() => onUninstall(ext.id)}
                 />
               </div>

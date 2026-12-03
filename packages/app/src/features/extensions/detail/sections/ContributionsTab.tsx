@@ -2,8 +2,10 @@
 import React from 'react';
 import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
 import type { ExtensionContributions } from '../../types';
+import { t, useLocale } from '@/core/l10n';
 
 export const ContributionsTab: React.FC<{ contributions: ExtensionContributions }> = ({ contributions }) => {
+  useLocale();
   const { languages = [], commands = [], configuration } = contributions;
   
   const parsedLanguages = Array.isArray(languages) ? languages : [];
@@ -17,7 +19,7 @@ export const ContributionsTab: React.FC<{ contributions: ExtensionContributions 
       
       {/* ── 1. Languages ── */}
       {parsedLanguages.length > 0 && (
-        <Collapsible title={`Languages (${parsedLanguages.length})`} defaultExpanded showGuideLine>
+        <Collapsible title={t('Languages ({0})', parsedLanguages.length)} defaultExpanded showGuideLine>
           {parsedLanguages.map(lang => (
             <div key={lang.id} style={{ display: 'flex', padding: '6px 10px', fontSize: '13px' }}>
               <strong style={{ width: '120px' }}>{lang.id}</strong>
@@ -31,7 +33,7 @@ export const ContributionsTab: React.FC<{ contributions: ExtensionContributions 
       
       {/* ── 2. Commands ── */}
       {parsedCommands.length > 0 && (
-        <Collapsible title={`Commands (${parsedCommands.length})`} defaultExpanded showGuideLine>
+        <Collapsible title={t('Commands ({0})', parsedCommands.length)} defaultExpanded showGuideLine>
           {parsedCommands.map(cmd => (
             <div key={cmd.id} style={{ padding: '6px 10px', fontSize: '13px' }}>
               <code>{cmd.id}</code> → "{cmd.title}"
@@ -42,15 +44,15 @@ export const ContributionsTab: React.FC<{ contributions: ExtensionContributions 
 
       {/* ── 3. Configuration (Settings) ── */}
       {configKeys.length > 0 && (
-        <Collapsible title={`Settings (${configKeys.length})`} defaultExpanded showGuideLine>
+        <Collapsible title={t('Settings ({0})', configKeys.length)} defaultExpanded showGuideLine>
           {configKeys.map(([key, setting]: [string, any]) => (
             <div key={key} style={{ padding: '10px', fontSize: '13px', borderBottom: '1px solid #333' }}>
               <div style={{ fontWeight: 'bold', color: '#4DAAFB' }}>{key}</div>
               <div style={{ color: '#ccc', marginTop: '4px' }}>{setting.description}</div>
               <div style={{ color: '#888', marginTop: '6px', fontSize: '11px' }}>
-                Type: <code style={{ color: '#ce9178', padding: '2px 4px', background: '#1e1e1e', borderRadius: '3px' }}>{setting.type}</code> 
+                {t('Type:')} <code style={{ color: '#ce9178', padding: '2px 4px', background: '#1e1e1e', borderRadius: '3px' }}>{setting.type}</code> 
                 &nbsp;|&nbsp; 
-                Default: <code>{String(setting.default)}</code>
+                {t('Default:')} <code>{String(setting.default)}</code>
               </div>
             </div>
           ))}

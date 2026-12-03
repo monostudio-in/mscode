@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Filesystem } from '@capacitor/filesystem';
 import JSZip from 'jszip';
 import { fs } from '@/core/fileSystem';
-import { getLocale } from '@/core/l10n';
+import { getLocale, t } from '@/core/l10n';
 import { parseJSONC } from '@/utils/jsoncUtils';
 import { useExtensionStore } from '../store/extensionStore';
 import { useNotificationStore } from '@/store/notificationStore';
@@ -278,9 +278,9 @@ export async function installMsxtExtensionWithFeedback(
   notif.addNotification({
     id: notifId,
     type: 'loading',
-    title: 'Installing Extension…',
+    title: t('Installing Extension…'),
     message: displayName,
-    source: 'Extensions',
+    source: t('Extensions'),
   });
 
   try {
@@ -289,7 +289,7 @@ export async function installMsxtExtensionWithFeedback(
     if (err) {
       notif.updateNotification(notifId, {
         type: 'error',
-        title: 'Extension Installation Failed',
+        title: t('Extension Installation Failed'),
         message: err,
       });
       return false;
@@ -297,16 +297,16 @@ export async function installMsxtExtensionWithFeedback(
 
     notif.updateNotification(notifId, {
       type: 'success',
-      title: 'Extension Installed',
-      message: `${displayName} has been installed and activated.`,
+      title: t('Extension Installed'),
+      message: t('{0} has been installed and activated.', displayName),
     });
     setTimeout(() => notif.dismissToast(notifId), 4000);
     return true;
   } catch (e: any) {
     notif.updateNotification(notifId, {
       type: 'error',
-      title: 'Extension Installation Failed',
-      message: e?.message || `Could not install ${displayName}.`,
+      title: t('Extension Installation Failed'),
+      message: e?.message || t('Could not install {0}.', displayName),
     });
     return false;
   }

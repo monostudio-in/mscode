@@ -12,7 +12,8 @@ import { useGithubAuthStore } from '@/store/githubAuthStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { bootstrapGitPanel } from './GitSkeleton';
-import { gitAccess } from './gitAccess'; 
+import { gitAccess } from './gitAccess';
+import { t } from '@/core/l10n';
 
 
 let autoFetchInterval: any = null; 
@@ -31,7 +32,7 @@ export function bootstrapGit() {
         const notif = useNotificationStore.getState();
 
         if (!commitMessage.trim()) {
-            notif.addNotification({ type: 'error', title: 'Git', source: 'Git', message: 'Commit message is empty.' });
+            notif.addNotification({ type: 'error', title: t('Git'), source: t('Git'), message: t('Commit message is empty.') });
             return;
         }
 
@@ -39,15 +40,15 @@ export function bootstrapGit() {
             const enableSmartCommit = settings['git.enableSmartCommit'] ?? false;
             if (enableSmartCommit) await stageAll();
             else {
-                notif.addNotification({ type: 'error', title: 'Git', source: 'Git', message: 'No staged changes. Enable Smart Commit in settings to auto-stage.' });
+                notif.addNotification({ type: 'error', title: t('Git'), source: t('Git'), message: t('No staged changes. Enable Smart Commit in settings to auto-stage.') });
                 return;
             }
         }
 
         // Git Feature Requests Access before committing (Optional but good practice)
-        const token = await useGithubAuthStore.getState().requestToken('mscode.git', 'MSCode Source Control');
+        const token = await useGithubAuthStore.getState().requestToken('mscode.git', t('MSCode Source Control'));
         if (token) commit();
-        else notif.addNotification({ type: 'warning', title: 'Git', source: 'Git', message: 'GitHub access required to commit.' });
+        else notif.addNotification({ type: 'warning', title: t('Git'), source: t('Git'), message: t('GitHub access required to commit.') });
 
     }, { title: 'Commit', category: 'Git', icon: 'check' });
 
@@ -115,7 +116,7 @@ export function bootstrapGit() {
 
 function _signInFlow() {
     if (!Capacitor.isNativePlatform()) {
-        useNotificationStore.getState().addNotification({ type: 'info', title: 'GitHub Sign In', source: 'GitHub Auth', message: 'Auth is available on Android only.' });
+        useNotificationStore.getState().addNotification({ type: 'info', title: t('GitHub Sign In'), source: t('GitHub Auth'), message: t('Auth is available on Android only.') });
         return;
     }
     
@@ -126,7 +127,7 @@ function _signInFlow() {
     if (isGloballyAuth && !isGranted) {
         gitAccess.requestToken().then(token => {
             if (token) {
-                useNotificationStore.getState().addNotification({ type: 'success', title: 'GitHub Auth', source: 'Git', message: 'Source control access granted.' });
+                useNotificationStore.getState().addNotification({ type: 'success', title: t('GitHub Auth'), source: t('Git'), message: t('Source control access granted.') });
             }
         });
         return; // Stop here, no need to show palette
@@ -134,22 +135,22 @@ function _signInFlow() {
 
     // If already logged in and granted, tell the user, but let them switch accounts if they want.
     if (isGloballyAuth && isGranted) {
-        useNotificationStore.getState().addNotification({ type: 'info', title: 'GitHub Auth', source: 'Git', message: 'You are already signed in to GitHub.' });
+        useNotificationStore.getState().addNotification({ type: 'info', title: t('GitHub Auth'), source: t('Git'), message: t('You are already signed in to GitHub.') });
     }
 
     usePaletteStore.getState().openQuickPick(
-        isGloballyAuth ? 'Select an action:' : 'Select how you want to sign in to GitHub',
+        isGloballyAuth ? t('Select an action:') : t('Select how you want to sign in to GitHub'),
         [
             {
                 id: 'oauth',
-                label: isGloballyAuth ? 'Sign In with a different account' : 'Sign In with GitHub (Browser)',
-                description: 'Recommended for seamless experience',
+                label: isGloballyAuth ? t('Sign In with a different account') : t('Sign In with GitHub (Browser)'),
+                description: t('Recommended for seamless experience'),
                 leftIcon: 'github'
             },
             {
                 id: 'pat',
-                label: 'Sign In using Personal Access Token (PAT)',
-                description: 'Manually enter a token and email',
+                label: t('Sign In using Personal Access Token (PAT)'),
+                description: t('Manually enter a token and email'),
                 leftIcon: 'key'
             }
         ],
@@ -166,29 +167,29 @@ function _signInFlow() {
 function _signInWithPATFlow() {
     const openInput = usePaletteStore.getState().openInputBox;
 
-    openInput('GitHub Username  (e.g. octocat)', (username) => {
+    openInput(t('GitHub Username (e.g. octocat)'), (username) => {
         if (!username.trim()) return;
-        openInput(`Email for "${username.trim()}"  — used for git commits`, (email) => {
+        openInput(t('Email for "{0}" — used for git commits', username.trim()), (email) => {
             if (!email.trim()) return;
             if (!email.includes('@')) {
-                useNotificationStore.getState().addNotification({ type: 'error', title: 'GitHub Auth', source: 'GitHub Auth', message: `Invalid email address.` });
+                useNotificationStore.getState().addNotification({ type: 'error', title: t('GitHub Auth'), source: t('GitHub Auth'), message: t('Invalid email address.') });
                 return;
             }
-            openInput(`GitHub Personal Access Token  (needs "repo" scope)`, async (token) => {
+            openInput(t('GitHub Personal Access Token (needs "repo" scope)'), async (token) => {
                 if (!token.trim()) return;
                 const notif = useNotificationStore.getState();
-                const loadingId = notif.addNotification({ type: 'loading', title: 'GitHub Auth', source: 'GitHub Auth', message: `Validating token for "${username.trim()}"…` });
+                const loadingId = notif.addNotification({ type: 'loading', title: t('GitHub Auth'), source: t('GitHub Auth'), message: t('Validating token for "{0}"…', username.trim()) });
 
                 try {
                     const success = await useGithubAuthStore.getState().loginWithPAT(token.trim(), email.trim());
                     notif.removeNotification(loadingId);
                     if (success) {
                         useGitStore.getState().refresh();
-                        notif.addNotification({ type: 'success', title: 'GitHub Auth', source: 'GitHub Auth', message: 'Successfully signed in using PAT.' });
+                        notif.addNotification({ type: 'success', title: t('GitHub Auth'), source: t('GitHub Auth'), message: t('Successfully signed in using PAT.') });
                     }
                 } catch (e: any) {
                     notif.removeNotification(loadingId);
-                    notif.addNotification({ type: 'error', title: 'GitHub Auth', source: 'GitHub Auth', message: e?.message ?? 'Unexpected error.' });
+                    notif.addNotification({ type: 'error', title: t('GitHub Auth'), source: t('GitHub Auth'), message: e?.message ?? t('Unexpected error.') });
                 }
             });
         });
@@ -203,20 +204,20 @@ function _signOutFlow() {
     const notif = useNotificationStore.getState();
 
     if (!user) {
-        notif.addNotification({ type: 'info', title: 'GitHub Auth', source: 'GitHub Auth', message: 'No active GitHub session.' });
+        notif.addNotification({ type: 'info', title: t('GitHub Auth'), source: t('GitHub Auth'), message: t('No active GitHub session.') });
         return;
     }
 
     // Type username to confirm
     usePaletteStore.getState().openInputBox(
-        `Type "${user.login}" to confirm sign out`,
+        t('Type "{0}" to confirm sign out', user.login),
         async (inputVal) => {
             if (inputVal.trim() === user.login) {
                 await logout();
-                notif.addNotification({ type: 'success', title: 'Signed Out', source: 'GitHub Auth', message: 'Successfully signed out of GitHub.' });
+                notif.addNotification({ type: 'success', title: t('Signed Out'), source: t('GitHub Auth'), message: t('Successfully signed out of GitHub.') });
                 useGitStore.getState().refresh();
             } else {
-                notif.addNotification({ type: 'error', title: 'Sign Out Failed', source: 'GitHub Auth', message: 'Username did not match. Action cancelled.' });
+                notif.addNotification({ type: 'error', title: t('Sign Out Failed'), source: t('GitHub Auth'), message: t('Username did not match. Action cancelled.') });
             }
         }
     );

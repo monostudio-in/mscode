@@ -7,6 +7,7 @@ import { FileIcon }   from '@/ui/components/FileIcon/DefaultIconTheme';
 import { GIT_STATUS_META } from '../store/gitStore';
 import type { GitChangedFile } from '../store/gitStore';
 import { ROW_HEIGHT } from '@/features/explorer/components/FileTree/constant/constants';
+import { t, useLocale } from '@/core/l10n';
 
 interface ChangedFileItemProps {
   file:        GitChangedFile;
@@ -31,6 +32,7 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
   action2Icon, action2Title, onAction2,
   onClick,
 }) => {
+  useLocale();
   const [hovered, setHovered] = useState(false);
   const meta = GIT_STATUS_META[file.status];
 
@@ -101,7 +103,7 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
       }}>
         {action2Icon && onAction2 && (
           <span
-            title={action2Title}
+            title={action2Title ? t(action2Title) : undefined}
             onClick={e => { e.stopPropagation(); onAction2(file.path); }}
             style={{ display: 'flex', alignItems: 'center', padding: '2px', color: 'var(--ms-text-faded)' }}
           >
@@ -109,7 +111,7 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
           </span>
         )}
         <span
-          title={actionTitle}
+          title={t(actionTitle)}
           onClick={e => { e.stopPropagation(); onAction(file.path); }}
           style={{ display: 'flex', alignItems: 'center', padding: '2px', color: 'var(--ms-text-faded)' }}
         >
@@ -118,7 +120,7 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
       </div>
 
       <span
-        title={meta.label}
+        title={t(meta.label)}
         style={{
           fontSize:   '11px',
           fontWeight: 700,

@@ -21,6 +21,15 @@ import {
   formatSmartTimestamp,
   type FolderMetaSummary,
 } from './filePickerMeta';
+import { t, useLocale } from '@/core/l10n';
+
+const ROOT_STORAGE_LABELS = new Set([
+  'Internal Storage',
+  'MS Projects',
+  'MS System (Data)',
+  'External Storage',
+  'Storage',
+]);
 
 export interface InlineEditState {
   isNew: boolean;
@@ -97,6 +106,7 @@ const getRootIcon = (name: string): IconName => {
 interface RowProps {
   item: FileStat;
   topPx: number;
+  locale: string;
   isRoot: boolean;
   isStorageRootView: boolean;
   displayOptions: FilePickerDisplayOptions;
@@ -123,6 +133,7 @@ const FilePickerRow = React.memo<RowProps>(
   ({
     item,
     topPx,
+    locale: _locale,
     isRoot,
     isStorageRootView,
     displayOptions,
@@ -208,7 +219,7 @@ const FilePickerRow = React.memo<RowProps>(
             <button
               type="button"
               className={`ms-filepicker-check ${isSelected ? 'checked' : ''}`}
-              title={isSelected ? 'Unmark' : 'Mark'}
+              title={isSelected ? t('Unmark') : t('Mark')}
               onClick={(e) => {
                 e.stopPropagation();
                 haptic('selection');
@@ -245,7 +256,9 @@ const FilePickerRow = React.memo<RowProps>(
             </div>
           ) : (
             <div className="ms-filepicker-item-body">
-              <div className="ms-filepicker-item-name">{item.name}</div>
+              <div className="ms-filepicker-item-name">
+                {isRoot && ROOT_STORAGE_LABELS.has(item.name) ? t(item.name) : item.name}
+              </div>
               {hasSubRow && isStorageRootView ? (
                 <div className="ms-filepicker-item-meta ms-filepicker-item-meta--inline">
                   <span className="ms-filepicker-meta-inline">
@@ -317,6 +330,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
     },
     ref,
   ) => {
+    const locale = useLocale();
     const scrollRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -577,6 +591,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
           key={item.path || idx}
           item={item}
           topPx={idx * ROW_HEIGHT}
+          locale={locale}
           isRoot={isRoot}
           isStorageRootView={isStorageRootView}
           displayOptions={displayOptions}
@@ -637,7 +652,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
         )}
 
         {totalCount === 0 && !inlineEdit?.isNew && (
-          <div className="ms-filepicker-empty">No files found</div>
+          <div className="ms-filepicker-empty">{t('No files found')}</div>
         )}
       </div>
     );

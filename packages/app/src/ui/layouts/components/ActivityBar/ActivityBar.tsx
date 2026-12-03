@@ -8,6 +8,7 @@ import { useActivityBarStore } from '@/store/activityBarStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import type { ActivityBarItem } from '@/core/extensionAPI/registry/activityBarRegistry';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
+import { t, useLocale } from '@/core/l10n';
 // import { useTabStore } from '@/store/tabStore';
 
 // ─── Single Icon Button ───────────────────────────────────────────────────────
@@ -22,7 +23,7 @@ const ActivityIcon: React.FC<{
 }> = ({ item, isActive, onPress }) => (
   <div
     className={`action-icon ${isActive ? 'active' : ''}`}
-    title={item.label}
+    title={item.label ? t(item.label) : undefined}
     onClick={(e) => {
       e.stopPropagation();
       onPress(item, e);
@@ -35,6 +36,7 @@ const ActivityIcon: React.FC<{
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export const ActivityBar: React.FC = () => {
+  useLocale();
   const {
     state: sidebarState,
     activePanel,
@@ -91,6 +93,7 @@ export const ActivityBar: React.FC = () => {
       {/* Hamburger */}
       <div
         className="hamburger-menu"
+        title={t('Toggle Sidebar')}
         onClick={toggleMenu}
         style={{ flexShrink: 0 }}
       >

@@ -81,6 +81,9 @@ async function runTests() {
       value: { language: 'zz-ZZ', languages: ['zz-ZZ'] },
     });
     assert.equal(resolveSupportedLocale('auto'), 'en');
+    // Unlisted locales (including zh-CN / zh-TW until re-enabled) cleanly fall back to 'en'
+    assert.equal(resolveSupportedLocale('zh-CN'), 'en');
+    assert.equal(resolveSupportedLocale('zh-TW'), 'en');
 
     // 1. Interpolation & descriptor fallback when English (default)
     assert.equal(t('Save All'), 'Save All');
@@ -153,15 +156,81 @@ async function runTests() {
 
     sub.dispose();
 
-    // 5. All 19 built-in options listed in picker (`auto` + 18 locales + `en`)
+    // 5. All 10 primary built-in languages listed in picker (`auto` + 10 primary locales)
     const baseOptions = getAvailableLocaleOptions();
     assert.ok(baseOptions.some((o) => o.value === 'auto'));
     assert.ok(baseOptions.some((o) => o.value === 'en'));
     assert.ok(baseOptions.some((o) => o.value === 'bn' && o.label.includes('বাংলা')));
     assert.ok(baseOptions.some((o) => o.value === 'hi' && o.label.includes('हिन्दी')));
-    assert.ok(baseOptions.some((o) => o.value === 'zh-CN'));
-    assert.ok(baseOptions.some((o) => o.value === 'zh-TW'));
-    assert.equal(baseOptions.length, 20); // auto + en + 18 locales
+    assert.ok(baseOptions.some((o) => o.value === 'ar' && o.label.includes('العربية')));
+    assert.ok(baseOptions.some((o) => o.value === 'ur' && o.label.includes('اردو')));
+    assert.ok(baseOptions.some((o) => o.value === 'es'));
+    assert.ok(baseOptions.some((o) => o.value === 'fr'));
+    assert.ok(baseOptions.some((o) => o.value === 'de'));
+    assert.ok(baseOptions.some((o) => o.value === 'pt-BR'));
+    assert.ok(baseOptions.some((o) => o.value === 'ru'));
+    assert.equal(baseOptions.length, 11); // auto + 10 primary languages
+
+    // 5b. Full settings bundle lazy-loads and translates settings metadata, markdown links, and preview/analytics UI
+    resetL10nForTest();
+    const primaryNonEnglish = ['bn', 'hi', 'ar', 'ur', 'es', 'fr', 'de', 'pt-BR', 'ru'] as const;
+    const autoSaveDescKey =
+      'Controls auto save of dirty editors. \n\n- `off`: A dirty editor is never automatically saved.\n- `afterDelay`: A dirty editor is automatically saved after the configured `#files.autoSaveDelay#`.\n- `onFocusChange`: A dirty editor is automatically saved when the editor loses focus.\n- `onWindowChange`: A dirty editor is automatically saved when the window loses focus.';
+    for (const loc of primaryNonEnglish) {
+      await setLocale(loc);
+      assert.equal(getLocale(), loc);
+      assert.notEqual(t('Auto Save'), 'Auto Save', `[${loc}] Auto Save should translate`);
+      assert.notEqual(t('Font Size'), 'Font Size', `[${loc}] Font Size should translate`);
+      assert.notEqual(t('Cursor Style'), 'Cursor Style', `[${loc}] Cursor Style should translate`);
+      assert.notEqual(t('Project Analytics'), 'Project Analytics', `[${loc}] Project Analytics should translate`);
+      assert.notEqual(t('Clear All Analytics'), 'Clear All Analytics', `[${loc}] Clear All Analytics should translate`);
+      assert.notEqual(t('Effective line height'), 'Effective line height', `[${loc}] Effective line height should translate`);
+      const translatedAutoSaveDesc = t(autoSaveDescKey);
+      assert.notEqual(translatedAutoSaveDesc, autoSaveDescKey, `[${loc}] Auto Save description should translate`);
+      assert.ok(
+        translatedAutoSaveDesc.includes('#files.autoSaveDelay#'),
+        `[${loc}] Auto Save description must preserve #files.autoSaveDelay# reference`,
+      );
+      assert.ok(
+        t('Inlay hint chips ({0})', t('Padded')).includes(t('Padded')),
+        `[${loc}] Inlay hint chips placeholder should interpolate`,
+      );
+    }
+    await setLocale('en');
+    assert.equal(t('Auto Save'), 'Auto Save');
+    assert.equal(t('Clear All Analytics'), 'Clear All Analytics');
+    assert.equal(t('Effective line height'), 'Effective line height');
+
+    // 5c. Workbench (Sidebar, Account, Explorer, Search, Git, Extensions, File Picker) translations across all 9 non-English locales
+    for (const loc of primaryNonEnglish) {
+      await setLocale(loc);
+      assert.equal(getLocale(), loc);
+      assert.notEqual(t('Sign In to GitHub'), 'Sign In to GitHub', `[${loc}] Account Sign In to GitHub should translate`);
+      assert.notEqual(t('Filter explorer files'), 'Filter explorer files', `[${loc}] Explorer filter label should translate`);
+      const copiedText = t('Copied {0} item.', 2);
+      assert.notEqual(copiedText, 'Copied 2 item.', `[${loc}] Explorer copied item should translate`);
+      assert.ok(copiedText.includes('2'), `[${loc}] Explorer copied item must preserve {0}`);
+      assert.notEqual(t('Match Whole Word'), 'Match Whole Word', `[${loc}] Search Match Whole Word should translate`);
+      assert.notEqual(t('files to include'), 'files to include', `[${loc}] Search files to include should translate`);
+      assert.notEqual(t('Initialize Repository'), 'Initialize Repository', `[${loc}] Git Initialize Repository should translate`);
+      assert.notEqual(t('Staged Changes'), 'Staged Changes', `[${loc}] Git Staged Changes should translate`);
+      assert.notEqual(
+        t('Search Extensions in Marketplace'),
+        'Search Extensions in Marketplace',
+        `[${loc}] Extensions search placeholder should translate`,
+      );
+      assert.notEqual(t('INSTALLED'), 'INSTALLED', `[${loc}] Extensions INSTALLED heading should translate`);
+      assert.notEqual(t('Storage Locations'), 'Storage Locations', `[${loc}] File Picker Storage Locations should translate`);
+      assert.notEqual(t('Select Folder'), 'Select Folder', `[${loc}] File Picker Select Folder should translate`);
+      assert.notEqual(t('Compress…'), 'Compress…', `[${loc}] File Picker Compress… should translate`);
+      const folderCountText = tn('{0} folder', '{0} folders', 3, 3);
+      assert.notEqual(folderCountText, '3 folders', `[${loc}] File Picker folder plural should translate`);
+      assert.ok(folderCountText.includes('3'), `[${loc}] File Picker folder plural must preserve {0}`);
+    }
+    await setLocale('en');
+    assert.equal(t('Sign In to GitHub'), 'Sign In to GitHub');
+    assert.equal(t('Storage Locations'), 'Storage Locations');
+    assert.equal(tn('{0} folder', '{0} folders', 3, 3), '3 folders');
 
     // 6. Extension manifest `%key%` resolution & fallback (`bn-BD` -> `bn` -> `manifest.nls.json(c)` -> bare key)
     //    plus `.msxt` JSZip extraction and `mscode.l10n` runtime API

@@ -2,9 +2,11 @@
 
 import React from 'react';
 import { Icon }        from '@/ui/components/Icon/IconRegistry';
+import { t, useLocale } from '@/core/l10n';
 import { useGitStore } from '../store/gitStore';
 
 export const GitHistorySection: React.FC = () => {
+  useLocale();
   const { recentCommits } = useGitStore();
   if (recentCommits.length === 0) return null;
 
@@ -24,7 +26,7 @@ export const GitHistorySection: React.FC = () => {
             }}
             onMouseEnter={e => (e.currentTarget.style.background = 'var(--ms-menu-hover-bg)')}
             onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-            title={`Full Hash: ${commit.hash}`}
+            title={t('Full Hash: {0}', commit.hash)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Icon name="git-commit" size={12} style={{ flexShrink: 0, opacity: 0.5, color: 'var(--ms-accent)' }} />

@@ -19,6 +19,7 @@ import {
   type DropdownRow,
 } from '@/features/editor/components/BreadCrumb/treeHelpers';
 import './SymbolsPanel.css';
+import { t, useLocale } from '@/core/l10n';
 
 const BASE_PAD_PX = 8;
 const INDENT_PX = 16;
@@ -52,6 +53,7 @@ function toMonoSymbols(nodes: any[]): MonoDocumentSymbol[] {
 }
 
 export const SymbolsPanel: React.FC<SymbolsPanelProps> = ({ onSourceLoaded }) => {
+  useLocale();
   const activeTabId = useTabStore((s) => s.activeTabId);
   const showSymbolDetails = useSettingsStore((s) => s.settings['breadcrumbs.showSymbolDetails'] === true);
   const palette = useBreadcrumbPalette();
@@ -462,14 +464,14 @@ export const SymbolsPanel: React.FC<SymbolsPanelProps> = ({ onSourceLoaded }) =>
   };
 
   if (loading && rows.length === 0) {
-    return <div className="ms-outline-empty">Loading outline…</div>;
+    return <div className="ms-outline-empty">{t('Loading outline…')}</div>;
   }
   if (rows.length === 0) {
-    return <div className="ms-outline-empty">No symbols found in active editor.</div>;
+    return <div className="ms-outline-empty">{t('No symbols found in active editor.')}</div>;
   }
 
   return (
-    <div className="ms-outline-root" style={cssVars} role="tree" aria-label="Document Outline">
+    <div className="ms-outline-root" style={cssVars} role="tree" aria-label={t('Document Outline')}>
       {stickyIndices.length > 0 && (
         <div className="ms-outline-sticky-overlay" aria-hidden="true">
           {stickyIndices.map((rowIdx) => {

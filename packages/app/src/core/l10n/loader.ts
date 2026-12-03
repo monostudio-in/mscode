@@ -32,6 +32,32 @@ const LAZY_LOCALE_LOADERS: Record<string, LocaleLoader> = {
   'zh-TW': () => import('./locales/zh-TW.json'),
 };
 
+const LAZY_SETTINGS_LOCALE_LOADERS: Record<string, LocaleLoader> = {
+  ar: () => import('./locales/settings/ar.json'),
+  bn: () => import('./locales/settings/bn.json'),
+  de: () => import('./locales/settings/de.json'),
+  es: () => import('./locales/settings/es.json'),
+  fr: () => import('./locales/settings/fr.json'),
+  hi: () => import('./locales/settings/hi.json'),
+  it: () => import('./locales/settings/it.json'),
+  pl: () => import('./locales/settings/pl.json'),
+  'pt-BR': () => import('./locales/settings/pt-BR.json'),
+  ru: () => import('./locales/settings/ru.json'),
+  ur: () => import('./locales/settings/ur.json'),
+};
+
+const LAZY_WORKBENCH_LOCALE_LOADERS: Record<string, LocaleLoader> = {
+  ar: () => import('./locales/workbench/ar.json'),
+  bn: () => import('./locales/workbench/bn.json'),
+  de: () => import('./locales/workbench/de.json'),
+  es: () => import('./locales/workbench/es.json'),
+  fr: () => import('./locales/workbench/fr.json'),
+  hi: () => import('./locales/workbench/hi.json'),
+  'pt-BR': () => import('./locales/workbench/pt-BR.json'),
+  ru: () => import('./locales/workbench/ru.json'),
+  ur: () => import('./locales/workbench/ur.json'),
+};
+
 const CORE_BUNDLE_CACHE = new Map<string, BundleData>();
 const PENDING_LOADS = new Map<string, Promise<BundleData>>();
 
@@ -88,12 +114,33 @@ export async function loadCoreLocaleBundle(locale: string): Promise<BundleData> 
     return {};
   }
 
-  const promise = LAZY_LOCALE_LOADERS[loaderKey]!()
-    .then((mod) => {
-      const data = unwrapJsonModule(mod);
-      CORE_BUNDLE_CACHE.set(cacheKey, data);
-      CORE_BUNDLE_CACHE.set(loaderKey.toLowerCase(), data);
-      return data;
+  const settingsLoader = LAZY_SETTINGS_LOCALE_LOADERS[loaderKey];
+  const workbenchLoader = LAZY_WORKBENCH_LOCALE_LOADERS[loaderKey];
+
+  const promise = Promise.all([
+    LAZY_LOCALE_LOADERS[loaderKey]!().then(unwrapJsonModule),
+    settingsLoader
+      ? settingsLoader()
+          .then(unwrapJsonModule)
+          .catch((err) => {
+            console.warn(`[l10n] Failed to lazy-load settings bundle "${loaderKey}":`, err);
+            return {} as BundleData;
+          })
+      : Promise.resolve({} as BundleData),
+    workbenchLoader
+      ? workbenchLoader()
+          .then(unwrapJsonModule)
+          .catch((err) => {
+            console.warn(`[l10n] Failed to lazy-load workbench bundle "${loaderKey}":`, err);
+            return {} as BundleData;
+          })
+      : Promise.resolve({} as BundleData),
+  ])
+    .then(([coreData, settingsData, workbenchData]) => {
+      const merged: BundleData = { ...coreData, ...settingsData, ...workbenchData };
+      CORE_BUNDLE_CACHE.set(cacheKey, merged);
+      CORE_BUNDLE_CACHE.set(loaderKey.toLowerCase(), merged);
+      return merged;
     })
     .catch((err) => {
       console.warn(`[l10n] Failed to lazy-load locale bundle "${loaderKey}":`, err);

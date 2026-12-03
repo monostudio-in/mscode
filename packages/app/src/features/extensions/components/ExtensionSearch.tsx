@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useMenuStore, type MenuItem } from '@/store/menuStore' ;
+import { t, useLocale } from '@/core/l10n';
 import type { ExtensionFilter } from '../types';
 
 const CATEGORIES = ['All', 'Language Support', 'Formatters', 'Linters', 'Themes'] as const;
@@ -11,6 +12,7 @@ interface ExtensionSearchProps {
 }
 
 export const ExtensionSearch: React.FC<ExtensionSearchProps> = ({ filter, setFilter }) => {
+  useLocale();
   const { openMenu } = useMenuStore();
   const filterButtonRef = useRef<HTMLSpanElement>(null); // To anchor the popup position
 
@@ -44,7 +46,7 @@ export const ExtensionSearch: React.FC<ExtensionSearchProps> = ({ filter, setFil
         <input
           className="ms-ext-search-input"
           type="text"
-          placeholder="Search Extensions in Marketplace"
+          placeholder={t('Search Extensions in Marketplace')}
           value={filter.query}
           onChange={e => setFilter({ query: e.target.value })}
           spellCheck={false}
@@ -70,7 +72,7 @@ export const ExtensionSearch: React.FC<ExtensionSearchProps> = ({ filter, setFil
               name="filter"
               size={13}
               className="ms-ext-filter-icon"
-              title="Filter by category"
+              title={t('Filter by category')}
             />
           </span>
         </div>
@@ -78,7 +80,7 @@ export const ExtensionSearch: React.FC<ExtensionSearchProps> = ({ filter, setFil
 
       {filter.category !== 'All' && (
         <div className="ms-ext-active-chip">
-          <span>{filter.category}</span>
+          <span>{t(filter.category)}</span>
           <Icon name="close" size={11} onClick={() => setFilter({ category: 'All' })} />
         </div>
       )}

@@ -7,6 +7,7 @@ import { useExplorerStore }     from '@/features/explorer/store/exploreStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { GIT_STATUS_META }      from '../types';
 import type { GitChangedFile }  from '../types';
+import { t }                    from '@/core/l10n';
 
 // ─── Workspace ────────────────────────────────────────────────────────────────
 
@@ -17,12 +18,12 @@ export const getCwd = (): string | null =>
 
 export const notifyError = (title: string, message: string) =>
   useNotificationStore.getState().addNotification({
-    type: 'error', title, source: 'Git', message,
+    type: 'error', title, source: t('Git'), message,
   });
 
 export const notifySuccess = (message: string) =>
   useNotificationStore.getState().addNotification({
-    type: 'success', title: 'Git', source: 'Git', message,
+    type: 'success', title: t('Git'), source: t('Git'), message,
   });
 
 // ─── Decorations ──────────────────────────────────────────────────────────────

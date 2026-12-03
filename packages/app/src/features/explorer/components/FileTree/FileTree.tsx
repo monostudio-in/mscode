@@ -10,6 +10,7 @@ import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
 import { isTrackableFilePath } from '@/core/services/fileMetadataService';
+import { t, tn, useLocale } from '@/core/l10n';
 
 import { TreeNode }            from './components/TreeNode';
 import { InlineInput }         from './components/InlineInput';
@@ -135,6 +136,7 @@ function canDropIntoTarget(
 }
 
 export const FileTree: React.FC = () => {
+  useLocale();
   const [rootFiles, setRootFiles] = useState<FileStat[]>([]);
   const [filterQuery, setFilterQuery] = useState('');
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
@@ -466,7 +468,7 @@ export const FileTree: React.FC = () => {
             ))}
 
             {normalizedQuery && visibleRootFiles.length === 0 && (
-              <div className="ms-tree-filter-empty">No files matching “{filterQuery.trim()}”</div>
+              <div className="ms-tree-filter-empty">{t('No files matching "{0}"', filterQuery.trim())}</div>
             )}
           </Collapsible>
         </div>
@@ -475,8 +477,8 @@ export const FileTree: React.FC = () => {
       {draggingPaths.length > 0 && !touchDragPos && (
         <div className={`ms-tree-drag-banner${dragMode === 'copy' ? ' ms-tree-drag-banner--copy' : ''}`}>
           {dragMode === 'copy'
-            ? `Copy ${draggingPaths.length} item${draggingPaths.length === 1 ? '' : 's'}`
-            : `Move ${draggingPaths.length} item${draggingPaths.length === 1 ? '' : 's'} (hold Alt/Ctrl to copy)`}
+            ? tn('Copy {0} item', 'Copy {0} items', draggingPaths.length)
+            : tn('Move {0} item (hold Alt/Ctrl to copy)', 'Move {0} items (hold Alt/Ctrl to copy)', draggingPaths.length)}
         </div>
       )}
 
@@ -486,8 +488,8 @@ export const FileTree: React.FC = () => {
           style={{ left: `${touchDragPos.x}px`, top: `${touchDragPos.y}px` }}
         >
           {draggingPaths.length === 1
-            ? `Move ${draggingPaths[0]!.split('/').filter(Boolean).pop() || 'item'}`
-            : `Move ${draggingPaths.length} items`}
+            ? t('Move {0}', draggingPaths[0]!.split('/').filter(Boolean).pop() || t('item'))
+            : t('Move {0} items', draggingPaths.length)}
         </div>
       )}
 
@@ -503,8 +505,8 @@ export const FileTree: React.FC = () => {
             <input
               type="text"
               className="ms-tree-filter-input"
-              placeholder="Filter files..."
-              aria-label="Filter explorer files"
+              placeholder={t('Filter files...')}
+              aria-label={t('Filter explorer files')}
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -518,8 +520,8 @@ export const FileTree: React.FC = () => {
               <button
                 type="button"
                 className="ms-tree-filter-clear"
-                aria-label="Clear file filter"
-                title="Clear filter"
+                aria-label={t('Clear file filter')}
+                title={t('Clear filter')}
                 onClick={() => setFilterQuery('')}
               >
                 <Icon name="close" size={12} />

@@ -11,6 +11,7 @@
 import React, { useRef }    from 'react';
 import { Icon }             from '@/ui/components/Icon/IconRegistry';
 import { useMenuStore, getResolvedMenu, type MenuItem, type MenuOrigin } from '@/store/menuStore';
+import { t, useLocale }     from '@/core/l10n';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -96,10 +97,12 @@ const ActionButton: React.FC<{
     }
   };
 
+  const translatedLabel = item.label ? t(item.label) : undefined;
+
   return (
     <span
       ref={btnRef}
-      title={item.label ?? item.id}
+      title={translatedLabel ?? item.id}
       onClick={handleClick}
       style={{
         display:      'flex',
@@ -115,7 +118,7 @@ const ActionButton: React.FC<{
     >
       {item.icon
         ? <Icon name={item.icon as any} size={iconSize} />
-        : <span style={{ fontSize: '12px', whiteSpace: 'nowrap' }}>{item.label}</span>
+        : <span style={{ fontSize: '12px', whiteSpace: 'nowrap' }}>{translatedLabel}</span>
       }
 
       {/* Chevron hint for items that have children */}
@@ -152,6 +155,7 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
   iconGap,
   buttonPadding = '2px 3px',
 }) => {
+  useLocale();
   const { openMenu, openMenuDirect } = useMenuStore();
   const anchorRef    = useRef<HTMLDivElement>(null);
 
@@ -241,7 +245,7 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
             <InlineSeparator />
           )}
           <span
-            title="More Actions…"
+            title={t('More Actions…')}
             onClick={handleOverflow}
             style={{
               display:     'flex',

@@ -5,6 +5,7 @@ import { usePaletteStore }      from '@/store/paletteStore';
 import { commands }             from '@/core/extensionAPI/registry/commandRegistry'; 
 import { useGithubAuthStore }   from '@/store/githubAuthStore';
 import { gitAccess }            from '../gitAccess';
+import { t }                    from '@/core/l10n';
 
 /**
  * Displays the interactive GitHub authentication palette interface.
@@ -26,10 +27,10 @@ export const showGitAuthMenu = async (title: string, message: string) => {
   if (isGloballyAuth && !hasGitAccess) {
     const token = await gitAccess.requestToken();
     if (token) {
-      notif.addNotification({ type: 'success', title: 'Access Granted', source: 'Git Auth', message: 'Access granted! You can now retry your previous action.' });
+      notif.addNotification({ type: 'success', title: t('Access Granted'), source: t('Git Auth'), message: t('Access granted! You can now retry your previous action.') });
     } else if (!useGithubAuthStore.getState().token) {
       // Permission flow resolved successfully but browser configuration context failed to pass a token
-      notif.addNotification({ type: 'error', title: 'Token Missing', source: 'Git Auth', message: 'Access granted, but GitHub did not provide a token. Please use PAT.' });
+      notif.addNotification({ type: 'error', title: t('Token Missing'), source: t('Git Auth'), message: t('Access granted, but GitHub did not provide a token. Please use PAT.') });
     }
     return;
   }
@@ -38,19 +39,19 @@ export const showGitAuthMenu = async (title: string, message: string) => {
   if (isGloballyAuth && hasGitAccess && !hasRealToken) {
     notif.addNotification({
       type: 'error',
-      title: 'GitHub Token Missing',
-      source: 'Git Auth',
-      message: 'Your browser login did not provide a valid access token. Please select "Connect GitHub using PAT".'
+      title: t('GitHub Token Missing'),
+      source: t('Git Auth'),
+      message: t('Your browser login did not provide a valid access token. Please select "Connect GitHub using PAT".')
     });
   } else if (!isGloballyAuth) {
-    notif.addNotification({ type: 'warning', title: title, source: 'Git Auth', message: message });
+    notif.addNotification({ type: 'warning', title: title, source: t('Git Auth'), message: message });
   }
 
   const options: any[] = [
     {
       id: 'auth-github-pat',
-      label: 'Connect GitHub using PAT (Recommended)',
-      description: 'Use a Personal Access Token (Fixes missing token issues)',
+      label: t('Connect GitHub using PAT (Recommended)'),
+      description: t('Use a Personal Access Token (Fixes missing token issues)'),
       leftIcon: 'key',
       onSelect: () => {
         commands.executeCommand('github.signIn');
@@ -58,8 +59,8 @@ export const showGitAuthMenu = async (title: string, message: string) => {
     },
     {
       id: 'auth-github-oauth',
-      label: isGloballyAuth ? 'Re-authenticate with Browser' : 'Sign In with GitHub (Browser)',
-      description: 'May not provide tokens on some Android devices',
+      label: isGloballyAuth ? t('Re-authenticate with Browser') : t('Sign In with GitHub (Browser)'),
+      description: t('May not provide tokens on some Android devices'),
       leftIcon: 'github',
       onSelect: () => {
         useGithubAuthStore.getState().signInWithGitHub();
@@ -67,8 +68,8 @@ export const showGitAuthMenu = async (title: string, message: string) => {
     },
     {
       id: 'auth-github-help',
-      label: 'How to create a PAT?',
-      description: 'Open GitHub settings in browser',
+      label: t('How to create a PAT?'),
+      description: t('Open GitHub settings in browser'),
       leftIcon: 'question',
       onSelect: () => {
         window.open('https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens', '_blank');
@@ -78,7 +79,7 @@ export const showGitAuthMenu = async (title: string, message: string) => {
 
   setTimeout(() => {
     usePaletteStore.getState().openQuickPick(
-      isGloballyAuth && !hasRealToken ? 'Token Missing! Please use PAT...' : 'Authentication required for GitHub...',
+      isGloballyAuth && !hasRealToken ? t('Token Missing! Please use PAT...') : t('Authentication required for GitHub...'),
       options,
       (selected) => {
         if (selected.onSelect) selected.onSelect();

@@ -9,6 +9,7 @@ import { useSettingsStore }    from '@/features/settings/store/settingsStore';
 import { GitBackend }          from '../../core/GitBackend';
 import { getCwd, notifyError, notifySuccess, syncDecorations, assertNative } from '../_helpers';
 import type { GitState, StatusSlice, GitRepository } from '../../types';
+import { t } from '@/core/l10n';
 
 export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (set, get) => ({
   isGitRepo:          false,
@@ -82,8 +83,8 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
 
       if (totalChanges > limit && !ignoreWarning) {
         useNotificationStore.getState().addNotification({
-          type: 'warning', title: 'Git Performance', source: 'Git',
-          message: `The repository has ${totalChanges} changes, exceeding the limit of ${limit}. Some features may be slow.`,
+          type: 'warning', title: t('Git Performance'), source: t('Git'),
+          message: t('The repository has {0} changes, exceeding the limit of {1}. Some features may be slow.', totalChanges, limit),
         });
       }
 
@@ -98,7 +99,7 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       const isNotRepo = e?.message?.includes('not a git') || e?.message?.includes('fatal');
       
       // Apply full cleanup to ensure NO old data leaks to the new folder!
-      clearGitState(isNotRepo ? null : (e?.message ?? 'Git error'));
+      clearGitState(isNotRepo ? null : (e?.message ?? t('Git error')));
     }
   },
 
@@ -106,22 +107,22 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
   stageFile: async (path) => {
     const cwd = getCwd(); if (!cwd || !assertNative('stageFile')) return;
     try { await GitBackend.stage(cwd, path); await get().refresh(); } 
-    catch (e: any) { notifyError('Stage Failed', e?.message ?? 'Could not stage file'); }
+    catch (e: any) { notifyError(t('Stage Failed'), e?.message ?? t('Could not stage file')); }
   },
   unstageFile: async (path) => {
     const cwd = getCwd(); if (!cwd || !assertNative('unstageFile')) return;
     try { await GitBackend.unstage(cwd, path); await get().refresh(); } 
-    catch (e: any) { notifyError('Unstage Failed', e?.message ?? 'Could not unstage file'); }
+    catch (e: any) { notifyError(t('Unstage Failed'), e?.message ?? t('Could not unstage file')); }
   },
   unstageAll: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('unstageAll')) return;
     try { await GitBackend.unstageAll(cwd); await get().refresh(); } 
-    catch (e: any) { notifyError('Unstage All Failed', e?.message ?? 'Could not unstage all files'); }
+    catch (e: any) { notifyError(t('Unstage All Failed'), e?.message ?? t('Could not unstage all files')); }
   },
   stageAll: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('stageAll')) return;
     try { await GitBackend.stageAll(cwd); await get().refresh(); } 
-    catch (e: any) { notifyError('Stage All Failed', e?.message ?? 'Could not stage all files'); }
+    catch (e: any) { notifyError(t('Stage All Failed'), e?.message ?? t('Could not stage all files')); }
   },
 
   // ── discardFile ───────────────────────────────────────────────────────────
@@ -131,18 +132,18 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
 
     const performDiscard = async () => {
       try { await GitBackend.discard(cwd, path); await get().refresh(); } 
-      catch (e: any) { notifyError('Discard Failed', e?.message ?? 'Could not discard changes'); }
+      catch (e: any) { notifyError(t('Discard Failed'), e?.message ?? t('Could not discard changes')); }
     };
 
     // Setting: Confirm Discard
     if (settings['git.confirmDiscard'] ?? true) {
       const notif = useNotificationStore.getState();
-      let nid = notif.addNotification({
-        type: 'confirmation', title: 'Discard Changes', source: 'Git',
-        message: `Are you sure you want to discard changes in "${path}"?`,
+      const nid = notif.addNotification({
+        type: 'confirmation', title: t('Discard Changes'), source: t('Git'),
+        message: t('Are you sure you want to discard changes in "{0}"?', path),
         actions: [
-          { label: 'Discard', variant: 'type1', customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' }, onClick: () => { notif.removeNotification(nid); performDiscard(); } },
-          { label: 'Cancel', variant: 'type2', onClick: () => notif.removeNotification(nid) }
+          { label: t('Discard'), variant: 'type1', customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' }, onClick: () => { notif.removeNotification(nid); performDiscard(); } },
+          { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) }
         ]
       });
     } else {
@@ -160,18 +161,18 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
         const { unstagedFiles } = get();
         for (const f of unstagedFiles) await GitBackend.discard(cwd, f.path);
         await get().refresh();
-      } catch (e: any) { notifyError('Discard All Failed', e?.message ?? 'Could not discard all changes'); }
+      } catch (e: any) { notifyError(t('Discard All Failed'), e?.message ?? t('Could not discard all changes')); }
     };
 
     // Setting: Confirm Discard
     if (settings['git.confirmDiscard'] ?? true) {
       const notif = useNotificationStore.getState();
-      let nid = notif.addNotification({
-        type: 'confirmation', title: 'Discard All Changes', source: 'Git',
-        message: 'Are you sure you want to discard ALL changes? This is irreversible!',
+      const nid = notif.addNotification({
+        type: 'confirmation', title: t('Discard All Changes'), source: t('Git'),
+        message: t('Are you sure you want to discard ALL changes? This is irreversible!'),
         actions: [
-          { label: 'Discard All', variant: 'type1', customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' }, onClick: () => { notif.removeNotification(nid); performDiscardAll(); } },
-          { label: 'Cancel', variant: 'type2', onClick: () => notif.removeNotification(nid) }
+          { label: t('Discard All'), variant: 'type1', customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' }, onClick: () => { notif.removeNotification(nid); performDiscardAll(); } },
+          { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) }
         ]
       });
     } else {
@@ -200,17 +201,17 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
         if (useCommitMsg && msg === currentCommitMsg) {
           (get() as any).setCommitMessage('');
         }
-        notifySuccess('Stashed successfully.'); 
+        notifySuccess(t('Stashed successfully.')); 
         await get().refresh(); 
       } 
-      catch (e: any) { set({ isLoading: false }); notifyError('Stash Failed', e?.message); }
+      catch (e: any) { set({ isLoading: false }); notifyError(t('Stash Failed'), e?.message); }
     };
 
     if (autoStashMsg) {
       // Direct stash without prompt if setting is on and message exists
       await performStash(autoStashMsg);
     } else {
-      usePaletteStore.getState().openInputBox('Stash message (optional)', async (msg) => {
+      usePaletteStore.getState().openInputBox(t('Stash message (optional)'), async (msg) => {
         await performStash(msg);
       });
     }
@@ -221,18 +222,18 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
     const cwd = getCwd(); if (!cwd || !assertNative('applyStash')) return;
     if (latest) {
       set({ isLoading: true });
-      try { await GitBackend.stashApply(cwd); notifySuccess('Applied latest stash.'); await get().refresh(); } 
-      catch (e: any) { set({ isLoading: false }); notifyError('Apply Failed', e?.message); }
+      try { await GitBackend.stashApply(cwd); notifySuccess(t('Applied latest stash.')); await get().refresh(); } 
+      catch (e: any) { set({ isLoading: false }); notifyError(t('Apply Failed'), e?.message); }
       return;
     }
     const { stashes } = get();
     usePaletteStore.getState().openQuickPick(
-      'Select a stash to apply',
+      t('Select a stash to apply'),
       stashes.map(s => ({ id: s.index.toString(), label: `stash@{${s.index}}`, description: s.description, leftIcon: 'repo' })),
       async (selected) => {
         set({ isLoading: true });
-        try { await GitBackend.stashApply(cwd, parseInt(selected.id)); notifySuccess('Applied stash.'); await get().refresh(); } 
-        catch (e: any) { set({ isLoading: false }); notifyError('Apply Failed', e?.message); }
+        try { await GitBackend.stashApply(cwd, parseInt(selected.id)); notifySuccess(t('Applied stash.')); await get().refresh(); } 
+        catch (e: any) { set({ isLoading: false }); notifyError(t('Apply Failed'), e?.message); }
       }
     );
   },
@@ -241,18 +242,18 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
     const cwd = getCwd(); if (!cwd || !assertNative('popStash')) return;
     if (latest) {
       set({ isLoading: true });
-      try { await GitBackend.stashPop(cwd); notifySuccess('Popped latest stash.'); await get().refresh(); } 
-      catch (e: any) { set({ isLoading: false }); notifyError('Pop Failed', e?.message); }
+      try { await GitBackend.stashPop(cwd); notifySuccess(t('Popped latest stash.')); await get().refresh(); } 
+      catch (e: any) { set({ isLoading: false }); notifyError(t('Pop Failed'), e?.message); }
       return;
     }
     const { stashes } = get();
     usePaletteStore.getState().openQuickPick(
-      'Select a stash to pop',
+      t('Select a stash to pop'),
       stashes.map(s => ({ id: s.index.toString(), label: `stash@{${s.index}}`, description: s.description, leftIcon: 'repo' })),
       async (selected) => {
         set({ isLoading: true });
-        try { await GitBackend.stashPop(cwd, parseInt(selected.id)); notifySuccess('Popped stash.'); await get().refresh(); } 
-        catch (e: any) { set({ isLoading: false }); notifyError('Pop Failed', e?.message); }
+        try { await GitBackend.stashPop(cwd, parseInt(selected.id)); notifySuccess(t('Popped stash.')); await get().refresh(); } 
+        catch (e: any) { set({ isLoading: false }); notifyError(t('Pop Failed'), e?.message); }
       }
     );
   },
@@ -261,12 +262,13 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
     const cwd = getCwd(); if (!cwd || !assertNative('dropStash')) return;
     const { stashes } = get();
     usePaletteStore.getState().openQuickPick(
-      'Select a stash to drop',
+      t('Select a stash to drop'),
       stashes.map(s => ({ id: s.index.toString(), label: `stash@{${s.index}}`, description: s.description, leftIcon: 'trash' })),
       async (selected) => {
+        const stashRef = `stash@{${selected.id}}`;
         set({ isLoading: true });
-        try { await GitBackend.stashDrop(cwd, parseInt(selected.id)); notifySuccess(`Dropped stash@{${selected.id}}.`); await get().refresh(); } 
-        catch (e: any) { set({ isLoading: false }); notifyError('Drop Failed', e?.message); }
+        try { await GitBackend.stashDrop(cwd, parseInt(selected.id)); notifySuccess(t('Dropped {0}.', stashRef)); await get().refresh(); } 
+        catch (e: any) { set({ isLoading: false }); notifyError(t('Drop Failed'), e?.message); }
       }
     );
   },
@@ -274,12 +276,12 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
   dropAllStashes: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('dropAllStashes')) return;
     const notif = useNotificationStore.getState();
-    let nid = notif.addNotification({
-      type: 'confirmation', title: 'Drop All Stashes', source: 'Git',
-      message: 'Are you sure you want to drop all stashes? This action cannot be undone.',
+    const nid = notif.addNotification({
+      type: 'confirmation', title: t('Drop All Stashes'), source: t('Git'),
+      message: t('Are you sure you want to drop all stashes? This action cannot be undone.'),
       actions: [
-        { label: 'Yes, drop all stashes', variant: 'type1', customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' }, onClick: async () => { notif.removeNotification(nid); set({ isLoading: true }); try { await GitBackend.stashClear(cwd); notifySuccess('All stashes cleared.'); await get().refresh(); } catch (e: any) { set({ isLoading: false }); notifyError('Clear Failed', e?.message); } } },
-        { label: 'Cancel', variant: 'type2', onClick: () => notif.removeNotification(nid) }
+        { label: t('Yes, drop all stashes'), variant: 'type1', customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' }, onClick: async () => { notif.removeNotification(nid); set({ isLoading: true }); try { await GitBackend.stashClear(cwd); notifySuccess(t('All stashes cleared.')); await get().refresh(); } catch (e: any) { set({ isLoading: false }); notifyError(t('Clear Failed'), e?.message); } } },
+        { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) }
       ]
     });
   },
@@ -288,24 +290,26 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
     const { stashes } = get();
 
     if (!stashes || stashes.length === 0) {
-      notifyError('View Stash', 'No stashes available.');
+      notifyError(t('View Stash'), t('No stashes available.'));
       return;
     }
 
     // Helper function to show files in a stash
     const showStashFiles = async (stashIndex: number) => {
+      const stashRef = `stash@{${stashIndex}}`;
+      const stashLabel = `Stash@{${stashIndex}}`;
       set({ isLoading: true });
       try {
         const files = await GitBackend.getStashFiles(cwd, stashIndex);
         set({ isLoading: false });
 
         if (files.length === 0) {
-          notifyError('View Stash', 'No files modified in this stash.');
+          notifyError(t('View Stash'), t('No files modified in this stash.'));
           return;
         }
 
         usePaletteStore.getState().openQuickPick(
-          `Files modified in stash@{${stashIndex}}`,
+          t('Files modified in {0}', stashRef),
           files.map(f => ({ id: f, label: f, leftIcon: 'file' })),
           async (selected) => {
             const filePath = selected.id;
@@ -313,12 +317,12 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
             
             set({ isLoading: true });
             try {
-              const stashedContent = await GitBackend.getFileContent(cwd, `stash@{${stashIndex}}`, filePath);
+              const stashedContent = await GitBackend.getFileContent(cwd, stashRef, filePath);
               
               useTabStore.getState().addTab({
                 id: `diff-stash-${stashIndex}-${filePath}`,
                 type: 'diff' as any,
-                title: `${fileName} (Stash@{${stashIndex}})`,
+                title: `${fileName} (${stashLabel})`,
                 icon: 'git-compare',
                 filePath: `${cwd}/${filePath}`,
                 diffData: {
@@ -330,7 +334,7 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
               } as any); // Type assertion to bypass strict union checks if 'diff' type is dynamic
 
             } catch (e: any) {
-              notifyError('Diff Error', 'Could not load diff for this file.');
+              notifyError(t('Diff Error'), t('Could not load diff for this file.'));
             } finally {
               set({ isLoading: false });
             }
@@ -338,13 +342,13 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
         );
       } catch (e: any) {
         set({ isLoading: false });
-        notifyError('View Stash', e?.message);
+        notifyError(t('View Stash'), e?.message);
       }
     };
 
     if (index === undefined) {
       usePaletteStore.getState().openQuickPick(
-        'Select a stash to view',
+        t('Select a stash to view'),
         stashes.map(s => ({ id: s.index.toString(), label: `stash@{${s.index}}: ${s.description}`, leftIcon: 'archive' })),
         (selected) => {
           showStashFiles(parseInt(selected.id));

@@ -7,7 +7,8 @@ import { useSearchStore } from './store/searchStore';
 import { useTabStore } from '@/store/tabStore';
 import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
 import { SidebarHeader } from '@/ui/components/SidebarHeader/SidebarHeader';
-import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme'; 
+import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
+import { t, useLocale } from '@/core/l10n';
 import './SearchPanel.css';
 
 /**
@@ -15,6 +16,7 @@ import './SearchPanel.css';
  * and regex pattern filtering constraints inside file indexing boundaries.
  */
 export const SearchPanel: React.FC = () => {
+  useLocale();
   const {
     searchQuery, setSearchQuery, replaceQuery, setReplaceQuery,
     includeQuery, setIncludeQuery, excludeQuery, setExcludeQuery,
@@ -46,19 +48,19 @@ export const SearchPanel: React.FC = () => {
           <div style={{ flex: 1 }}>
             {/* Main Full-Text Target Input Field */}
             <InputBox 
-              placeholder="Search" 
+              placeholder={t('Search')} 
               value={searchQuery} 
               onChange={setSearchQuery} 
               leftIcon={
-                <div onClick={() => setIsReplaceOpen(!isReplaceOpen)} style={{ cursor: 'pointer' }}>
+                <div onClick={() => setIsReplaceOpen(!isReplaceOpen)} style={{ cursor: 'pointer' }} title={t('Toggle Replace')}>
                   <Icon name={isReplaceOpen ? 'chevron-down' : 'chevron-right'} size={16} />
                 </div>
               } 
               insideIcons={
                 <>
-                  <InputAction icon={<Icon name="case-sensitive" size={16} />} active={matchCase} onClick={() => toggleOption('matchCase')} />
-                  <InputAction icon={<Icon name="whole-word" size={16} />} active={wholeWord} onClick={() => toggleOption('wholeWord')} />
-                  <InputAction icon={<Icon name="regex" size={16} />} active={useRegex} onClick={() => toggleOption('useRegex')} />
+                  <InputAction icon={<Icon name="case-sensitive" size={16} />} active={matchCase} title={t('Match Case')} onClick={() => toggleOption('matchCase')} />
+                  <InputAction icon={<Icon name="whole-word" size={16} />} active={wholeWord} title={t('Match Whole Word')} onClick={() => toggleOption('wholeWord')} />
+                  <InputAction icon={<Icon name="regex" size={16} />} active={useRegex} title={t('Use Regular Expression')} onClick={() => toggleOption('useRegex')} />
                 </>
               }
             />
@@ -67,12 +69,12 @@ export const SearchPanel: React.FC = () => {
             {isReplaceOpen && (
               <div style={{ marginTop: '6px' }}>
                 <InputBox 
-                  placeholder="Replace" 
+                  placeholder={t('Replace')} 
                   value={replaceQuery} 
                   onChange={setReplaceQuery} 
                   leftIcon={<div style={{ width: '16px' }}/>} 
-                  insideIcons={<InputAction icon={<Icon name="case-sensitive" size={16} />} />} 
-                  outsideIcons={<InputAction icon={<Icon name="replace-all" size={16} />} onClick={() => console.log('Replace all everywhere')} />}
+                  insideIcons={<InputAction icon={<Icon name="case-sensitive" size={16} />} title={t('Preserve Case')} />} 
+                  outsideIcons={<InputAction icon={<Icon name="replace-all" size={16} />} title={t('Replace All')} onClick={() => console.log('Replace all everywhere')} />}
                 />
               </div>
             )}
@@ -81,7 +83,7 @@ export const SearchPanel: React.FC = () => {
           {/* Toggle Button for Supplementary Directory Filtering Bounds */}
           <div 
             onClick={toggleDetailsOpen}
-            title="Toggle Search Details"
+            title={t('Toggle Search Details')}
             style={{ 
               padding: '4px', 
               marginLeft: '4px', 
@@ -101,20 +103,20 @@ export const SearchPanel: React.FC = () => {
           <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px', paddingLeft: '0' }}>
             <div>
               <div style={{ fontSize: '11px', color: 'var(--ms-text-faded)', marginBottom: '4px', paddingLeft: '5px' }}>
-                files to include
+                {t('files to include')}
               </div>
               <InputBox 
-                placeholder="e.g. *.ts, src/**/include" 
+                placeholder={t('e.g. *.ts, src/**/include')} 
                 value={includeQuery} 
                 onChange={setIncludeQuery} 
               />
             </div>
             <div>
               <div style={{ fontSize: '11px', color: 'var(--ms-text-faded)', marginBottom: '4px', paddingLeft: '5px' }}>
-                files to exclude
+                {t('files to exclude')}
               </div>
               <InputBox 
-                placeholder="e.g. *.js, node_modules" 
+                placeholder={t('e.g. *.js, node_modules')} 
                 value={excludeQuery} 
                 onChange={setExcludeQuery} 
               />
@@ -124,7 +126,11 @@ export const SearchPanel: React.FC = () => {
         
         {/* Dynamic Telemetry Metric Output Status Subtitle Text */}
         <div style={{ paddingTop: '10px', color: 'var(--ms-text-faded)', fontSize: '11px', paddingLeft: '5px' }}>
-          {isSearching ? 'Searching...' : totalMatches > 0 ? `${totalMatches} results in ${totalFiles} files` : 'No results found.'}
+          {isSearching
+            ? t('Searching...')
+            : totalMatches > 0
+              ? t('{0} results in {1} files', totalMatches, totalFiles)
+              : t('No results found.')}
         </div>
       </div>
 
@@ -149,11 +155,11 @@ export const SearchPanel: React.FC = () => {
             rightActions={
               <div className="ms-search-actions" onClick={(e) => e.stopPropagation()}>
                 {isReplaceOpen && (
-                  <div className="ms-search-action-btn" onClick={() => executeReplace(file.filePath)}>
+                  <div className="ms-search-action-btn" title={t('Replace All')} onClick={() => executeReplace(file.filePath)}>
                     <Icon name="replace-all" size={14} />
                   </div>
                 )}
-                <div className="ms-search-action-btn" onClick={() => dismissResult(file.filePath)}>
+                <div className="ms-search-action-btn" title={t('Dismiss')} onClick={() => dismissResult(file.filePath)}>
                   <Icon name="close" size={14} />
                 </div>
               </div>
@@ -175,11 +181,11 @@ export const SearchPanel: React.FC = () => {
                 </div>
                 <div className="ms-search-actions" onClick={(e) => e.stopPropagation()}>
                   {isReplaceOpen && (
-                    <div className="ms-search-action-btn" onClick={() => executeReplace(file.filePath, match.id)}>
+                    <div className="ms-search-action-btn" title={t('Replace')} onClick={() => executeReplace(file.filePath, match.id)}>
                       <Icon name="replace" size={14} />
                     </div>
                   )}
-                  <div className="ms-search-action-btn" onClick={() => dismissResult(file.filePath, match.id)}>
+                  <div className="ms-search-action-btn" title={t('Dismiss')} onClick={() => dismissResult(file.filePath, match.id)}>
                     <Icon name="close" size={14} />
                   </div>
                 </div>

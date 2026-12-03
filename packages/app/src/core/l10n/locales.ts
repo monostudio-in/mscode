@@ -45,22 +45,13 @@ export const BUILTIN_LOCALES: readonly LocaleDescriptor[] = [
   { id: 'en', englishName: 'English', nativeName: 'English' },
   { id: 'bn', englishName: 'Bengali', nativeName: 'বাংলা' },
   { id: 'hi', englishName: 'Hindi', nativeName: 'हिन्दी' },
-  { id: 'fr', englishName: 'French', nativeName: 'Français' },
-  { id: 'ru', englishName: 'Russian', nativeName: 'Русский' },
   { id: 'ar', englishName: 'Arabic', nativeName: 'العربية', rtl: true },
-  { id: 'zh-CN', englishName: 'Chinese (Simplified)', nativeName: '简体中文' },
-  { id: 'zh-TW', englishName: 'Chinese (Traditional)', nativeName: '繁體中文' },
-  { id: 'ja', englishName: 'Japanese', nativeName: '日本語' },
+  { id: 'ur', englishName: 'Urdu', nativeName: 'اردو', rtl: true },
   { id: 'es', englishName: 'Spanish', nativeName: 'Español' },
+  { id: 'fr', englishName: 'French', nativeName: 'Français' },
   { id: 'de', englishName: 'German', nativeName: 'Deutsch' },
   { id: 'pt-BR', englishName: 'Portuguese (Brazil)', nativeName: 'Português (Brasil)' },
-  { id: 'ko', englishName: 'Korean', nativeName: '한국어' },
-  { id: 'it', englishName: 'Italian', nativeName: 'Italiano' },
-  { id: 'id', englishName: 'Indonesian', nativeName: 'Bahasa Indonesia' },
-  { id: 'tr', englishName: 'Turkish', nativeName: 'Türkçe' },
-  { id: 'vi', englishName: 'Vietnamese', nativeName: 'Tiếng Việt' },
-  { id: 'pl', englishName: 'Polish', nativeName: 'Polski' },
-  { id: 'ur', englishName: 'Urdu', nativeName: 'اردو', rtl: true },
+  { id: 'ru', englishName: 'Russian', nativeName: 'Русский' },
 ] as const;
 
 const BUILTIN_LOCALE_IDS = new Map<string, LocaleDescriptor>(
@@ -142,10 +133,14 @@ export function resolveSupportedLocale(requested?: string | null): string {
 
   // Regional Chinese heuristics (zh-HK/zh-MO/zh-Hant -> zh-TW; zh/zh-SG/zh-Hans -> zh-CN)
   if (lower.startsWith('zh')) {
-    if (lower.includes('tw') || lower.includes('hk') || lower.includes('mo') || lower.includes('hant')) {
-      return 'zh-TW';
-    }
-    return 'zh-CN';
+    const preferred =
+      lower.includes('tw') || lower.includes('hk') || lower.includes('mo') || lower.includes('hant')
+        ? 'zh-TW'
+        : 'zh-CN';
+    const matched =
+      BUILTIN_LOCALE_IDS.get(preferred.toLowerCase()) ||
+      externalLocaleMetadata.get(preferred.toLowerCase());
+    if (matched) return matched.id;
   }
 
   // Base language match (e.g. bn-BD -> bn, pt-PT -> pt-BR)

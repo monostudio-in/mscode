@@ -13,6 +13,7 @@ import { showGitAuthMenu }      from '../../utils/gitAuthMenu';
 import { handleGitAuthErrors }  from '../../utils/gitErrorHandler';
 import { getCwd, notifyError, assertNative } from '../_helpers';
 import type { GitState, RepoSlice } from '../../types';
+import { t } from '@/core/l10n';
 
 export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, get) => ({
 
@@ -28,10 +29,10 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
     set({ isLoading: true });
     try {
       await (GitBackend as any).init(cwd, defaultBranch);
-      useNotificationStore.getState().addNotification({ type: 'success', title: 'Git', source: 'Git', message: `Repository initialized with branch "${defaultBranch}".` });
+      useNotificationStore.getState().addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Repository initialized with branch "{0}".', defaultBranch) });
       await get().refresh();
     } catch (e: any) {
-      set({ isLoading: false }); handleGitAuthErrors(e, 'Init Failed');
+      set({ isLoading: false }); handleGitAuthErrors(e, t('Init Failed'));
     }
   },
 
@@ -51,7 +52,7 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
 
       set({ isLoading: true });
       const notif = useNotificationStore.getState();
-      const loadingId = notif.addNotification({ type: 'loading', title: 'Git', source: 'Git', message: `Cloning ${url.trim()}…` });
+      const loadingId = notif.addNotification({ type: 'loading', title: t('Git'), source: t('Git'), message: t('Cloning {0}…', url.trim()) });
 
       try {
         await GitBackend.clone(url.trim(), parentDir);
@@ -62,10 +63,10 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
         if (targetName.endsWith('.git')) targetName = targetName.slice(0, -4);
         const finalPath = `${parentDir}/${targetName}`.replace(/\/+/g, '/');
 
-        notif.addNotification({ type: 'success', title: 'Git', source: 'Git', message: `Repository cloned into ${targetName}.` });
+        notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Repository cloned into {0}.', targetName) });
         useExplorerStore.getState().setWorkspace(targetName, finalPath);
       } catch (e: any) {
-        notif.removeNotification(loadingId); set({ isLoading: false }); handleGitAuthErrors(e, 'Clone Failed');
+        notif.removeNotification(loadingId); set({ isLoading: false }); handleGitAuthErrors(e, t('Clone Failed'));
       }
     };
 
@@ -88,24 +89,24 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
     if (!token) {
       const isGloballyAuth = gitAccess.isGloballyAuthenticated();
       initialOptions.push({ 
-        id: 'auth', label: isGloballyAuth ? 'Grant Source Control Access' : 'Sign in to GitHub', 
-        description: 'Connect GitHub to see and clone your repositories directly', leftIcon: isGloballyAuth ? 'shield' : 'github' 
+        id: 'auth', label: isGloballyAuth ? t('Grant Source Control Access') : t('Sign in to GitHub'), 
+        description: t('Connect GitHub to see and clone your repositories directly'), leftIcon: isGloballyAuth ? 'shield' : 'github' 
       });
     } else {
       repos.forEach(r => {
         initialOptions.push({
-          id: r.clone_url, label: r.full_name, description: r.private ? 'Private Repository' : 'Public Repository',
+          id: r.clone_url, label: r.full_name, description: r.private ? t('Private Repository') : t('Public Repository'),
           leftIcon: r.private ? 'lock' : 'repo', data: { url: r.clone_url }
         });
       });
     }
 
-    initialOptions.push({ id: 'custom-url-static', label: 'Clone from custom URL...', description: 'Type a URL to clone a repository', leftIcon: 'link' });
+    initialOptions.push({ id: 'custom-url-static', label: t('Clone from custom URL...'), description: t('Type a URL to clone a repository'), leftIcon: 'link' });
 
     // 3. Open dynamic QuickPick
     const palette = usePaletteStore.getState();
     palette.openQuickPick(
-      'Enter Remote URL to clone...',
+      t('Enter Remote URL to clone...'),
       
       // Dynamic Generator Function
       (query: string) => {
@@ -113,7 +114,7 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
         if (q.length > 0) {
           const isStrictUrl = q.startsWith('http') || q.startsWith('git@') || q.includes('://') || q.startsWith('github.com');
           const dynamicItem: QuickPickItem = {
-            id: 'custom-url-dynamic', label: 'Clone from URL', description: q, leftIcon: 'link', data: { url: q }
+            id: 'custom-url-dynamic', label: t('Clone from URL'), description: q, leftIcon: 'link', data: { url: q }
           };
           if (isStrictUrl) return [dynamicItem];
           return [dynamicItem, ...initialOptions];
@@ -124,9 +125,9 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
       // On Select Handler
       (selected) => {
         if (selected.id === 'auth') {
-          showGitAuthMenu('Clone Repository', 'Please sign in or grant access to view your repositories.');
+          showGitAuthMenu(t('Clone Repository'), t('Please sign in or grant access to view your repositories.'));
         } else if (selected.id === 'custom-url-static') {
-          palette.openInputBox('Enter Remote URL to clone...', performClone);
+          palette.openInputBox(t('Enter Remote URL to clone...'), performClone);
         } else {
           performClone(selected.data?.url || selected.id);
         }
@@ -152,9 +153,9 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
       set({ isLoading: true });
       try {
         await GitBackend.pushSetUpstream(cwd, currentBranch);
-        notif.addNotification({ type: 'success', title: 'Git', source: 'Git', message: `Branch "${currentBranch}" published.` });
+        notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Branch "{0}" published.', currentBranch) });
         await get().refresh();
-      } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, 'Publish Failed'); }
+      } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, t('Publish Failed')); }
       return;
     }
 
@@ -179,23 +180,23 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
     if (!token) {
       const isGloballyAuth = gitAccess.isGloballyAuthenticated();
       initialOptions.push({ 
-        id: 'auth', label: isGloballyAuth ? 'Grant Source Control Access' : 'Sign in to GitHub', 
-        description: 'Publish directly to your GitHub account', leftIcon: isGloballyAuth ? 'shield' : 'github' 
+        id: 'auth', label: isGloballyAuth ? t('Grant Source Control Access') : t('Sign in to GitHub'), 
+        description: t('Publish directly to your GitHub account'), leftIcon: isGloballyAuth ? 'shield' : 'github' 
       });
     } else {
-      initialOptions.push({ id: 'create-private', label: `Publish to GitHub privately`, description: `Create a new private repository`, leftIcon: 'lock', data: { isNew: true, isPrivate: true } });
-      initialOptions.push({ id: 'create-public', label: `Publish to GitHub publicly`, description: `Create a new public repository`, leftIcon: 'globe', data: { isNew: true, isPrivate: false } });
+      initialOptions.push({ id: 'create-private', label: t('Publish to GitHub privately'), description: t('Create a new private repository'), leftIcon: 'lock', data: { isNew: true, isPrivate: true } });
+      initialOptions.push({ id: 'create-public', label: t('Publish to GitHub publicly'), description: t('Create a new public repository'), leftIcon: 'globe', data: { isNew: true, isPrivate: false } });
       existingRepos.forEach(r => {
-        initialOptions.push({ id: r.clone_url, label: `Push to existing: ${r.full_name}`, description: r.private ? 'Private' : 'Public', leftIcon: 'repo', data: { isNew: false, url: r.clone_url } });
+        initialOptions.push({ id: r.clone_url, label: t('Push to existing: {0}', r.full_name), description: r.private ? t('Private') : t('Public'), leftIcon: 'repo', data: { isNew: false, url: r.clone_url } });
       });
     }
 
-    initialOptions.push({ id: 'custom-url-static', label: 'Enter remote URL manually...', description: 'Click to type a URL (e.g. https://github.com/...)', leftIcon: 'link' });
+    initialOptions.push({ id: 'custom-url-static', label: t('Enter remote URL manually...'), description: t('Click to type a URL (e.g. https://github.com/...)'), leftIcon: 'link' });
 
     // Open dynamic QuickPick
     const palette = usePaletteStore.getState();
     palette.openQuickPick(
-      'Enter Remote URL to publish to...',
+      t('Enter Remote URL to publish to...'),
       
       // Dynamic Generator Function
       (query: string) => {
@@ -203,7 +204,7 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
         if (q.length > 0) {
           const isStrictUrl = q.startsWith('http') || q.startsWith('git@') || q.includes('://') || q.startsWith('github.com');
           const dynamicItem: QuickPickItem = {
-            id: 'custom-url-dynamic', label: 'Publish to URL', description: q, leftIcon: 'link', data: { url: q }
+            id: 'custom-url-dynamic', label: t('Publish to URL'), description: q, leftIcon: 'link', data: { url: q }
           };
           if (isStrictUrl) return [dynamicItem];
           return [dynamicItem, ...initialOptions];
@@ -214,20 +215,20 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
       // On Select Handler
       async (selected) => {
         if (selected.id === 'auth') {
-          showGitAuthMenu('Publish Branch', 'Please sign in or grant access to publish to GitHub.');
+          showGitAuthMenu(t('Publish Branch'), t('Please sign in or grant access to publish to GitHub.'));
           return;
         }
 
         if (selected.id === 'custom-url-static') {
-          palette.openInputBox('Enter Remote URL to publish to...', async (url) => {
+          palette.openInputBox(t('Enter Remote URL to publish to...'), async (url) => {
             if (!url.trim()) return;
             set({ isLoading: true });
             try {
               await GitBackend.addRemote(cwd, url.trim());
               await GitBackend.pushSetUpstream(cwd, currentBranch);
-              notif.addNotification({ type: 'success', title: 'Git', source: 'Git', message: `Branch "${currentBranch}" published.` });
+              notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Branch "{0}" published.', currentBranch) });
               await get().refresh();
-            } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, 'Publish Failed'); }
+            } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, t('Publish Failed')); }
           });
           return;
         }
@@ -235,7 +236,7 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
         // Handle Dynamic URL or GitHub API Creation
         set({ isLoading: true });
         const isDynamicUrl = selected.id === 'custom-url-dynamic';
-        const loadingId = notif.addNotification({ type: 'loading', title: 'Git', source: 'Git', message: selected.data?.isNew ? `Creating repository "${repoName}"…` : `Adding remote and pushing…` });
+        const loadingId = notif.addNotification({ type: 'loading', title: t('Git'), source: t('Git'), message: selected.data?.isNew ? t('Creating repository "{0}"…', repoName) : t('Adding remote and pushing…') });
 
         try {
           if (isDynamicUrl) {
@@ -248,10 +249,10 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
           }
           await GitBackend.pushSetUpstream(cwd, currentBranch);
           notif.removeNotification(loadingId);
-          notif.addNotification({ type: 'success', title: 'Git', source: 'Git', message: `Successfully published branch "${currentBranch}".` });
+          notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Successfully published branch "{0}".', currentBranch) });
           await get().refresh();
         } catch (e: any) {
-          notif.removeNotification(loadingId); set({ isLoading: false }); handleGitAuthErrors(e, 'Publish Failed');
+          notif.removeNotification(loadingId); set({ isLoading: false }); handleGitAuthErrors(e, t('Publish Failed'));
         }
       }
     );
@@ -262,15 +263,15 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
    */
   createTag: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('createTag')) return;
-    usePaletteStore.getState().openInputBox('Tag name (e.g. v1.0.0)', (name) => {
+    usePaletteStore.getState().openInputBox(t('Tag name (e.g. v1.0.0)'), (name) => {
       if (!name.trim()) return;
-      usePaletteStore.getState().openInputBox('Message (optional). Leave empty for a lightweight tag.', async (msg) => {
+      usePaletteStore.getState().openInputBox(t('Message (optional). Leave empty for a lightweight tag.'), async (msg) => {
         set({ isLoading: true });
         try { 
           await GitBackend.createTag(cwd, name.trim(), msg); 
-          useNotificationStore.getState().addNotification({ type: 'success', title: 'Git', source: 'Git', message: `Tag "${name.trim()}" created.` });
+          useNotificationStore.getState().addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Tag "{0}" created.', name.trim()) });
           await get().refresh(); 
-        } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, 'Create Tag Failed'); }
+        } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, t('Create Tag Failed')); }
       });
     });
   },
@@ -281,17 +282,17 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
   deleteTag: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('deleteTag')) return;
     const { tags } = get() as any; 
-    if (!tags || !tags.length) { notifyError('Delete Tag', 'No local tags found.'); return; }
+    if (!tags || !tags.length) { notifyError(t('Delete Tag'), t('No local tags found.')); return; }
 
     usePaletteStore.getState().openQuickPick(
-      'Select a tag to delete', tags.map((t: string) => ({ id: t, label: t, leftIcon: 'tag' })),
+      t('Select a tag to delete'), tags.map((tag: string) => ({ id: tag, label: tag, leftIcon: 'tag' })),
       async (selected) => {
         set({ isLoading: true });
         try { 
           await GitBackend.deleteTag(cwd, selected.id); 
-          useNotificationStore.getState().addNotification({ type: 'success', title: 'Git', source: 'Git', message: `Tag "${selected.id}" deleted.` });
+          useNotificationStore.getState().addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Tag "{0}" deleted.', selected.id) });
           await get().refresh(); 
-        } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, 'Delete Tag Failed'); }
+        } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, t('Delete Tag Failed')); }
       }
     );
   },
@@ -304,8 +305,8 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
     set({ isLoading: true });
     try { 
       await GitBackend.pushTags(cwd); 
-      useNotificationStore.getState().addNotification({ type: 'success', title: 'Git', source: 'Git', message: 'Tags pushed to remote successfully.' });
+      useNotificationStore.getState().addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Tags pushed to remote successfully.') });
       await get().refresh(); 
-    } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, 'Push Tags Failed'); }
+    } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, t('Push Tags Failed')); }
   },
 });
