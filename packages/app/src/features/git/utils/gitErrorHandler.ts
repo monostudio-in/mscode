@@ -6,9 +6,13 @@ import { promptGitUserIdentity } from '../components/GitIdentityModal';
 import { GitBackend } from '../core/GitBackend';
 import { getCwd } from '../store/_helpers';
 import { useGithubAuthStore } from '@/store/githubAuthStore';
+import { isGitAbortedError } from '../core/modules/gitRunner';
 import { t } from '@/core/l10n';
 
 export const handleGitAuthErrors = (error: any, fallbackTitle: string = t('Git Error')) => {
+  if (isGitAbortedError(error)) {
+    return true;
+  }
   const errorMsg = error?.message || error?.toString() || '';
 
   // ── 1. Author Identity Missing (Local Commit Error — no GitHub login needed) ──

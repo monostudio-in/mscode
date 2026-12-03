@@ -112,6 +112,16 @@ export const OutputPanel: React.FC = () => {
           />
         </div>
         <div className="ms-output-actions">
+          {killHandlers[activeChannel] && (
+            <button
+              className="ms-output-stop-btn"
+              title={`Stop ${activeChannel}`}
+              onClick={() => triggerKill(activeChannel)}
+            >
+              <Icon name="circle-slash" size={14} />
+              <span>Stop</span>
+            </button>
+          )}
           <button title="Clear Output" onClick={() => clearChannel(activeChannel)}>
             <Icon name="clear-all" size={14} />
           </button>

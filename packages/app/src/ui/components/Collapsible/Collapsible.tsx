@@ -45,6 +45,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { haptic } from '@mono/editor';
 import './Collapsible.css';
 import { Icon } from '../Icon/IconRegistry';
 import { SidebarActions } from '../SidebarEngine/SidebarActions';
@@ -255,7 +256,7 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
 
   const handleToggle = () => {
     if (!isCollapsible) return; // Block toggling if not collapsible
-    
+    haptic('soft');
     if (onToggle) onToggle(!isExpanded);
     else setInternalExpanded(!isExpanded);
   };

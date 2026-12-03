@@ -4,6 +4,7 @@ import { KeyCode, KeyMod, type IMonoEditor } from '@mono/editor';
 import { commands } from '../extensionAPI/registry/commandRegistry';
 import { contextKeyService } from './contextKeyService';
 import { keybindingManager } from './keybindingManager';
+import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
 
 /**
  * MonoKeybindingBridge Subsystem Engine
@@ -38,8 +39,17 @@ class MonoKeybindingBridge {
     ];
 
     actions.forEach((action: any) => {
+      if (
+        typeof action?.id === 'string' &&
+        (action.id.startsWith('workbench.') || action.id.startsWith('explorer.'))
+      ) {
+        return;
+      }
+
       commands.registerCommand(action.id, () => {
-        const target = this.activeEditor ?? editor;
+        const liveStoreEditor = useActiveEditorStore.getState().activeEditor;
+        const target = this.activeEditor ?? liveStoreEditor ?? editor;
+        if ((target as any)?.isDisposed?.()) return;
         if (!target.hasTextFocus?.()) target.focus();
         if (target === editor) {
           action.run?.();
@@ -97,6 +107,17 @@ class MonoKeybindingBridge {
     editor.onDidBlurEditorText?.(() => {
       if (this.activeEditor === editor) {
         this.hasTextFocusCtx.set(false);
+      }
+    });
+
+    (editor as any).onDidDispose?.(() => {
+      if (this.activeEditor === editor) {
+        const nextActive = useActiveEditorStore.getState().activeEditor;
+        this.activeEditor = nextActive && nextActive !== editor ? nextActive : null;
+        if (!this.activeEditor) {
+          this.hasTextFocusCtx.set(false);
+          this.hasSelectionCtx.set(false);
+        }
       }
     });
   }

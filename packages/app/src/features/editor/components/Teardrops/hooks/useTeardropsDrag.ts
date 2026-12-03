@@ -8,7 +8,7 @@
 import { useRef, useState, useCallback } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
 
-const DROP_H = 36;
+const DROP_H = 38;
 const CARET_H = 22;
 /** Default distance from finger on teardrop bulb to handle origin (top tip of teardrop) */
 const DEFAULT_HANDLE_LIFT = 28;
@@ -107,7 +107,7 @@ export function useTeardropsDrag({
       if (touch && handleEl) {
         const handleRect = handleEl.getBoundingClientRect();
         const rawLift = touch.clientY - handleRect.top;
-        handleLiftRef.current = Math.max(18, Math.min(DROP_H + 4, rawLift));
+        handleLiftRef.current = Math.max(18, Math.min(DROP_H + 10, rawLift));
       } else {
         handleLiftRef.current = DEFAULT_HANDLE_LIFT;
       }

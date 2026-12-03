@@ -5,7 +5,7 @@
 // On other errors (e.g. no network, fetch first) we fallback to non-auth
 // but if that fails too, we throw the ORIGINAL error to the UI!
 
-import { run, runVisible, getAuthPrefix, shellQuote } from './gitRunner';
+import { run, runVisible, getAuthPrefix, shellQuote, getGitAbortEpoch, isGitAbortedError } from './gitRunner';
 
 /** Returns the list of configured remote names (silent, for polling). */
 export async function getRemotes(cwd: string): Promise<string[]> {
@@ -29,31 +29,39 @@ export async function fetchAll(cwd: string): Promise<void> {
   await runVisible('fetch --all', cwd);
 }
 
-function shouldSkipUnauthFallback(err: any): boolean {
+function shouldSkipUnauthFallback(err: any, startEpoch: number): boolean {
+  if (getGitAbortEpoch() !== startEpoch || isGitAbortedError(err)) {
+    return true;
+  }
   const msg = String(err?.message || '').toLowerCase();
   return (
     msg.includes('authentication required') ||
     msg.includes('cannot exec') ||
-    msg.includes('cannot spawn')
+    msg.includes('cannot spawn') ||
+    msg.includes('permission denied')
   );
 }
 
 export async function pull(cwd: string): Promise<void> {
+  const epoch = getGitAbortEpoch();
   try {
     const authPrefix = await getAuthPrefix();
+    if (getGitAbortEpoch() !== epoch) throw new Error('Git operation stopped by user.');
     await runVisible(`${authPrefix} pull`, cwd);
   } catch (e: any) {
-    if (shouldSkipUnauthFallback(e)) throw e;
+    if (shouldSkipUnauthFallback(e, epoch)) throw e;
     try { await runVisible('pull', cwd); } catch { throw e; }
   }
 }
 
 export async function pullRebase(cwd: string): Promise<void> {
+  const epoch = getGitAbortEpoch();
   try {
     const authPrefix = await getAuthPrefix();
+    if (getGitAbortEpoch() !== epoch) throw new Error('Git operation stopped by user.');
     await runVisible(`${authPrefix} pull --rebase`, cwd);
   } catch (e: any) {
-    if (shouldSkipUnauthFallback(e)) throw e;
+    if (shouldSkipUnauthFallback(e, epoch)) throw e;
     try { await runVisible('pull --rebase', cwd); } catch { throw e; }
   }
 }
@@ -61,21 +69,25 @@ export async function pullRebase(cwd: string): Promise<void> {
 export async function pullFrom(cwd: string, remote: string, branch: string): Promise<void> {
   const qRemote = shellQuote(remote);
   const qBranch = shellQuote(branch);
+  const epoch = getGitAbortEpoch();
   try {
     const authPrefix = await getAuthPrefix();
+    if (getGitAbortEpoch() !== epoch) throw new Error('Git operation stopped by user.');
     await runVisible(`${authPrefix} pull ${qRemote} ${qBranch}`, cwd);
   } catch (e: any) {
-    if (shouldSkipUnauthFallback(e)) throw e;
+    if (shouldSkipUnauthFallback(e, epoch)) throw e;
     try { await runVisible(`pull ${qRemote} ${qBranch}`, cwd); } catch { throw e; }
   }
 }
 
 export async function push(cwd: string): Promise<void> {
+  const epoch = getGitAbortEpoch();
   try {
     const authPrefix = await getAuthPrefix();
+    if (getGitAbortEpoch() !== epoch) throw new Error('Git operation stopped by user.');
     await runVisible(`${authPrefix} push`, cwd);
   } catch (e: any) {
-    if (shouldSkipUnauthFallback(e)) throw e;
+    if (shouldSkipUnauthFallback(e, epoch)) throw e;
     try { await runVisible('push', cwd); } catch { throw e; /* Throw Original Error */ }
   }
 }
@@ -83,11 +95,13 @@ export async function push(cwd: string): Promise<void> {
 export async function pushTo(cwd: string, remote: string, branch: string): Promise<void> {
   const qRemote = shellQuote(remote);
   const qBranch = shellQuote(branch);
+  const epoch = getGitAbortEpoch();
   try {
     const authPrefix = await getAuthPrefix();
+    if (getGitAbortEpoch() !== epoch) throw new Error('Git operation stopped by user.');
     await runVisible(`${authPrefix} push ${qRemote} ${qBranch}`, cwd);
   } catch (e: any) {
-    if (shouldSkipUnauthFallback(e)) throw e;
+    if (shouldSkipUnauthFallback(e, epoch)) throw e;
     try { await runVisible(`push ${qRemote} ${qBranch}`, cwd); } catch { throw e; }
   }
 }
@@ -97,6 +111,7 @@ export async function pushSetUpstream(
   _branch: string,
   remoteName = 'origin',
 ): Promise<void> {
+  const epoch = getGitAbortEpoch();
   try {
     await run('rev-parse --verify HEAD', cwd, true);
   } catch {
@@ -112,13 +127,18 @@ export async function pushSetUpstream(
     throw new Error('Cannot publish in detached HEAD state. Please checkout or create a branch first.');
   }
 
+  if (getGitAbortEpoch() !== epoch) {
+    throw new Error('Git operation stopped by user.');
+  }
+
   const qRemote = shellQuote(remoteName);
 
   try {
     const authPrefix = await getAuthPrefix();
+    if (getGitAbortEpoch() !== epoch) throw new Error('Git operation stopped by user.');
     await runVisible(`${authPrefix} push -u ${qRemote} HEAD`, cwd);
   } catch (e: any) {
-    if (shouldSkipUnauthFallback(e)) throw e;
+    if (shouldSkipUnauthFallback(e, epoch)) throw e;
     try { await runVisible(`push -u ${qRemote} HEAD`, cwd); } catch { throw e; }
   }
 }

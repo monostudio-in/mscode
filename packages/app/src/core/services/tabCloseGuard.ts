@@ -2,6 +2,7 @@
 // Unified unsaved-changes confirmation guard for single tab close, Close Others,
 // Close All, and Open/Close Folder actions using the existing GlobalModal store.
 
+import { haptic } from '@mono/editor';
 import { useTabStore, type Tab } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useModalStore } from '@/store/modalStore';
@@ -54,6 +55,7 @@ export async function confirmUnsavedBeforeClosing(
 
   if (dirtyTabs.length === 0) {
     if (closeAfter) {
+      haptic('medium');
       const store = useTabStore.getState();
       for (const id of tabIds) store.closeTab(id);
     }
@@ -95,6 +97,7 @@ export async function confirmUnsavedBeforeClosing(
   }
 
   if (closeAfter) {
+    haptic('medium');
     const store = useTabStore.getState();
     // Re-read current tabs because Save As may have migrated an untitled tab ID
     const currentTabIds = new Set(store.tabs.map((t) => t.id));
@@ -138,6 +141,7 @@ export async function requestCloseAllTabs(): Promise<boolean> {
     closeAfterConfirm: false,
   });
   if (!ok) return false;
+  haptic('medium');
   useTabStore.getState().clearTabs();
   return true;
 }

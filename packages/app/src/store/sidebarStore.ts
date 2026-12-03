@@ -18,6 +18,35 @@ export type PanelType = string;
 /**
  * Interface blueprint holding requirements for the IDE Sidebar control orchestration system.
  */
+const SIDEBAR_SNAPSHOT_KEY = 'ms-sidebar-snapshot';
+
+interface SidebarSnapshot {
+  state: SidebarState;
+  lastActiveState: 'expanded' | 'collapsed';
+  activePanel: PanelType;
+  width: number;
+}
+
+function readSidebarSnapshot(): Partial<SidebarSnapshot> | null {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') return parsed;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeSidebarSnapshot(snap: SidebarSnapshot): void {
+  try {
+    localStorage.setItem(SIDEBAR_SNAPSHOT_KEY, JSON.stringify(snap));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface SidebarStoreState {
   // ── State ──
 
@@ -32,6 +61,9 @@ interface SidebarStoreState {
 
   /** Boundary scale tracking layout dimensions directly in screen pixels. */
   width: number;
+
+  /** Whether persisted sidebar state has finished initial hydration. */
+  initialized: boolean;
   
   // ── Actions ──
 
@@ -68,6 +100,8 @@ interface SidebarStoreState {
   saveToStorage: () => Promise<void>; 
 }
 
+const initialSnapshot = readSidebarSnapshot();
+
 /**
  * Core Platform Store Engine: Sidebar Layout Coordinator.
  * Governs visual containers and binds lifecycle changes instantly to the EventBus proxy ecosystem.
@@ -77,10 +111,11 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
   // ────────────────────────────────────────────────────────
   // INITIAL STATE
   // ────────────────────────────────────────────────────────
-  state: 'expanded',
-  lastActiveState: 'expanded',
-  activePanel: 'files',
-  width: 300,
+  state: initialSnapshot?.state || 'expanded',
+  lastActiveState: initialSnapshot?.lastActiveState || 'expanded',
+  activePanel: initialSnapshot?.activePanel || 'files',
+  width: !initialSnapshot?.width || initialSnapshot.width === 270 ? 300 : initialSnapshot.width,
+  initialized: false,
 
   // ────────────────────────────────────────────────────────
   // ACTIONS
@@ -109,7 +144,7 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
 
     // Dispatch status payloads downstream to listening extension modules
     msEvents.emit('onDidChangeSidebarState', newState);
-    get().saveToStorage();
+    void get().saveToStorage();
   },
 
   clickActivityIcon: (panel) => {
@@ -130,7 +165,7 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
         msEvents.emit('onDidChangeSidebarState', 'expanded');
       }
     }
-    get().saveToStorage();
+    void get().saveToStorage();
   },
 
   setState: (newState) => {
@@ -141,31 +176,42 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
         lastActiveState: newState === 'expanded' ? 'expanded' : prev.lastActiveState 
       }));
       msEvents.emit('onDidChangeSidebarState', newState);
-      get().saveToStorage();
+      void get().saveToStorage();
     }
   },
   
   setWidth: (newWidth) => {
     set({ width: newWidth });
     msEvents.emit('onDidChangeSidebarWidth', newWidth);
-    get().saveToStorage();
+    void get().saveToStorage();
   },
 
   initSidebar: async () => {
-    const globalState = await loadGlobalState();
-    if (globalState && globalState.sidebarState) {
-      const savedWidth = globalState.sidebarState.width;
-      set({
-        state: globalState.sidebarState.state || 'expanded',
-        lastActiveState: globalState.sidebarState.lastActiveState || 'expanded',
-        activePanel: globalState.sidebarState.activePanel || 'files',
-        width: !savedWidth || savedWidth === 270 ? 300 : savedWidth,
-      });
+    try {
+      const globalState = await loadGlobalState();
+      if (globalState && globalState.sidebarState) {
+        const savedWidth = globalState.sidebarState.width;
+        const resolved: SidebarSnapshot = {
+          state: globalState.sidebarState.state || 'expanded',
+          lastActiveState: globalState.sidebarState.lastActiveState || 'expanded',
+          activePanel: globalState.sidebarState.activePanel || 'files',
+          width: !savedWidth || savedWidth === 270 ? 300 : savedWidth,
+        };
+        set({ ...resolved, initialized: true });
+        writeSidebarSnapshot(resolved);
+        return;
+      }
+      const { state, lastActiveState, activePanel, width } = get();
+      writeSidebarSnapshot({ state, lastActiveState, activePanel, width });
+      set({ initialized: true });
+    } catch {
+      set({ initialized: true });
     }
   },
 
   saveToStorage: async () => {
     const { state, lastActiveState, activePanel, width } = get();
+    writeSidebarSnapshot({ state, lastActiveState, activePanel, width });
     const currentGlobalState = await loadGlobalState() || {};
     
     await saveGlobalState({

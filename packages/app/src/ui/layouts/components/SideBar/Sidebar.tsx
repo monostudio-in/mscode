@@ -7,7 +7,7 @@
 //   4. Nothing matches                               → null
 
 import React, { useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
-import { motion, useAnimation }   from 'framer-motion';
+import { motion, useAnimation, AnimatePresence } from 'framer-motion';
 import { useBackButtonStore }     from '@/store/backButtonStore';
 import { useSidebarStore }        from "@/store/sidebarStore";
 import { useActivityBarStore }    from '@/store/activityBarStore';
@@ -55,7 +55,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
     lastActiveState, 
     activePanel, 
     setWidth: setPanelWidth, 
-    width: panelWidth 
+    width: panelWidth,
+    initialized: sidebarInitialized,
   } = useSidebarStore();
  
   const { topItems, bottomItems } = useActivityBarStore();
@@ -81,12 +82,37 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
   const snapTo = (x: number, width: number) =>
     controls.start({ x, width, transition: { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } });
 
+  const initialW = lastActiveState === 'expanded' ? SIDEBAR_W : COLLAPSED_W;
+  const initialPose =
+    sidebarState === 'hidden'
+      ? { x: -initialW, width: initialW }
+      : sidebarState === 'collapsed'
+        ? { x: 0, width: COLLAPSED_W }
+        : { x: 0, width: SIDEBAR_W };
+
+  const didMountRef = useRef(false);
+  const wasInitializedRef = useRef(sidebarInitialized);
+
   useEffect(() => {
     const w = lastActiveState === 'expanded' ? SIDEBAR_W : COLLAPSED_W;
-    if      (sidebarState === 'hidden')    snapTo(-w, w);
-    else if (sidebarState === 'collapsed') snapTo(0, COLLAPSED_W);
-    else if (sidebarState === 'expanded')  snapTo(0, SIDEBAR_W);
-  }, [sidebarState, panelWidth, lastActiveState, SIDEBAR_W]);
+    const target =
+      sidebarState === 'hidden'
+        ? { x: -w, width: w }
+        : sidebarState === 'collapsed'
+          ? { x: 0, width: COLLAPSED_W }
+          : { x: 0, width: SIDEBAR_W };
+
+    const justHydrated = !wasInitializedRef.current && sidebarInitialized;
+    wasInitializedRef.current = sidebarInitialized;
+
+    if (!didMountRef.current || justHydrated) {
+      didMountRef.current = true;
+      controls.set(target);
+      return;
+    }
+
+    snapTo(target.x, target.width);
+  }, [sidebarState, panelWidth, lastActiveState, SIDEBAR_W, sidebarInitialized]);
 
   // ── Back-button (mobile) ───────────────────────────────────────────────────
   useEffect(() => {
@@ -198,7 +224,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
     )}
     <motion.aside
       animate={controls}
-      initial={{ x: 0, width: COLLAPSED_W }}
+      initial={initialPose}
       drag={!isLargeScreen ? 'x' : false}
       dragControls={dragControls}
       dragListener={false}
@@ -215,7 +241,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
       {/* Activity Bar */}
       <div style={{
         width: '44px', minWidth: '44px', flexShrink: 0,
-        height: '100%', zIndex: 2, backgroundColor: 'var(--ms-bg-activity)',
+        height: '100%', zIndex: 2, backgroundColor: 'var(--ms-activitybar-bg, transparent)',
       }}>
         <ActivityBar />
       </div>
@@ -244,7 +270,32 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
         <div className="sidebar-content" style={{
           display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden',
         }}>
-          {renderPanel()}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activePanel}
+              initial={{ opacity: 0, scale: 0.982, y: 4 }}
+              animate={{
+                opacity: 1,
+                scale: 1,
+                y: 0,
+                transition: { duration: 0.18, ease: [0.2, 0, 0, 1] },
+              }}
+              exit={{
+                opacity: 0,
+                scale: 0.988,
+                transition: { duration: 0.08, ease: [0.4, 0, 1, 1] },
+              }}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                flex: 1,
+                minHeight: 0,
+                overflow: 'hidden',
+              }}
+            >
+              {renderPanel()}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </div>
     </motion.aside>

@@ -32,10 +32,20 @@ export const formatRating = (r: number): string => {
  * @param all Master list array of present extension configurations.
  * @param filter Structural filter parameters state snapshot.
  */
+const isHiddenBuiltinLangPack = (ext: Extension): boolean =>
+  Boolean(
+    ext.isBuiltIn &&
+    Array.isArray(ext.contributes?.localizations) &&
+    ext.contributes.localizations.length > 0
+  );
+
 export function applyFilter(all: Extension[], filter: ExtensionFilter): Extension[] {
   const q = filter.query.toLowerCase().trim();
   
   return all.filter(ext => {
+    if (isHiddenBuiltinLangPack(ext)) {
+      return false;
+    }
     if (filter.category !== 'All' && ext.category !== filter.category) {
       return false;
     }

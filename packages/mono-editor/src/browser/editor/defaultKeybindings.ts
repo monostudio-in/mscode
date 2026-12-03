@@ -241,6 +241,83 @@ export function registerCoreKeybindingsAndActions(host: CoreKeybindingHost): voi
     });
   };
 
+  const doDeleteAllLeft = () => {
+    if (host.isReadOnly()) return;
+    host.flushComposition?.();
+    const model = host.getModel();
+    const sel = host.selection;
+
+    if (sel.hasMultipleCursors) {
+      const items = sel.selections.map((s, idx) => {
+        const isSelEmpty =
+          s.anchor.lineNumber === s.active.lineNumber && s.anchor.column === s.active.column;
+        if (!isSelEmpty) {
+          const aOff = model.getOffsetAt(s.anchor.lineNumber, s.anchor.column);
+          const bOff = model.getOffsetAt(s.active.lineNumber, s.active.column);
+          return { idx, start: Math.min(aOff, bOff), end: Math.max(aOff, bOff) };
+        }
+        const end = model.getOffsetAt(s.active.lineNumber, s.active.column);
+        const start = s.active.column > 1 ? model.getOffsetAt(s.active.lineNumber, 1) : end;
+        return { idx, start, end };
+      });
+      const sortedAsc = [...items].sort((x, y) => x.start - y.start);
+      if (!sortedAsc.some((it) => it.end > it.start)) return;
+      const finalOffsets = new Array<number>(sortedAsc.length);
+      let removed = 0;
+      for (let i = 0; i < sortedAsc.length; i++) {
+        finalOffsets[i] = sortedAsc[i]!.start - removed;
+        removed += sortedAsc[i]!.end - sortedAsc[i]!.start;
+      }
+      model.pushStackElement();
+      model.transact(() => {
+        for (let i = sortedAsc.length - 1; i >= 0; i--) {
+          if (sortedAsc[i]!.end > sortedAsc[i]!.start) {
+            model.delete(sortedAsc[i]!.start, sortedAsc[i]!.end, 'other');
+          }
+        }
+      });
+      model.pushStackElement();
+      const nextSels = sortedAsc
+        .map((it, i) => {
+          const p = model.getPositionAt(finalOffsets[i]!);
+          return { origIdx: it.idx, range: { anchor: p, active: { ...p } } };
+        })
+        .sort((a, b) => a.origIdx - b.origIdx);
+      sel.setSelections(nextSels.map((x) => x.range));
+      runAfter();
+      host.emitCursorEvents('deleteAllLeft');
+      return;
+    }
+
+    if (!sel.isEmpty) {
+      const aOff = model.getOffsetAt(sel.anchor.lineNumber, sel.anchor.column);
+      const bOff = model.getOffsetAt(sel.active.lineNumber, sel.active.column);
+      const start = Math.min(aOff, bOff);
+      const end = Math.max(aOff, bOff);
+      if (end <= start) return;
+      model.pushStackElement();
+      model.delete(start, end);
+      model.pushStackElement();
+      const pos = model.getPositionAt(start);
+      sel.setCaret(pos.lineNumber, pos.column);
+      runAfter();
+      host.emitCursorEvents('deleteAllLeft');
+      return;
+    }
+
+    const { lineNumber, column } = sel.active;
+    if (column <= 1) return;
+    const startOff = model.getOffsetAt(lineNumber, 1);
+    const endOff = model.getOffsetAt(lineNumber, column);
+    if (endOff <= startOff) return;
+    model.pushStackElement();
+    model.delete(startOff, endOff);
+    model.pushStackElement();
+    sel.setCaret(lineNumber, 1);
+    runAfter();
+    host.emitCursorEvents('deleteAllLeft');
+  };
+
   host.keybindings.addMany([
     { id: MonoCommands.Undo, primary: 'ctrl+z', weight: 5, handler: () => { host.flushComposition?.(); const e = host.getModel().undoEntry(); if (e) { host.applyStackSelection(e, 'undo'); runAfter(); host.emitCursorEvents('undo'); } } },
     { id: MonoCommands.Redo, primary: 'ctrl+shift+z', weight: 5, handler: () => { host.flushComposition?.(); const e = host.getModel().redoEntry(); if (e) { host.applyStackSelection(e, 'redo'); runAfter(); host.emitCursorEvents('redo'); } } },
@@ -285,6 +362,7 @@ export function registerCoreKeybindingsAndActions(host: CoreKeybindingHost): voi
     { id: MonoCommands.CopyLinesUp, primary: 'shift+alt+up', weight: 5, handler: () => { if (!host.isReadOnly() && duplicateLines(host.getModel(), host.selection, 'up')) { runAfter(); host.emitCursorEvents('copyLines'); } } },
     { id: MonoCommands.CopyLinesDown, primary: 'shift+alt+down', weight: 5, handler: () => { if (!host.isReadOnly() && duplicateLines(host.getModel(), host.selection, 'down')) { runAfter(); host.emitCursorEvents('copyLines'); } } },
     { id: MonoCommands.DeleteLines, primary: 'ctrl+shift+k', weight: 5, handler: () => { if (!host.isReadOnly() && deleteLines(host.getModel(), host.selection)) { runAfter(); host.emitCursorEvents('deleteLines'); } } },
+    { id: MonoCommands.DeleteAllLeft, primary: 'alt+backspace', weight: 5, handler: () => doDeleteAllLeft() },
     { id: MonoCommands.InsertLineAfter, primary: 'ctrl+enter', weight: 5, handler: () => { if (!host.isReadOnly() && insertLine(host.getModel(), host.selection, 'below', getLanguageConfiguration(languageAtSelectionStart()), host.getTabSize())) { runAfter(); host.emitCursorEvents('insertLine'); } } },
     { id: MonoCommands.InsertLineBefore, primary: 'ctrl+shift+enter', weight: 5, handler: () => { if (!host.isReadOnly() && insertLine(host.getModel(), host.selection, 'above', getLanguageConfiguration(languageAtSelectionStart()), host.getTabSize())) { runAfter(); host.emitCursorEvents('insertLine'); } } },
     { id: MonoCommands.TransposeLetters, primary: 'ctrl+t', weight: 5, handler: () => { if (!host.isReadOnly()) applyTransform(transposeCharacters(host.getModel(), host.selection.active), 'transpose'); } },
@@ -349,6 +427,7 @@ export function registerCoreKeybindingsAndActions(host: CoreKeybindingHost): voi
     [MonoCommands.CopyLinesUp]: { title: 'Copy Line Up', category: 'Edit' },
     [MonoCommands.CopyLinesDown]: { title: 'Copy Line Down', category: 'Edit' },
     [MonoCommands.DeleteLines]: { title: 'Delete Line', category: 'Edit' },
+    [MonoCommands.DeleteAllLeft]: { title: 'Delete All Left', category: 'Edit' },
     [MonoCommands.InsertLineAfter]: { title: 'Insert Line Below', category: 'Edit' },
     [MonoCommands.InsertLineBefore]: { title: 'Insert Line Above', category: 'Edit' },
     [MonoCommands.TransposeLetters]: { title: 'Transpose Characters', category: 'Edit' },

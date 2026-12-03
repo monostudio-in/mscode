@@ -5,6 +5,7 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { useSettingsStore }     from '@/features/settings/store/settingsStore';
 import { usePaletteStore, type QuickPickItem } from '@/store/paletteStore';
 import { GitBackend }           from '../../core/GitBackend';
+import { isGitAbortedError }    from '../../core/modules/gitRunner';
 import { gitAccess }            from '../../gitAccess';
 import { showGitAuthMenu }      from '../../utils/gitAuthMenu';
 import { getCwd, notifyError, notifySuccess, assertNative } from '../_helpers';
@@ -16,9 +17,11 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
   // ── Sync ──────────────────────────────────────────────────────────────────
   sync: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('sync')) return;
+    if (get().isLoading) return;
     const settings = useSettingsStore.getState().settings;
 
     const performSync = async () => {
+      if (get().isLoading) return;
       set({ isLoading: true });
       try {
         if (settings['git.rebaseWhenSync']) {
@@ -31,7 +34,9 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
         await get().refresh();
       } catch (e: any) {
         set({ isLoading: false });
-        notifyError(t('Sync Failed'), e?.message ?? t('Could not sync with remote'));
+        if (!isGitAbortedError(e)) {
+          notifyError(t('Sync Failed'), e?.message ?? t('Could not sync with remote'));
+        }
       }
     };
 
@@ -53,6 +58,7 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
   // ── Fetch Variants ────────────────────────────────────────────────────────
   fetch: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('fetch')) return;
+    if (get().isLoading) return;
     const settings = useSettingsStore.getState().settings;
     
     set({ isLoading: true });
@@ -65,26 +71,29 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
       notifySuccess(t('Fetch complete.')); 
       await get().refresh(); 
     } 
-    catch (e: any) { set({ isLoading: false }); notifyError(t('Fetch Failed'), e?.message); }
+    catch (e: any) { set({ isLoading: false }); if (!isGitAbortedError(e)) notifyError(t('Fetch Failed'), e?.message); }
   },
 
   fetchPrune: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('fetchPrune')) return;
+    if (get().isLoading) return;
     set({ isLoading: true });
     try { await GitBackend.fetchPrune(cwd); notifySuccess(t('Fetch (Prune) complete.')); await get().refresh(); } 
-    catch (e: any) { set({ isLoading: false }); notifyError(t('Fetch Failed'), e?.message); }
+    catch (e: any) { set({ isLoading: false }); if (!isGitAbortedError(e)) notifyError(t('Fetch Failed'), e?.message); }
   },
 
   fetchAll: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('fetchAll')) return;
+    if (get().isLoading) return;
     set({ isLoading: true });
     try { await GitBackend.fetchAll(cwd); notifySuccess(t('Fetch All complete.')); await get().refresh(); } 
-    catch (e: any) { set({ isLoading: false }); notifyError(t('Fetch Failed'), e?.message); }
+    catch (e: any) { set({ isLoading: false }); if (!isGitAbortedError(e)) notifyError(t('Fetch Failed'), e?.message); }
   },
 
   // ── Pull Variants ─────────────────────────────────────────────────────────
   pull: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('pull')) return;
+    if (get().isLoading) return;
     const settings = useSettingsStore.getState().settings;
 
     set({ isLoading: true });
@@ -96,18 +105,20 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
       notifySuccess(t('Pull complete.')); 
       await get().refresh(); 
     } 
-    catch (e: any) { set({ isLoading: false }); notifyError(t('Pull Failed'), e?.message); }
+    catch (e: any) { set({ isLoading: false }); if (!isGitAbortedError(e)) notifyError(t('Pull Failed'), e?.message); }
   },
 
   pullRebase: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('pullRebase')) return;
+    if (get().isLoading) return;
     set({ isLoading: true });
     try { await GitBackend.pullRebase(cwd); notifySuccess(t('Pull (Rebase) complete.')); await get().refresh(); } 
-    catch (e: any) { set({ isLoading: false }); notifyError(t('Pull Failed'), e?.message); }
+    catch (e: any) { set({ isLoading: false }); if (!isGitAbortedError(e)) notifyError(t('Pull Failed'), e?.message); }
   },
 
   pullFrom: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('pullFrom')) return;
+    if (get().isLoading) return;
     const remotes = await GitBackend.getRemotes(cwd);
     if (!remotes.length) { notifyError(t('Pull'), t('No remotes configured.')); return; }
 
@@ -116,10 +127,10 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
       remotes.map(r => ({ id: r, label: r, leftIcon: 'repo' })),
       (remote) => {
         usePaletteStore.getState().openInputBox(t('Branch to pull from {0} (e.g. main)', remote.id), async (branch) => {
-          if (!branch.trim()) return;
+          if (!branch.trim() || get().isLoading) return;
           set({ isLoading: true });
           try { await GitBackend.pullFrom(cwd, remote.id, branch.trim()); notifySuccess(t('Pull complete.')); await get().refresh(); } 
-          catch (e: any) { set({ isLoading: false }); notifyError(t('Pull Failed'), e?.message); }
+          catch (e: any) { set({ isLoading: false }); if (!isGitAbortedError(e)) notifyError(t('Pull Failed'), e?.message); }
         });
       }
     );
@@ -128,6 +139,7 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
   // ── Push Variants ─────────────────────────────────────────────────────────
   push: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('push')) return;
+    if (get().isLoading) return;
     const settings = useSettingsStore.getState().settings;
 
     set({ isLoading: true });
@@ -139,11 +151,12 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
       notifySuccess(t('Push complete.')); 
       await get().refresh(); 
     } 
-    catch (e: any) { set({ isLoading: false }); notifyError(t('Push Failed'), e?.message); }
+    catch (e: any) { set({ isLoading: false }); if (!isGitAbortedError(e)) notifyError(t('Push Failed'), e?.message); }
   },
 
   pushTo: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('pushTo')) return;
+    if (get().isLoading) return;
     const remotes = await GitBackend.getRemotes(cwd);
     if (!remotes.length) { notifyError(t('Push'), t('No remotes configured.')); return; }
 
@@ -152,10 +165,10 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
       remotes.map(r => ({ id: r, label: r, leftIcon: 'repo' })),
       (remote) => {
         usePaletteStore.getState().openInputBox(t('Branch to push to {0} (e.g. main)', remote.id), async (branch) => {
-          if (!branch.trim()) return;
+          if (!branch.trim() || get().isLoading) return;
           set({ isLoading: true });
           try { await GitBackend.pushTo(cwd, remote.id, branch.trim()); notifySuccess(t('Push complete.')); await get().refresh(); } 
-          catch (e: any) { set({ isLoading: false }); notifyError(t('Push Failed'), e?.message); }
+          catch (e: any) { set({ isLoading: false }); if (!isGitAbortedError(e)) notifyError(t('Push Failed'), e?.message); }
         });
       }
     );

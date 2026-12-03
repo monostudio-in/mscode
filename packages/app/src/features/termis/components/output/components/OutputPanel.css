@@ -56,6 +56,20 @@
   background: var(--ms-icon-hover-bg);
 }
 
+.ms-output-actions .ms-output-stop-btn {
+  color: #f48771;
+  background: rgba(244, 135, 113, 0.14);
+  padding: 3px 8px;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ms-output-actions .ms-output-stop-btn:hover {
+  color: #ffffff;
+  background: rgba(244, 135, 113, 0.28);
+}
+
 .ms-output-editor-container {
   flex-grow: 1;
   width: 100%;

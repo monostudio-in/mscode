@@ -52,6 +52,7 @@ export const mscodeAmoledTheme: ThemeDefinition = {
     'ms-bg-main':         '#000000', // editor canvas  → OLED pixels off
     'ms-bg-side':         '#0a0a0a', // sidebar        → near-black
     'ms-bg-activity':     '#111111', // activity bar   → slight depth
+    'ms-activitybar-bg':  'rgba(255, 255, 255, 0.03)',
     'ms-activity-hover':  '#626262',
     'ms-tab-inactive-bg': '#0d0d0d',
     'ms-tab-active-bg':   '#000000', // active tab = editor background

@@ -8,6 +8,7 @@ export interface BuiltinThemePaletteSpec {
   bg: string;
   bgSide: string;
   bgActivity: string;
+  activityBarBg?: string;
   bgHover: string;
   bgSelect: string;
   bgLineHighlight: string;
@@ -67,6 +68,7 @@ export function createBuiltinTheme(p: BuiltinThemePaletteSpec): ThemeDefinition 
     'ms-bg-main': p.bg,
     'ms-bg-side': p.bgSide,
     'ms-bg-activity': p.bgActivity,
+    'ms-activitybar-bg': p.activityBarBg ?? 'transparent',
     'ms-activity-hover': p.bgHover,
     'ms-tab-inactive-bg': p.bgSide,
     'ms-tab-active-bg': p.bg,

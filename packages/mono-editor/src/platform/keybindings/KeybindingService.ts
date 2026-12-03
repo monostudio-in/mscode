@@ -353,6 +353,7 @@ export const MonoCommands = {
   CopyLinesUp: 'editor.action.copyLinesUpAction',
   CopyLinesDown: 'editor.action.copyLinesDownAction',
   DeleteLines: 'editor.action.deleteLines',
+  DeleteAllLeft: 'deleteAllLeft',
   InsertLineAfter: 'editor.action.insertLineAfter',
   InsertLineBefore: 'editor.action.insertLineBefore',
   Fold: 'editor.fold',

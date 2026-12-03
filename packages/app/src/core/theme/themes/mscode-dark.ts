@@ -44,6 +44,7 @@ export const mscodeDarkTheme: ThemeDefinition = {
     'ms-bg-main':         '#1e1e1e',
     'ms-bg-side':         '#252526',
     'ms-bg-activity':     '#333333',
+    'ms-activitybar-bg':  'rgba(255, 255, 255, 0.04)',
     'ms-activity-hover':  '#444444',
     'ms-tab-inactive-bg': '#2d2d2d',
     'ms-tab-active-bg':   '#1e1e1e',

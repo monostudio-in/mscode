@@ -1,6 +1,7 @@
 // src/ui/layouts/MainLayout/components/ActivityBar/ActivityBar.tsx
 
 import React, { useEffect } from 'react';
+import { haptic } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useSidebarStore }   from "@/store/sidebarStore";
 
@@ -63,6 +64,7 @@ export const ActivityBar: React.FC = () => {
     item: ActivityBarItem,
     _e: React.MouseEvent<HTMLDivElement>
   ) => {
+    haptic('light');
     // Fire item's own action
     item.onClick?.();
 
@@ -94,7 +96,10 @@ export const ActivityBar: React.FC = () => {
       <div
         className="hamburger-menu"
         title={t('Toggle Sidebar')}
-        onClick={toggleMenu}
+        onClick={() => {
+          haptic('light');
+          toggleMenu();
+        }}
         style={{ flexShrink: 0 }}
       >
         <Icon name="menu" size={20} />

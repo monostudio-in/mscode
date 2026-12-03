@@ -43,8 +43,9 @@ export const mscodeLightTheme: ThemeDefinition = {
     // Backgrounds
     'ms-bg-main':         '#ffffff',
     'ms-bg-side':         '#f3f3f3',
-    'ms-bg-activity':     '#2c2c2c', // activity bar 
-    'ms-activity-hover':  '#9e9e9e',
+    'ms-bg-activity':     '#e4e4e4',
+    'ms-activitybar-bg':  '#dcdcdc',
+    'ms-activity-hover':  '#cecece',
     'ms-tab-inactive-bg': '#ececec',
     'ms-tab-active-bg':   '#ffffff',
     'ms-sidebar-section-header-bg': '#f3f3f3',
@@ -52,7 +53,7 @@ export const mscodeLightTheme: ThemeDefinition = {
     // Text
     'ms-text-main':   '#333333',
     'ms-text-side': '#383636',
-    'ms-text-activity': '#d7d7d7',
+    'ms-text-activity': '#333333',
     
     'ms-text-faded':  '#717171',
     'ms-text-bright': '#000000',

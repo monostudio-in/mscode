@@ -142,6 +142,7 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
    */
   publishBranch: async () => {
     const cwd = getCwd(); if (!cwd || !assertNative('publishBranch')) return;
+    if (get().isLoading) return;
     const { currentBranch } = get();
     const notif = useNotificationStore.getState();
 
@@ -253,6 +254,7 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
         }
         
         // Handle Dynamic URL or GitHub API Creation
+        if (get().isLoading) return;
         set({ isLoading: true });
         const isDynamicUrl = selected.id === 'custom-url-dynamic';
         const loadingId = notif.addNotification({ type: 'loading', title: t('Git'), source: t('Git'), message: selected.data?.isNew ? t('Creating repository "{0}"…', repoName) : t('Adding remote and pushing…') });

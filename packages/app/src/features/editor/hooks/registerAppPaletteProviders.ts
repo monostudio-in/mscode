@@ -1134,7 +1134,11 @@ export function useAppPaletteProviders() {
       provideItems: (search) => {
         const q = (search || '').trim();
         const { allExtensions, records, enable, disable } = useExtensionStore.getState();
-        const installed = allExtensions.filter((e) => Boolean(records[e.id]));
+        const installed = allExtensions.filter(
+          (e) =>
+            Boolean(records[e.id]) &&
+            !(e.isBuiltIn && Array.isArray(e.contributes?.localizations) && e.contributes.localizations.length > 0),
+        );
         const items: QuickPickItem[] = installed
           .map((ext) => ({
             ext,

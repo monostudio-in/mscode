@@ -182,20 +182,6 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
     if (!w.__monoEditors) w.__monoEditors = new Set();
     w.__monoEditors.add(editor);
 
-    // Ctrl+Shift+P from Mono → open app command palette
-    const onShowCommands = () => {
-      usePaletteStore.setState({ isOpen: true, isQuickPick: false, query: '>' });
-    };
-    window.addEventListener('mono:showCommands', onShowCommands);
-
-    const onExecuteCommand = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (detail?.id) {
-        void commands.executeCommand(detail.id, ...(detail.args || []));
-      }
-    };
-    window.addEventListener('mono:executeCommand', onExecuteCommand);
-
     // 2.2 External Go-to-Line & Go-to-Symbol delegation to Mono Studio's palette
     const subGotoLine = editor.onDidRequestGoToLine?.((ev) => {
       const lineNum = ev?.lineNumber ?? editor.getPosition()?.lineNumber ?? 1;
@@ -235,11 +221,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
       subViewProblems.dispose();
       subSave.dispose();
       useActiveEditorStore.getState().unregisterEditor(tabId, editor);
+      const nextEditor = useActiveEditorStore.getState().activeEditor;
+      commands.setActiveEditor?.(nextEditor as any);
       const w = window as any;
-      if (w.__monoEditor === editor) w.__monoEditor = null;
+      if (w.__monoEditor === editor) w.__monoEditor = nextEditor || null;
       w.__monoEditors?.delete(editor);
-      window.removeEventListener('mono:showCommands', onShowCommands);
-      window.removeEventListener('mono:executeCommand', onExecuteCommand);
       editor.dispose();
       editorRef.current = null;
       setPaletteHost(null);

@@ -38,10 +38,11 @@ import { scanAllOpenTabsExternalChanges } from '@/core/services/externalFileSync
 
 import './MainLayout.css';
 import { notifyThemeChanged } from '@/core/native/statusBarSync';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 
 export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { tabs, activeTabId, addTab, recentTabIds } = useTabStore();
-  const { state: sidebarState, setState: setSidebarState, width: panelWidth } = useSidebarStore();
+  const { state: sidebarState, setState: setSidebarState, width: panelWidth, initialized: sidebarInitialized } = useSidebarStore();
   
   const { isOpen, isClosing, position, origin, items, closeMenu } = useMenuStore();
   const { openPalette, openQuickPick } = usePaletteStore();
@@ -102,7 +103,14 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('resize', handleResize);
   }, [currentTheme]);
 
-  // Global Keyboard Shortcuts
+  const [allowSidebarSpacerAnim, setAllowSidebarSpacerAnim] = useState(false);
+  useEffect(() => {
+    if (!sidebarInitialized) return;
+    const raf = requestAnimationFrame(() => setAllowSidebarSpacerAnim(true));
+    return () => cancelAnimationFrame(raf);
+  }, [sidebarInitialized]);
+
+  // Global Keyboard Shortcuts & Mono Command Events
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -124,8 +132,26 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
         openPalette('#');
       }
     };
+
+    const onShowCommands = () => {
+      usePaletteStore.setState({ isOpen: true, isQuickPick: false, query: '>' });
+    };
+
+    const onExecuteCommand = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.id) {
+        void commands.executeCommand(detail.id, ...(detail.args || []));
+      }
+    };
+
     window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+    window.addEventListener('mono:showCommands', onShowCommands);
+    window.addEventListener('mono:executeCommand', onExecuteCommand);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+      window.removeEventListener('mono:showCommands', onShowCommands);
+      window.removeEventListener('mono:executeCommand', onExecuteCommand);
+    };
   }, [openPalette]);
 
   // Active binary / crash-size guard: if the active tab is a binary file with no
@@ -212,7 +238,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
           animate={{ 
             width: sidebarState === 'hidden' ? 0 : (sidebarState === 'collapsed' ? 44 : (isLargeScreen ? SIDEBAR_WIDTH : 0)) 
           }}
-          transition={{ type: 'spring', damping: 25, stiffness: 400, mass: 0.5 }}
+          transition={allowSidebarSpacerAnim ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } : { duration: 0 }}
           style={{ flexShrink: 0, height: '100%' }}
         />
 

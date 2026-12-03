@@ -6,7 +6,7 @@ import { useOutputStore }       from '@/features/termis/components/output/store/
 import { useTermisStore }       from '@/features/termis/store/termisStore';
 import { useSettingsStore }     from '@/features/settings/store/settingsStore';
 import { gitAccess }            from '../../gitAccess';
-import { logGit, openGitPanel } from './gitLogger';
+import { GIT_CHANNEL, logGit, openGitPanel } from './gitLogger';
 
 export type GitExecMode = 'native' | 'proot';
 
@@ -15,6 +15,79 @@ const resolvedExecModes = new Map<GitExecMode, GitExecMode>();
 
 /** Mutex promise tracker to prevent concurrent background Git binary installations. */
 let installPromise: Promise<GitExecMode> | null = null;
+
+/** Active background Git process registry + abort epoch for Stop button. */
+let nextGitExecId = 1;
+let gitAbortEpoch = 0;
+const activeGitExecs = new Map<
+  number,
+  { visible: boolean; kill: () => void; abort: () => void }
+>();
+
+export function getGitAbortEpoch(): number {
+  return gitAbortEpoch;
+}
+
+export function isGitAbortedError(err: unknown): boolean {
+  const msg = String((err as any)?.message ?? err ?? '').toLowerCase();
+  return msg.includes('stopped by user') || msg.includes('process killed');
+}
+
+function syncGitKillHandler(): void {
+  try {
+    const outputStore = useOutputStore.getState();
+    const hasVisibleActive = Array.from(activeGitExecs.values()).some((entry) => entry.visible);
+    if (hasVisibleActive) {
+      outputStore.registerKillHandler(GIT_CHANNEL, () =>
+        stopActiveGitOperations({ fromKillHandler: true }),
+      );
+    } else if (outputStore.killHandlers[GIT_CHANNEL]) {
+      outputStore.unregisterKillHandler(GIT_CHANNEL);
+    }
+  } catch {
+    /* ignore if store unavailable */
+  }
+}
+
+export function stopActiveGitOperations(opts?: { fromKillHandler?: boolean }): void {
+  gitAbortEpoch += 1;
+  const entries = Array.from(activeGitExecs.values());
+  activeGitExecs.clear();
+
+  for (const entry of entries) {
+    try { entry.kill(); } catch { /* ignore */ }
+    try { entry.abort(); } catch { /* ignore */ }
+  }
+
+  try {
+    const outputStore = useOutputStore.getState();
+    if (outputStore.killHandlers[GIT_CHANNEL]) {
+      outputStore.unregisterKillHandler(GIT_CHANNEL);
+    }
+    if (!opts?.fromKillHandler) {
+      outputStore.appendLog(GIT_CHANNEL, '[Stopped] Git operation stopped by user.');
+    }
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    const notifStore = useNotificationStore.getState();
+    for (const n of notifStore.notifications) {
+      if (n.type === 'loading' && n.source?.toLowerCase().includes('git')) {
+        notifStore.removeNotification(n.id);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  void import('../../store/gitStore')
+    .then(({ useGitStore }) => {
+      useGitStore.setState({ isLoading: false });
+    })
+    .catch(() => {});
+}
 
 /**
  * App-private store for --separate-git-dir (fallback when sdcard blocks .git).
@@ -499,12 +572,21 @@ export async function run(
   hideLog = false,
   allowVirtualRetry = true,
 ): Promise<string> {
+  const myEpoch = gitAbortEpoch;
   const execMode = await ensureGitInstalled();
+  if (myEpoch !== gitAbortEpoch) {
+    throw new Error('Git operation stopped by user.');
+  }
   // Only validate existing virtual links — never auto-migrate
   await validateVirtualGitLinks(cwd);
+  if (myEpoch !== gitAbortEpoch) {
+    throw new Error('Git operation stopped by user.');
+  }
 
   return new Promise((resolve, reject) => {
     let output = '';
+    let settled = false;
+    const execId = nextGitExecId++;
     const safeCommand = `-c safe.directory="*" ${command}`;
     // Prefer real path — /storage/emulated/0 works when app has storage access.
     // /sdcard is only an alias; do not force virtual/shared storage.
@@ -516,8 +598,35 @@ export async function run(
       output += data;
     }, false, execMode);
 
+    const finishReject = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    const finishResolve = (val: string) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+
+    activeGitExecs.set(execId, {
+      visible: !hideLog,
+      kill: execution.kill,
+      abort: () => finishReject(new Error('Git operation stopped by user.')),
+    });
+    syncGitKillHandler();
+
     execution.result
       .then(async ({ exitCode }) => {
+        activeGitExecs.delete(execId);
+        syncGitKillHandler();
+
+        if (settled || myEpoch !== gitAbortEpoch) {
+          finishReject(new Error('Git operation stopped by user.'));
+          return;
+        }
+
         const clean = output
           .split('\n')
           .filter(l => !l.startsWith('warning:'))
@@ -533,29 +642,37 @@ export async function run(
             const { output: existsOut } = await runShellOutput(
               `[ -e ${shellQuote(`${safeCwd}/.git`)} ] && echo "yes" || echo "no"`,
             );
+            if (myEpoch !== gitAbortEpoch) {
+              finishReject(new Error('Git operation stopped by user.'));
+              return;
+            }
 
             if (existsOut.trim() === 'yes') {
-              handleBrokenRepoRecovery(cwd, command, hideLog).then(resolve).catch(reject);
+              handleBrokenRepoRecovery(cwd, command, hideLog).then(finishResolve).catch(finishReject);
             } else {
-              reject(new Error(errMessage));
+              finishReject(new Error(errMessage));
             }
           } else if (
             errMessage.includes('divergent branches') ||
             errMessage.includes('Need to specify how to reconcile')
           ) {
-            handleDivergentBranches(cwd, command, hideLog).then(resolve).catch(reject);
+            handleDivergentBranches(cwd, command, hideLog).then(finishResolve).catch(finishReject);
           } else if (allowVirtualRetry && isPermissionError(errMessage) && isSharedStorage(cwd)) {
             handlePermissionWithVirtualOffer(cwd, command, hideLog, errMessage)
-              .then(resolve)
-              .catch(reject);
+              .then(finishResolve)
+              .catch(finishReject);
           } else {
-            reject(new Error(errMessage));
+            finishReject(new Error(errMessage));
           }
         } else {
-          resolve(clean);
+          finishResolve(clean);
         }
       })
-      .catch(reject);
+      .catch((err) => {
+        activeGitExecs.delete(execId);
+        syncGitKillHandler();
+        finishReject(err);
+      });
   });
 }
 

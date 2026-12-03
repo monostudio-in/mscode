@@ -23,6 +23,8 @@ export interface MSCodeUIColors {
   'ms-bg-main':         string;
   'ms-bg-side':         string;
   'ms-bg-activity':     string;
+  /** Activity Bar surface background. Optional: defaults to transparent. */
+  'ms-activitybar-bg':  string;
   'ms-activity-hover':  string;
   'ms-tab-inactive-bg': string;
   'ms-tab-active-bg':   string;

@@ -24,7 +24,7 @@
 /* Activity Bar */
 .activity-bar {
   width: 44px;
-  background: var(--ms-bg-activity);
+  background: var(--ms-activitybar-bg, transparent);
   color: var(--ms-text-activity, var(--ms-text-main));
   display: flex;
   flex-direction: column;
@@ -53,18 +53,31 @@
   color: var(--ms-text-main);
 }
 
+@keyframes msActivityPop {
+  0%   { transform: scale(0.88); }
+  55%  { transform: scale(1.12); }
+  100% { transform: scale(1.06); }
+}
+
 .action-icon {
   padding: 12px 0;
   cursor: pointer;
   color: inherit;
   opacity: 0.72;
-  width: 50px;
+  width: 44px;
   display: flex;
   justify-content: center;
+  align-items: center;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;
+}
+.action-icon:active {
+  transform: scale(0.9);
 }
 .action-icon.active {
   opacity: 1;
-  border-inline-start: 2px solid var(--ms-accent);
+  transform: scale(1.06);
+  animation: msActivityPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .action-icon:hover {
   opacity: 1;
@@ -143,8 +156,13 @@
 /* when inside Activity Bar (Sidebar) */
 .activity-bar .hamburger-menu {
   width: 100%;
-  background: var(--ms-bg-activity);
+  background: transparent;
   color: var(--ms-text-activity, var(--ms-text-main));
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.15s ease;
+}
+.activity-bar .hamburger-menu:active {
+  transform: scale(0.9);
 }
 .activity-bar .hamburger-menu:hover {
   background: var(--ms-activity-hover); 

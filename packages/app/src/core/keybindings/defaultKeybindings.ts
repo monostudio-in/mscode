@@ -36,6 +36,7 @@ export const defaultKeybindings: Keybinding[] = [
   { key: 'shift+alt+f',  command: 'editor.action.formatDocument', when: 'editorTextFocus' },
   { key: 'ctrl+d',       command: 'editor.action.addSelectionToNextFindMatch', when: 'editorTextFocus' },
   { key: 'ctrl+space',   command: 'editor.action.triggerSuggest', when: 'editorTextFocus' },
+  { key: 'alt+backspace', command: 'deleteAllLeft', when: 'editorTextFocus' },
 
   // Emmet expand (HTML) — type p>li*3 then Ctrl+E
   { key: 'ctrl+e', command: 'html.expandEmmet', when: 'editorTextFocus' },

@@ -20,6 +20,13 @@
   border-bottom: 1px solid transparent;
   text-align: start;
   background-color: var(--ms-bg-side);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-origin: center left;
+}
+
+.ms-collapsible-header:not(.not-collapsible):active {
+  transform: scale(0.985);
 }
 
 .ms-collapsible-header.ms-sidebar-section-header {
@@ -41,6 +48,10 @@
 }
 
 .ms-collapsible-header:focus {
+  outline: none;
+}
+
+.ms-collapsible-header:focus-visible {
   outline: 1px solid var(--ms-accent);
   outline-offset: -1px;
 }

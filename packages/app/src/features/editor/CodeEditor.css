@@ -271,6 +271,7 @@
 
 /* Handles: GPU layer, no layout */
 .ms-teardrop-handle {
+  padding-bottom: 10px;
   will-change: transform;
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
