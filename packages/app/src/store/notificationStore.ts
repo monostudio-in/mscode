@@ -47,7 +47,7 @@ interface NotificationState {
   isCenterOpen: boolean;
   
   /** Adds a new notification and triggers automatic cleanup for transient types. */
-  addNotification: (n: Omit<AppNotification, 'id' | 'timestamp' | 'read' | 'collapsed' | 'isToast' | 'count'> & { id?: string }) => string;
+  addNotification: (n: Omit<AppNotification, 'id' | 'timestamp' | 'read' | 'collapsed' | 'isToast' | 'count'> & { id?: string; collapsed?: boolean }) => string;
   updateNotification: (id: string, updates: Partial<AppNotification>) => void;
   dismissToast: (id: string) => void;
   /** Freeze a floating toast while the user is reading it. */
@@ -123,7 +123,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => {
             timestamp: Date.now(),
             isToast: true, // Re-trigger the toast
             read: false,
-            collapsed: existing.collapsed // Keep user's collapse state
+            collapsed: n.collapsed ?? (n.type === 'confirmation' || Boolean(n.actions?.length) ? false : existing.collapsed)
           };
 
           const newNotifications = [...state.notifications];
@@ -151,7 +151,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => {
         id: resolvedId, 
         timestamp: Date.now(), 
         read: false, 
-        collapsed: n.type === 'confirmation' ? false : true, 
+        collapsed: n.collapsed ?? (n.type === 'confirmation' || Boolean(n.actions?.length) ? false : true), 
         isToast: true,
         count: 1 // Default count
       };

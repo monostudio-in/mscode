@@ -23,7 +23,8 @@ public final class PrefixWrappersFragment {
                 if (skip != null && skip.contains(name)) continue;
                 if ("clang".equals(name) || "clang++".equals(name) || "tcc".equals(name)
                         || "gcc".equals(name) || "g++".equals(name)
-                        || "cc".equals(name) || "c++".equals(name)) continue;
+                        || "cc".equals(name) || "c++".equals(name)
+                        || "git".equals(name)) continue;
                 if (name.startsWith("clang-")) continue;
                 String safePath = ShellNameUtil.shellSingleQuote(binFile.getAbsolutePath());
                 sb.append(name).append("() { elf '").append(safePath).append("' \"$@\"; }\n");
@@ -32,6 +33,19 @@ public final class PrefixWrappersFragment {
             }
             sb.append("# wrapped ").append(String.valueOf(wrapped)).append(" PREFIX tools\n");
         }
+        // git spawns child helpers (git-remote-https, git-index-pack, ssh, hooks) via execve();
+        // running git under _mscode_proot allows child execve calls on targetSdk>28.
+        sb.append("git() {\n");
+        sb.append("  if [ ! -f \"$PREFIX/bin/git\" ]; then\n");
+        sb.append("    echo 'git not installed — run: pkg install git' >&2\n");
+        sb.append("    return 127\n");
+        sb.append("  fi\n");
+        sb.append("  if [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then\n");
+        sb.append("    _mscode_proot \"$PREFIX/bin/git\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    elf \"$PREFIX/bin/git\" \"$@\"\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
         // Dynamic wrap ONLY after pkg install (same-session). Do NOT call at session
         // start — shell "for f in $PREFIX/bin/*; eval …" is 10–30s (see ai old fix).
         // Session open uses the static wrappers above (Java-generated, stamp-cached).
@@ -42,7 +56,7 @@ public final class PrefixWrappersFragment {
         sb.append("    [ -f \"$_f\" ] || continue\n");
         sb.append("    _b=${_f##*/}\n");
         sb.append("    case \"$_b\" in\n");
-        sb.append("      *[!a-zA-Z0-9_+.-]*|[0-9]*|elf|bb|pkg|mscode_wrap|runpfx) continue ;;\n");
+        sb.append("      *[!a-zA-Z0-9_+.-]*|[0-9]*|elf|bb|pkg|mscode_wrap|runpfx|git) continue ;;\n");
         sb.append("    esac\n");
         // Skip if already a shell function (static wrapper from this env)
         sb.append("    case \"$(typeset -f \"$_b\" 2>/dev/null | head -1)\" in\n");

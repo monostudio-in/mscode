@@ -103,15 +103,19 @@ public final class BashEnvWriter {
         b.append("if [ -f '").append(safePrefix).append("/etc/tls/cert.pem' ]; then\n");
         b.append("  export CURL_CA_BUNDLE='").append(safePrefix).append("/etc/tls/cert.pem'\n");
         b.append("  export SSL_CERT_FILE=\"$CURL_CA_BUNDLE\"\n");
+        b.append("  export GIT_SSL_CAINFO=\"$CURL_CA_BUNDLE\"\n");
         b.append("fi\n");
+        b.append("export GIT_EXEC_PATH='").append(safePrefix).append("/libexec/git-core'\n");
+        b.append("export GIT_TEMPLATE_DIR='").append(safePrefix).append("/share/git-core/templates'\n");
         b.append("export ANDROID_DATA=/data\n");
         b.append("export ANDROID_ROOT=/system\n");
         b.append("bb() { [ $# -lt 1 ] && return 1; local a=\"$1\"; shift; ( exec -a \"$a\" \"$TOYBOX\" \"$@\" ); }\n");
-        b.append("_mscode_proot() { \"$MSCODE_PROOT\" --link2symlink --kill-on-exit -0 -r / -b /system -b /data -b /dev -b /proc -b /sys -b /storage -b /sdcard -b /apex -b \"$PREFIX\" -b \"${TMPDIR:-$PREFIX/tmp}:/tmp\" -w \"$PWD\" \"$@\"; }\n");
+        b.append("_mscode_proot() { ( unset LD_PRELOAD; export PROOT_IGNORE_MISSING_BINDINGS=1; export GIT_EXEC_PATH=\"${GIT_EXEC_PATH:-$PREFIX/libexec/git-core}\"; export GIT_TEMPLATE_DIR=\"${GIT_TEMPLATE_DIR:-$PREFIX/share/git-core/templates}\"; [ -n \"$SSL_CERT_FILE\" ] && export SSL_CERT_FILE GIT_SSL_CAINFO=\"${GIT_SSL_CAINFO:-$SSL_CERT_FILE}\"; \"$MSCODE_PROOT\" --link2symlink --kill-on-exit -L -0 -r / -b /system -b /data -b /dev -b /proc -b /sys -b /storage -b /sdcard -b /apex -b \"$PREFIX\" -b \"${TMPDIR:-$PREFIX/tmp}:/data/data/com.termux/files/usr/tmp\" -b \"${TMPDIR:-$PREFIX/tmp}:/tmp\" -w \"$PWD\" \"$@\" ); }\n");
         b.append("clang() { [ -f \"$PREFIX/bin/clang\" ] || return 127; _mscode_proot \"$PREFIX/bin/clang\" \"$@\"; }\n");
         b.append("_mscode_clangxx() { _mscode_proot \"$PREFIX/bin/clang++\" \"$@\"; }\n");
         b.append("alias 'clang++'=_mscode_clangxx\n");
         b.append("elf() { local _b=\"$1\"; shift; [ -f \"$_b\" ] || return 127; if [ -n \"$MSCODE_LINKER\" ]; then \"$MSCODE_LINKER\" \"$_b\" \"$@\"; else \"$_b\" \"$@\"; fi; }\n");
+        b.append("git() { [ -f \"$PREFIX/bin/git\" ] || return 127; if [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then _mscode_proot \"$PREFIX/bin/git\" \"$@\"; else elf \"$PREFIX/bin/git\" \"$@\"; fi; }\n");
 
         for (String a : ToyboxAppletsFragment.TOYBOX_APPLETS) {
             b.append(a).append("() { bb ").append(a).append(" \"$@\"; }\n");
@@ -122,7 +126,7 @@ public final class BashEnvWriter {
             for (File binFile : bins) {
                 String name = binFile.getName();
                 if (!ShellNameUtil.isValidShellName(name)) continue;
-                if ("clang".equals(name) || "clang++".equals(name)) continue;
+                if ("clang".equals(name) || "clang++".equals(name) || "git".equals(name)) continue;
                 String safePath = ShellNameUtil.shellSingleQuote(binFile.getAbsolutePath());
                 b.append(name).append("() { elf '").append(safePath).append("' \"$@\"; }\n");
                 if (++wrapped > 400) break;

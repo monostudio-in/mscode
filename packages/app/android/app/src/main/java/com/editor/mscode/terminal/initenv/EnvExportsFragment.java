@@ -38,10 +38,14 @@ public final class EnvExportsFragment {
         sb.append("  export SSL_CERT_FILE='").append(safePrefix).append("/etc/tls/cert.pem'\n");
         sb.append("  export CURL_CA_BUNDLE='").append(safePrefix).append("/etc/tls/cert.pem'\n");
         sb.append("  export REQUESTS_CA_BUNDLE='").append(safePrefix).append("/etc/tls/cert.pem'\n");
+        sb.append("  export GIT_SSL_CAINFO='").append(safePrefix).append("/etc/tls/cert.pem'\n");
         sb.append("elif [ -f '").append(safePrefix).append("/etc/ssl/certs/ca-certificates.crt' ]; then\n");
         sb.append("  export SSL_CERT_FILE='").append(safePrefix).append("/etc/ssl/certs/ca-certificates.crt'\n");
         sb.append("  export CURL_CA_BUNDLE=\"$SSL_CERT_FILE\"\n");
+        sb.append("  export GIT_SSL_CAINFO=\"$SSL_CERT_FILE\"\n");
         sb.append("fi\n");
+        sb.append("export GIT_EXEC_PATH='").append(safePrefix).append("/libexec/git-core'\n");
+        sb.append("export GIT_TEMPLATE_DIR='").append(safePrefix).append("/share/git-core/templates'\n");
         sb.append("export TOYBOX='").append(safeToybox).append("'\n");
         sb.append("export MSCODE_HOST='").append(safeHost).append("'\n");
         sb.append("_mscode_prompt() {\n");

@@ -256,7 +256,7 @@ public class PkgInstaller {
             throw new IOException("Could not locate package files (expected …/files/usr) in " + deb.getName());
         }
         logMsg(log, "Merging " + src.getAbsolutePath() + " → " + prefix);
-        copyTree(src, prefix);
+        copyTree(src, prefix, prefix);
 
         File listFile = new File(infoDir, pkg + ".list");
         try (FileOutputStream fos = new FileOutputStream(listFile)) {
@@ -294,7 +294,23 @@ public class PkgInstaller {
         return null;
     }
 
-    private static void copyTree(File src, File dest) throws IOException {
+    private static void copyTree(File src, File dest, File prefixRoot) throws IOException {
+        java.nio.file.Path srcPath = src.toPath();
+        if (java.nio.file.Files.isSymbolicLink(srcPath)) {
+            java.nio.file.Path target = java.nio.file.Files.readSymbolicLink(srcPath);
+            File parent = dest.getParentFile();
+            if (parent != null && !parent.exists()) parent.mkdirs();
+            if (dest.exists() || java.nio.file.Files.isSymbolicLink(dest.toPath())) {
+                //noinspection ResultOfMethodCallIgnored
+                dest.delete();
+            }
+            try {
+                java.nio.file.Files.createSymbolicLink(dest.toPath(), target);
+                return;
+            } catch (Exception ignored) {
+                // Fallback to regular file copy if symlink creation fails
+            }
+        }
         if (src.isDirectory()) {
             if (!dest.exists() && !dest.mkdirs()) {
                 throw new IOException("mkdir failed: " + dest);
@@ -302,18 +318,27 @@ public class PkgInstaller {
             File[] kids = src.listFiles();
             if (kids == null) return;
             for (File k : kids) {
-                copyTree(k, new File(dest, k.getName()));
+                copyTree(k, new File(dest, k.getName()), prefixRoot);
             }
         } else {
             File parent = dest.getParentFile();
             if (parent != null && !parent.exists()) parent.mkdirs();
+            if (dest.exists() || java.nio.file.Files.isSymbolicLink(dest.toPath())) {
+                //noinspection ResultOfMethodCallIgnored
+                dest.delete();
+            }
             try (FileInputStream in = new FileInputStream(src);
                  FileOutputStream out = new FileOutputStream(dest)) {
                 RootfsManager.pipe(in, out);
             }
             //noinspection ResultOfMethodCallIgnored
             dest.setReadable(true, false);
-            if (src.canExecute() || src.getName().contains(".")) {
+            String rel = prefixRoot != null
+                ? prefixRoot.toPath().relativize(dest.toPath()).toString().replace('\\', '/')
+                : dest.getAbsolutePath();
+            boolean inExecDir = rel.startsWith("bin/") || rel.startsWith("libexec/")
+                || rel.contains("/bin/") || rel.contains("/libexec/");
+            if (inExecDir || src.canExecute() || src.getName().contains(".") || src.getName().endsWith(".sh")) {
                 //noinspection ResultOfMethodCallIgnored
                 dest.setExecutable(true, false);
             }

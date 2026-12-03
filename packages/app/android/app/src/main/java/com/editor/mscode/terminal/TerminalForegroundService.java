@@ -603,9 +603,14 @@ public class TerminalForegroundService extends Service {
         if (nativeBuilder == null)
             throw new IllegalStateException("Builder not initialised");
 
-        // Ensure dirs exist
+        // Ensure dirs + shared env exist
         synchronized (rootfsLock) {
             rootfs.ensureNativeBinaries();
+            try {
+                if (scriptWriter != null) scriptWriter.writeSharedEnv();
+            } catch (Exception e) {
+                emitLog("bgExec writeSharedEnv: " + e.getMessage());
+            }
         }
 
         String[] cmd = nativeBuilder.buildBackgroundCommand(command);

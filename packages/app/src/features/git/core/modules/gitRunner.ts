@@ -4,14 +4,17 @@ import { taskManager }          from '@/core/extensionAPI/tasks/taskManager';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useOutputStore }       from '@/features/termis/components/output/store/outputStore';
 import { useTermisStore }       from '@/features/termis/store/termisStore';
+import { useSettingsStore }     from '@/features/settings/store/settingsStore';
 import { gitAccess }            from '../../gitAccess';
 import { logGit, openGitPanel } from './gitLogger';
 
-/** Cache flag checking if the Git binary has been verified on the system file tree. */
-let isGitVerified  = false;
+export type GitExecMode = 'native' | 'proot';
+
+/** Cache mapping preferred backend -> verified executable backend (handles fallback). */
+const resolvedExecModes = new Map<GitExecMode, GitExecMode>();
 
 /** Mutex promise tracker to prevent concurrent background Git binary installations. */
-let installPromise: Promise<void> | null = null;
+let installPromise: Promise<GitExecMode> | null = null;
 
 /**
  * App-private store for --separate-git-dir (fallback when sdcard blocks .git).
@@ -32,6 +35,17 @@ export function isSharedStorage(path: string): boolean {
 
 function isPermissionError(msg: string): boolean {
   const m = (msg || '').toLowerCase();
+  // Execution / SSH auth / remote HTTP denial are NOT local .git shared-storage write failures
+  if (
+    m.includes('cannot exec') ||
+    m.includes('cannot spawn') ||
+    m.includes('remote-https') ||
+    m.includes('remote-http') ||
+    m.includes('publickey') ||
+    m.includes('permission to ')
+  ) {
+    return false;
+  }
   // Only hard write failures — do NOT treat generic git errors as permission
   return (
     m.includes('permission denied') ||
@@ -43,9 +57,8 @@ function isPermissionError(msg: string): boolean {
   );
 }
 
-function gitExecMode(): 'native' | 'proot' {
+export function gitExecMode(): GitExecMode {
   try {
-    const { useSettingsStore } = require('@/features/settings/store/settingsStore');
     const mode = useSettingsStore.getState().settings?.['terminal.defaultExecMode'];
     return mode === 'native' ? 'native' : 'proot';
   } catch {
@@ -53,38 +66,36 @@ function gitExecMode(): 'native' | 'proot' {
   }
 }
 
-async function ensureGitInstalled(): Promise<void> {
-  if (isGitVerified)  return;
+function getActiveGitExecMode(): GitExecMode {
+  const preferred = gitExecMode();
+  return resolvedExecModes.get(preferred) ?? preferred;
+}
+
+async function ensureGitInstalled(): Promise<GitExecMode> {
+  const preferred = gitExecMode();
+  const cached = resolvedExecModes.get(preferred);
+  if (cached) return cached;
   if (installPromise) return installPromise;
 
-  installPromise = new Promise<void>(async (resolve, reject) => {
-    const execMode = gitExecMode();
+  installPromise = (async () => {
     try {
-      // Prefer default backend (proot); fall back to native if git already there
-      let check = taskManager.execute('git --version', '/', () => {}, false, execMode);
-      let res = await check.result;
-      if (res.exitCode === 0) {
-        isGitVerified = true;
-        return resolve();
-      }
-      if (execMode === 'proot') {
-        check = taskManager.execute('git --version', '/', () => {}, false, 'native');
-        res = await check.result;
-        if (res.exitCode === 0) {
-          isGitVerified = true;
-          return resolve();
-        }
+      // 1. Check the user-selected backend first (Settings default: 'proot')
+      const primaryCheck = taskManager.execute('git --version', '/', () => {}, false, preferred);
+      const primaryRes = await primaryCheck.result;
+      if (primaryRes.exitCode === 0) {
+        resolvedExecModes.set(preferred, preferred);
+        return preferred;
       }
 
-      // Soft status — do not hard-error if terminal/rootfs not ready yet
+      // 2. Try installing Git on the user-selected backend
       useNotificationStore.getState().addNotification({
         type: 'info',
         title: 'Git',
         source: 'Git',
         message:
-          execMode === 'proot'
-            ? 'Set up the Linux (Alpine) terminal first, then Git will install automatically.'
-            : 'Git is not installed. Installing in the background…',
+          preferred === 'proot'
+            ? 'Installing Git in Linux (Alpine) terminal…'
+            : 'Git is not installed. Installing in Android (native) terminal…',
       });
 
       useOutputStore.getState().createChannel('Git Setup');
@@ -92,65 +103,73 @@ async function ensureGitInstalled(): Promise<void> {
       useTermisStore.getState().setActiveView('output');
 
       const installCmd =
-        execMode === 'proot'
-          ? 'apk add --no-cache git; command -v git'
+        preferred === 'proot'
+          ? 'apk add --no-cache git ca-certificates; command -v git'
           : 'pkg install git; command -v git >/dev/null || ls "$PREFIX/bin/git"';
 
-      // runInBackground may not pass execType — use taskManager.execute
       const install = taskManager.execute(
         installCmd,
         '/',
         () => {},
         'Git Setup',
-        execMode,
+        preferred,
       );
 
       const { exitCode: code } = await install.result;
       if (code === 0) {
-        isGitVerified = true;
+        resolvedExecModes.set(preferred, preferred);
         useNotificationStore.getState().addNotification({
           type: 'success', title: 'Git Setup', source: 'Git',
-          message: 'Git installed successfully!',
+          message: `Git installed successfully (${preferred})!`,
         });
-        resolve();
-      } else {
-        // Retry other backend once
-        const other: 'native' | 'proot' = execMode === 'proot' ? 'native' : 'proot';
-        const altCmd =
-          other === 'proot'
-            ? 'apk add --no-cache git; command -v git'
-            : 'pkg install git; command -v git >/dev/null || ls "$PREFIX/bin/git"';
-        const alt = taskManager.execute(altCmd, '/', () => {}, 'Git Setup', other);
-        const altRes = await alt.result;
-        if (altRes.exitCode === 0) {
-          isGitVerified = true;
-          useNotificationStore.getState().addNotification({
-            type: 'success', title: 'Git Setup', source: 'Git',
-            message: `Git installed on ${other} backend.`,
-          });
-          resolve();
-        } else {
-          useNotificationStore.getState().addNotification({
-            type: 'info',
-            title: 'Git',
-            source: 'Git',
-            message: 'Open Terminal and finish setup, then try Git again.',
-          });
-          reject(new Error('Git not ready — set up terminal first'));
-        }
+        return preferred;
       }
-    } catch (e) {
+
+      // 3. Fallback: check if the other backend already has Git, or install there
+      const other: GitExecMode = preferred === 'proot' ? 'native' : 'proot';
+      const otherCheck = taskManager.execute('git --version', '/', () => {}, false, other);
+      const otherCheckRes = await otherCheck.result;
+      if (otherCheckRes.exitCode === 0) {
+        resolvedExecModes.set(preferred, other);
+        return other;
+      }
+
+      const altCmd =
+        other === 'proot'
+          ? 'apk add --no-cache git ca-certificates; command -v git'
+          : 'pkg install git; command -v git >/dev/null || ls "$PREFIX/bin/git"';
+      const alt = taskManager.execute(altCmd, '/', () => {}, 'Git Setup', other);
+      const altRes = await alt.result;
+      if (altRes.exitCode === 0) {
+        resolvedExecModes.set(preferred, other);
+        useNotificationStore.getState().addNotification({
+          type: 'success', title: 'Git Setup', source: 'Git',
+          message: `Git installed on ${other} backend.`,
+        });
+        return other;
+      }
+
       useNotificationStore.getState().addNotification({
         type: 'info',
         title: 'Git',
         source: 'Git',
-        message: 'Set up the terminal first, then use Git.',
+        message: 'Open Terminal and finish setup, then try Git again.',
       });
-      reject(e);
+      throw new Error('Git not ready — set up terminal first');
+    } catch (e) {
+      if (!(e instanceof Error && e.message === 'Git not ready — set up terminal first')) {
+        useNotificationStore.getState().addNotification({
+          type: 'info',
+          title: 'Git',
+          source: 'Git',
+          message: 'Set up the terminal first, then use Git.',
+        });
+      }
+      throw e;
     } finally {
       installPromise = null;
     }
-  });
+  })();
 
   return installPromise;
 }
@@ -172,9 +191,10 @@ export function getSafeCwd(cwd: string): string {
 export async function runShellOutput(command: string, cwd = '/'): Promise<{ exitCode: number; output: string }> {
   let output = '';
   const safeCwd = cwd === '/' ? '/' : getSafeCwd(cwd);
+  const execMode = getActiveGitExecMode();
   const res = await taskManager.execute(command, safeCwd, (data) => {
     output += data;
-  }).result;
+  }, false, execMode).result;
   return { exitCode: res.exitCode, output };
 }
 
@@ -186,8 +206,10 @@ export async function withTempPatchFile<T>(
   patchContent: string,
   fn: (tempFilePath: string) => Promise<T>,
 ): Promise<T> {
-  const tmpPath = `/tmp/.mscode_git_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.patch`;
-  const writeCmd = `printf '%s' ${shellQuote(patchContent)} > ${shellQuote(tmpPath)}`;
+  const execMode = getActiveGitExecMode();
+  const tmpDir = execMode === 'native' ? '/data/data/com.editor.mscode/files/tmp' : '/tmp';
+  const tmpPath = `${tmpDir}/.mscode_git_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.patch`;
+  const writeCmd = `mkdir -p ${shellQuote(tmpDir)} && printf '%s' ${shellQuote(patchContent)} > ${shellQuote(tmpPath)}`;
   const { exitCode, output } = await runShellOutput(writeCmd, '/');
   if (exitCode !== 0) {
     throw new Error(output.trim() || `Failed to create temporary patch file (exit ${exitCode})`);
@@ -271,7 +293,7 @@ export function askVirtualGitConsent(cwd: string, reason?: string): Promise<bool
   return new Promise((resolve) => {
     const notif = useNotificationStore.getState();
     const id = notif.addNotification({
-      type: 'warning',
+      type: 'confirmation',
       title: 'Storage Permission',
       source: 'Git',
       message:
@@ -308,6 +330,7 @@ export function askVirtualGitConsent(cwd: string, reason?: string): Promise<bool
  * Never overwrites an already-valid virtual gitdir pointer file.
  */
 export async function enableVirtualGit(cwd: string, opts?: { initBranch?: string }): Promise<string> {
+  await ensureGitInstalled();
   const safeCwd = getSafeCwd(cwd);
   const gitFilePath = `${safeCwd}/.git`;
 
@@ -398,7 +421,7 @@ async function handleBrokenRepoRecovery(cwd: string, failedCommand: string, hide
     const notif = useNotificationStore.getState();
 
     const warningId = notif.addNotification({
-      type: 'warning', title: 'Repository Error', source: 'Git',
+      type: 'confirmation', title: 'Repository Error', source: 'Git',
       message: 'The repository link is broken or corrupted.',
       actions: [
         {
@@ -449,6 +472,13 @@ async function handlePermissionWithVirtualOffer(
     throw new Error(errMessage);
   }
 
+  // If .git is already a valid virtual gitdir pointer on app storage, retrying virtual migration cannot fix this error
+  const safeCwd = getSafeCwd(cwd);
+  const existingVirtual = await readValidVirtualGitDir(`${safeCwd}/.git`);
+  if (existingVirtual && existingVirtual.targetPath && existingVirtual.targetExists) {
+    throw new Error(errMessage);
+  }
+
   const ok = await askVirtualGitConsent(
     cwd,
     'Permission denied writing Git data on shared storage. Use a virtual git directory in app storage?',
@@ -458,13 +488,18 @@ async function handlePermissionWithVirtualOffer(
   }
 
   await enableVirtualGit(cwd);
-  return run(failedCommand, cwd, hideLog);
+  return run(failedCommand, cwd, hideLog, false);
 }
 
 // ─── Main Execution Ops ─────────────────────────────────────────────────────
 
-export async function run(command: string, cwd: string, hideLog = false): Promise<string> {
-  await ensureGitInstalled();
+export async function run(
+  command: string,
+  cwd: string,
+  hideLog = false,
+  allowVirtualRetry = true,
+): Promise<string> {
+  const execMode = await ensureGitInstalled();
   // Only validate existing virtual links — never auto-migrate
   await validateVirtualGitLinks(cwd);
 
@@ -479,7 +514,7 @@ export async function run(command: string, cwd: string, hideLog = false): Promis
 
     const execution = taskManager.execute(`git ${safeCommand}`, safeCwd, (data) => {
       output += data;
-    });
+    }, false, execMode);
 
     execution.result
       .then(async ({ exitCode }) => {
@@ -509,7 +544,7 @@ export async function run(command: string, cwd: string, hideLog = false): Promis
             errMessage.includes('Need to specify how to reconcile')
           ) {
             handleDivergentBranches(cwd, command, hideLog).then(resolve).catch(reject);
-          } else if (isPermissionError(errMessage) && isSharedStorage(cwd)) {
+          } else if (allowVirtualRetry && isPermissionError(errMessage) && isSharedStorage(cwd)) {
             handlePermissionWithVirtualOffer(cwd, command, hideLog, errMessage)
               .then(resolve)
               .catch(reject);
@@ -534,7 +569,7 @@ async function handleDivergentBranches(cwd: string, failedCommand: string, hideL
     const notif = useNotificationStore.getState();
 
     const warningId = notif.addNotification({
-      type: 'warning', title: 'Divergent Branches', source: 'Git',
+      type: 'confirmation', title: 'Divergent Branches', source: 'Git',
       message: 'Your local and remote branches have diverged. How would you like to reconcile them?',
       actions: [
         {

@@ -130,6 +130,9 @@ public class TerminalCommandBuilder {
         w.append("export ANDROID_DATA=/data ANDROID_ROOT=/system ANDROID_STORAGE=/storage; ");
         w.append("export SSL_CERT_FILE='").append(safePrefix).append("/etc/tls/cert.pem'; ");
         w.append("export CURL_CA_BUNDLE=\"$SSL_CERT_FILE\"; ");
+        w.append("export GIT_SSL_CAINFO=\"$SSL_CERT_FILE\"; ");
+        w.append("export GIT_EXEC_PATH='").append(safePrefix).append("/libexec/git-core'; ");
+        w.append("export GIT_TEMPLATE_DIR='").append(safePrefix).append("/share/git-core/templates'; ");
         w.append("MSCODE_LINKER=/system/bin/linker64; ");
         w.append("[ -x /system/bin/linker64 ] || MSCODE_LINKER=/system/bin/linker; ");
         w.append("export MSCODE_LINKER; ");
@@ -192,7 +195,10 @@ public class TerminalCommandBuilder {
         env.add("TERMINFO=" + prefixPath + "/share/terminfo");
         env.add("SSL_CERT_FILE=" + prefixPath + "/etc/tls/cert.pem");
         env.add("CURL_CA_BUNDLE=" + prefixPath + "/etc/tls/cert.pem");
-        // proot binary lives in nativeLibraryDir — used ONLY for C/C++ helper
+        env.add("GIT_SSL_CAINFO=" + prefixPath + "/etc/tls/cert.pem");
+        env.add("GIT_EXEC_PATH=" + prefixPath + "/libexec/git-core");
+        env.add("GIT_TEMPLATE_DIR=" + prefixPath + "/share/git-core/templates");
+        // proot binary lives in nativeLibraryDir — used for C/C++ and multi-process tools (git)
         env.add("MSCODE_PROOT=" + prootPath);
         env.add("PROOT_LOADER=" + nativeLibDir + "/libproot-loader.so");
         File l32e = new File(nativeLibDir, "libproot-loader32.so");
@@ -235,7 +241,10 @@ public class TerminalCommandBuilder {
         map.put("TERMINFO",        prefixPath + "/share/terminfo");
         map.put("SSL_CERT_FILE",   prefixPath + "/etc/tls/cert.pem");
         map.put("CURL_CA_BUNDLE",  prefixPath + "/etc/tls/cert.pem");
-        // Compiler helper only
+        map.put("GIT_SSL_CAINFO",  prefixPath + "/etc/tls/cert.pem");
+        map.put("GIT_EXEC_PATH",   prefixPath + "/libexec/git-core");
+        map.put("GIT_TEMPLATE_DIR", prefixPath + "/share/git-core/templates");
+        // proot helper (clang / git child execve)
         map.put("MSCODE_PROOT",    prootPath);
         map.put("PROOT_LOADER",    nativeLibDir + "/libproot-loader.so");
         File l32 = new File(nativeLibDir, "libproot-loader32.so");
@@ -273,14 +282,14 @@ public class TerminalCommandBuilder {
      */
     public String wrapWithProot(String guestCmd) {
         String termuxTmp = "/data/data/com.termux/files/usr/tmp";
-        return "\"" + prootPath + "\""
-            + " --link2symlink --kill-on-exit -0 -r /"
+        return "( unset LD_PRELOAD; export PROOT_IGNORE_MISSING_BINDINGS=1; \"" + prootPath + "\""
+            + " --link2symlink --kill-on-exit -L -0 -r /"
             + " -b /system -b /data -b /dev -b /proc -b /sys"
             + " -b /storage -b /sdcard -b /apex"
             + " -b " + tmpPath + ":" + termuxTmp
             + " -b " + tmpPath + ":/tmp"
-            + " -w \\\"$PWD\\\""
-            + " /system/bin/sh -c " + shellQuote(guestCmd);
+            + " -w \"$PWD\""
+            + " /system/bin/sh -c " + shellQuote(guestCmd) + " )";
     }
 
     private static String shellQuote(String s) {

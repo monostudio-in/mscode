@@ -29,12 +29,21 @@ export async function fetchAll(cwd: string): Promise<void> {
   await runVisible('fetch --all', cwd);
 }
 
+function shouldSkipUnauthFallback(err: any): boolean {
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    msg.includes('authentication required') ||
+    msg.includes('cannot exec') ||
+    msg.includes('cannot spawn')
+  );
+}
+
 export async function pull(cwd: string): Promise<void> {
   try {
     const authPrefix = await getAuthPrefix();
     await runVisible(`${authPrefix} pull`, cwd);
   } catch (e: any) {
-    if (e?.message?.includes('Authentication required')) throw e;
+    if (shouldSkipUnauthFallback(e)) throw e;
     try { await runVisible('pull', cwd); } catch { throw e; }
   }
 }
@@ -44,7 +53,7 @@ export async function pullRebase(cwd: string): Promise<void> {
     const authPrefix = await getAuthPrefix();
     await runVisible(`${authPrefix} pull --rebase`, cwd);
   } catch (e: any) {
-    if (e?.message?.includes('Authentication required')) throw e;
+    if (shouldSkipUnauthFallback(e)) throw e;
     try { await runVisible('pull --rebase', cwd); } catch { throw e; }
   }
 }
@@ -56,7 +65,7 @@ export async function pullFrom(cwd: string, remote: string, branch: string): Pro
     const authPrefix = await getAuthPrefix();
     await runVisible(`${authPrefix} pull ${qRemote} ${qBranch}`, cwd);
   } catch (e: any) {
-    if (e?.message?.includes('Authentication required')) throw e;
+    if (shouldSkipUnauthFallback(e)) throw e;
     try { await runVisible(`pull ${qRemote} ${qBranch}`, cwd); } catch { throw e; }
   }
 }
@@ -66,7 +75,7 @@ export async function push(cwd: string): Promise<void> {
     const authPrefix = await getAuthPrefix();
     await runVisible(`${authPrefix} push`, cwd);
   } catch (e: any) {
-    if (e?.message?.includes('Authentication required')) throw e;
+    if (shouldSkipUnauthFallback(e)) throw e;
     try { await runVisible('push', cwd); } catch { throw e; /* Throw Original Error */ }
   }
 }
@@ -78,7 +87,7 @@ export async function pushTo(cwd: string, remote: string, branch: string): Promi
     const authPrefix = await getAuthPrefix();
     await runVisible(`${authPrefix} push ${qRemote} ${qBranch}`, cwd);
   } catch (e: any) {
-    if (e?.message?.includes('Authentication required')) throw e;
+    if (shouldSkipUnauthFallback(e)) throw e;
     try { await runVisible(`push ${qRemote} ${qBranch}`, cwd); } catch { throw e; }
   }
 }
@@ -109,7 +118,7 @@ export async function pushSetUpstream(
     const authPrefix = await getAuthPrefix();
     await runVisible(`${authPrefix} push -u ${qRemote} HEAD`, cwd);
   } catch (e: any) {
-    if (e?.message?.includes('Authentication required')) throw e;
+    if (shouldSkipUnauthFallback(e)) throw e;
     try { await runVisible(`push -u ${qRemote} HEAD`, cwd); } catch { throw e; }
   }
 }

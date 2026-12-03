@@ -49,6 +49,11 @@ public class SharedEnvBuilder {
 
         File prefixBin = new File(prefix, "bin");
         File[] bins = prefixBin.isDirectory() ? prefixBin.listFiles() : null;
+        ensureExecBits(bins);
+        File gitCoreDir = new File(prefix, "libexec/git-core");
+        if (gitCoreDir.isDirectory()) {
+            ensureExecBits(gitCoreDir.listFiles());
+        }
         PrefixWrappersFragment.append(sb, bins, claimed);
         CompilerProotFragment.append(sb);
 
@@ -80,5 +85,17 @@ public class SharedEnvBuilder {
         }
         //noinspection ResultOfMethodCallIgnored
         f.setReadable(true, false);
+    }
+
+    private static void ensureExecBits(File[] files) {
+        if (files == null) return;
+        for (File file : files) {
+            try {
+                if (!java.nio.file.Files.isSymbolicLink(file.toPath()) && file.isFile() && !file.canExecute()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    file.setExecutable(true, false);
+                }
+            } catch (Exception ignored) {}
+        }
     }
 }
