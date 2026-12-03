@@ -78,7 +78,10 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
 
       const { staged, unstaged, branch, upstream, ahead, behind, isRebasing, isMerging, hasConflicts } = summary;
       const currentBranchObj = branches.find(b => b.isCurrent);
-      const resolvedBranch = branch || currentBranchObj?.name || 'main';
+      let resolvedBranch = branch || currentBranchObj?.name || '';
+      if (!resolvedBranch) {
+        resolvedBranch = (await GitBackend.getCurrentBranch(cwd)) || 'main';
+      }
       const resolvedUpstream = upstream ?? currentBranchObj?.upstream;
       const hasUpstream = Boolean(resolvedUpstream);
       const resolvedAhead = ahead || currentBranchObj?.ahead || 0;

@@ -145,6 +145,25 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
     const { currentBranch } = get();
     const notif = useNotificationStore.getState();
 
+    // Ensure there is at least one commit on HEAD before creating/adding a remote or pushing
+    const hasCommit = await GitBackend.hasHeadCommit(cwd);
+    if (!hasCommit) {
+      notifyError(
+        t('Publish Failed'),
+        t('No commits on the current branch yet. Stage and commit your changes before publishing.'),
+      );
+      return;
+    }
+
+    const liveBranch = (await GitBackend.getCurrentBranch(cwd)) || currentBranch;
+    if (!liveBranch || liveBranch === 'HEAD (detached)') {
+      notifyError(
+        t('Publish Failed'),
+        t('Cannot publish in detached HEAD state. Please checkout or create a branch first.'),
+      );
+      return;
+    }
+
     // Check if remote already exists
     let hasRemote = false;
     try { hasRemote = (await GitBackend.run('remote', cwd)).trim().length > 0; } catch {}
@@ -152,8 +171,8 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
     if (hasRemote) {
       set({ isLoading: true });
       try {
-        await GitBackend.pushSetUpstream(cwd, currentBranch);
-        notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Branch "{0}" published.', currentBranch) });
+        await GitBackend.pushSetUpstream(cwd, liveBranch);
+        notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Branch "{0}" published.', liveBranch) });
         await get().refresh();
       } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, t('Publish Failed')); }
       return;
@@ -225,8 +244,8 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
             set({ isLoading: true });
             try {
               await GitBackend.addRemote(cwd, url.trim());
-              await GitBackend.pushSetUpstream(cwd, currentBranch);
-              notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Branch "{0}" published.', currentBranch) });
+              await GitBackend.pushSetUpstream(cwd, liveBranch);
+              notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Branch "{0}" published.', liveBranch) });
               await get().refresh();
             } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, t('Publish Failed')); }
           });
@@ -247,9 +266,9 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
           } else {
             await GitBackend.addRemote(cwd, selected.data.url);
           }
-          await GitBackend.pushSetUpstream(cwd, currentBranch);
+          await GitBackend.pushSetUpstream(cwd, liveBranch);
           notif.removeNotification(loadingId);
-          notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Successfully published branch "{0}".', currentBranch) });
+          notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Successfully published branch "{0}".', liveBranch) });
           await get().refresh();
         } catch (e: any) {
           notif.removeNotification(loadingId); set({ isLoading: false }); handleGitAuthErrors(e, t('Publish Failed'));

@@ -3,18 +3,28 @@
 import { run, runVisible, getAuthPrefix, shellQuote } from './gitRunner';
 import type { GitBranch } from '../../types';
 
-/** Returns the name of the currently checked-out branch (silent, for polling). */
+/** Returns the name of the currently checked-out branch (silent, for polling). Returns empty string on detached HEAD. */
 export async function getCurrentBranch(cwd: string): Promise<string> {
-  return run('branch --show-current', cwd, true);
+  try {
+    const branch = (await run('symbolic-ref --short HEAD', cwd, true)).trim();
+    if (branch) return branch;
+  } catch {
+    // Detached HEAD or non-symbolic ref; try branch --show-current below
+  }
+  try {
+    return (await run('branch --show-current', cwd, true)).trim();
+  } catch {
+    return '';
+  }
 }
 
 /**
  * Lists all local and remote branches with tracking metadata.
- * Parses `git branch -vv --all` output into structured objects.
+ * Parses `git -c color.ui=never branch -vv --all` output into structured objects.
  */
 export async function listBranches(cwd: string): Promise<GitBranch[]> {
   try {
-    const output = await run('branch -vv --all', cwd, true);
+    const output = await run('-c color.ui=never -c color.branch=never branch -vv --all', cwd, true);
     if (!output) return [];
 
     return output
@@ -27,7 +37,7 @@ export async function listBranches(cwd: string): Promise<GitBranch[]> {
         const namePart  = trimmed.split(/\s+/)[0];
         const name      = isRemote ? namePart.replace('remotes/', '') : namePart;
 
-        if (name.endsWith('/HEAD') || name === 'HEAD') return null;
+        if (name.endsWith('/HEAD') || name === 'HEAD' || name.startsWith('(HEAD')) return null;
 
         let upstream: string | undefined;
         let ahead = 0, behind = 0;

@@ -205,3 +205,13 @@ export async function getFileHistory(
     })
     .filter(c => Boolean(c.hash));
 }
+
+/** Returns true if HEAD resolves to an existing commit (false on an unborn/empty branch). */
+export async function hasHeadCommit(cwd: string): Promise<boolean> {
+  try {
+    const sha = (await run('rev-parse --verify HEAD', cwd, true)).trim();
+    return Boolean(sha);
+  } catch {
+    return false;
+  }
+}

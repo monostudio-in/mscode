@@ -21,7 +21,7 @@ import {
 import {
   commit, commitAmend, undoLastCommit, getRecentCommits,
   getCommitFiles, getCommitParentHash, getFileHistory,
-  getCommitGraph, cherryPick, revertCommit,
+  getCommitGraph, cherryPick, revertCommit, hasHeadCommit,
 }                                                                 from './modules/gitCommits';
 import {
   getRemotes, fetch, fetchPrune, fetchAll, pull, pullRebase,
@@ -83,6 +83,7 @@ export const GitBackend = {
   getCommitGraph,
   cherryPick,
   revertCommit,
+  hasHeadCommit,
 
   // Remote operations
   getRemotes,

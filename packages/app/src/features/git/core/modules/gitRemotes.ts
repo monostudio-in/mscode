@@ -85,21 +85,41 @@ export async function pushTo(cwd: string, remote: string, branch: string): Promi
 
 export async function pushSetUpstream(
   cwd: string,
-  branch: string,
+  _branch: string,
   remoteName = 'origin',
 ): Promise<void> {
+  try {
+    await run('rev-parse --verify HEAD', cwd, true);
+  } catch {
+    throw new Error('No commits on the current branch yet. Stage and commit your changes before publishing.');
+  }
+
+  try {
+    const liveBranch = (await run('symbolic-ref --short HEAD', cwd, true)).trim();
+    if (!liveBranch) {
+      throw new Error('Cannot publish in detached HEAD state. Please checkout or create a branch first.');
+    }
+  } catch {
+    throw new Error('Cannot publish in detached HEAD state. Please checkout or create a branch first.');
+  }
+
   const qRemote = shellQuote(remoteName);
-  const qBranch = shellQuote(branch);
+
   try {
     const authPrefix = await getAuthPrefix();
-    await runVisible(`${authPrefix} push -u ${qRemote} ${qBranch}`, cwd);
+    await runVisible(`${authPrefix} push -u ${qRemote} HEAD`, cwd);
   } catch (e: any) {
     if (e?.message?.includes('Authentication required')) throw e;
-    try { await runVisible(`push -u ${qRemote} ${qBranch}`, cwd); } catch { throw e; }
+    try { await runVisible(`push -u ${qRemote} HEAD`, cwd); } catch { throw e; }
   }
 }
 
 export async function addRemote(cwd: string, url: string, remoteName = 'origin'): Promise<void> {
+  const existing = await getRemotes(cwd);
+  if (existing.includes(remoteName)) {
+    await runVisible(`remote set-url ${shellQuote(remoteName)} ${shellQuote(url)}`, cwd);
+    return;
+  }
   await runVisible(`remote add ${shellQuote(remoteName)} ${shellQuote(url)}`, cwd);
 }
 

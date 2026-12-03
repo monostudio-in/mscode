@@ -205,33 +205,54 @@ export async function withTempPatchFile<T>(
  * Only validates existing gitdir: links — does NOT auto-migrate.
  * Real .git on sdcard is preferred until permission fails + user confirms.
  */
+async function readValidVirtualGitDir(gitFilePath: string): Promise<{ isFile: boolean; targetPath: string; targetExists: boolean } | null> {
+  const { exitCode: fileCheckExit, output: typeOut } = await runShellOutput(
+    `if [ -d ${shellQuote(gitFilePath)} ]; then echo "dir"; elif [ -f ${shellQuote(gitFilePath)} ]; then echo "file"; else echo "none"; fi`,
+  );
+  if (fileCheckExit !== 0) return null;
+
+  const kind = typeOut.trim();
+  if (kind !== 'file') return null;
+
+  const { exitCode: catExit, output: contentOut } = await runShellOutput(`cat ${shellQuote(gitFilePath)}`);
+  if (catExit !== 0) return null;
+
+  const line = contentOut
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .find(l => l.startsWith('gitdir:'));
+  if (!line) return { isFile: true, targetPath: '', targetExists: false };
+
+  const targetPath = line.slice('gitdir:'.length).trim();
+  if (!targetPath) return { isFile: true, targetPath: '', targetExists: false };
+
+  const { exitCode: targetExit, output: targetExistsOut } = await runShellOutput(
+    `[ -d ${shellQuote(targetPath)} ] && echo "yes" || echo "no"`,
+  );
+  if (targetExit !== 0) {
+    // Do not treat an inconclusive shell check as missing
+    return { isFile: true, targetPath, targetExists: true };
+  }
+
+  return {
+    isFile: true,
+    targetPath,
+    targetExists: targetExistsOut.trim() === 'yes',
+  };
+}
+
 async function validateVirtualGitLinks(cwd: string): Promise<void> {
   const safeCwd = getSafeCwd(cwd);
   const gitFilePath = `${safeCwd}/.git`;
 
-  const { output: existsOut } = await runShellOutput(
-    `[ -e ${shellQuote(gitFilePath)} ] && echo "yes" || echo "no"`,
-  );
-  if (existsOut.trim() !== 'yes') return;
+  const virtualInfo = await readValidVirtualGitDir(gitFilePath);
+  if (!virtualInfo) return;
 
-  const { output: dirOut } = await runShellOutput(
-    `[ -d ${shellQuote(gitFilePath)} ] && echo "dir" || echo "file"`,
-  );
-  if (dirOut.trim() === 'dir') return; // real .git — leave alone
+  if (!virtualInfo.targetPath) return;
 
-  const { output: contentOut } = await runShellOutput(`cat ${shellQuote(gitFilePath)}`);
-  const content = contentOut.trim();
-
-  if (!content.startsWith('gitdir: ')) return;
-
-  const targetPath = content.replace('gitdir: ', '').trim();
-  const { output: targetExistsOut } = await runShellOutput(
-    `[ -d ${shellQuote(targetPath)} ] && echo "yes" || echo "no"`,
-  );
-
-  if (targetExistsOut.trim() === 'no') {
+  if (!virtualInfo.targetExists) {
     await runShellOutput(`rm -f ${shellQuote(gitFilePath)}`);
-    logGit('Virtual Git', `Removed broken virtual link → ${targetPath}`);
+    logGit('Virtual Git', `Removed broken virtual link → ${virtualInfo.targetPath}`);
     virtualApproved.delete(cwd);
   } else {
     // Already virtual — treat as approved so we don't re-prompt
@@ -284,31 +305,87 @@ export function askVirtualGitConsent(cwd: string, reason?: string): Promise<bool
 /**
  * Migrate real .git directory → filesDir/.mscode_git_repos + gitdir: pointer.
  * Or create separate-git-dir for a fresh repo.
+ * Never overwrites an already-valid virtual gitdir pointer file.
  */
 export async function enableVirtualGit(cwd: string, opts?: { initBranch?: string }): Promise<string> {
   const safeCwd = getSafeCwd(cwd);
   const gitFilePath = `${safeCwd}/.git`;
+
+  // Guard: if .git is already a valid virtual gitdir pointer, keep existing commits intact
+  const existingVirtual = await readValidVirtualGitDir(gitFilePath);
+  if (existingVirtual && existingVirtual.targetPath && existingVirtual.targetExists) {
+    virtualApproved.add(cwd);
+    return existingVirtual.targetPath;
+  }
+
   const uniqueHash = `repo_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
   const linuxRepoPath = `${GIT_REPOS_BASE}/${uniqueHash}`;
 
-  await runShellOutput(`mkdir -p ${shellQuote(GIT_REPOS_BASE)}`);
+  const mkdirRes = await runShellOutput(`mkdir -p ${shellQuote(GIT_REPOS_BASE)}`);
+  if (mkdirRes.exitCode !== 0) {
+    throw new Error(mkdirRes.output.trim() || `Failed to create virtual git base directory ${GIT_REPOS_BASE}`);
+  }
 
-  const { output: isDirOut } = await runShellOutput(
+  const { exitCode: dirCheckExit, output: isDirOut } = await runShellOutput(
     `[ -d ${shellQuote(gitFilePath)} ] && echo "dir" || echo "no"`,
   );
+  if (dirCheckExit !== 0) {
+    throw new Error(isDirOut.trim() || 'Failed to inspect .git state');
+  }
 
   if (isDirOut.trim() === 'dir') {
-    await runShellOutput(`mv ${shellQuote(gitFilePath)} ${shellQuote(linuxRepoPath)}`);
-    await runShellOutput(`printf 'gitdir: %s\n' ${shellQuote(linuxRepoPath)} > ${shellQuote(gitFilePath)}`);
+    let moveRes = await runShellOutput(`mv ${shellQuote(gitFilePath)} ${shellQuote(linuxRepoPath)}`);
+    if (moveRes.exitCode !== 0) {
+      // Cross-device mv can fail between shared storage and app private storage; fallback to cp -a + rm -rf
+      const copyRes = await runShellOutput(
+        `cp -a ${shellQuote(gitFilePath)} ${shellQuote(linuxRepoPath)} && rm -rf ${shellQuote(gitFilePath)}`,
+      );
+      if (copyRes.exitCode !== 0) {
+        await runShellOutput(`rm -rf ${shellQuote(linuxRepoPath)}`).catch(() => {});
+        throw new Error(
+          copyRes.output.trim() || moveRes.output.trim() || 'Failed to migrate .git to virtual storage',
+        );
+      }
+      moveRes = copyRes;
+    }
+
+    const ptrRes = await runShellOutput(
+      `printf 'gitdir: %s\n' ${shellQuote(linuxRepoPath)} > ${shellQuote(gitFilePath)}`,
+    );
+    if (ptrRes.exitCode !== 0) {
+      throw new Error(ptrRes.output.trim() || 'Failed to write virtual .git pointer file');
+    }
     logGit('Virtual Git', `Migrated .git → ${linuxRepoPath}`);
   } else {
-    // No .git or already a file — (re)init with separate-git-dir
-    await runShellOutput(`rm -rf ${shellQuote(gitFilePath)}`);
+    // Only remove a broken/stale .git file (never blindly rm -rf a directory)
+    if (existingVirtual) {
+      const rmRes = await runShellOutput(`rm -f ${shellQuote(gitFilePath)}`);
+      if (rmRes.exitCode !== 0) {
+        throw new Error(rmRes.output.trim() || 'Failed to clear broken .git pointer file');
+      }
+    }
+
     const branch = opts?.initBranch || 'main';
-    await runShellOutput(
+    let initRes = await runShellOutput(
       `git -c safe.directory="*" init -b ${shellQuote(branch)} --separate-git-dir=${shellQuote(linuxRepoPath)}`,
       safeCwd,
     );
+    if (initRes.exitCode !== 0) {
+      // Fallback if git binary does not support `init -b`
+      await runShellOutput(`rm -rf ${shellQuote(linuxRepoPath)}`).catch(() => {});
+      await runShellOutput(`rm -f ${shellQuote(gitFilePath)}`).catch(() => {});
+      initRes = await runShellOutput(
+        `git -c safe.directory="*" init --separate-git-dir=${shellQuote(linuxRepoPath)}`,
+        safeCwd,
+      );
+      if (initRes.exitCode !== 0) {
+        throw new Error(initRes.output.trim() || `Virtual git init failed (exit ${initRes.exitCode})`);
+      }
+      await runShellOutput(
+        `git -c safe.directory="*" symbolic-ref HEAD ${shellQuote(`refs/heads/${branch}`)}`,
+        safeCwd,
+      );
+    }
     logGit('Virtual Git', `Init with separate-git-dir → ${linuxRepoPath}`);
   }
 
