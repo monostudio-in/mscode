@@ -55,14 +55,6 @@ function isLightHex(hex: string): boolean {
   return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]! > 0.4;
 }
 
-/** Converts a 6-digit hex color to an rgba() string with the requested alpha. */
-function hexToRgba(hex: string, alpha: number): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return `rgba(37, 37, 38, ${alpha})`;
-  const n = parseInt(m[1]!, 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
-}
-
 export function createBuiltinTheme(p: BuiltinThemePaletteSpec): ThemeDefinition {
   const isLight = p.type === 'light';
   const statusBarFg = isLightHex(p.accent) ? '#1e1e1e' : '#ffffff';
@@ -71,12 +63,11 @@ export function createBuiltinTheme(p: BuiltinThemePaletteSpec): ThemeDefinition 
   const codeBg = isLight ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.08)';
   const scrollbarBg = isLight ? 'rgba(100, 100, 100, 0.25)' : 'rgba(121, 121, 121, 0.38)';
   const scrollbarHover = isLight ? 'rgba(100, 100, 100, 0.48)' : 'rgba(121, 121, 121, 0.65)';
-  const defaultActivityBg = hexToRgba(p.bgActivity, isLight ? 0.55 : 0.48);
 
   const uiColors: Partial<MSCodeUIColors> = {
     'ms-bg-main': p.bg,
     'ms-bg-side': p.bgSide,
-    'ms-bg-activity': p.activityBarBg ?? defaultActivityBg,
+    'ms-bg-activity': p.activityBarBg ?? 'transparent',
     'ms-bg-surface': p.bgActivity,
     'ms-activity-hover': p.bgHover,
     'ms-tab-inactive-bg': p.bgSide,

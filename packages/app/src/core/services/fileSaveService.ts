@@ -8,7 +8,6 @@ import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useFilePickerStore } from '@/store/filePickerStore';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
-import { runCodeActionsOnSave } from '@/features/editor/mono/codeActionsOnSave';
 import { runFormatOnSave } from '@/features/editor/mono/formatOnSave';
 import { markMonoEditorSaved } from '@/features/editor/hooks/useMonoEditorBridge';
 import { recordFileEdited } from '@/core/services/fileMetadataService';
@@ -226,10 +225,6 @@ export async function saveTabById(
           conflictDisk,
           () => saveTabById(tabId, { ...options, forceOverwrite: true }),
         );
-      }
-
-      if (!tab.readOnly) {
-        await runCodeActionsOnSave(monoEditor, settings, Boolean(options.isAutoSave));
       }
 
       if (!options.skipFormat && !tab.readOnly) {

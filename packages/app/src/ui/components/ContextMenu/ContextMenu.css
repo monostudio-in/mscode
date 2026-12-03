@@ -167,7 +167,7 @@ html[dir="rtl"] .ms-context-menu {
   box-sizing: border-box;
   cursor: pointer;
   user-select: none;
-  border-radius: max(0px, calc(var(--ms-menu-border-radius, 6px) - 3px));
+  border-radius: calc(max(0px, var(--ms-menu-border-radius, 6px) - 3px));
 }
 
 .ms-context-menu-item.disabled {

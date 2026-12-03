@@ -667,7 +667,7 @@ export class TsLspEngine {
       case 'textDocument/codeAction':
         return this.onCodeAction(params);
       case 'codeAction/resolve':
-        return this.onCodeActionResolve(params);
+        return params;
       case 'textDocument/foldingRange':
         return this.onFoldingRange(params);
       case 'textDocument/selectionRange':
@@ -719,16 +719,7 @@ export class TsLspEngine {
         documentHighlightProvider: true,
         documentSymbolProvider: true,
         codeActionProvider: {
-          codeActionKinds: [
-            'quickfix',
-            'refactor',
-            'refactor.extract',
-            'refactor.inline',
-            'refactor.rewrite',
-            'source',
-            'source.organizeImports',
-            'source.fixAll',
-          ],
+          codeActionKinds: ['quickfix', 'refactor', 'source.organizeImports'],
           resolveProvider: true,
         },
         documentFormattingProvider: true,
@@ -1326,30 +1317,6 @@ export class TsLspEngine {
     return out;
   }
 
-  private fileTextChangesToWorkspaceEdit(fileChanges: readonly TS.FileTextChanges[]): { changes: Record<string, any[]> } {
-    const program = this.service.getProgram();
-    const changes: Record<string, any[]> = {};
-    for (const fc of fileChanges) {
-      const targetSf = program?.getSourceFile(fc.fileName);
-      if (!targetSf) continue;
-      const vf = this.files.get(fc.fileName);
-      const targetUri = vf?.uri ?? pathToUri(fc.fileName);
-      if (!changes[targetUri]) changes[targetUri] = [];
-      for (const tc of fc.textChanges) {
-        changes[targetUri]!.push({
-          range: normalizeTextSpan(targetSf, tc.span.start, tc.span.length),
-          newText: tc.newText,
-        });
-      }
-    }
-    return { changes };
-  }
-
-  private matchesOnlyFilter(kind: string, only: string[] | undefined): boolean {
-    if (!only || !only.length) return true;
-    return only.some((req) => kind === req || kind.startsWith(`${req}.`) || req.startsWith(`${kind}.`));
-  }
-
   private onCodeAction(params: any): any {
     const uri = params?.textDocument?.uri;
     const entry = this.getSourceFile(uri);
@@ -1357,18 +1324,14 @@ export class TsLspEngine {
     const { path, sf } = entry;
     const start = positionToOffset(sf, params.range?.start ?? { line: 0, character: 0 });
     const end = positionToOffset(sf, params.range?.end ?? params.range?.start ?? { line: 0, character: 0 });
-    const only: string[] | undefined = Array.isArray(params?.context?.only)
-      ? params.context.only
-      : params?.context?.only
-        ? [String(params.context.only)]
-        : undefined;
-
     const diagCodeSet = new Set<number>(
       (params?.context?.diagnostics ?? [])
         .map((d: any) => Number(d?.code))
         .filter((n: number) => Number.isFinite(n)),
     );
 
+    // Also inspect live diagnostics overlapping [start, end] so quick fixes work
+    // even when the editor invokes codeAction with empty context.markers.
     const liveDiags = [
       ...this.service.getSemanticDiagnostics(path),
       ...this.service.getSuggestionDiagnostics(path),
@@ -1383,72 +1346,61 @@ export class TsLspEngine {
     }
 
     const diagCodes = [...diagCodeSet];
+
     const actions: any[] = [];
-    const formatSettings = this.buildFormatSettings();
-    const prefs = this.buildUserPreferences(path);
+    const program = this.service.getProgram();
+
+    const fileTextChangesToWorkspaceEdit = (fileChanges: readonly TS.FileTextChanges[]) => {
+      const changes: Record<string, any[]> = {};
+      for (const fc of fileChanges) {
+        const targetSf = program?.getSourceFile(fc.fileName);
+        if (!targetSf) continue;
+        const vf = this.files.get(fc.fileName);
+        const targetUri = vf?.uri ?? pathToUri(fc.fileName);
+        if (!changes[targetUri]) changes[targetUri] = [];
+        for (const tc of fc.textChanges) {
+          changes[targetUri]!.push({
+            range: normalizeTextSpan(targetSf, tc.span.start, tc.span.length),
+            newText: tc.newText,
+          });
+        }
+      }
+      return { changes };
+    };
 
     // 1. Diagnostic Quick Fixes
-    if (diagCodes.length > 0 && this.matchesOnlyFilter('quickfix', only)) {
+    if (diagCodes.length > 0) {
       const fixes = this.service.getCodeFixesAtPosition(
         path,
         start,
         end,
         diagCodes,
-        formatSettings,
-        prefs,
+        this.buildFormatSettings(),
+        this.buildUserPreferences(path),
       );
       for (const fix of fixes) {
         actions.push({
           title: fix.description,
           kind: 'quickfix',
-          edit: this.fileTextChangesToWorkspaceEdit(fix.changes),
+          edit: fileTextChangesToWorkspaceEdit(fix.changes),
         });
       }
     }
 
-    // 2. Refactoring actions (resolved lazily in onCodeActionResolve)
-    if (!only || only.some((k) => k === 'refactor' || k.startsWith('refactor.'))) {
-      try {
-        const rangeOrPos: number | TS.TextRange = end > start ? { pos: start, end } : start;
-        const refactors = this.service.getApplicableRefactors(path, rangeOrPos, prefs, undefined, undefined, true);
-        for (const info of refactors) {
-          for (const act of info.actions) {
-            const kind = act.kind || 'refactor';
-            if (!this.matchesOnlyFilter(kind, only)) continue;
-            actions.push({
-              title: act.description || info.description,
-              kind,
-              ...(act.notApplicableReason ? { disabled: { reason: act.notApplicableReason } } : {}),
-              data: {
-                type: 'refactor',
-                uri,
-                path,
-                start,
-                end,
-                refactorName: info.name,
-                actionName: act.name,
-              },
-            });
-          }
-        }
-      } catch {
-        /* ignore getApplicableRefactors failure */
-      }
-    }
-
-    // 3. Organize Imports (source.organizeImports)
-    if (this.matchesOnlyFilter('source.organizeImports', only)) {
+    // 2. Organize Imports (source.organizeImports)
+    const only: string[] | undefined = params?.context?.only;
+    if (!only || only.some((k) => k.startsWith('source'))) {
       try {
         const orgChanges = this.service.organizeImports(
           { type: 'file', fileName: path },
-          formatSettings,
-          prefs,
+          this.buildFormatSettings(),
+          this.buildUserPreferences(path),
         );
         if (orgChanges && orgChanges.length > 0) {
           actions.push({
             title: 'Organize Imports',
             kind: 'source.organizeImports',
-            edit: this.fileTextChangesToWorkspaceEdit(orgChanges),
+            edit: fileTextChangesToWorkspaceEdit(orgChanges),
           });
         }
       } catch {
@@ -1456,78 +1408,7 @@ export class TsLspEngine {
       }
     }
 
-    // 4. Fix All (source.fixAll)
-    if (only && this.matchesOnlyFilter('source.fixAll', only)) {
-      try {
-        const seenFixIds = new Set<string>();
-        const combinedChanges: TS.FileTextChanges[] = [];
-        for (const d of liveDiags) {
-          if (d.start === undefined) continue;
-          const fixes = this.service.getCodeFixesAtPosition(
-            path,
-            d.start,
-            d.start + (d.length ?? 0),
-            [d.code],
-            formatSettings,
-            prefs,
-          );
-          for (const fix of fixes) {
-            if (fix.fixId && !seenFixIds.has(String(fix.fixId))) {
-              seenFixIds.add(String(fix.fixId));
-              const combined = this.service.getCombinedCodeFix(
-                { type: 'file', fileName: path },
-                fix.fixId,
-                formatSettings,
-                prefs,
-              );
-              if (combined?.changes?.length) {
-                combinedChanges.push(...combined.changes);
-              }
-            }
-          }
-        }
-        if (combinedChanges.length > 0) {
-          actions.push({
-            title: 'Fix All',
-            kind: 'source.fixAll',
-            edit: this.fileTextChangesToWorkspaceEdit(combinedChanges),
-          });
-        }
-      } catch {
-        /* ignore fixAll failures */
-      }
-    }
-
     return actions;
-  }
-
-  private onCodeActionResolve(action: any): any {
-    if (!action || typeof action !== 'object') return action;
-    if (action.edit) return action;
-    const d = action.data;
-    if (d?.type !== 'refactor' || !d.path || !d.refactorName || !d.actionName) {
-      return action;
-    }
-    try {
-      const rangeOrPos: number | TS.TextRange = d.end > d.start ? { pos: d.start, end: d.end } : d.start;
-      const editInfo = this.service.getEditsForRefactor(
-        d.path,
-        this.buildFormatSettings(),
-        rangeOrPos,
-        d.refactorName,
-        d.actionName,
-        this.buildUserPreferences(d.path),
-      );
-      if (editInfo?.edits?.length) {
-        return {
-          ...action,
-          edit: this.fileTextChangesToWorkspaceEdit(editInfo.edits),
-        };
-      }
-    } catch {
-      /* ignore getEditsForRefactor failure */
-    }
-    return action;
   }
 
   private onFoldingRange(params: any): any {

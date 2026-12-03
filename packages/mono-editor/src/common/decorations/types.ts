@@ -39,8 +39,6 @@ export interface IMarkerData {
   code?: string | { value: string; target?: string };
   tags?: MarkerTag[];
   relatedInformation?: unknown[];
-  /** Preserved raw LSP Diagnostic payload for lossless `textDocument/codeAction` forwarding. */
-  rawLspDiagnostic?: unknown;
 }
 
 export interface IMarker extends IMarkerData {

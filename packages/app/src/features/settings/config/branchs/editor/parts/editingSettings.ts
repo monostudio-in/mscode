@@ -265,13 +265,4 @@ export const editingProperties: IConfigurationSection['properties'] = {
     supportStatus: 'not-available',
     description: 'Enable that the selection with the mouse and keys is doing column selection.',
   },
-
-  'editor.codeActionsOnSave': {
-    title: 'Code Actions On Save',
-    type: 'object',
-    defaultValue: {},
-    order: 46,
-    tags: ['editing', 'save', 'mono'],
-    markdownDescription: 'Code action kinds to be run on save (e.g. `{"source.organizeImports": "explicit", "source.fixAll": "explicit"}`).',
-  },
 };

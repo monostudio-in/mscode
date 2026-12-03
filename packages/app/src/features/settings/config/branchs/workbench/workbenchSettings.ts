@@ -1,0 +1,743 @@
+// src/features/settings/config/branchs/workbench/workbenchSettings.ts
+import type { IConfigurationSection } from '@/core/extensionAPI/registry/configurationRegistry';
+import { getAvailableLocaleOptions } from '@/core/l10n';
+
+export const workbenchSection: IConfigurationSection = {
+  id: 'workbench',
+  title: 'Workbench',
+  order: 20,
+  properties: {
+    
+    // --- Language ---
+    'workbench.language': {
+      title: 'Display Language',
+      subCategory: 'Language',
+      type: 'select',
+      defaultValue: 'auto',
+      tags: ['language', 'locale', 'l10n', 'i18n', 'rtl'],
+      markdownDescription:
+        'Controls the display language for Mono Studio menus, Command Palette, Settings, Status Bar, and extensions.',
+      options: getAvailableLocaleOptions().map((o) => ({ label: o.label, value: o.value })),
+    },
+
+    // --- Appearance ---
+    'workbench.theme': {
+      title: 'Color Theme',
+      subCategory: 'Appearance',
+      type: 'select',
+      defaultValue: 'mscode-dark',
+      markdownDescription: 'Specifies the color theme used in the workbench and editor.',
+      options: [
+        { label: 'Mango Dark', value: 'mscode-dark' }
+      ]
+    },
+    
+    // File Icon Theme Setting
+    'workbench.iconTheme': {
+      title: 'File Icon Theme',
+      subCategory: 'Appearance',
+      type: 'select',
+      defaultValue: 'mscode-icons',
+      markdownDescription:
+        'Specifies the file icon theme used in the file explorer, breadcrumbs, and editor tabs. Built-in themes use local TTF/WOFF icon fonts.\n\n> **Tip:** You can also load custom file icon themes via extensions.',
+      options: [
+        { label: 'Seti (Mono Default)', value: 'mscode-icons' },
+        { label: 'Devicon (Vibrant TTF)', value: 'mono-devicon' },
+        { label: 'Mono Vivid (Codicons Color TTF)', value: 'mono-vivid' },
+        { label: 'Minimal (Codicons Monochrome TTF)', value: 'mono-minimal' },
+      ]
+    },
+
+    // Product (App) Icon Theme Setting
+    'workbench.productIconTheme': {
+      title: 'Product Icon Theme',
+      subCategory: 'Appearance',
+      type: 'select',
+      defaultValue: 'mscode-codicons',
+      markdownDescription:
+        'Specifies the product (app UI) icon theme used across the activity bar, menus, toolbars, and panels.\n\n> **Tip:** Extensions can also contribute custom TTF/WOFF or SVG product icon themes via `contributes.productIconThemes` or `mscode.themes.productIcon`.',
+      options: [
+        { label: 'Codicons (Default TTF)', value: 'mscode-codicons' },
+        { label: 'Lucide (Minimal TTF)', value: 'mscode-lucide' },
+        { label: 'Remix (Modern TTF)', value: 'mscode-remix' },
+      ]
+    },
+
+    'workbench.fontWeight': {
+      title: 'App Font Weight (Bold Control)',
+      subCategory: 'Appearance',
+      type: 'select',
+      defaultValue: '500',
+      tags: ['font', 'workbench', 'bold'],
+      markdownDescription:
+        'Controls the font weight across the application UI (menus, sidebar explorer, extensions, tabs, panels) while keeping the code editor, file icons, collapsible chevrons, and product icons separate.',
+      enum: ['normal', '300', '400', '500', '600', '700', '800', 'bold'],
+      enumItemLabels: [
+        'Normal (400)',
+        '300 — Light',
+        '400 — Regular',
+        '500 — Medium (Default)',
+        '600 — Semi Bold',
+        '700 — Bold',
+        '800 — Extra Bold',
+        'Bold',
+      ],
+    },
+
+    'workbench.productIconWeight': {
+      title: 'Product Icon Font Weight',
+      subCategory: 'Appearance',
+      type: 'select',
+      defaultValue: 'normal',
+      tags: ['icon', 'workbench', 'bold'],
+      markdownDescription:
+        'Controls the font weight (boldness) of all product icons across the workbench independently from App Font Weight.',
+      enum: ['normal', '300', '400', '500', '600', '700', 'bold'],
+      enumItemLabels: [
+        'Normal (Default)',
+        '300 — Light',
+        '400 — Regular',
+        '500 — Medium',
+        '600 — Semi Bold',
+        '700 — Bold',
+        'Bold',
+      ],
+    },
+
+    'workbench.settings.layout': {
+      title: 'Settings Page Layout',
+      subCategory: 'Appearance',
+      type: 'image_select_option',
+      defaultValue: 'all',
+      order: 20,
+      tags: ['settings', 'layout', 'menu', 'categories', 'pages'],
+      markdownDescription:
+        'Choose whether Settings opens as a single continuous list or uses a secondary category menu for page-by-page browsing.',
+      options: [
+        {
+          label: 'Single List',
+          value: 'all',
+          description: 'Show all settings together in one continuous scrollable page.'
+        },
+        {
+          label: 'Secondary Menu',
+          value: 'paginated',
+          description: 'Browse settings category by category with a dedicated secondary menu.'
+        }
+      ]
+    },
+
+    // --- Interaction & Haptics ---
+    'workbench.haptics.enabled': {
+      title: 'Use Haptic Feedback',
+      subCategory: 'Haptics',
+      type: 'boolean',
+      defaultValue: true,
+      order: 1,
+      tags: ['haptic', 'haptics', 'vibration', 'touch', 'feedback'],
+      markdownDescription:
+        'Enable subtle haptic vibration feedback for buttons, Termis controls, tabs, file picker, and editor touch interactions. Disable to turn off all app haptic vibrations.',
+    },
+
+    // --- Global Context Menu (Mono Studio UI Chrome — not Mono Editor menu) ---
+    'workbench.contextMenu.animation': {
+      title: 'Context Menu Animation',
+      subCategory: 'Context Menu',
+      type: 'image_select_option',
+      defaultValue: 'scale',
+      order: 1,
+      tags: ['menu', 'contextMenu', 'animation', 'workbench', 'ui'],
+      markdownDescription:
+        'Controls the open/close animation style for Mono Studio global context menus (Explorer, Tabs, File Picker, Settings, Top Bar).',
+      options: [
+        {
+          value: 'scale',
+          label: 'Scale Pop',
+          description: 'Material-style smooth scale from the menu anchor origin.',
+        },
+        {
+          value: 'slide',
+          label: 'Slide Drop',
+          description: 'Fluid vertical slide-down reveal with subtle vertical ease.',
+        },
+        {
+          value: 'fade',
+          label: 'Fade Dissolve',
+          description: 'Minimal opacity dissolve without motion shift.',
+        },
+        {
+          value: 'spring',
+          label: 'Spring Bounce',
+          description: 'Snappy elastic spring overshoot with tactile pop.',
+        },
+        {
+          value: 'none',
+          label: 'Instant (None)',
+          description: 'Disable open and close animations for zero-latency menus.',
+        },
+      ],
+    },
+    'workbench.contextMenu.animationDuration': {
+      title: 'Context Menu Animation Duration (ms)',
+      subCategory: 'Context Menu',
+      type: 'number',
+      defaultValue: 180,
+      minimum: 60,
+      maximum: 500,
+      order: 2,
+      tags: ['menu', 'contextMenu', 'animation', 'speed'],
+      markdownDescription: 'Controls the open animation duration in milliseconds (`60`–`500`).',
+    },
+    'workbench.contextMenu.fontSize': {
+      title: 'Context Menu Font Size',
+      subCategory: 'Context Menu',
+      type: 'number',
+      defaultValue: 13,
+      minimum: 10,
+      maximum: 22,
+      order: 3,
+      tags: ['menu', 'contextMenu', 'font', 'size'],
+      markdownDescription: 'Controls the text and icon scale (in pixels) inside global context menus.',
+    },
+    'workbench.contextMenu.itemHeight': {
+      title: 'Context Menu Item Height',
+      subCategory: 'Context Menu',
+      type: 'number',
+      defaultValue: 30,
+      minimum: 20,
+      maximum: 56,
+      order: 4,
+      tags: ['menu', 'contextMenu', 'height', 'density'],
+      markdownDescription: 'Minimum row height (in pixels) for each item inside global context menus.',
+    },
+    'workbench.contextMenu.itemPaddingY': {
+      title: 'Context Menu Item Vertical Padding',
+      subCategory: 'Context Menu',
+      type: 'number',
+      defaultValue: 4,
+      minimum: 0,
+      maximum: 20,
+      order: 5,
+      tags: ['menu', 'contextMenu', 'padding'],
+      markdownDescription: 'Vertical padding (top & bottom, in pixels) inside each menu row.',
+    },
+    'workbench.contextMenu.itemPaddingX': {
+      title: 'Context Menu Item Horizontal Padding',
+      subCategory: 'Context Menu',
+      type: 'number',
+      defaultValue: 12,
+      minimum: 4,
+      maximum: 32,
+      order: 6,
+      tags: ['menu', 'contextMenu', 'padding'],
+      markdownDescription: 'Horizontal padding (left & right, in pixels) inside each menu row.',
+    },
+    'workbench.contextMenu.containerPadding': {
+      title: 'Context Menu Container Padding',
+      subCategory: 'Context Menu',
+      type: 'number',
+      defaultValue: 4,
+      minimum: 0,
+      maximum: 20,
+      order: 7,
+      tags: ['menu', 'contextMenu', 'padding'],
+      markdownDescription: 'Outer inner-margin padding (in pixels) around the menu panel container.',
+    },
+    'workbench.contextMenu.minWidth': {
+      title: 'Context Menu Min Width',
+      subCategory: 'Context Menu',
+      type: 'number',
+      defaultValue: 220,
+      minimum: 140,
+      maximum: 420,
+      order: 8,
+      tags: ['menu', 'contextMenu', 'width'],
+      markdownDescription: 'Minimum width (in pixels) of global context menu panels.',
+    },
+    'workbench.contextMenu.maxWidth': {
+      title: 'Context Menu Max Width',
+      subCategory: 'Context Menu',
+      type: 'number',
+      defaultValue: 340,
+      minimum: 180,
+      maximum: 560,
+      order: 9,
+      tags: ['menu', 'contextMenu', 'width'],
+      markdownDescription: 'Maximum width (in pixels) before long labels truncate with an ellipsis.',
+    },
+    'workbench.contextMenu.borderRadius': {
+      title: 'Context Menu Border Radius',
+      subCategory: 'Context Menu',
+      type: 'number',
+      defaultValue: 6,
+      minimum: 0,
+      maximum: 20,
+      order: 10,
+      tags: ['menu', 'contextMenu', 'radius', 'corners'],
+      markdownDescription: 'Corner roundness (in pixels) for global context menu surfaces.',
+    },
+
+    // --- Editor Management ---
+    'workbench.editor.maxCachedTabs': {
+      title: 'Max Cached Tabs',
+      subCategory: 'Editor Management',
+      type: 'number',
+      defaultValue: 10,
+      markdownDescription: 'Maximum number of tabs to keep alive in the background (DOM).\n\n> **Note:** Exceeding this limit will unmount the least recently used tabs to save RAM.'
+    },
+        // --- Performance (MS Code Core Optimization) ---
+    'workbench.editor.lightweightScrollbar': {
+      title: 'Lightweight Scrollbar',
+      subCategory: 'Editor Management > Performance',
+      type: 'boolean',
+      defaultValue: true,
+      markdownDescription: 'Disables heavy DOM listeners for the native scrollbar to save CPU and RAM. \n\n> **Note:** Recommended for mobile devices. Requires reopening the file.'
+    },
+
+    'workbench.editor.enableOverviewRuler': {
+      title: 'Enable Overview Ruler',
+      subCategory: 'Editor Management > Performance',
+      type: 'boolean',
+      defaultValue: false,
+      markdownDescription: 'Shows the right-side overview ruler for decorations, errors, and warnings. \n\n> **Warning:** Consumes extra RAM. Keep disabled for best performance.'
+    },
+
+    // --- Sidebar & Layout ---
+    'workbench.sidebar.hamburgerAction': {
+      title: 'Hamburger Button Action',
+      subCategory: 'Sidebar',
+      type: 'select',
+      defaultValue: 'toggle-remember',
+      markdownDescription: 'Controls how the sidebar toggles when clicking the hamburger menu.',
+      options: [
+        { label: 'Remember state & Hide', value: 'toggle-remember' },
+        { label: 'Expanded & Hide', value: 'toggle-expanded' },
+        { label: 'Icon only & Hide', value: 'toggle-collapsed' }
+      ]
+    },
+
+    'workbench.sidebar.clickOutsideAction': {
+      title: 'Click Outside Action',
+      subCategory: 'Sidebar',
+      type: 'image_select_option',
+      defaultValue: 'hide',
+      markdownDescription: 'What happens when you click outside the sidebar in the editor area.',
+      options: [
+        { label: 'Hide Sidebar', value: 'hide', description: 'Completely hide the sidebar when tapping the editor.' },
+        { label: 'Icon Only', value: 'collapse', description: 'Collapse to the slim icon rail when tapping the editor.' },
+        { label: 'Keep Open', value: 'none', description: 'Leave the sidebar open until manually closed.' }
+      ]
+    },
+
+    'workbench.sidebar.overlayEnabled': {
+      title: 'Sidebar Overlay',
+      subCategory: 'Sidebar',
+      type: 'boolean',
+      defaultValue: false,
+      markdownDescription: 'Keep an overlay on the editor when the sidebar is expanded.'
+    },
+
+    'workbench.sidebar.resizeControl': {
+      title: 'Sidebar Resize Control',
+      subCategory: 'Sidebar',
+      type: 'image_select_option',
+      defaultValue: 'header',
+      markdownDescription: 'Choose how expanded sidebar sections are resized vertically.',
+      options: [
+        {
+          label: 'Section Header Drag',
+          value: 'header',
+          description: 'Drag a section header vertically to resize; tapping still toggles and header actions stay clickable.'
+        },
+        {
+          label: 'Narrow Handle',
+          value: 'handle',
+          description: 'Drag the thin divider handle between expanded sections.'
+        }
+      ]
+    },
+    // ── Quick Keyboard (Mobile) ──────────────────────────────────────────────
+   'workbench.editor.quickKeyboard.keys': {
+    title: 'Quick Keyboard: Row 1 Keys',
+    type: 'array',
+    subCategory: 'Quick Bar',
+    tags: ['keyboard', 'mobile'],
+    markdownDescription: 'Customize the first row of keys shown in the mobile quick keyboard.',
+    defaultValue: [
+      { id: 'esc', label: 'Esc', action: 'esc' },
+      { id: 'ctrl', label: 'Ctrl', action: 'ctrl' },
+      { id: 'alt', label: 'Alt', action: 'alt' },
+      { id: 'shift', label: 'Shift', action: 'shift' },
+      { id: 'tab', label: 'Tab', action: 'tab' },
+      { id: 'left', icon: 'chevron-left', action: 'cursorLeft' },
+      { id: 'right', icon: 'chevron-right', action: 'cursorRight' },
+      { id: 'up', icon: 'chevron-up', action: 'cursorUp' },
+      { id: 'down', icon: 'chevron-down', action: 'cursorDown' },
+      { id: 'undo', icon: 'undo', action: 'editor.action.undo' },
+      { id: 'redo', icon: 'redo', action: 'editor.action.redo' },
+      { id: 'search', icon: 'search', action: 'actions.find' },
+      { id: 'save', icon: 'save', action: 'workbench.action.files.save' },
+      { id: 'bracket1', label: '{', action: 'type_{' },
+      { id: 'bracket2', label: '}', action: 'type_}' },
+      { id: 'tag1', label: '<', action: 'type_<' },
+      { id: 'tag2', label: '>', action: 'type_>' },
+    ]
+  },
+
+  'workbench.editor.quickKeyboard.row2Keys': {
+    title: 'Quick Keyboard: Row 2 Keys',
+    type: 'array',
+    subCategory: 'Quick Bar',
+    tags: ['keyboard', 'mobile'],
+    markdownDescription: 'Customize the second row of keys revealed when sliding up the mobile quick keyboard (also appended after Row 1 when collapsed into a single row).',
+    defaultValue: [
+      { id: 'paren1', label: '(', action: 'type_(' },
+      { id: 'paren2', label: ')', action: 'type_)' },
+      { id: 'sqbracket1', label: '[', action: 'type_[' },
+      { id: 'sqbracket2', label: ']', action: 'type_]' },
+      { id: 'squote', label: "'", action: "type_'" },
+      { id: 'dquote', label: '"', action: 'type_"' },
+      { id: 'semi', label: ';', action: 'type_;' },
+      { id: 'colon', label: ':', action: 'type_:' },
+      { id: 'slash', label: '/', action: 'type_/' },
+      { id: 'bslash', label: '\\', action: 'type_\\' },
+      { id: 'eq', label: '=', action: 'type_=' },
+      { id: 'bang', label: '!', action: 'type_!' },
+      { id: 'hash', label: '#', action: 'type_#' },
+      { id: 'dot', label: '.', action: 'type_.' },
+      { id: 'dollar', label: '$', action: 'type_$' },
+      { id: 'plus', label: '+', action: 'type_+' },
+      { id: 'minus', label: '-', action: 'type_-' },
+      { id: 'star', label: '*', action: 'type_*' },
+    ]
+  },
+
+  'workbench.editor.quickKeyboard.keyMinWidth': {
+    title: 'Quick Keyboard Key Min Width',
+    type: 'number',
+    subCategory: 'Quick Bar',
+    tags: ['keyboard', 'mobile'],
+    defaultValue: 40,
+    markdownDescription: 'Minimum width (in pixels) for each button in the mobile quick keyboard bar.',
+  },
+  
+  'workbench.statusBar.visible': {
+    title: 'Status Bar Visibility',
+    subCategory: 'Status Bar',
+    type: 'image_select_option',
+    defaultValue: true,
+    order: 1,
+    tags: ['workbench', 'layout'],
+    markdownDescription: 'Controls the visibility of the status bar of the workbench.',
+    options: [
+      { value: true, label: 'Visible', description: 'Display the status bar.' },
+      { value: false, label: 'Hidden', description: 'Hide the status bar.' },
+    ],
+  },
+
+  'workbench.statusBar.position': {
+    title: 'Status Bar Position',
+    subCategory: 'Status Bar',
+    type: 'image_select_option',
+    defaultValue: 'bottom',
+    enum: ['bottom', 'top'],
+    enumItemLabels: ['Bottom', 'Top'],
+    enumDescriptions: [
+      'Dock the status bar along the bottom edge of the workbench.',
+      'Dock the status bar near the top of the workbench.',
+    ],
+    order: 2,
+    tags: ['workbench', 'layout'],
+    markdownDescription: 'Controls where the status bar should be displayed.',
+  },
+
+  'workbench.statusBar.overflow': {
+    title: 'Status Bar Overflow',
+    subCategory: 'Status Bar',
+    type: 'image_select_option',
+    defaultValue: 'scroll',
+    enum: ['scroll', 'more'],
+    enumItemLabels: ['Horizontal Scroll', 'Three Dot Menu (More)'],
+    order: 3,
+    tags: ['workbench', 'layout'],
+    markdownDescription: 'Controls how overflowing status bar items are handled on small screens.',
+  },
+  'workbench.topBar.actions': {
+    title: 'Top Bar Quick Actions',
+    type: 'array',
+    markdownDescription: `Controls items shown in the Top Bar action area.
+ 
+Each entry can be:
+- **A string** — a setting ID (e.g. \`"editor.wordWrap"\`) or command ID (e.g. \`"workbench.action.files.save"\`)
+- **A separator** — \`{ "id": "sep1", "type": "separator", "order": 150 }\`
+- **A full item** — \`{ "id": "myAction", "label": "Do Thing", "icon": "zap", "command": "myExt.doThing", "order": 50 }\`
+  - \`command\` is resolved to an \`onClick\` via the command registry
+  - \`children\` array supported for submenus (same structure, recursive)
+ 
+Order numbers control position. Leave gaps (10, 20, 30 …) so other items can insert between.`,
+    defaultValue: [
+      { "id": "title.actions.save_file", "label": "Save", "icon": "save", "command": "workbench.action.files.save", "order": 9, "when": "activeTabType == 'code'" },
+      { "id": "title.actions.rename_file", "label": "Rename", "icon": "edit", "command": "workbench.action.renameActiveFile", "order": 10, "when": "activeTabType == 'code'" },
+      { "id": "title.actions.open_terminal", "label": "Terminal", "icon": "terminal", "command": "termis.open.terminal", "order": 11 },
+      { "id": "title.actions.word_wrap", "label": "Word Wrap", "icon": "word-wrap", "setting": "editor.wordWrap", "order": 12 },
+      { "id": "title.actions.sticky_scroll", "label": "Sticky Scroll", "icon": "pin", "setting": "editor.stickyScroll.enabled", "order": 13 },
+      { "id": "title.actions.settings", "label": "Settings", "icon": "settings", "command": "workbench.action.openSettings", "order": 14 },
+      { "id": "sep1", "type": "separator", "order": 30 }
+    ]
+  },
+
+  // --- File Picker ---
+  'workbench.filePicker.rememberLastDirectory': {
+    title: 'Remember Last Directory',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 1,
+    tags: ['filePicker', 'files', 'navigation'],
+    markdownDescription: 'Reopen the File Picker in the last directory you browsed instead of resetting to Storage Locations.',
+  },
+  'workbench.filePicker.showHiddenFiles': {
+    title: 'Show Hidden Files',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 2,
+    tags: ['filePicker', 'files', 'hidden'],
+    markdownDescription: 'Display dotfiles and hidden folders (such as `.git` or `.env`) in the File Picker by default.',
+  },
+  'workbench.filePicker.showFileSize': {
+    title: 'Show File Sizes',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 3,
+    tags: ['filePicker', 'files', 'metadata'],
+    markdownDescription: 'Display each file’s size on the right side of rows in the File Picker.',
+  },
+  'workbench.filePicker.showTimestamps': {
+    title: 'Show Modified / Created Time',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 4,
+    tags: ['filePicker', 'files', 'metadata', 'time'],
+    markdownDescription: 'Display last modified time under files and creation/modified time under folders in the File Picker.',
+  },
+  'workbench.filePicker.showFolderCounts': {
+    title: 'Show Folder Item Counts',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 5,
+    tags: ['filePicker', 'folders', 'metadata'],
+    markdownDescription: 'Display direct folder and file counts on the right side of folder rows in the File Picker.',
+  },
+  'workbench.filePicker.showFolderSize': {
+    title: 'Show Folder Sizes',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 6,
+    tags: ['filePicker', 'folders', 'metadata', 'performance'],
+    markdownDescription: 'Calculate and display folder sizes next to folder counts. Turn off on very large storage trees for faster browsing.',
+  },
+  'workbench.filePicker.showBookmarksBar': {
+    title: 'Show Bookmarks Bar',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 7,
+    tags: ['filePicker', 'bookmarks'],
+    markdownDescription: 'Show the horizontal quick-access bookmarks strip inside the File Picker.',
+  },
+  'workbench.filePicker.showRecentTab': {
+    title: 'Show Recent Tab',
+    subCategory: 'File Picker',
+    type: 'boolean',
+    defaultValue: true,
+    order: 8,
+    tags: ['filePicker', 'recent'],
+    markdownDescription: 'Show the Recent tab next to Storage Locations on the File Picker root page.',
+  },
+  
+  // --- Explorer ---
+    'workbench.explorer.openMode': {
+      title: 'Open Items Via',
+      subCategory: 'Explorer',
+      type: 'select',
+      defaultValue: 'singleClick',
+      enum: ['singleClick', 'doubleClick'],
+      enumItemLabels: ['Single Click', 'Double Click'],
+      markdownDescription: 'Controls how folders and files are opened in the explorer and file picker lists.'
+    },
+
+    'workbench.explorer.dragAndDropWithoutSelection': {
+      title: 'Drag & Drop Without Selection',
+      subCategory: 'Explorer',
+      type: 'image_select_option',
+      defaultValue: false,
+      tags: ['explorer', 'drag', 'drop', 'move', 'selection'],
+      markdownDescription:
+        'Allow dragging and dropping files or folders directly in the Explorer without selecting them first. Turned off by default to prevent accidental moves.',
+      options: [
+        {
+          value: false,
+          label: 'Require Selection (Default)',
+          description: 'Require items to be selected in Selection Mode before drag-moving them.',
+        },
+        {
+          value: true,
+          label: 'Direct Drag Always On',
+          description: 'Drag any file or folder immediately without entering Selection Mode.',
+        },
+      ],
+    },
+    
+    'workbench.explorer.showFileIcons': {
+      title: 'Show File Icons',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: true,
+      markdownDescription: 'Controls whether file icons are shown in the explorer tree.'
+    },
+    'workbench.explorer.showFolderIcons': {
+      title: 'Show Folder Icons',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: false,
+      markdownDescription: 'Controls whether folder icons are shown in the explorer tree.'
+    },
+    'workbench.explorer.openFilesOnFolderChange': {
+      title: 'Open Files on Folder Change',
+      subCategory: 'Explorer',
+      type: 'select',
+      defaultValue: 'keepAll',
+      tags: ['explorer', 'tabs', 'workspace', 'folder'],
+      enum: ['keepAll', 'workspaceOnly', 'closeAll'],
+      enumItemLabels: [
+        'Keep All Open Tabs (Default)',
+        'Keep Only Files in New Folder',
+        'Close All & Restore Folder Tabs',
+      ],
+      enumDescriptions: [
+        'Keep every currently open tab intact when opening or closing a folder.',
+        'Keep tabs that belong to the newly opened folder; prompt before closing any unsaved files outside it.',
+        'Close currently open tabs (prompting if any are unsaved) and restore the new folder session.',
+      ],
+      markdownDescription:
+        'Controls what happens to currently open editor tabs when opening a new folder or closing the current workspace folder.',
+    },
+    'workbench.explorer.preserveOpenFilesOnWorkspaceChange': {
+      title: 'Preserve Open Files On Folder Change (Legacy)',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['explorer', 'tabs', 'workspace'],
+      markdownDescription:
+        'Legacy toggle superseded by `#workbench.explorer.openFilesOnFolderChange#`. Keep enabled to preserve open tabs when switching folders.',
+    },
+    'workbench.workspace.configFolder': {
+      title: 'Workspace Configuration Folder',
+      subCategory: 'Workspace',
+      type: 'string',
+      defaultValue: '.mscode',
+      tags: ['workspace', 'mscode', 'config', 'settings', 'tasks'],
+      markdownDescription:
+        'Folder name inside each project root used to store committable workspace rules (`settings.json`, `extensions.json`, `tasks.json`, `launch.json`, and `snippets/`). Created lazily when workspace rules are saved.',
+    },
+    'workbench.workspace.gitignoreLocal': {
+      title: 'Gitignore Local Workspace State',
+      subCategory: 'Workspace',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['workspace', 'mscode', 'git', 'gitignore'],
+      markdownDescription:
+        'Automatically ensure `.mscode/.local/` is listed in `.gitignore` when workspace config files are written, keeping machine-local state out of version control while allowing team configs to be committed.',
+    },
+    'workbench.workspace.gitignoreConfigFolder': {
+      title: 'Gitignore Entire Config Folder',
+      subCategory: 'Workspace',
+      type: 'boolean',
+      defaultValue: false,
+      tags: ['workspace', 'mscode', 'git', 'gitignore'],
+      markdownDescription:
+        'When enabled, adds the entire `.mscode/` folder to `.gitignore` instead of only `.mscode/.local/`. Leave off to share `settings.json`, `extensions.json`, and `tasks.json` with your team.',
+    },
+    'workbench.explorer.showLastEdited': {
+      title: 'Show Last Edited Time',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['explorer', 'metadata', 'time'],
+      markdownDescription: 'Display a compact last-edited timestamp on the right side of files in Explorer.'
+    },
+    'workbench.explorer.lastEditedFormat': {
+      title: 'Last Edited Format',
+      subCategory: 'Explorer',
+      type: 'select',
+      defaultValue: 'ago',
+      enum: ['ago', 'time'],
+      enumItemLabels: ['Relative (e.g. 1h ago, 30s ago)', 'Clock Time (e.g. 13:59, 1:59pm)'],
+      tags: ['explorer', 'metadata', 'time'],
+      markdownDescription: 'Choose whether Explorer file timestamps display as relative durations (`ago`) or clock time.'
+    },
+    'workbench.explorer.lastEditedClock': {
+      title: 'Last Edited Clock Format',
+      subCategory: 'Explorer',
+      type: 'select',
+      defaultValue: '24h',
+      enum: ['24h', '12h'],
+      enumItemLabels: ['24-hour (13:59)', '12-hour (1:59pm)'],
+      tags: ['explorer', 'metadata', 'time'],
+      markdownDescription: 'Controls 24-hour vs 12-hour clock formatting when Last Edited Format is set to Clock Time.'
+    },
+    
+    // --- Search ---
+    'workbench.search.exclude': {
+      title: 'Search Exclude',
+      type: 'array',
+      defaultValue: [
+        '**/.git',
+        '**/.vscode',
+        '**/node_modules',
+        '**/build',
+        '**/dist',
+        '**/.*'
+      ],
+      markdownDescription: 'Configure glob patterns for excluding files and folders in fulltext searches.'
+    },
+    
+    'workbench.editor.closeOverviewOnClick': {
+      title: 'Close Tab Overview on Click',
+      subCategory: 'Tab Management',
+      type: 'boolean',
+      defaultValue: true,
+      markdownDescription: 'Automatically close the tab overview popup when you select a tab.'
+    },
+    // Reappear Mode (Experimental)
+    'workbench.editor.tabPopupReappearMode': {
+      title: 'Tab Popup Reappear Mode',
+      subCategory: 'Tab Management',
+      type: 'boolean',
+      defaultValue: false,
+      experimental: true,
+      markdownDescription: 'If the tab overview is open, opening the virtual keyboard temporarily hides it. Closing the keyboard restores it. If manually closed, it stays closed.'
+    },
+    // Tab Icon Settings
+    'workbench.editor.showTabsIcon': {
+      title: 'Show Icons in Tabs',
+      subCategory: 'Editor Management',
+      type: 'boolean',
+      defaultValue: true,
+      markdownDescription: 'Shows file icons in the normal horizontal tab bar.'
+    },
+    'workbench.editor.showTabsIconOnPopup': {
+      title: 'Show Icons in Tab Popup',
+      subCategory: 'Editor Management',
+      type: 'boolean',
+      defaultValue: true,
+      markdownDescription: 'Shows file icons in the open editors popup/overview mode.'
+    },
+    
+  }
+};

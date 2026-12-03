@@ -399,7 +399,6 @@ export function buildContributionHost(params: {
     revealPosition: (p) => params.editor.revealPosition(p),
     revealPositionInCenter: (p) => params.editor.revealPositionInCenter(p),
     executeEdits: (s, e) => params.editor.executeEdits(s, e),
-    pushUndoStop: () => params.editor.pushUndoStop(),
     applyTextEditsAtomic: (edits: TextEdit[], src: string) =>
       params.opts.readOnly || !edits.length
         ? false

@@ -36,31 +36,6 @@ export function registerEditorEditActions(): void {
     { title: 'Go to Definition', category: 'Navigation', icon: 'go-to-file', shortcut: 'F12' },
   );
 
-  // ── Refactor / Source Code Actions ──────────────────────────────────────
-  commands.registerCommand(
-    'editor.action.refactor',
-    () => triggerOnActiveEditor('editor.action.refactor'),
-    { title: 'Refactor...', category: 'Refactor', icon: 'lightbulb' },
-  );
-
-  commands.registerCommand(
-    'editor.action.sourceAction',
-    () => triggerOnActiveEditor('editor.action.sourceAction'),
-    { title: 'Source Action...', category: 'Source', icon: 'symbol-event' },
-  );
-
-  commands.registerCommand(
-    'editor.action.organizeImports',
-    () => triggerOnActiveEditor('editor.action.organizeImports'),
-    { title: 'Organize Imports', category: 'Source', icon: 'list-ordered', shortcut: 'Shift+Alt+O' },
-  );
-
-  commands.registerCommand(
-    'editor.action.fixAll',
-    () => triggerOnActiveEditor('editor.action.fixAll'),
-    { title: 'Fix All', category: 'Source', icon: 'check-all' },
-  );
-
   // ── Find / Replace ──────────────────────────────────────────────────────
   commands.registerCommand(
     'actions.find',

@@ -1,7 +1,6 @@
 // src/core/services/lsp/LspTransport.ts
 
 import type { LspState, ILspTransport, JsonRpcRequest, JsonRpcNotification } from './types';
-import { handleServerRequest } from './lspRequestHandler';
 
 /** Shared TextEncoder instance utilized across framing calculations to protect multi-byte characters */
 const ENCODER = new TextEncoder();
@@ -191,7 +190,7 @@ export function processBuffer(
  * We walk dotted section names against state.configuration and
  * initializationOptions.preferences so TLS keeps inlay hints enabled.
  */
-export function resolveWorkspaceConfiguration(state: LspState, params: any): unknown[] {
+function resolveWorkspaceConfiguration(state: LspState, params: any): unknown[] {
   const items: Array<{ section?: string; scopeUri?: string }> =
     Array.isArray(params?.items) ? params.items : [];
 
@@ -297,8 +296,18 @@ export function dispatchMessage(
   onNotification: (method: string, params: any) => void,
 ): void {
   if (msg.id != null && msg.method) {
-    // ── SERVER → CLIENT REQUEST LAYER ──
-    void handleServerRequest(state, msg.id, msg.method, msg.params, resolveWorkspaceConfiguration);
+    // ── INTERCEPTIVE AUTOREPLY LAYER ──
+    // Handshake loop satisfying environment status tokens natively
+    if (msg.method === 'window/workDoneProgress/create') {
+      sendResponse(state, msg.id, null);
+    } else if (msg.method === 'workspace/configuration') {
+      // typescript-language-server asks for sections like "typescript" /
+      // "typescript.inlayHints" after initialize. Returning [{}] wipes the
+      // inlay preferences that were set via initializationOptions.
+      sendResponse(state, msg.id, resolveWorkspaceConfiguration(state, msg.params));
+    } else {
+      sendResponse(state, msg.id, null);
+    }
   } else if (msg.id != null) {
     // ── OUTGOING REQUEST RESPONSE RESOLUTION LAYER ──
     const pending = state.pendingRequests.get(msg.id);

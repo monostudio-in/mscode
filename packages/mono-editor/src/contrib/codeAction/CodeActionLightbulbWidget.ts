@@ -117,8 +117,7 @@ export class CodeActionLightbulbWidget {
   ): void {
     this.hideMenu();
     ensureCodicons();
-    const sorted = this.sortActions(actions);
-    this.actions = sorted;
+    this.actions = actions;
 
     const bg = this.theme?.background ?? '#252526';
     const border = this.theme?.border ?? '#454545';
@@ -131,26 +130,22 @@ export class CodeActionLightbulbWidget {
     const scale = fs / 14;
     const menuFontSize = Math.max(11, Math.round(fs * 0.86));
     const kindFontSize = Math.max(9, Math.round(menuFontSize * 0.83));
-    const headerFontSize = Math.max(9, Math.round(menuFontSize * 0.78));
     const menuIconSize = Math.max(12, Math.round(menuFontSize * 1.08));
     const padY = Math.max(4, Math.round(5 * scale));
     const padX = Math.max(8, Math.round(10 * scale));
     const gap = Math.max(5, Math.round(6 * scale));
     const hostW = this.host.clientWidth || 600;
     const hostH = this.host.clientHeight || 400;
-    const minW = Math.min(Math.round(220 * Math.max(1, scale)), Math.max(180, hostW - 12));
-    const maxW = Math.min(Math.round(380 * Math.max(1, scale)), Math.max(220, hostW - 12));
+    const minW = Math.min(Math.round(210 * Math.max(1, scale)), Math.max(180, hostW - 12));
+    const maxW = Math.min(Math.round(360 * Math.max(1, scale)), Math.max(220, hostW - 12));
 
     const menu = document.createElement('div');
     menu.className = 'mono-code-action-menu';
-    menu.setAttribute('role', 'menu');
     Object.assign(menu.style, {
       position: 'absolute',
       zIndex: '48',
       minWidth: `${minW}px`,
       maxWidth: `${maxW}px`,
-      maxHeight: `${Math.max(160, hostH - 24)}px`,
-      overflowY: 'auto',
       background: bg,
       border: `1px solid ${border}`,
       borderRadius: '4px',
@@ -162,131 +157,45 @@ export class CodeActionLightbulbWidget {
       pointerEvents: 'auto',
     } as CSSStyleDeclaration);
 
-    if (!sorted.length) {
+    if (!actions.length) {
       const empty = document.createElement('div');
       empty.textContent = 'No code actions available';
       empty.style.padding = `${padY + 1}px ${padX}px`;
       empty.style.color = muted;
       menu.appendChild(empty);
     } else {
-      const sectionOrder = ['Quick Fix', 'Refactor', 'Source Action', 'More Actions'] as const;
-      const groups = new Map<string, CodeAction[]>();
-      for (const act of sorted) {
-        const sec = this.getSectionLabel(act.kind);
-        const list = groups.get(sec) ?? [];
-        list.push(act);
-        groups.set(sec, list);
-      }
-
-      let renderedSections = 0;
-      for (const sec of sectionOrder) {
-        const items = groups.get(sec);
-        if (!items?.length) continue;
-
-        if (renderedSections > 0) {
-          const sep = document.createElement('div');
-          sep.style.height = '1px';
-          sep.style.background = border;
-          sep.style.margin = '4px 0';
-          sep.style.opacity = '0.6';
-          menu.appendChild(sep);
-        }
-        renderedSections++;
-
-        const header = document.createElement('div');
-        header.className = 'mono-code-action-section-header';
-        header.textContent = sec;
-        Object.assign(header.style, {
-          padding: `${Math.max(2, padY - 2)}px ${padX}px`,
-          fontSize: `${headerFontSize}px`,
-          fontWeight: '600',
-          letterSpacing: '0.04em',
-          textTransform: 'uppercase',
-          color: muted,
-          userSelect: 'none',
+      for (const act of actions) {
+        const row = document.createElement('div');
+        Object.assign(row.style, {
+          display: 'flex',
+          alignItems: 'center',
+          gap: `${gap}px`,
+          padding: `${padY}px ${padX}px`,
+          cursor: 'pointer',
         });
-        menu.appendChild(header);
-
-        for (const act of items) {
-          const isDisabled = Boolean(act.disabled);
-          const row = document.createElement('div');
-          row.className = `mono-code-action-item${isDisabled ? ' is-disabled' : ''}${act.isPreferred ? ' is-preferred' : ''}`;
-          row.setAttribute('role', 'menuitem');
-          if (isDisabled) {
-            row.setAttribute('aria-disabled', 'true');
-            if (act.disabled?.reason) row.title = act.disabled.reason;
-          }
-          Object.assign(row.style, {
-            display: 'flex',
-            alignItems: 'center',
-            gap: `${gap}px`,
-            padding: `${padY}px ${padX}px`,
-            cursor: isDisabled ? 'default' : 'pointer',
-            opacity: isDisabled ? '0.52' : '1',
-          });
-
-          const icon = createIcon(act.isPreferred && !isDisabled ? 'lightbulb-autofix' : 'lightbulb', menuIconSize);
-          icon.style.color = isDisabled ? muted : '#ffcc00';
-          icon.style.flexShrink = '0';
-
-          const textWrap = document.createElement('div');
-          textWrap.style.display = 'flex';
-          textWrap.style.flexDirection = 'column';
-          textWrap.style.flex = '1';
-          textWrap.style.minWidth = '0';
-
-          const label = document.createElement('span');
-          label.textContent = act.title;
-          label.style.overflow = 'hidden';
-          label.style.textOverflow = 'ellipsis';
-          label.style.whiteSpace = 'nowrap';
-          textWrap.appendChild(label);
-
-          if (isDisabled && act.disabled?.reason) {
-            const reasonEl = document.createElement('span');
-            reasonEl.textContent = act.disabled.reason;
-            reasonEl.style.fontSize = `${kindFontSize}px`;
-            reasonEl.style.color = muted;
-            textWrap.appendChild(reasonEl);
-          }
-
-          row.appendChild(icon);
-          row.appendChild(textWrap);
-
-          if (act.isPreferred && !isDisabled) {
-            const pref = document.createElement('span');
-            pref.textContent = '★';
-            pref.title = 'Preferred';
-            pref.style.fontSize = `${kindFontSize}px`;
-            pref.style.color = '#ffcc00';
-            pref.style.flexShrink = '0';
-            row.appendChild(pref);
-          }
-
-          if (act.kind) {
-            const k = document.createElement('span');
-            k.textContent = act.kind;
-            k.style.fontSize = `${kindFontSize}px`;
-            k.style.color = muted;
-            k.style.flexShrink = '0';
-            row.appendChild(k);
-          }
-
-          if (!isDisabled) {
-            row.addEventListener('pointerenter', () => { row.style.background = hover; });
-            row.addEventListener('pointerleave', () => { row.style.background = 'transparent'; });
-            row.addEventListener('mousedown', (e) => e.preventDefault());
-            row.addEventListener('click', (e) => {
-              e.stopPropagation();
-              this.hideMenu();
-              onPick(act);
-            });
-          } else {
-            row.addEventListener('mousedown', (e) => e.preventDefault());
-            row.addEventListener('click', (e) => e.stopPropagation());
-          }
-          menu.appendChild(row);
+        const icon = createIcon('lightbulb', menuIconSize);
+        icon.style.color = '#ffcc00';
+        const label = document.createElement('span');
+        label.textContent = act.title;
+        label.style.flex = '1';
+        row.appendChild(icon);
+        row.appendChild(label);
+        if (act.kind) {
+          const k = document.createElement('span');
+          k.textContent = act.kind;
+          k.style.fontSize = `${kindFontSize}px`;
+          k.style.color = muted;
+          row.appendChild(k);
         }
+        row.addEventListener('pointerenter', () => { row.style.background = hover; });
+        row.addEventListener('pointerleave', () => { row.style.background = 'transparent'; });
+        row.addEventListener('mousedown', (e) => e.preventDefault());
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.hideMenu();
+          onPick(act);
+        });
+        menu.appendChild(row);
       }
     }
 
@@ -302,28 +211,6 @@ export class CodeActionLightbulbWidget {
     if (top + h > hostH - 6) top = Math.max(6, anchor.y - h - (this.getBulbSize() + 2));
     menu.style.left = `${Math.round(left)}px`;
     menu.style.top = `${Math.round(top)}px`;
-  }
-
-  private sortActions(actions: readonly CodeAction[]): CodeAction[] {
-    return actions
-      .map((act, idx) => ({ act, idx }))
-      .sort((a, b) => {
-        const da = a.act.disabled ? 1 : 0;
-        const db = b.act.disabled ? 1 : 0;
-        if (da !== db) return da - db;
-        const pa = a.act.isPreferred ? 0 : 1;
-        const pb = b.act.isPreferred ? 0 : 1;
-        if (pa !== pb) return pa - pb;
-        return a.idx - b.idx;
-      })
-      .map((x) => x.act);
-  }
-
-  private getSectionLabel(kind?: string): 'Quick Fix' | 'Refactor' | 'Source Action' | 'More Actions' {
-    if (!kind || kind === 'quickfix' || kind.startsWith('quickfix.')) return 'Quick Fix';
-    if (kind === 'refactor' || kind.startsWith('refactor.')) return 'Refactor';
-    if (kind === 'source' || kind.startsWith('source.')) return 'Source Action';
-    return 'More Actions';
   }
 
   hideMenu(): void {

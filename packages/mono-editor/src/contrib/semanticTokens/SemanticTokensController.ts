@@ -23,7 +23,6 @@ export class SemanticTokensController implements IEditorContribution {
   private fullSeq = 0;
   private rangeSeq = 0;
   private featuresSub: { dispose(): void } | null = null;
-  private providerSubs: Array<{ dispose(): void }> = [];
 
   constructor(host: IEditorContributionHost) {
     this.host = host;
@@ -32,17 +31,14 @@ export class SemanticTokensController implements IEditorContribution {
       this.enabled ? this.cache.getLineSpans(ln) : [],
     );
     this.featuresSub = languageFeatures.onDidChange(() => {
-      this.rebindProviderEvents();
       this.scheduleFull(40);
       this.scheduleRange(40);
     });
-    this.rebindProviderEvents();
     this.scheduleFull(80);
     this.scheduleRange(60);
   }
 
   onModelChange(_model: TextModel): void {
-    this.rebindProviderEvents();
     this.cache.clear();
     this.scheduleFull(80);
     this.scheduleRange(60);
@@ -77,35 +73,8 @@ export class SemanticTokensController implements IEditorContribution {
     this.rangeTimer = null;
     this.featuresSub?.dispose();
     this.featuresSub = null;
-    for (const sub of this.providerSubs) {
-      try { sub.dispose(); } catch { /* ignore */ }
-    }
-    this.providerSubs = [];
     this.host.view.setLineSemanticTokensProvider(null);
     this.cache.clear();
-  }
-
-  private rebindProviderEvents(): void {
-    for (const sub of this.providerSubs) {
-      try { sub.dispose(); } catch { /* ignore */ }
-    }
-    this.providerSubs = [];
-    if (this.host.isDisposed()) return;
-    const providers = languageFeatures.getDocumentSemanticTokensProviders(
-      this.host.getModel().getLanguageId(),
-    );
-    for (const p of providers) {
-      const ev = p.onDidChangeSemanticTokens ?? p.onDidChange;
-      if (typeof ev === 'function') {
-        try {
-          const d = ev(() => {
-            this.scheduleFull(40);
-            this.scheduleRange(40);
-          });
-          if (d && typeof d.dispose === 'function') this.providerSubs.push(d);
-        } catch { /* ignore */ }
-      }
-    }
   }
 
   private scheduleFull(delayMs: number): void {

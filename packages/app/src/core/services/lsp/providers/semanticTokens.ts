@@ -17,37 +17,7 @@ const SEMANTIC_LEGEND = {
   ],
 };
 
-const semanticTokenEmitters = new Map<string, { fire: () => void; event: (l: () => void) => { dispose: () => void } }>();
-
-function getOrCreateSemanticEmitter(langId: string) {
-  let em = semanticTokenEmitters.get(langId);
-  if (em) return em;
-  const listeners = new Set<() => void>();
-  em = {
-    fire: () => {
-      for (const l of [...listeners]) {
-        try { l(); } catch { /* ignore */ }
-      }
-    },
-    event: (listener: () => void) => {
-      listeners.add(listener);
-      return { dispose: () => { listeners.delete(listener); } };
-    },
-  };
-  semanticTokenEmitters.set(langId, em);
-  return em;
-}
-
-export function refreshSemanticTokens(langId?: string): void {
-  if (langId) {
-    semanticTokenEmitters.get(langId)?.fire();
-    return;
-  }
-  for (const em of semanticTokenEmitters.values()) em.fire();
-}
-
 export function registerSemanticTokens(state: LspState): void {
-  const emitter = getOrCreateSemanticEmitter(state.languageId);
   const serverLegend = (state.serverCapabilities?.semanticTokensProvider as any)?.legend;
   const legend =
     serverLegend &&
@@ -60,8 +30,6 @@ export function registerSemanticTokens(state: LspState): void {
       : SEMANTIC_LEGEND;
 
   const provider: any = {
-    onDidChange: emitter.event,
-    onDidChangeSemanticTokens: emitter.event,
     getLegend: () => legend,
     provideDocumentSemanticTokens: async (model: monaco.editor.ITextModel) => {
       if (!state.initialized || isNonLspModel(model)) return null;

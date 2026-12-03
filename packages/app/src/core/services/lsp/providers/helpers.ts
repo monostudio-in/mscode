@@ -30,80 +30,31 @@ export function asLocationArray(result: any): any[] {
 
 export function workspaceEditToMonaco(edit: any): monaco.languages.WorkspaceEdit {
   const edits: monaco.languages.IWorkspaceTextEdit[] = [];
-  const resourceOperations: any[] = [];
-
   if (Array.isArray(edit?.documentChanges)) {
     for (const change of edit.documentChanges) {
-      if (!change || typeof change !== 'object') continue;
-      if (change.kind === 'create' && change.uri) {
-        resourceOperations.push({
-          kind: 'create',
-          uri: monaco.Uri.parse(fromLspUri(change.uri)),
-          options: change.options,
-          annotationId: change.annotationId,
-        });
-        continue;
-      }
-      if (change.kind === 'rename' && change.oldUri && change.newUri) {
-        resourceOperations.push({
-          kind: 'rename',
-          oldUri: monaco.Uri.parse(fromLspUri(change.oldUri)),
-          newUri: monaco.Uri.parse(fromLspUri(change.newUri)),
-          options: change.options,
-          annotationId: change.annotationId,
-        });
-        continue;
-      }
-      if (change.kind === 'delete' && change.uri) {
-        resourceOperations.push({
-          kind: 'delete',
-          uri: monaco.Uri.parse(fromLspUri(change.uri)),
-          options: change.options,
-          annotationId: change.annotationId,
-        });
-        continue;
-      }
-
-      if (!change.edits || !change.textDocument?.uri) continue;
+      if (!change?.edits || !change?.textDocument?.uri) continue;
       const resource = monaco.Uri.parse(fromLspUri(change.textDocument.uri));
-      const versionId = typeof change.textDocument.version === 'number'
-        ? change.textDocument.version
-        : undefined;
       for (const e of change.edits) {
         edits.push({
           resource,
-          versionId,
-          ...(e.annotationId ? { annotationId: e.annotationId } : {}),
+          versionId: undefined,
           textEdit: { range: toMonacoRange(e.range), text: e.newText ?? '' },
         });
       }
     }
   } else if (edit?.changes && typeof edit.changes === 'object') {
     for (const [uri, textEdits] of Object.entries(edit.changes as Record<string, any[]>)) {
-      if (!Array.isArray(textEdits)) continue;
       const resource = monaco.Uri.parse(fromLspUri(uri));
       for (const e of textEdits) {
         edits.push({
           resource,
           versionId: undefined,
-          ...(e.annotationId ? { annotationId: e.annotationId } : {}),
           textEdit: { range: toMonacoRange(e.range), text: e.newText ?? '' },
         });
       }
     }
   }
-
-  const result: monaco.languages.WorkspaceEdit & {
-    resourceOperations?: any[];
-    changeAnnotations?: Record<string, any>;
-  } = { edits };
-  if (resourceOperations.length > 0) {
-    result.resourceOperations = resourceOperations;
-  }
-  if (edit?.changeAnnotations && typeof edit.changeAnnotations === 'object') {
-    result.changeAnnotations = edit.changeAnnotations;
-  }
-  return result;
+  return { edits };
 }
 
 /** Maps LSP CompletionItemKind → Monaco CompletionItemKind */

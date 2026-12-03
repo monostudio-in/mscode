@@ -319,8 +319,6 @@ export interface SemanticTokensEdits {
 }
 
 export interface DocumentSemanticTokensProvider {
-  onDidChange?: (listener: () => void) => { dispose(): void };
-  onDidChangeSemanticTokens?: (listener: () => void) => { dispose(): void };
   getLegend(): SemanticTokensLegend;
   provideDocumentSemanticTokens(
     model: ModelLike,

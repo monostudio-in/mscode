@@ -46,18 +46,15 @@ class MonoKeybindingBridge {
         return;
       }
 
-      commands.registerCommand(action.id, (...args: any[]) => {
+      commands.registerCommand(action.id, () => {
         const liveStoreEditor = useActiveEditorStore.getState().activeEditor;
         const target = this.activeEditor ?? liveStoreEditor ?? editor;
         if ((target as any)?.isDisposed?.()) return;
         if (!target.hasTextFocus?.()) target.focus();
-        if (args.length > 0 && typeof target.executeCommand === 'function') {
-          return target.executeCommand(action.id, ...args);
-        }
         if (target === editor) {
-          return action.run?.();
+          action.run?.();
         } else if (typeof target.executeCommand === 'function') {
-          return target.executeCommand(action.id);
+          void target.executeCommand(action.id);
         } else {
           target.trigger?.('keyboard', action.id, null);
         }

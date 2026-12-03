@@ -6,7 +6,7 @@
 :root, [data-theme='vs-dark'] {
   --ms-bg-main: #1e1e1e;
   --ms-bg-side: #252526;
-  --ms-bg-activity: rgba(37, 37, 38, 0.5);
+  --ms-bg-activity: transparent;
   --ms-bg-surface: #333333;
   --ms-activity-hover: #444444;
   --ms-tab-inactive-bg: #2d2d2d;
@@ -101,7 +101,7 @@ i.codicon {
 [data-theme='one-dark'] {
   --ms-bg-main: #282c34;
   --ms-bg-side: #21252b;
-  --ms-bg-activity: rgba(40, 44, 52, 0.48);
+  --ms-bg-activity: transparent;
   --ms-bg-surface: #282c34;
   --ms-activity-hover: #3a3f4b;
   --ms-tab-inactive-bg: #21252b;
@@ -136,7 +136,7 @@ i.codicon {
 [data-theme='github-dark'] {
   --ms-bg-main: #0d1117;
   --ms-bg-side: #161b22;
-  --ms-bg-activity: rgba(13, 17, 23, 0.48);
+  --ms-bg-activity: transparent;
   --ms-bg-surface: #0d1117;
   --ms-activity-hover: #21262d;
   --ms-tab-inactive-bg: #010409;
@@ -171,7 +171,7 @@ i.codicon {
 [data-theme='monokai-pro'] {
   --ms-bg-main: #2d2a2e;
   --ms-bg-side: #221f22;
-  --ms-bg-activity: rgba(45, 42, 46, 0.48);
+  --ms-bg-activity: transparent;
   --ms-bg-surface: #2d2a2e;
   --ms-activity-hover: #403e41;
   --ms-tab-inactive-bg: #221f22;
@@ -206,7 +206,7 @@ i.codicon {
 [data-theme='nord'] {
   --ms-bg-main: #2e3440;
   --ms-bg-side: #3b4252;
-  --ms-bg-activity: rgba(46, 52, 64, 0.48);
+  --ms-bg-activity: transparent;
   --ms-bg-surface: #2e3440;
   --ms-activity-hover: #434c5e;
   --ms-tab-inactive-bg: #3b4252;
@@ -241,7 +241,7 @@ i.codicon {
 [data-theme='solarized-dark'] {
   --ms-bg-main: #002b36;
   --ms-bg-side: #073642;
-  --ms-bg-activity: rgba(0, 33, 43, 0.48);
+  --ms-bg-activity: transparent;
   --ms-bg-surface: #002b36;
   --ms-activity-hover: #073642;
   --ms-tab-inactive-bg: #073642;
@@ -276,7 +276,7 @@ i.codicon {
 [data-theme='dracula'] {
   --ms-bg-main: #282a36;
   --ms-bg-side: #21222c;
-  --ms-bg-activity: rgba(30, 31, 41, 0.48);
+  --ms-bg-activity: rgba(255, 255, 255, 0.035);
   --ms-bg-surface: #28262C;
   --ms-activity-hover: #44475a;
   --ms-tab-inactive-bg: #21222c;
@@ -311,7 +311,7 @@ i.codicon {
 [data-theme='vs-light'] {
   --ms-bg-main: #ffffff;
   --ms-bg-side: #f3f3f3;
-  --ms-bg-activity: rgba(220, 220, 220, 0.55);
+  --ms-bg-activity: #dcdcdc;
   --ms-bg-surface: #E7E8E9;
   --ms-activity-hover: #444444;
   --ms-tab-inactive-bg: #ececec;

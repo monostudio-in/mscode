@@ -280,15 +280,6 @@ export class ModelController {
     const byUri = new Map<string, TextEdit[]>();
     for (const item of edit.edits) {
       const key = item.resource ? item.resource.toString() : currentKey;
-      if (item.versionId != null) {
-        if (key === currentKey) {
-          if (item.versionId !== this.model.getVersionId()) continue;
-        } else {
-          const target = getRegisteredStandaloneModel(key);
-          const backing = getBackingTextModel(target);
-          if (backing && item.versionId !== backing.getVersionId()) continue;
-        }
-      }
       const list = byUri.get(key) ?? [];
       list.push(item.textEdit);
       byUri.set(key, list);

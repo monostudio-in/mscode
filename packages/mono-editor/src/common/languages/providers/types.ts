@@ -9,12 +9,7 @@ import type {
   LocationLink,
   ModelLike,
   TextEdit,
-  WorkspaceCreateFileOperation,
-  WorkspaceDeleteFileOperation,
   WorkspaceEdit,
-  WorkspaceEditChangeAnnotation,
-  WorkspaceRenameFileOperation,
-  WorkspaceResourceOperation,
 } from './baseTypes';
 
 export type {
@@ -28,12 +23,7 @@ export type {
   LocationLink,
   ModelLike,
   TextEdit,
-  WorkspaceCreateFileOperation,
-  WorkspaceDeleteFileOperation,
   WorkspaceEdit,
-  WorkspaceEditChangeAnnotation,
-  WorkspaceRenameFileOperation,
-  WorkspaceResourceOperation,
 };
 
 export interface CompletionItemLabel {
@@ -169,8 +159,6 @@ export interface CodeAction {
   title: string;
   kind?: string;
   isPreferred?: boolean;
-  disabled?: { readonly reason: string };
-  diagnostics?: readonly unknown[];
   edit?: WorkspaceEdit;
   command?: CodeActionCommand;
 }
@@ -183,7 +171,6 @@ export interface CodeActionList {
 export interface CodeActionContext {
   markers: readonly unknown[];
   only?: string;
-  trigger?: 'invoke' | 'auto';
 }
 
 export interface IColor {
@@ -327,10 +314,6 @@ export interface CodeActionProvider {
     | null
     | undefined
     | Promise<CodeActionList | CodeAction[] | null | undefined>;
-  resolveCodeAction?(
-    codeAction: CodeAction,
-    token?: CancellationToken,
-  ): CodeAction | null | undefined | Promise<CodeAction | null | undefined>;
 }
 
 export interface DocumentColorProvider {
