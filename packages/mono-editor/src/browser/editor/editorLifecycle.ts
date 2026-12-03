@@ -429,7 +429,10 @@ export function attachRootDomListeners(params: {
       }
     }
     e.preventDefault();
-    params.onWheelScroll(e.deltaX, e.deltaY);
+    const scale = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? 400 : 1;
+    const dx = Math.max(-600, Math.min(600, e.deltaX * scale));
+    const dy = Math.max(-600, Math.min(600, e.deltaY * scale));
+    params.onWheelScroll(dx, dy);
     if (wheelEndTimer !== undefined) window.clearTimeout(wheelEndTimer);
     wheelEndTimer = window.setTimeout(() => params.onWheelEnd(), 150);
   };

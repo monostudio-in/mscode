@@ -21,9 +21,10 @@ const P2 = 1.0 - END_TENSION * (1.0 - INFLEXION);
 const NB_SAMPLES = 100;
 
 // ViewConfiguration scaled fling thresholds (dp/s ≈ CSS px/s)
-const MIN_FLING_VELOCITY_PX_S = 50;
-const MAX_FLING_VELOCITY_PX_S = 8000;
-const FLING_CHAIN_WINDOW_MS = 260;
+const MIN_FLING_VELOCITY_PX_S = 135;
+const MAX_FLING_VELOCITY_PX_S = 7500;
+const FLING_CHAIN_WINDOW_MS = 240;
+const MIN_SEGMENT_DT_MS = 3;
 
 // Exact AOSP VelocityTracker (Impulse strategy, Android 10+) constants
 const RING_CAP = 20;
@@ -204,32 +205,37 @@ export class TouchScrollPhysics {
     const oldestOffset = validCount - 1;
     const oldestIdx = (newestIdx - oldestOffset + RING_CAP) % RING_CAP;
 
-    // 2-sample fast path
+    // 2-sample fast path (require valid time delta to prevent frame-stutter burst spikes)
     if (validCount === 2) {
       const dt = newestT - this.bufT[oldestIdx]!;
-      if (dt < 1) return { vx: 0, vy: 0 };
+      if (dt < MIN_SEGMENT_DT_MS) return { vx: 0, vy: 0 };
+      const scale = dt < 10 ? 0.8 : 1;
+      const maxPxMs = MAX_FLING_VELOCITY_PX_S * 0.001;
+      const clampMs = (v: number) => Math.max(-maxPxMs, Math.min(maxPxMs, v));
       return {
-        vx: (this.bufX[newestIdx]! - this.bufX[oldestIdx]!) / dt,
-        vy: (this.bufY[newestIdx]! - this.bufY[oldestIdx]!) / dt,
+        vx: clampMs(((this.bufX[newestIdx]! - this.bufX[oldestIdx]!) / dt) * scale),
+        vy: clampMs(((this.bufY[newestIdx]! - this.bufY[oldestIdx]!) / dt) * scale),
       };
     }
 
     // Exact AOSP ImpulseVelocityTrackerStrategy kinetic energy accumulation (oldest → newest)
     let workX = 0;
     let workY = 0;
+    const clampSegV = (v: number) => Math.max(-MAX_FLING_VELOCITY_PX_S, Math.min(MAX_FLING_VELOCITY_PX_S, v));
     for (let step = oldestOffset; step > 0; step--) {
       const i0 = (newestIdx - step + RING_CAP) % RING_CAP;
       const i1 = (newestIdx - (step - 1) + RING_CAP) % RING_CAP;
-      const dtSec = (this.bufT[i1]! - this.bufT[i0]!) * 0.001;
-      if (dtSec <= 1e-5) continue;
+      const dtMs = this.bufT[i1]! - this.bufT[i0]!;
+      if (dtMs < MIN_SEGMENT_DT_MS) continue;
+      const dtSec = dtMs * 0.001;
 
       const vPrevX = kineticEnergyToVelocity(workX);
-      const vCurrX = (this.bufX[i1]! - this.bufX[i0]!) / dtSec;
+      const vCurrX = clampSegV((this.bufX[i1]! - this.bufX[i0]!) / dtSec);
       workX += (vCurrX - vPrevX) * Math.abs(vCurrX);
       if (step === oldestOffset) workX *= 0.5;
 
       const vPrevY = kineticEnergyToVelocity(workY);
-      const vCurrY = (this.bufY[i1]! - this.bufY[i0]!) / dtSec;
+      const vCurrY = clampSegV((this.bufY[i1]! - this.bufY[i0]!) / dtSec);
       workY += (vCurrY - vPrevY) * Math.abs(vCurrY);
       if (step === oldestOffset) workY *= 0.5;
     }
@@ -331,9 +337,13 @@ export class TouchScrollPhysics {
 
     if (!this.axisX.active && !this.axisY.active) return;
 
-    this.flingStartT = now;
+    this.flingStartT = 0;
     const step = (ts: number) => {
       if (this.disposed) return;
+      if (this.flingStartT === 0) {
+        // Rebase frame 1 if main-thread stutter delayed rAF so the fling never teleports
+        this.flingStartT = ts - now > 32 ? ts - 16 : now;
+      }
       const elapsed = Math.max(0, ts - this.flingStartT);
       const prevTop = view.scrollTop;
       const prevLeft = view.scrollLeft;

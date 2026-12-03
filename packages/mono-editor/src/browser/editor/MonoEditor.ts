@@ -262,8 +262,8 @@ export class MonoEditor implements IMonoEditor {
   hasTextFocus() { return document.activeElement === this.input.textarea; }
   hasWidgetFocus() { const a = document.activeElement; return Boolean(a && (a === this.input.textarea || this.root.contains(a))); }
   layout(dimension?: IDimension) {
-    if (this.disposed) return;
-    const rect = dimension ?? this.root.getBoundingClientRect();
+    if (this.disposed) return; const rect = dimension ?? this.root.getBoundingClientRect();
+    if (rect.width <= 0 && rect.height <= 0 && this.view.cssWidth <= 0 && this.view.cssHeight <= 0) return;
     this.view.setSize(rect.width, rect.height); this.minimap.syncLayout(); this.minimap.paint(); this.widgets.layoutAll();
     for (const c of this.contributions.values()) c.onLayout?.();
     this.input.setPageSize(Math.max(1, Math.floor(rect.height / Math.max(1, this.metrics().lineHeight)) - 2));

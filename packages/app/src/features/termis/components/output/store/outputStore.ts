@@ -11,10 +11,107 @@ import {
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Capacitor } from '@capacitor/core';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 
-// ─── Mono Model Registry ──────────────────────────────────────────────────────
+// ─── Mono Model & Batching Registry ───────────────────────────────────────────
+
+const DEFAULT_MAX_LOG_LINES = 2000;
+const MIN_LOG_LINES = 200;
+const MAX_LOG_LINES = 50000;
+const FLUSH_INTERVAL_MS = 32;
+const IMMEDIATE_FLUSH_CHUNKS = 256;
+const IMMEDIATE_FLUSH_CHARS = 128 * 1024;
 
 const channelModels = new Map<string, IStandaloneTextModel>();
+const pendingChunks = new Map<string, { chunks: string[]; chars: number }>();
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function getMaxOutputLines(): number {
+  const raw = Number(useSettingsStore.getState().settings['output.maxLogLines']);
+  if (!Number.isFinite(raw)) return DEFAULT_MAX_LOG_LINES;
+  return Math.max(MIN_LOG_LINES, Math.min(MAX_LOG_LINES, Math.floor(raw)));
+}
+
+function trimModelLines(
+  model: IStandaloneTextModel,
+  maxLines: number,
+  allowHysteresis: boolean,
+): void {
+  const triggerLimit = allowHysteresis
+    ? maxLines + Math.max(100, Math.floor(maxLines * 0.15))
+    : maxLines;
+  const lineCount = model.getLineCount();
+  if (lineCount <= triggerLimit) return;
+  const dropLines = Math.min(lineCount - 1, lineCount - maxLines);
+  if (dropLines > 0) {
+    model.applyEdits([{ range: new Range(1, 1, dropLines + 1, 1), text: '' }]);
+  }
+}
+
+export function flushChannel(channel: string): void {
+  const entry = pendingChunks.get(channel);
+  if (!entry || entry.chunks.length === 0) return;
+  pendingChunks.delete(channel);
+
+  const model = getOrCreateModel(channel);
+  const lineCount = model.getLineCount();
+  const lastCol = model.getLineMaxColumn(lineCount);
+  const lastLineLen = model.getLineLength(lineCount);
+
+  let isEmptyModel = lineCount === 1 && lastLineLen === 0;
+  let endsWithNewline = isEmptyModel || lastLineLen === 0;
+  let combined = '';
+
+  for (let i = 0; i < entry.chunks.length; i++) {
+    const chunk = entry.chunks[i];
+    if (!chunk) continue;
+    if (!isEmptyModel && !endsWithNewline && !chunk.startsWith('\n')) {
+      combined += '\n';
+    }
+    combined += chunk;
+    isEmptyModel = false;
+    endsWithNewline = chunk.endsWith('\n');
+  }
+
+  if (combined.length === 0) return;
+
+  model.applyEdits([
+    {
+      range: new Range(lineCount, lastCol, lineCount, lastCol),
+      text: combined,
+    },
+  ]);
+
+  trimModelLines(model, getMaxOutputLines(), true);
+}
+
+function flushAllPending(): void {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (pendingChunks.size === 0) return;
+  const channels = Array.from(pendingChunks.keys());
+  for (const ch of channels) {
+    flushChannel(ch);
+  }
+}
+
+let lastConfiguredMaxLines = DEFAULT_MAX_LOG_LINES;
+useSettingsStore.subscribe((state) => {
+  const raw = Number(state.settings['output.maxLogLines']);
+  const next = Number.isFinite(raw)
+    ? Math.max(MIN_LOG_LINES, Math.min(MAX_LOG_LINES, Math.floor(raw)))
+    : DEFAULT_MAX_LOG_LINES;
+  if (next === lastConfiguredMaxLines) return;
+  const decreased = next < lastConfiguredMaxLines;
+  lastConfiguredMaxLines = next;
+  if (!decreased) return;
+  flushAllPending();
+  for (const model of channelModels.values()) {
+    trimModelLines(model, next, false);
+  }
+});
 
 export const getOrCreateModel = (channel: string): IStandaloneTextModel => {
   if (!channelModels.has(channel)) {
@@ -25,6 +122,7 @@ export const getOrCreateModel = (channel: string): IStandaloneTextModel => {
 };
 
 export const destroyModel = (channel: string): void => {
+  pendingChunks.delete(channel);
   channelModels.get(channel)?.dispose();
   channelModels.delete(channel);
 };
@@ -83,6 +181,7 @@ export const useOutputStore = create<OutputState>((set, get) => ({
 
   setActiveChannel: (name) => {
     if (!get().channels.includes(name)) return;
+    flushChannel(name);
     if (get().activeChannel !== name) {
       set({ activeChannel: name });
       msEvents.emit('onDidChangeActiveOutputChannel', name);
@@ -90,21 +189,32 @@ export const useOutputStore = create<OutputState>((set, get) => ({
   },
 
   appendLog: (channel, text) => {
+    if (!text) return;
     if (!get().channels.includes(channel)) get().createChannel(channel);
 
-    const model = getOrCreateModel(channel);
-    const lineCount = model.getLineCount();
-    const lastCol = model.getLineMaxColumn(lineCount);
+    let bucket = pendingChunks.get(channel);
+    if (!bucket) {
+      bucket = { chunks: [], chars: 0 };
+      pendingChunks.set(channel, bucket);
+    }
+    bucket.chunks.push(text);
+    bucket.chars += text.length;
 
-    model.applyEdits([
-      {
-        range: new Range(lineCount, lastCol, lineCount, lastCol),
-        text: (lineCount === 1 && model.getValue() === '' ? '' : '\n') + text,
-      },
-    ]);
+    if (
+      bucket.chunks.length >= IMMEDIATE_FLUSH_CHUNKS ||
+      bucket.chars >= IMMEDIATE_FLUSH_CHARS
+    ) {
+      flushChannel(channel);
+      return;
+    }
+
+    if (flushTimer === null) {
+      flushTimer = setTimeout(flushAllPending, FLUSH_INTERVAL_MS);
+    }
   },
 
   clearChannel: (channel) => {
+    pendingChunks.delete(channel);
     getOrCreateModel(channel).setValue('');
   },
 
@@ -128,6 +238,7 @@ export const useOutputStore = create<OutputState>((set, get) => ({
 
   saveLog: async (channel) => {
     const ch = channel ?? get().activeChannel;
+    flushChannel(ch);
     const content = getOrCreateModel(ch).getValue();
 
     if (!content.trim()) {
@@ -184,6 +295,7 @@ export const useOutputStore = create<OutputState>((set, get) => ({
 
   openInEditor: (channel) => {
     const ch = channel ?? get().activeChannel;
+    flushChannel(ch);
     const content = getOrCreateModel(ch).getValue();
     const virtualPath = `output://${ch.replace(/\s+/g, '_')}`;
 

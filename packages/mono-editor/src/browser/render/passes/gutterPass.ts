@@ -55,18 +55,26 @@ export const gutterPass: RenderPass = {
     const numRightX = gutterWidth - foldGutterWidth - gutterNumberPad;
     const highlightGutter = renderLineHighlight === 'gutter' || renderLineHighlight === 'all';
 
-    // Pre-index glyph margin and gutter diff bar decorations by line for O(1) lookup
+    // Pre-index glyph margin and gutter diff bar decorations strictly for visible lines [firstModelLine..lastModelLine]
     let glyphByLine: Map<number, PaintDecorationSpec> | null = null;
     let diffByLine: Map<number, PaintDecorationSpec> | null = null;
     if (decorations.length) {
-      for (const d of decorations) {
+      const visFirst = frame.firstModelLine;
+      const visLast = frame.lastModelLine;
+      for (let i = 0; i < decorations.length; i++) {
+        const d = decorations[i]!;
+        if (d.range.endLineNumber < visFirst || d.range.startLineNumber > visLast) continue;
         if (glyphMargin && (d.glyphMarginColor || d.glyphMarginSymbol || d.glyphMarginClassName)) {
           if (!glyphByLine) glyphByLine = new Map();
-          glyphByLine.set(d.range.startLineNumber, d);
+          if (d.range.startLineNumber >= visFirst && d.range.startLineNumber <= visLast) {
+            glyphByLine.set(d.range.startLineNumber, d);
+          }
         }
         if (d.linesDecorationsKind || d.linesDecorationsColor || d.linesDecorationsClassName) {
           if (!diffByLine) diffByLine = new Map();
-          for (let ln = d.range.startLineNumber; ln <= d.range.endLineNumber; ln++) {
+          const startLn = Math.max(visFirst, d.range.startLineNumber);
+          const endLn = Math.min(visLast, d.range.endLineNumber);
+          for (let ln = startLn; ln <= endLn; ln++) {
             diffByLine.set(ln, d);
           }
         }

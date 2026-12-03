@@ -14,6 +14,7 @@ import type { SelectionState } from '../../common/core/SelectionState';
 import type { IRange } from '../../common/core/types';
 import type { DecorationsCollection } from '../../common/decorations/DecorationsCollection';
 import type { MarkerService } from '../../common/decorations/MarkerService';
+import type { DecorationRenderItem } from '../../common/decorations/types';
 import type { Location, TextEdit, WorkspaceEdit } from '../../common/languages/providers/types';
 import type { TokenizationSupport } from '../../common/languages/tokenization/TokenizationSupport';
 import type { TextModel } from '../../common/model/TextModel';
@@ -208,10 +209,20 @@ export function createEditorSubsystems(params: {
     (ln) => bracketColorizer.getLineBrackets(params.modelCtrl.model, ln, (lineNo) => params.tokenization.getLineTokens(params.modelCtrl.model, lineNo)),
     (entry) => bracketColorizer.resolveColor(entry, params.opts.theme.rainbowBrackets ?? DEFAULT_RAINBOW_BRACKET_COLORS, params.opts.theme.unexpectedBracketColor ?? DEFAULT_UNEXPECTED_BRACKET_COLOR),
   );
-  view.setDecorationRenderProvider(() => [
-    ...params.markers.toRenderItems(),
-    ...params.decorations.toRenderItems(),
-  ]);
+  let prevMItems: DecorationRenderItem[] | null = null;
+  let prevDItems: DecorationRenderItem[] | null = null;
+  let prevMergedItems: DecorationRenderItem[] = [];
+  view.setDecorationRenderProvider(() => {
+    const mItems = params.markers.toRenderItems();
+    const dItems = params.decorations.toRenderItems();
+    if (mItems !== prevMItems || dItems !== prevDItems) {
+      prevMItems = mItems;
+      prevDItems = dItems;
+      prevMergedItems =
+        dItems.length === 0 ? mItems : mItems.length === 0 ? dItems : [...mItems, ...dItems];
+    }
+    return prevMergedItems;
+  });
 
   const widgets = new EditorWidgetManager({
     root: params.root,

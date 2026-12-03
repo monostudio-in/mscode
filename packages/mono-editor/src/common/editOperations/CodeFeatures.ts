@@ -309,3 +309,78 @@ export function computeIndentGuides(
 
   return { levels, activeLevel, activeStartLine, activeEndLine };
 }
+
+export class ViewCodeFeaturesCache {
+  private bracketKey = '';
+  private bracketVal: BracketMatchPair | null = null;
+  private occKey = '';
+  private occVal: OccurrenceHighlight[] = [];
+  private indentKey = '';
+  private indentVal: { info: IndentGuideInfo; show: boolean; highlightActive: boolean; tabSize: number } | null = null;
+
+  reset(): void {
+    this.bracketKey = '';
+    this.bracketVal = null;
+    this.occKey = '';
+    this.occVal = [];
+    this.indentKey = '';
+    this.indentVal = null;
+  }
+
+  getBracketMatch(
+    model: TextModel,
+    version: number,
+    active: IPosition,
+    mode: 'always' | 'near' | 'never',
+    config: LanguageConfiguration | undefined,
+    getTokenTypeAt?: (lineNumber: number, column: number) => string | null,
+  ): BracketMatchPair | null {
+    if (mode === 'never') return null;
+    const key = `${version}|${active.lineNumber}|${active.column}|${mode}`;
+    if (key === this.bracketKey) return this.bracketVal;
+    this.bracketKey = key;
+    this.bracketVal = findMatchingBracket(model, active, config, getTokenTypeAt);
+    return this.bracketVal;
+  }
+
+  getOccurrences(
+    model: TextModel,
+    version: number,
+    selection: SelectionState,
+    firstLine: number,
+    lastLine: number,
+    enabled: boolean,
+  ): OccurrenceHighlight[] {
+    if (!enabled) return [];
+    const a = selection.anchor;
+    const b = selection.active;
+    const key = `${version}|${a.lineNumber}:${a.column}|${b.lineNumber}:${b.column}|${firstLine}:${lastLine}`;
+    if (key === this.occKey) return this.occVal;
+    this.occKey = key;
+    this.occVal = findVisibleOccurrences(model, selection, firstLine, lastLine);
+    return this.occVal;
+  }
+
+  getIndentGuides(
+    model: TextModel,
+    version: number,
+    firstLine: number,
+    lastLine: number,
+    caretLine: number,
+    tabSize: number,
+    show: boolean,
+    highlightActive: boolean,
+  ): { info: IndentGuideInfo; show: boolean; highlightActive: boolean; tabSize: number } | null {
+    if (!show) return null;
+    const key = `${version}|${firstLine}:${lastLine}|${caretLine}|${tabSize}|${highlightActive ? 1 : 0}`;
+    if (key === this.indentKey) return this.indentVal;
+    this.indentKey = key;
+    this.indentVal = {
+      info: computeIndentGuides(model, firstLine, lastLine, caretLine, tabSize),
+      show: true,
+      highlightActive,
+      tabSize,
+    };
+    return this.indentVal;
+  }
+}

@@ -141,32 +141,49 @@ export function useMonoEditorBridge({
     return () => cancelAnimationFrame(rafId);
   }, [editor, isLoading, pendingNavigation, activeTabId, tabId, filePath]);
 
-  // Persist cursor + scroll
+  // Persist cursor + scroll (debounce high-frequency scroll writes to keep 60-120fps smooth)
   useEffect(() => {
     if (!editor || isLoading) return;
 
+    let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
+    const flushScroll = () => {
+      if (scrollSaveTimer) {
+        clearTimeout(scrollSaveTimer);
+        scrollSaveTimer = null;
+      }
+      const scrollTop = editor.getScrollTop();
+      updateViewState(tabId, { scrollPos: scrollTop });
+      updateViewState(filePath, { scrollPos: scrollTop });
+    };
+
     const saveCursor = () => {
+      if (scrollSaveTimer) {
+        clearTimeout(scrollSaveTimer);
+        scrollSaveTimer = null;
+      }
       const pos = editor.getPosition();
+      const scrollTop = editor.getScrollTop();
       updateViewState(tabId, {
         cursorLine: pos.lineNumber,
         cursorColumn: pos.column,
-        scrollPos: editor.getScrollTop(),
+        scrollPos: scrollTop,
       });
       updateViewState(filePath, {
         cursorLine: pos.lineNumber,
         cursorColumn: pos.column,
-        scrollPos: editor.getScrollTop(),
+        scrollPos: scrollTop,
       });
     };
 
     const d1 = editor.onDidChangeCursorPosition(() => saveCursor());
     const d2 = editor.onDidScrollChange(() => {
-      updateViewState(tabId, { scrollPos: editor.getScrollTop() });
-      updateViewState(filePath, { scrollPos: editor.getScrollTop() });
+      if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
+      scrollSaveTimer = setTimeout(flushScroll, 180);
     });
     return () => {
       d1.dispose();
       d2.dispose();
+      if (scrollSaveTimer) flushScroll();
     };
   }, [editor, tabId, filePath, isLoading, updateViewState]);
 

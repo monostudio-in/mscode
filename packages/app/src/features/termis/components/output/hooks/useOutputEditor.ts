@@ -108,13 +108,18 @@ export function useOutputEditor(containerRef: React.RefObject<HTMLDivElement | n
     const editor = editorRef.current;
     if (!editor) return;
     const model = getOrCreateModel(activeChannel);
+    let rafId: number | null = null;
     const disposable = model.onDidChangeContent(() => {
-      if (!autoScrollRef.current) return;
-      setTimeout(() => {
+      if (!autoScrollRef.current || rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
         editor.revealLine(model.getLineCount());
-      }, 0);
+      });
     });
-    return () => disposable.dispose();
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      disposable.dispose();
+    };
   }, [activeChannel]);
 
   void monoEditorApi;

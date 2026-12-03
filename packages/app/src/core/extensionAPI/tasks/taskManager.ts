@@ -84,6 +84,9 @@ class TaskManager {
   /** Structural state sentinel locking redundant listener initialization passes. */
   private listenerSetup = false;
 
+  /** Maximum completed/failed/killed task entries retained for the Tasks panel. */
+  private static readonly MAX_FINISHED_TASKS = 80;
+
   /** Internal reactive log tracking active user-visible process streams. */
   private _tasks: TaskRecord[] = [];
   
@@ -116,6 +119,23 @@ class TaskManager {
     this._listeners.forEach(fn => fn([...this._tasks]));
   }
 
+  /** Prunes finished tasks beyond MAX_FINISHED_TASKS while preserving all running tasks. */
+  private pruneTasks() {
+    let finishedCount = 0;
+    for (let i = 0; i < this._tasks.length; i++) {
+      if (this._tasks[i]!.status !== 'running') finishedCount++;
+    }
+    if (finishedCount <= TaskManager.MAX_FINISHED_TASKS) return;
+    let toDrop = finishedCount - TaskManager.MAX_FINISHED_TASKS;
+    this._tasks = this._tasks.filter((t) => {
+      if (toDrop > 0 && t.status !== 'running') {
+        toDrop--;
+        return false;
+      }
+      return true;
+    });
+  }
+
   /**
    * Applies atomic property overrides to a target tracked task item within the active stack.
    * @param sessionId Targets the specific process session context.
@@ -125,6 +145,7 @@ class TaskManager {
     const idx = this._tasks.findIndex(t => t.sessionId === sessionId);
     if (idx !== -1) {
       this._tasks[idx] = { ...this._tasks[idx], ...patch };
+      this.pruneTasks();
       this.notify();
     }
   }
@@ -179,6 +200,7 @@ class TaskManager {
         startedAt: Date.now(), status: 'running',
       };
       this._tasks.push(record);
+      this.pruneTasks();
       this.notify();
     }
 

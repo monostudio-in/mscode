@@ -85,6 +85,18 @@ export class OverlayScrollbar {
   private dragStartClient = 0;
   private dragStartScroll = 0;
   private lastState: ScrollbarState | null = null;
+  private lastTicksRef: OverviewTick[] | undefined = undefined;
+  private lastTickTrackH = -1;
+  private lastThumbColor = '';
+  private lastShowV: boolean | null = null;
+  private lastVThumbH = -1;
+  private lastVTop = -1;
+  private lastShowH: boolean | null = null;
+  private lastHLeftInset = -1;
+  private lastHRightInset = -1;
+  private lastHThumbW = -1;
+  private lastHLeft = -1;
+  private tickPool: HTMLDivElement[] = [];
   private disposed = false;
 
   private static readonly DEFAULT_TRACK_SIZE = 10;
@@ -113,73 +125,39 @@ export class OverlayScrollbar {
     const vPad = this.opts.verticalScrollbarSize <= 4 ? '0px' : this.opts.verticalScrollbarSize <= 7 ? '1px' : '2px';
     const hPad = this.opts.horizontalScrollbarSize <= 4 ? '0px' : this.opts.horizontalScrollbarSize <= 7 ? '1px' : '2px';
 
-    // Vertical track (right edge)
     const vTrack = document.createElement('div');
     vTrack.className = 'mono-scrollbar-v';
     Object.assign(vTrack.style, {
-      position: 'absolute',
-      top: '0px',
-      right: '0px',
-      bottom: '0px',
-      width: `${this.opts.verticalScrollbarSize}px`,
-      zIndex: '28',
+      position: 'absolute', top: '0px', right: '0px', bottom: '0px',
+      width: `${this.opts.verticalScrollbarSize}px`, zIndex: '28',
       pointerEvents: this.opts.vertical === 'visible' || !this.opts.hideVerticalOnScrollEnd ? 'auto' : 'none',
-      touchAction: 'none',
-      userSelect: 'none',
-      transition: 'opacity 180ms ease',
-      opacity: this.idleOpacity('v'),
+      touchAction: 'none', userSelect: 'none', transition: 'opacity 180ms ease', opacity: this.idleOpacity('v'),
     });
 
     const tickLayer = document.createElement('div');
-    Object.assign(tickLayer.style, {
-      position: 'absolute',
-      inset: '0',
-      pointerEvents: 'none',
-    });
+    Object.assign(tickLayer.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
     vTrack.appendChild(tickLayer);
 
     const vThumb = document.createElement('div');
     Object.assign(vThumb.style, {
-      position: 'absolute',
-      left: vPad,
-      right: vPad,
-      top: '0px',
-      height: '32px',
-      borderRadius: '4px',
-      background: 'rgba(121, 121, 121, 0.45)',
-      pointerEvents: 'inherit',
-      cursor: 'default',
+      position: 'absolute', left: vPad, right: vPad, top: '0px', height: '32px',
+      borderRadius: '4px', background: 'rgba(121, 121, 121, 0.45)', pointerEvents: 'inherit', cursor: 'default',
     });
     vTrack.appendChild(vThumb);
 
-    // Horizontal track (bottom edge)
     const hTrack = document.createElement('div');
     hTrack.className = 'mono-scrollbar-h';
     Object.assign(hTrack.style, {
-      position: 'absolute',
-      left: '0px',
-      right: `${this.opts.verticalScrollbarSize}px`,
-      bottom: '0px',
-      height: `${this.opts.horizontalScrollbarSize}px`,
-      zIndex: '28',
+      position: 'absolute', left: '0px', right: `${this.opts.verticalScrollbarSize}px`, bottom: '0px',
+      height: `${this.opts.horizontalScrollbarSize}px`, zIndex: '28',
       pointerEvents: this.opts.horizontal === 'visible' || !this.opts.hideHorizontalOnScrollEnd ? 'auto' : 'none',
-      touchAction: 'none',
-      userSelect: 'none',
-      transition: 'opacity 180ms ease',
-      opacity: this.idleOpacity('h'),
+      touchAction: 'none', userSelect: 'none', transition: 'opacity 180ms ease', opacity: this.idleOpacity('h'),
     });
 
     const hThumb = document.createElement('div');
     Object.assign(hThumb.style, {
-      position: 'absolute',
-      top: hPad,
-      bottom: hPad,
-      left: '0px',
-      width: '32px',
-      borderRadius: '4px',
-      background: 'rgba(121, 121, 121, 0.45)',
-      pointerEvents: 'inherit',
-      cursor: 'default',
+      position: 'absolute', top: hPad, bottom: hPad, left: '0px', width: '32px',
+      borderRadius: '4px', background: 'rgba(121, 121, 121, 0.45)', pointerEvents: 'inherit', cursor: 'default',
     });
     hTrack.appendChild(hThumb);
 
@@ -232,34 +210,14 @@ export class OverlayScrollbar {
     this.opts = {
       vertical: options.vertical ?? this.opts.vertical,
       horizontal: options.horizontal ?? this.opts.horizontal,
-      hideVerticalOnScrollEnd:
-        options.hideVerticalOnScrollEnd ?? this.opts.hideVerticalOnScrollEnd,
-      hideHorizontalOnScrollEnd:
-        options.hideHorizontalOnScrollEnd ?? this.opts.hideHorizontalOnScrollEnd,
-      verticalScrollbarSize:
-        options.verticalScrollbarSize !== undefined
-          ? clampTrackSize(options.verticalScrollbarSize, this.opts.verticalScrollbarSize)
-          : this.opts.verticalScrollbarSize,
-      horizontalScrollbarSize:
-        options.horizontalScrollbarSize !== undefined
-          ? clampTrackSize(options.horizontalScrollbarSize, this.opts.horizontalScrollbarSize)
-          : this.opts.horizontalScrollbarSize,
-      verticalThumbHeight:
-        options.verticalThumbHeight !== undefined
-          ? clampFixedThumb(options.verticalThumbHeight)
-          : this.opts.verticalThumbHeight,
-      horizontalThumbWidth:
-        options.horizontalThumbWidth !== undefined
-          ? clampFixedThumb(options.horizontalThumbWidth)
-          : this.opts.horizontalThumbWidth,
-      fadeDelayMs:
-        options.fadeDelayMs !== undefined
-          ? Math.max(0, options.fadeDelayMs)
-          : this.opts.fadeDelayMs,
-      verticalMinLines:
-        options.verticalMinLines !== undefined
-          ? clampMinLines(options.verticalMinLines, this.opts.verticalMinLines)
-          : this.opts.verticalMinLines,
+      hideVerticalOnScrollEnd: options.hideVerticalOnScrollEnd ?? this.opts.hideVerticalOnScrollEnd,
+      hideHorizontalOnScrollEnd: options.hideHorizontalOnScrollEnd ?? this.opts.hideHorizontalOnScrollEnd,
+      verticalScrollbarSize: options.verticalScrollbarSize !== undefined ? clampTrackSize(options.verticalScrollbarSize, this.opts.verticalScrollbarSize) : this.opts.verticalScrollbarSize,
+      horizontalScrollbarSize: options.horizontalScrollbarSize !== undefined ? clampTrackSize(options.horizontalScrollbarSize, this.opts.horizontalScrollbarSize) : this.opts.horizontalScrollbarSize,
+      verticalThumbHeight: options.verticalThumbHeight !== undefined ? clampFixedThumb(options.verticalThumbHeight) : this.opts.verticalThumbHeight,
+      horizontalThumbWidth: options.horizontalThumbWidth !== undefined ? clampFixedThumb(options.horizontalThumbWidth) : this.opts.horizontalThumbWidth,
+      fadeDelayMs: options.fadeDelayMs !== undefined ? Math.max(0, options.fadeDelayMs) : this.opts.fadeDelayMs,
+      verticalMinLines: options.verticalMinLines !== undefined ? clampMinLines(options.verticalMinLines, this.opts.verticalMinLines) : this.opts.verticalMinLines,
     };
     const vPad = this.opts.verticalScrollbarSize <= 4 ? '0px' : this.opts.verticalScrollbarSize <= 7 ? '1px' : '2px';
     const hPad = this.opts.horizontalScrollbarSize <= 4 ? '0px' : this.opts.horizontalScrollbarSize <= 7 ? '1px' : '2px';
@@ -312,8 +270,11 @@ export class OverlayScrollbar {
     const thumbColor = state.isDark
       ? 'rgba(148, 163, 184, 0.38)'
       : 'rgba(71, 85, 105, 0.34)';
-    this.vThumb.style.background = thumbColor;
-    this.hThumb.style.background = thumbColor;
+    if (thumbColor !== this.lastThumbColor) {
+      this.lastThumbColor = thumbColor;
+      this.vThumb.style.background = thumbColor;
+      this.hThumb.style.background = thumbColor;
+    }
 
     // Vertical geometry
     const maxV = Math.max(0, state.scrollHeight - state.viewportHeight);
@@ -325,17 +286,26 @@ export class OverlayScrollbar {
       meetsLineThreshold &&
       maxV > 1 &&
       state.viewportHeight > 0;
-    this.vTrack.style.display = showV ? 'block' : 'none';
+    if (showV !== this.lastShowV) {
+      this.lastShowV = showV;
+      this.vTrack.style.display = showV ? 'block' : 'none';
+    }
     if (showV) {
       const trackH = Math.max(1, state.viewportHeight);
       const thumbH = this.computeVerticalThumbHeight(state.viewportHeight, state.scrollHeight);
       const ratio = maxV > 0 ? Math.max(0, Math.min(1, state.scrollTop / maxV)) : 0;
       const top = Math.round(ratio * (trackH - thumbH));
-      this.vThumb.style.height = `${thumbH}px`;
-      this.vThumb.style.transform = `translate3d(0, ${top}px, 0)`;
+      if (thumbH !== this.lastVThumbH) {
+        this.lastVThumbH = thumbH;
+        this.vThumb.style.height = `${thumbH}px`;
+      }
+      if (top !== this.lastVTop) {
+        this.lastVTop = top;
+        this.vThumb.style.transform = `translate3d(0, ${top}px, 0)`;
+      }
 
       // Render overview ruler ticks (diagnostics & find matches)
-      this.renderTicks(state.ticks ?? [], trackH);
+      this.renderTicks(state.ticks, trackH);
     }
 
     // Horizontal geometry
@@ -343,25 +313,42 @@ export class OverlayScrollbar {
     const vSpace = showV ? this.opts.verticalScrollbarSize : 0;
     const maxH = Math.max(0, state.scrollWidth - state.viewportWidth);
     const showH = this.opts.horizontal !== 'hidden' && maxH > 1 && state.viewportWidth > 0;
-    this.hTrack.style.display = showH ? 'block' : 'none';
+    if (showH !== this.lastShowH) {
+      this.lastShowH = showH;
+      this.hTrack.style.display = showH ? 'block' : 'none';
+    }
     if (showH) {
-      this.hTrack.style.left = `${Math.max(0, state.contentLeft)}px`;
-      this.hTrack.style.right = `${vSpace + rightInset}px`;
+      const hLeftInset = Math.max(0, state.contentLeft);
+      const hRightInset = vSpace + rightInset;
+      if (hLeftInset !== this.lastHLeftInset) {
+        this.lastHLeftInset = hLeftInset;
+        this.hTrack.style.left = `${hLeftInset}px`;
+      }
+      if (hRightInset !== this.lastHRightInset) {
+        this.lastHRightInset = hRightInset;
+        this.hTrack.style.right = `${hRightInset}px`;
+      }
       const trackW = this.computeHorizontalTrackWidth(state, showV);
       const thumbW = this.computeHorizontalThumbWidth(state, trackW);
       const ratio = maxH > 0 ? Math.max(0, Math.min(1, state.scrollLeft / maxH)) : 0;
       const left = Math.round(ratio * (trackW - thumbW));
-      this.hThumb.style.width = `${thumbW}px`;
-      this.hThumb.style.transform = `translate3d(${left}px, 0, 0)`;
+      if (thumbW !== this.lastHThumbW) {
+        this.lastHThumbW = thumbW;
+        this.hThumb.style.width = `${thumbW}px`;
+      }
+      if (left !== this.lastHLeft) {
+        this.lastHLeft = left;
+        this.hThumb.style.transform = `translate3d(${left}px, 0, 0)`;
+      }
     }
 
     if (this.opts.vertical === 'visible') {
-      this.vTrack.style.opacity = '1';
-      this.vTrack.style.pointerEvents = 'auto';
+      if (this.vTrack.style.opacity !== '1') this.vTrack.style.opacity = '1';
+      if (this.vTrack.style.pointerEvents !== 'auto') this.vTrack.style.pointerEvents = 'auto';
     }
     if (this.opts.horizontal === 'visible') {
-      this.hTrack.style.opacity = '1';
-      this.hTrack.style.pointerEvents = 'auto';
+      if (this.hTrack.style.opacity !== '1') this.hTrack.style.opacity = '1';
+      if (this.hTrack.style.pointerEvents !== 'auto') this.hTrack.style.pointerEvents = 'auto';
     }
 
     if (activeScroll) {
@@ -383,27 +370,46 @@ export class OverlayScrollbar {
     if (this.dragging !== 'h' && !this.hHover) this.applyIdleAxis('h');
   }
 
-  private renderTicks(ticks: OverviewTick[], trackH: number): void {
-    const layer = this.tickLayer;
-    layer.textContent = '';
-    if (!ticks.length) return;
-    // Cap rendered ticks to avoid DOM bloat on huge search results
-    const step = ticks.length > 80 ? Math.ceil(ticks.length / 80) : 1;
-    for (let i = 0; i < ticks.length; i += step) {
-      const t = ticks[i]!;
-      const el = document.createElement('div');
+  private renderTicks(ticks: OverviewTick[] | undefined, trackH: number): void {
+    if (ticks === this.lastTicksRef && trackH === this.lastTickTrackH) return;
+    this.lastTicksRef = ticks;
+    this.lastTickTrackH = trackH;
+
+    const list = ticks ?? [];
+    if (!list.length) {
+      for (let i = 0; i < this.tickPool.length; i++) {
+        this.tickPool[i]!.style.display = 'none';
+      }
+      return;
+    }
+
+    // Cap rendered ticks to avoid DOM bloat on huge search results, reusing pooled nodes
+    const step = list.length > 80 ? Math.ceil(list.length / 80) : 1;
+    let poolIdx = 0;
+    for (let i = 0; i < list.length; i += step) {
+      const t = list[i]!;
+      let el = this.tickPool[poolIdx];
+      if (!el) {
+        el = document.createElement('div');
+        Object.assign(el.style, {
+          position: 'absolute',
+          left: '2px',
+          right: '2px',
+          height: '3px',
+          borderRadius: '1px',
+          opacity: '0.85',
+        });
+        this.tickPool.push(el);
+        this.tickLayer.appendChild(el);
+      }
       const y = Math.max(1, Math.min(trackH - 4, Math.round(t.ratio * trackH)));
-      Object.assign(el.style, {
-        position: 'absolute',
-        left: '2px',
-        right: '2px',
-        top: `${y}px`,
-        height: '3px',
-        borderRadius: '1px',
-        background: t.color,
-        opacity: '0.85',
-      });
-      layer.appendChild(el);
+      el.style.display = 'block';
+      el.style.top = `${y}px`;
+      el.style.background = t.color;
+      poolIdx++;
+    }
+    for (let i = poolIdx; i < this.tickPool.length; i++) {
+      this.tickPool[i]!.style.display = 'none';
     }
   }
 

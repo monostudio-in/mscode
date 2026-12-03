@@ -10,11 +10,7 @@ import type { MonoEditorTheme } from '../../common/config/themeTypes';
 import type { SelectionState, VirtualSide } from '../../common/core/SelectionState';
 import type { IMouseTarget, IPosition, IRange } from '../../common/core/types';
 import type { DecorationRenderItem, IMarker } from '../../common/decorations/types';
-import {
-  computeIndentGuides,
-  findMatchingBracket,
-  findVisibleOccurrences,
-} from '../../common/editOperations/CodeFeatures';
+import { ViewCodeFeaturesCache } from '../../common/editOperations/CodeFeatures';
 import { getLanguageConfiguration } from '../../common/languages/languageConfigurationRegistry';
 import type { DocumentHighlight, DocumentSymbol, ILink } from '../../common/languages/providers/extendedTypes';
 import type { SemanticTokenSpan } from '../../common/languages/semanticTokens';
@@ -103,6 +99,7 @@ export class ViewController {
   private paintRaf = 0;
   private maxCharsCache: MaxCharsCache | null = null;
   private maxWidthCache: { key: string; widthPx: number } | null = null;
+  private readonly featuresCache = new ViewCodeFeaturesCache();
   // Controller already waited for rAF; paint directly to avoid double-rAF choppiness.
   private readonly cursorAnim = new CursorAnimationController(() => {
     if (this.paintRaf) { cancelAnimationFrame(this.paintRaf); this.paintRaf = 0; }
@@ -335,9 +332,8 @@ export class ViewController {
   }
 
   setModel(model: TextModel): void {
-    this.model = model; this.maxCharsCache = null; this.maxWidthCache = null; this.viewZone = null; this.hiddenAreas = []; this.virtualVersion++;
-    this.cursorAnim.resetTracking(model.getVersionId());
-    this.sticky.setModel(model, this.tabSize); this.projection.invalidate();
+    this.model = model; this.maxCharsCache = null; this.maxWidthCache = null; this.featuresCache.reset(); this.viewZone = null; this.hiddenAreas = []; this.virtualVersion++;
+    this.cursorAnim.resetTracking(model.getVersionId()); this.sticky.setModel(model, this.tabSize); this.projection.invalidate();
   }
 
   syncProjection(): void {
@@ -490,14 +486,11 @@ export class ViewController {
     const firstModelLine = this.projection.getVisualLine(firstRow).modelLine;
     const lastModelLine = this.projection.getVisualLine(Math.max(firstRow, lastRow)).modelLine;
 
+    const ver = this.model.getVersionId();
     const langConfig = getLanguageConfiguration(this.model.getLanguageId());
-    const bracketMatch = this.matchBrackets !== 'never'
-      ? findMatchingBracket(this.model, this.selection.active, langConfig, this.providers.getTokenTypeAt ?? undefined) : null;
-    const occurrences = this.occurrencesHighlight
-      ? findVisibleOccurrences(this.model, this.selection, firstModelLine, lastModelLine) : [];
-    const indentGuides = this.showIndentGuides
-      ? { info: computeIndentGuides(this.model, firstModelLine, lastModelLine, this.selection.active.lineNumber, this.tabSize), show: true, highlightActive: this.highlightActiveIndentGuide, tabSize: this.tabSize }
-      : null;
+    const bracketMatch = this.featuresCache.getBracketMatch(this.model, ver, this.selection.active, this.matchBrackets, langConfig, this.providers.getTokenTypeAt ?? undefined);
+    const occurrences = this.featuresCache.getOccurrences(this.model, ver, this.selection, firstModelLine, lastModelLine, this.occurrencesHighlight);
+    const indentGuides = this.featuresCache.getIndentGuides(this.model, ver, firstModelLine, lastModelLine, this.selection.active.lineNumber, this.tabSize, this.showIndentGuides, this.highlightActiveIndentGuide);
 
     const p = this.providers;
     const act = this.selection.active;

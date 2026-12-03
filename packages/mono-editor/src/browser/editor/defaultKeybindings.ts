@@ -457,6 +457,18 @@ export function registerCoreKeybindingsAndActions(host: CoreKeybindingHost): voi
   }
 }
 
+const scrollbarTickCache = new WeakMap<
+  OverlayScrollbar,
+  {
+    markers: IMarker[];
+    markersLen: number;
+    findMatches: { startLineNumber: number }[];
+    findMatchesLen: number;
+    totalLines: number;
+    ticks: OverviewTick[];
+  }
+>();
+
 /** Syncs overlay scrollbar geometry and overview ticks (markers + find matches). */
 export function syncEditorScrollbar(params: {
   scrollbar: OverlayScrollbar;
@@ -478,13 +490,34 @@ export function syncEditorScrollbar(params: {
   }
 
   const totalLines = Math.max(1, params.model.getLineCount());
-  const ticks: OverviewTick[] = [];
-  for (const mk of params.markers) {
-    const color = mk.severity >= 8 ? '#ef4444' : mk.severity >= 4 ? '#f59e0b' : '#38bdf8';
-    ticks.push({ ratio: Math.max(0, Math.min(1, (mk.startLineNumber - 1) / totalLines)), color });
-  }
-  for (const fm of params.findMatches) {
-    ticks.push({ ratio: Math.max(0, Math.min(1, (fm.startLineNumber - 1) / totalLines)), color: '#f97316' });
+  const cached = scrollbarTickCache.get(params.scrollbar);
+  let ticks: OverviewTick[];
+  if (
+    cached &&
+    cached.totalLines === totalLines &&
+    cached.markers === params.markers &&
+    cached.markersLen === params.markers.length &&
+    cached.findMatches === params.findMatches &&
+    cached.findMatchesLen === params.findMatches.length
+  ) {
+    ticks = cached.ticks;
+  } else {
+    ticks = [];
+    for (const mk of params.markers) {
+      const color = mk.severity >= 8 ? '#ef4444' : mk.severity >= 4 ? '#f59e0b' : '#38bdf8';
+      ticks.push({ ratio: Math.max(0, Math.min(1, (mk.startLineNumber - 1) / totalLines)), color });
+    }
+    for (const fm of params.findMatches) {
+      ticks.push({ ratio: Math.max(0, Math.min(1, (fm.startLineNumber - 1) / totalLines)), color: '#f97316' });
+    }
+    scrollbarTickCache.set(params.scrollbar, {
+      markers: params.markers,
+      markersLen: params.markers.length,
+      findMatches: params.findMatches,
+      findMatchesLen: params.findMatches.length,
+      totalLines,
+      ticks,
+    });
   }
 
   params.scrollbar.update(

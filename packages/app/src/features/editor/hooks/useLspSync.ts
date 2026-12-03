@@ -70,6 +70,8 @@ const MAX_WORKSPACE_DEPTH = 6;
 
 let lastNotifiedLang: string | null = null;
 let lastDiagnosticsWorkspace: string | null = null;
+const WORKSPACE_SYNC_TTL_MS = 8000;
+const lastWorkspaceSyncByFamily = new Map<string, { signature: string; at: number }>();
 
 function refractorLangId(langId: string): string {
   const map: Record<string, string> = {
@@ -738,7 +740,15 @@ export function useLspSync(editorInstance: any, tabId: string) {
           });
         }
         if (desiredMode === 'web-worker') {
-          void syncWorkspaceForLang(rootDir);
+          const familyKey = WEB_FAMILY.has(langId) ? 'web' : 'ts';
+          const tabSig = tabs.map((t) => t.filePath || t.id).join('|');
+          const sig = `${rootDir}::${tabSig}`;
+          const cached = lastWorkspaceSyncByFamily.get(familyKey);
+          const now = Date.now();
+          if (!cached || cached.signature !== sig || now - cached.at > WORKSPACE_SYNC_TTL_MS) {
+            lastWorkspaceSyncByFamily.set(familyKey, { signature: sig, at: now });
+            void syncWorkspaceForLang(rootDir);
+          }
         }
       };
 
@@ -821,6 +831,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
           // Multi-file workspace sync before opening active document so imports / HTML links resolve immediately
           const syncedCount = await syncWorkspaceForLang(rootDir);
+          const bootFamily = WEB_FAMILY.has(langId) ? 'web' : 'ts';
+          const bootSig = `${rootDir}::${tabs.map((t) => t.filePath || t.id).join('|')}`;
+          lastWorkspaceSyncByFamily.set(bootFamily, { signature: bootSig, at: Date.now() });
 
           activeLspService.registerModelUri(model, fileUri);
           activeLspService.notifyDocumentOpen(model);

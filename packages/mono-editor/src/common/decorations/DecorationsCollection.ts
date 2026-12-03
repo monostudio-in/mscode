@@ -20,6 +20,7 @@ export class DecorationsCollection {
   private nextId = 1;
   private map = new Map<string, IModelDecoration>();
   private listeners = new Set<() => void>();
+  private cachedRenderItems: DecorationRenderItem[] | null = null;
 
   deltaDecorations(
     oldDecorations: readonly string[],
@@ -73,6 +74,7 @@ export class DecorationsCollection {
   }
 
   private fireChange(): void {
+    this.cachedRenderItems = null;
     for (const l of this.listeners) {
       try {
         l();
@@ -84,6 +86,7 @@ export class DecorationsCollection {
 
   /** Flatten for canvas paint */
   toRenderItems(): DecorationRenderItem[] {
+    if (this.cachedRenderItems) return this.cachedRenderItems;
     const items: DecorationRenderItem[] = [];
     for (const d of this.map.values()) {
       const o = d.options;
@@ -145,6 +148,7 @@ export class DecorationsCollection {
         linesDecorationsColor: linesColor,
       });
     }
+    this.cachedRenderItems = items;
     return items;
   }
 }

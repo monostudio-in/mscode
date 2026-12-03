@@ -15,6 +15,7 @@ import { getCwd } from '@/features/git/store/_helpers';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { isInternalPath, isUntitledPath } from '@/core/services/fileSaveService';
 import { useNotificationStore } from '@/store/notificationStore';
+import { useTabStore } from '@/store/tabStore';
 import { t } from '@/core/l10n';
 import { GitGutterPeekWidget } from '../mono/GitGutterPeekWidget';
 
@@ -109,6 +110,7 @@ export function useEditorGitDecorations(
   editor: IMonoEditor | null,
   filePath: string,
   tabReadOnly: boolean,
+  tabId?: string,
 ): void {
   const readOnlyRef = useRef(tabReadOnly);
   readOnlyRef.current = tabReadOnly;
@@ -126,7 +128,10 @@ export function useEditorGitDecorations(
     let hunks: IGutterDiffHunk[] = [];
     let peekOpenIndex: number | null = null;
     let diffTimer: ReturnType<typeof setTimeout> | null = null;
+    let needsReload = false;
+    let needsRecompute = false;
     let gutterTapStart: { x: number; y: number; lineNumber: number } | null = null;
+    const isTabActiveNow = () => !tabId || useTabStore.getState().activeTabId === tabId;
 
     const clearDecorations = () => {
       if (decorationIds.length > 0) {
@@ -362,10 +367,18 @@ export function useEditorGitDecorations(
       }
     };
 
-    void reloadIndexBase();
+    if (isTabActiveNow()) {
+      void reloadIndexBase();
+    } else {
+      needsReload = true;
+    }
 
     const subContent = editor.onDidChangeModelContent(() => {
       if (diffTimer) clearTimeout(diffTimer);
+      if (!isTabActiveNow()) {
+        needsRecompute = true;
+        return;
+      }
       diffTimer = setTimeout(() => {
         diffTimer = null;
         recomputeDecorations();
@@ -416,8 +429,27 @@ export function useEditorGitDecorations(
     });
 
     const unsubGit = msEvents.on('onDidChangeGitState', () => {
+      if (!isTabActiveNow()) {
+        needsReload = true;
+        return;
+      }
       void reloadIndexBase(true);
     });
+
+    const unsubTab = tabId
+      ? useTabStore.subscribe((s, prev) => {
+          if (s.activeTabId !== prev.activeTabId && s.activeTabId === tabId) {
+            if (needsReload) {
+              needsReload = false;
+              needsRecompute = false;
+              void reloadIndexBase(true);
+            } else if (needsRecompute) {
+              needsRecompute = false;
+              recomputeDecorations();
+            }
+          }
+        })
+      : null;
 
     return () => {
       disposed = true;
@@ -427,8 +459,9 @@ export function useEditorGitDecorations(
       subUp.dispose();
       subKey.dispose();
       unsubGit();
+      unsubTab?.();
       closePeek();
       clearDecorations();
     };
-  }, [editor, filePath]);
+  }, [editor, filePath, tabId]);
 }

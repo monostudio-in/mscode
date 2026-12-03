@@ -1,31 +1,32 @@
 import { selectionSides } from '../virtualSides';
 import type { FrameContext, RenderPass } from '../frameContext';
 
-interface UnderlinePatternEntry {
-  pattern: CanvasPattern | null;
+interface UnderlineStripEntry {
+  canvas: HTMLCanvasElement;
+  stripCssW: number;
   tileH: number;
   yOffset: number;
+  dpr: number;
 }
 
-const underlinePatternCache = new Map<string, UnderlinePatternEntry>();
-const MAX_PATTERN_CACHE = 128;
+const underlineStripCache = new Map<string, UnderlineStripEntry>();
+const MAX_STRIP_CACHE = 128;
+const TARGET_STRIP_CSS_W = 256;
 
-function getUnderlineTile(
-  ctx: CanvasRenderingContext2D,
+function getUnderlineStrip(
   kind: 'squiggle' | 'squiggle-sm' | 'squiggle-xs' | 'dashed' | 'dots',
   color: string,
-): UnderlinePatternEntry | null {
+): UnderlineStripEntry | null {
   if (typeof document === 'undefined') return null;
   const dpr = Math.min(3, Math.max(1, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1));
   const key = `${kind}|${color}|${dpr}`;
-  const cached = underlinePatternCache.get(key);
+  const cached = underlineStripCache.get(key);
   if (cached) return cached;
 
   let tileW = 8;
   let tileH = 7;
   let yOffset = 3.5;
 
-  const off = document.createElement('canvas');
   if (kind === 'dashed') {
     tileW = 7;
     tileH = 4;
@@ -42,24 +43,28 @@ function getUnderlineTile(
     tileW = 6;
     tileH = 6;
     yOffset = 3;
-  } else {
-    tileW = 8;
-    tileH = 7;
-    yOffset = 3.5;
   }
 
-  off.width = Math.max(1, Math.round(tileW * dpr));
+  const repeats = Math.max(1, Math.floor(TARGET_STRIP_CSS_W / tileW));
+  const stripCssW = repeats * tileW;
+  const off = document.createElement('canvas');
+  off.width = Math.max(1, Math.round(stripCssW * dpr));
   off.height = Math.max(1, Math.round(tileH * dpr));
   const octx = off.getContext('2d');
   if (!octx) return null;
+
   octx.scale(dpr, dpr);
   octx.strokeStyle = color;
   octx.fillStyle = color;
 
   if (kind === 'dashed') {
-    octx.fillRect(0, yOffset - 0.8, 4.2, 1.6);
+    for (let i = 0; i < repeats; i++) {
+      octx.fillRect(i * tileW, yOffset - 0.8, 4.2, 1.6);
+    }
   } else if (kind === 'dots') {
-    octx.fillRect(0, yOffset - 0.9, 2, 1.8);
+    for (let i = 0; i < repeats; i++) {
+      octx.fillRect(i * tileW, yOffset - 0.9, 2, 1.8);
+    }
   } else {
     const cfg =
       kind === 'squiggle-xs'
@@ -71,24 +76,22 @@ function getUnderlineTile(
     octx.lineJoin = 'round';
     octx.lineCap = 'round';
     octx.beginPath();
-    // Draw slightly beyond [0, tileW] so tile seams join seamlessly
-    octx.moveTo(-cfg.half * 0.5, yOffset + cfg.amp * 0.5);
-    octx.lineTo(cfg.half * 0.5, yOffset - cfg.amp);
-    octx.lineTo(cfg.half * 1.5, yOffset + cfg.amp);
-    octx.lineTo(cfg.half * 2.5, yOffset - cfg.amp);
+    octx.moveTo(0, yOffset + cfg.amp * 0.2);
+    for (let i = 0; i < repeats; i++) {
+      const base = i * tileW;
+      octx.lineTo(base + cfg.half * 0.5, yOffset - cfg.amp);
+      octx.lineTo(base + cfg.half * 1.5, yOffset + cfg.amp);
+      octx.lineTo(base + cfg.half * 2.0, yOffset + cfg.amp * 0.2);
+    }
     octx.stroke();
   }
 
-  const pattern = ctx.createPattern(off, 'repeat');
-  if (pattern && typeof pattern.setTransform === 'function' && typeof DOMMatrix !== 'undefined') {
-    pattern.setTransform(new DOMMatrix().scale(1 / dpr, 1 / dpr));
+  const entry: UnderlineStripEntry = { canvas: off, stripCssW, tileH, yOffset, dpr };
+  if (underlineStripCache.size >= MAX_STRIP_CACHE) {
+    const firstKey = underlineStripCache.keys().next().value;
+    if (firstKey !== undefined) underlineStripCache.delete(firstKey);
   }
-  const entry: UnderlinePatternEntry = { pattern, tileH, yOffset };
-  if (underlinePatternCache.size >= MAX_PATTERN_CACHE) {
-    const firstKey = underlinePatternCache.keys().next().value;
-    if (firstKey !== undefined) underlinePatternCache.delete(firstKey);
-  }
-  underlinePatternCache.set(key, entry);
+  underlineStripCache.set(key, entry);
   return entry;
 }
 
@@ -100,16 +103,30 @@ function fillTiledUnderline(
   x2: number,
   baseY: number,
 ): boolean {
-  const entry = getUnderlineTile(ctx, kind, color);
-  if (!entry?.pattern) return false;
+  const entry = getUnderlineStrip(kind, color);
+  if (!entry) return false;
   const width = x2 - x1;
   if (width <= 0) return true;
   const topY = baseY - entry.yOffset;
-  ctx.save();
-  ctx.translate(x1, topY);
-  ctx.fillStyle = entry.pattern;
-  ctx.fillRect(0, 0, width, entry.tileH);
-  ctx.restore();
+  const srcH = entry.canvas.height;
+  const srcMaxW = entry.canvas.width;
+  let offset = 0;
+  while (offset < width) {
+    const chunkCss = Math.min(entry.stripCssW, width - offset);
+    const srcW = Math.min(srcMaxW, Math.max(1, Math.round(chunkCss * entry.dpr)));
+    ctx.drawImage(
+      entry.canvas,
+      0,
+      0,
+      srcW,
+      srcH,
+      x1 + offset,
+      topY,
+      chunkCss,
+      entry.tileH,
+    );
+    offset += entry.stripCssW;
+  }
   return true;
 }
 

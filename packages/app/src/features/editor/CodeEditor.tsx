@@ -83,7 +83,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
     tabReadOnly,
   });
   useLspSync(paletteHost, tabId);
-  useEditorGitDecorations(paletteHost, filePath, tabReadOnly);
+  useEditorGitDecorations(paletteHost, filePath, tabReadOnly, tabId);
   useEditorGitBlame(paletteHost, tabId, filePath);
   useMergeConflictCodeLens(paletteHost, filePath, tabReadOnly);
 
@@ -205,6 +205,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
     });
 
     const ro = new ResizeObserver(() => {
+      if (host.clientWidth <= 0 && host.clientHeight <= 0) return;
       editor.layout();
     });
     ro.observe(host);

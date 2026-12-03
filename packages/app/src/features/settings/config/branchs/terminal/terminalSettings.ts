@@ -234,6 +234,19 @@ export const terminalSection: IConfigurationSection = {
       markdownDescription: 'Number of cells in a tab stop.',
     },
 
+    'output.maxLogLines': {
+      title: 'Output Max Log Lines',
+      type: 'number',
+      subCategory: 'Output',
+      defaultValue: 2000,
+      minimum: 200,
+      maximum: 50000,
+      order: 32,
+      tags: ['output', 'logs', 'lsp', 'extension', 'tasks', 'limit', 'buffer', 'performance'],
+      markdownDescription:
+        'Maximum number of lines kept per Output channel (Extension Host, Tasks, Git, Language Servers). Older lines are trimmed automatically using batched ring retention to keep memory usage and UI scrolling smooth.',
+    },
+
     'terminal.integrated.mouseWheelZoom': {
       title: 'Mouse Wheel Zoom',
       type: 'boolean',

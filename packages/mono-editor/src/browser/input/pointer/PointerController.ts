@@ -372,7 +372,8 @@ export class PointerController {
     if (coalesced && coalesced.length > 1) {
       for (let i = 0; i < coalesced.length; i++) {
         const ce = coalesced[i]!;
-        this.scrollPhysics.pushSample(ce.clientX, ce.clientY, ce.timeStamp || now);
+        const ct = ce.timeStamp > 0 && Math.abs(ce.timeStamp - now) < 250 ? ce.timeStamp : now;
+        this.scrollPhysics.pushSample(ce.clientX, ce.clientY, ct);
       }
     } else {
       this.scrollPhysics.pushSample(e.clientX, e.clientY, now);

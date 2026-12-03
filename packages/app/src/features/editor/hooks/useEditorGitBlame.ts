@@ -138,6 +138,8 @@ export function useEditorGitBlame(
     let blameBaseText: string | null = null;
     let activeCwd = '';
     let cursorTimer: ReturnType<typeof setTimeout> | null = null;
+    let blameStale = false;
+    const isTabActiveNow = () => useTabStore.getState().activeTabId === tabId;
 
     const clearDecorations = () => {
       if (decorationIds.length > 0) {
@@ -155,11 +157,12 @@ export function useEditorGitBlame(
       const gitEnabled = settings['git.enabled'] ?? true;
       const inlineEnabled = gitEnabled && (settings['git.blame.enabled'] ?? true);
       const statusEnabled = gitEnabled && (settings['git.blame.statusBar'] ?? false);
-      const isTabActive = useTabStore.getState().activeTabId === tabId;
+      const isTabActive = isTabActiveNow();
+      if (!isTabActive) return;
 
-      if ((!inlineEnabled && !(statusEnabled && isTabActive)) || blameMap.size === 0) {
+      if ((!inlineEnabled && !statusEnabled) || blameMap.size === 0) {
         clearDecorations();
-        if (isTabActive) updateBlameStatusBar(false, activeCwd, filePath, null);
+        updateBlameStatusBar(false, activeCwd, filePath, null);
         return;
       }
 
@@ -209,9 +212,14 @@ export function useEditorGitBlame(
       renderActiveLine();
     };
 
-    void loadBlame();
+    if (isTabActiveNow()) {
+      void loadBlame();
+    } else {
+      blameStale = true;
+    }
 
     const subCursor = editor.onDidChangeCursorPosition(() => {
+      if (!isTabActiveNow()) return;
       if (cursorTimer) clearTimeout(cursorTimer);
       cursorTimer = setTimeout(() => {
         cursorTimer = null;
@@ -220,6 +228,7 @@ export function useEditorGitBlame(
     });
 
     const subContent = editor.onDidChangeModelContent(() => {
+      if (!isTabActiveNow()) return;
       if (cursorTimer) clearTimeout(cursorTimer);
       cursorTimer = setTimeout(() => {
         cursorTimer = null;
@@ -229,12 +238,14 @@ export function useEditorGitBlame(
 
     const unsubSave = msEvents.on('onDidSaveTextDocument', (savedUri?: string) => {
       if (!savedUri || savedUri === filePath || savedUri.endsWith(filePath)) {
-        void loadBlame();
+        if (isTabActiveNow()) void loadBlame();
+        else blameStale = true;
       }
     });
 
     const unsubGit = msEvents.on('onDidChangeGitState', () => {
-      void loadBlame();
+      if (isTabActiveNow()) void loadBlame();
+      else blameStale = true;
     });
 
     const unsubSettings = useSettingsStore.subscribe((s, prev) => {
@@ -249,7 +260,12 @@ export function useEditorGitBlame(
 
     const unsubTab = useTabStore.subscribe((s, prev) => {
       if (s.activeTabId !== prev.activeTabId && s.activeTabId === tabId) {
-        renderActiveLine();
+        if (blameStale) {
+          blameStale = false;
+          void loadBlame();
+        } else {
+          renderActiveLine();
+        }
       }
     });
 
