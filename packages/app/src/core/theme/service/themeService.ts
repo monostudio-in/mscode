@@ -24,7 +24,7 @@ const CSS_VAR_MAP: Record<keyof MSCodeUIColors, string> = {
   'ms-bg-main':                 '--ms-bg-main',
   'ms-bg-side':                 '--ms-bg-side',
   'ms-bg-activity':             '--ms-bg-activity',
-  'ms-activitybar-bg':          '--ms-activitybar-bg',
+  'ms-bg-surface':              '--ms-bg-surface',
   'ms-activity-hover':          '--ms-activity-hover',
   'ms-tab-inactive-bg':         '--ms-tab-inactive-bg',
   'ms-tab-active-bg':           '--ms-tab-active-bg',
@@ -71,7 +71,7 @@ const CSS_VAR_MAP: Record<keyof MSCodeUIColors, string> = {
 
 /** Optional tokens — removed (falling back to theme.css defaults) when the active theme omits them. */
 const OPTIONAL_UI_KEYS = new Set<string>([
-  'ms-activitybar-bg',
+  'ms-bg-surface',
   'ms-sidebar-section-header-bg',
   'ms-topbar-border-bottom',
   'ms-breadcrumb-border-bottom',

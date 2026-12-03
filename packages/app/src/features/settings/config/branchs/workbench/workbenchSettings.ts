@@ -104,6 +104,29 @@ export const workbenchSection: IConfigurationSection = {
       ],
     },
 
+    'workbench.settings.layout': {
+      title: 'Settings Page Layout',
+      subCategory: 'Appearance',
+      type: 'image_select_option',
+      defaultValue: 'all',
+      order: 20,
+      tags: ['settings', 'layout', 'menu', 'categories', 'pages'],
+      markdownDescription:
+        'Choose whether Settings opens as a single continuous list or uses a secondary category menu for page-by-page browsing.',
+      options: [
+        {
+          label: 'Single List',
+          value: 'all',
+          description: 'Show all settings together in one continuous scrollable page.'
+        },
+        {
+          label: 'Secondary Menu',
+          value: 'paginated',
+          description: 'Browse settings category by category with a dedicated secondary menu.'
+        }
+      ]
+    },
+
     // --- Interaction & Haptics ---
     'workbench.haptics.enabled': {
       title: 'Use Haptic Feedback',
@@ -318,18 +341,18 @@ export const workbenchSection: IConfigurationSection = {
       title: 'Sidebar Resize Control',
       subCategory: 'Sidebar',
       type: 'image_select_option',
-      defaultValue: 'handle',
+      defaultValue: 'header',
       markdownDescription: 'Choose how expanded sidebar sections are resized vertically.',
       options: [
-        {
-          label: 'Narrow Handle',
-          value: 'handle',
-          description: 'Drag the thin divider handle between expanded sections.'
-        },
         {
           label: 'Section Header Drag',
           value: 'header',
           description: 'Drag a section header vertically to resize; tapping still toggles and header actions stay clickable.'
+        },
+        {
+          label: 'Narrow Handle',
+          value: 'handle',
+          description: 'Drag the thin divider handle between expanded sections.'
         }
       ]
     },

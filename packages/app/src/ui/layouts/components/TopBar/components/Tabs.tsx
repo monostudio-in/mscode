@@ -730,53 +730,60 @@ export const Tabs: React.FC = () => {
         onDragEnd={handleDragEndTopBar}
         title="Pull down to see all tabs · Double-tap active tab for read-only · Long-press a tab to reorder"
       >
-        {displayIds.map((id) => {
-          const tab = tabById.get(id);
-          if (!tab) return null;
+        {(() => {
+          const activeIndex = activeTabId ? displayIds.indexOf(activeTabId) : -1;
+          return displayIds.map((id, index) => {
+            const tab = tabById.get(id);
+            if (!tab) return null;
 
-          const isDraggingThis = draggingId === tab.id;
+            const isDraggingThis = draggingId === tab.id;
+            const isActive = activeTabId === tab.id;
+            const isBeforeActive = activeIndex > 0 && index === activeIndex - 1;
+            const isAfterActive = activeIndex >= 0 && index === activeIndex + 1;
+            const neighborClasses = `${isBeforeActive ? ' tab-before-active' : ''}${isAfterActive ? ' tab-after-active' : ''}`;
 
-          // Shadow of the real tab at the drop slot (not just a dashed box)
-          if (isDraggingThis) {
+            // Shadow of the real tab at the drop slot (not just a dashed box)
+            if (isDraggingThis) {
+              return (
+                <motion.div
+                  key={`placeholder-${tab.id}`}
+                  layout
+                  transition={{ type: 'spring', stiffness: 500, damping: 35, mass: 0.6 }}
+                  className={`tab tab-drag-placeholder${isActive ? ' active' : ''}${neighborClasses}`}
+                  style={{
+                    width: dragW || undefined,
+                    minWidth: dragW || 100,
+                    maxWidth: dragW || 160,
+                    flexShrink: 0,
+                    pointerEvents: 'none',
+                  }}
+                  aria-hidden
+                >
+                  {renderTabInner(tab, { faded: true })}
+                </motion.div>
+              );
+            }
+
             return (
               <motion.div
-                key={`placeholder-${tab.id}`}
-                layout
-                transition={{ type: 'spring', stiffness: 500, damping: 35, mass: 0.6 }}
-                className={`tab tab-drag-placeholder${activeTabId === tab.id ? ' active' : ''}`}
-                style={{
-                  width: dragW || undefined,
-                  minWidth: dragW || 100,
-                  maxWidth: dragW || 160,
-                  flexShrink: 0,
-                  pointerEvents: 'none',
+                key={tab.id}
+                ref={(el) => {
+                  if (el) tabRefs.current.set(tab.id, el);
+                  else tabRefs.current.delete(tab.id);
                 }}
-                aria-hidden
+                layout={!!draggingId}
+                transition={{ type: 'spring', stiffness: 500, damping: 35, mass: 0.6 }}
+                className={`tab${isActive ? ' active' : ''}${neighborClasses}${poppingTabId === tab.id ? ' ms-tab-pop' : ''}${draggingId ? ' tab-shift' : ''}`}
+                onClick={() => handleTabClick(tab.id)}
+                onContextMenu={(e) => handleTabContextMenu(e, tab)}
+                onPointerDown={(e) => onPointerDownTab(e, tab.id)}
+                data-dirty={isDirty(tab.id) ? 'true' : 'false'}
               >
-                {renderTabInner(tab, { faded: true })}
+                {renderTabInner(tab)}
               </motion.div>
             );
-          }
-
-          return (
-            <motion.div
-              key={tab.id}
-              ref={(el) => {
-                if (el) tabRefs.current.set(tab.id, el);
-                else tabRefs.current.delete(tab.id);
-              }}
-              layout={!!draggingId}
-              transition={{ type: 'spring', stiffness: 500, damping: 35, mass: 0.6 }}
-              className={`tab ${activeTabId === tab.id ? 'active' : ''}${poppingTabId === tab.id ? ' ms-tab-pop' : ''}${draggingId ? ' tab-shift' : ''}`}
-              onClick={() => handleTabClick(tab.id)}
-              onContextMenu={(e) => handleTabContextMenu(e, tab)}
-              onPointerDown={(e) => onPointerDownTab(e, tab.id)}
-              data-dirty={isDirty(tab.id) ? 'true' : 'false'}
-            >
-              {renderTabInner(tab)}
-            </motion.div>
-          );
-        })}
+          });
+        })()}
       </motion.div>
 
       {/* Floating ghost following the finger */}

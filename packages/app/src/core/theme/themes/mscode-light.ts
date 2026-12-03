@@ -43,8 +43,8 @@ export const mscodeLightTheme: ThemeDefinition = {
     // Backgrounds
     'ms-bg-main':         '#ffffff',
     'ms-bg-side':         '#f3f3f3',
-    'ms-bg-activity':     '#e4e4e4',
-    'ms-activitybar-bg':  '#dcdcdc',
+    'ms-bg-activity':     '#dcdcdc',
+    'ms-bg-surface':      '#e4e4e4',
     'ms-activity-hover':  '#cecece',
     'ms-tab-inactive-bg': '#ececec',
     'ms-tab-active-bg':   '#ffffff',

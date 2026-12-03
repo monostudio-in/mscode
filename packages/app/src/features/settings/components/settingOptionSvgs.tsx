@@ -1166,6 +1166,45 @@ export function getSettingOptionSvg(
       );
     }
 
+    case 'workbench.settings.layout': {
+      const isMenu = val === 'paginated';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="8" y="10" width="104" height="100" rx="6" fill={SVG_SIDE} stroke={SVG_BORDER} strokeWidth="1" />
+          {/* Top search header */}
+          <rect x="14" y="16" width="92" height="10" rx="3" fill={SVG_BG} stroke={SVG_BORDER} strokeWidth="0.8" />
+          {isMenu ? (
+            <>
+              {/* Secondary menu sidebar + page pane */}
+              <rect x="14" y="31" width="32" height="72" rx="3" fill={SVG_BG} opacity="0.85" />
+              <rect x="17" y="36" width="26" height="9" rx="2" fill={SVG_ACCENT} opacity="0.28" />
+              <rect x="19" y="39" width="18" height="3" rx="1" fill={SVG_ACCENT} />
+              <rect x="19" y="51" width="20" height="3" rx="1" fill={SVG_FADED} opacity="0.7" />
+              <rect x="19" y="61" width="16" height="3" rx="1" fill={SVG_FADED} opacity="0.7" />
+              <rect x="19" y="71" width="22" height="3" rx="1" fill={SVG_FADED} opacity="0.7" />
+              {/* Page content */}
+              <rect x="51" y="31" width="55" height="72" rx="3" fill={SVG_BG} />
+              <rect x="56" y="37" width="32" height="5" rx="1.5" fill={SVG_BRIGHT} opacity="0.9" />
+              <rect x="56" y="48" width="44" height="14" rx="2.5" fill={SVG_SIDE} />
+              <rect x="56" y="67" width="44" height="14" rx="2.5" fill={SVG_SIDE} />
+              <rect x="56" y="86" width="34" height="10" rx="2.5" fill={SVG_SIDE} />
+            </>
+          ) : (
+            <>
+              {/* Unified scrollable list */}
+              <rect x="14" y="31" width="92" height="72" rx="3" fill={SVG_BG} />
+              <rect x="20" y="37" width="38" height="5" rx="1.5" fill={SVG_ACCENT} opacity="0.9" />
+              <rect x="20" y="47" width="80" height="12" rx="2.5" fill={SVG_SIDE} />
+              <rect x="20" y="63" width="80" height="12" rx="2.5" fill={SVG_SIDE} />
+              <rect x="20" y="80" width="30" height="4.5" rx="1.5" fill={SVG_FADED} opacity="0.85" />
+              <rect x="20" y="88" width="80" height="10" rx="2.5" fill={SVG_SIDE} />
+            </>
+          )}
+        </svg>
+      );
+    }
+
     default:
       return null;
   }

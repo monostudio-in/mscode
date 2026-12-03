@@ -67,7 +67,7 @@ function resolveContent(content: SidebarSectionContent, ctx: SidebarSectionConte
 
 export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDef }) => {
   useLocale();
-  const resizeControl = useSettingsStore(s => s.settings['workbench.sidebar.resizeControl']) ?? 'handle';
+  const resizeControl = useSettingsStore(s => s.settings['workbench.sidebar.resizeControl']) ?? 'header';
 
   const headerMenuId = sidebarMenuId?.header 
     ? sidebarMenuId.header(panelDef.activityBarId) 

@@ -209,7 +209,6 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
     const openMenuDirect = useMenuStore((s) => s.openMenuDirect);
 
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [focused, setFocused] = useState(false);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const rootRef = useRef<HTMLDivElement>(null);
 
@@ -701,13 +700,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
       <div
         ref={rootRef}
         id={`setting-${setting.id}`}
-        className={`ms-settings-item${focused ? ' ms-settings-item--focused' : ''}${highlighted ? ' ms-settings-item--flash' : ''}${statusClass}`}
-        tabIndex={0}
-        onFocus={() => setFocused(true)}
-        onBlur={(e) => {
-          if (rootRef.current?.contains(e.relatedTarget as Node)) return;
-          setFocused(false);
-        }}
+        className={`ms-settings-item${highlighted ? ' ms-settings-item--flash' : ''}${statusClass}`}
         onContextMenu={onContextMenu}
         onTouchStart={onTouchStart}
         onTouchEnd={clearLongPress}

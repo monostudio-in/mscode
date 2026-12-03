@@ -44,6 +44,7 @@
   scroll-snap-align: start;
   user-select: none;
   outline: none;
+  -webkit-tap-highlight-color: transparent;
   transition:
     border-color 0.14s ease,
     background-color 0.14s ease,
@@ -51,18 +52,18 @@
     box-shadow 0.14s ease;
 }
 
-.ms-image-select-card:hover {
-  border-color: var(--ms-text-faded, rgba(255, 255, 255, 0.35));
+.ms-image-select-card:active {
+  transform: scale(0.97);
 }
 
+.ms-image-select-card:focus,
 .ms-image-select-card:focus-visible {
-  box-shadow: 0 0 0 2px var(--ms-accent);
+  outline: none;
 }
 
 .ms-image-select-card--selected {
   border-color: var(--ms-accent);
   background: color-mix(in srgb, var(--ms-accent) 12%, var(--ms-bg-sidebar, transparent));
-  box-shadow: 0 0 0 1px var(--ms-accent);
 }
 
 .ms-image-select-thumb {

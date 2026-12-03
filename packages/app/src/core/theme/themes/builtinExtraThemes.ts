@@ -505,6 +505,7 @@ export const gruvboxDarkTheme = createBuiltinTheme({
   bg: '#282828',
   bgSide: '#1d2021',
   bgActivity: '#1d2021',
+  activityBarBg: '#1A110A',
   bgHover: '#3c3836',
   bgSelect: '#504945',
   bgLineHighlight: '#32302f',

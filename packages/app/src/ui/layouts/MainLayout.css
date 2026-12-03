@@ -24,7 +24,7 @@
 /* Activity Bar */
 .activity-bar {
   width: 44px;
-  background: var(--ms-activitybar-bg, transparent);
+  background: var(--ms-bg-activity);
   color: var(--ms-text-activity, var(--ms-text-main));
   display: flex;
   flex-direction: column;
@@ -54,9 +54,15 @@
 }
 
 @keyframes msActivityPop {
-  0%   { transform: scale(0.88); }
-  55%  { transform: scale(1.12); }
+  0%   { transform: scale(0.92); }
+  50%  { transform: scale(1.16); }
   100% { transform: scale(1.06); }
+}
+
+@keyframes msSidebarIconPop {
+  0%   { transform: scale(0.92); }
+  50%  { transform: scale(1.18); }
+  100% { transform: scale(1); }
 }
 
 .action-icon {
@@ -72,15 +78,32 @@
   transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;
 }
 .action-icon:active {
-  transform: scale(0.9);
+  transform: scale(1.12);
 }
 .action-icon.active {
   opacity: 1;
   transform: scale(1.06);
   animation: msActivityPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
+.action-icon.ms-icon-pop:not(.active) {
+  animation: msSidebarIconPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.action-icon.active.ms-icon-pop {
+  animation: msActivityPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
 .action-icon:hover {
   opacity: 1;
+}
+
+.ms-sidebar-action-btn {
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;
+}
+.ms-sidebar-action-btn:active {
+  transform: scale(1.14);
+}
+.ms-sidebar-action-btn.ms-icon-pop {
+  animation: msSidebarIconPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* --- Content Area (Top Bar + Editor) --- */
@@ -162,7 +185,10 @@
   transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.15s ease;
 }
 .activity-bar .hamburger-menu:active {
-  transform: scale(0.9);
+  transform: scale(1.14);
+}
+.activity-bar .hamburger-menu.ms-icon-pop {
+  animation: msSidebarIconPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .activity-bar .hamburger-menu:hover {
   background: var(--ms-activity-hover); 
@@ -172,6 +198,14 @@
 .top-bar .hamburger-menu {
   width: 44px; 
   background: transparent;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.top-bar .hamburger-menu:active {
+  transform: scale(1.14);
+}
+.top-bar .hamburger-menu.ms-icon-pop {
+  animation: msSidebarIconPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .top-bar .hamburger-menu:hover {
   background: var(--ms-icon-hover-bg);

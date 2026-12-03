@@ -37,7 +37,7 @@
 
 /* Highlight Style */
 .ms-palette-item.highlight {
-  background-color: var(--ms-bg-activity);
+  background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
 }
 .ms-palette-item.highlight:hover, .ms-palette-item.highlight.selected {
   background-color: var(--ms-menu-hover-bg);
@@ -116,7 +116,7 @@
 }
 
 .ms-palette-item:hover, .ms-palette-item.selected {
-  background-color: var(--ms-bg-activity);
+  background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
 }
 
 .ms-palette-item.selected {

@@ -70,7 +70,7 @@
 }
 
 .ms-select-option:hover, .ms-select-option.selected {
-  background-color: var(--ms-bg-activity);
+  background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
   color: var(--ms-text-bright);
 }
 

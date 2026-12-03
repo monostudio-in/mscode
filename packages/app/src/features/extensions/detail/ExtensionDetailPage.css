@@ -87,7 +87,7 @@
 }
 
 .ms-ext-detail-tab-badge {
-  background-color: var(--ms-bg-activity);
+  background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
   color: var(--ms-text-main);
   font-size: 11px;
   padding: 2px 6px;

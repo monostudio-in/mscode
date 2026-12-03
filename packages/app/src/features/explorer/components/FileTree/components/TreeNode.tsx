@@ -686,7 +686,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         backgroundColor: isMultiSelected
           ? undefined
           : isSelected
-            ? 'var(--ms-bg-activity)'
+            ? 'var(--ms-bg-surface, var(--ms-icon-hover-bg))'
             : isActiveTab ? 'var(--ms-menu-hover-bg)' : 'transparent',
         marginLeft:  '0px',
         paddingLeft: '4px',

@@ -38,7 +38,7 @@
 }
 
 .ms-collapsible-header:hover {
-  background-color: var(--ms-bg-activity);
+  background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
   color: var(--ms-text-activity);
 }
 
@@ -148,7 +148,7 @@
 }
 
 .ms-collapsible-header.is-sticky:hover {
-  background-color: var(--ms-bg-activity);
+  background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
   color: var(--ms-text-activity);
 }
 

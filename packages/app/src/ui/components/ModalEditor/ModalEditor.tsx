@@ -174,7 +174,7 @@ export const ModalEditor: React.FC<ModalEditorProps> = ({
           gap:             '8px',
           padding:         '5px 12px',
           borderBottom:    `1px solid ${error ? '#f48771' : 'var(--ms-border-light)'}`,
-          backgroundColor: error ? 'rgba(244,135,113,0.08)' : 'var(--ms-bg-activity)',
+          backgroundColor: error ? 'rgba(244,135,113,0.08)' : 'var(--ms-bg-surface, var(--ms-bg-side))',
           color:           error ? '#f48771' : 'var(--ms-text-faded)',
           fontSize:        '11.5px',
           flexShrink:      0,

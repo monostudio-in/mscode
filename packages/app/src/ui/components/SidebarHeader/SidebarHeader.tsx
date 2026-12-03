@@ -1,5 +1,6 @@
 // src/ui/components/SidebarHeader/SidebarHeader.tsx
-import React from 'react';
+import React, { useRef, useState } from 'react';
+import { haptic } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { t, useLocale } from '@/core/l10n';
 import './SidebarHeader.css';
@@ -10,10 +11,20 @@ export const SidebarAction: React.FC<{
   onClick?: (e: React.MouseEvent) => void 
 }> = ({ icon, title, onClick }) => {
   useLocale();
+  const [popping, setPopping] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
   return (
     <div 
-      className="ms-sidebar-action-icon" 
-      onClick={onClick} 
+      className={`ms-sidebar-action-icon ms-sidebar-action-btn${popping ? ' ms-icon-pop' : ''}`}
+      onClick={(e) => {
+        haptic('light');
+        setPopping(false);
+        requestAnimationFrame(() => setPopping(true));
+        if (timerRef.current) window.clearTimeout(timerRef.current);
+        timerRef.current = window.setTimeout(() => setPopping(false), 240);
+        onClick?.(e);
+      }}
       title={title ? t(title) : undefined}
     >
       <Icon name={icon as any} size={16} />

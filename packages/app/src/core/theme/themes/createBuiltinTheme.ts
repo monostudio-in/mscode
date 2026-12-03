@@ -67,8 +67,8 @@ export function createBuiltinTheme(p: BuiltinThemePaletteSpec): ThemeDefinition 
   const uiColors: Partial<MSCodeUIColors> = {
     'ms-bg-main': p.bg,
     'ms-bg-side': p.bgSide,
-    'ms-bg-activity': p.bgActivity,
-    'ms-activitybar-bg': p.activityBarBg ?? 'transparent',
+    'ms-bg-activity': p.activityBarBg ?? 'transparent',
+    'ms-bg-surface': p.bgActivity,
     'ms-activity-hover': p.bgHover,
     'ms-tab-inactive-bg': p.bgSide,
     'ms-tab-active-bg': p.bg,

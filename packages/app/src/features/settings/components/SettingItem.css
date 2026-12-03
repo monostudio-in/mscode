@@ -1,28 +1,27 @@
-/* Each setting row — focus / long-press affordance */
+/* Each setting row — Android-native borderless touch affordance */
 .ms-settings-item {
   box-sizing: border-box;
-  margin: 2px;
-  padding: 12px 18px;
-  border: 1px solid transparent;
+  margin: 0;
+  padding: 14px 20px;
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--ms-border-light, rgba(255, 255, 255, 0.12)) 36%, transparent);
   border-radius: 0;
   outline: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
   touch-action: pan-y;
-  transition: border-color 0.12s ease, background-color 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.14s ease;
 }
 
-.ms-settings-item:hover {
-  border-color: color-mix(in srgb, var(--ms-accent, #03A9F4) 45%, transparent);
-  background: transparent;
+.ms-settings-item:active {
+  background-color: color-mix(in srgb, var(--ms-text-main, #ffffff) 5%, transparent);
 }
 
 .ms-settings-item:focus,
-.ms-settings-item:focus-within,
-.ms-settings-item.ms-settings-item--focused {
-  border-color: var(--ms-accent, #03A9F4);
-  background: transparent;
+.ms-settings-item:focus-within {
+  outline: none;
 }
 
 /* Markdown / code blocks inside descriptions */

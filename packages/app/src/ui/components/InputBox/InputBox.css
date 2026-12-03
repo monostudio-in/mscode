@@ -85,7 +85,7 @@
 }
 
 .ms-inputbox-action-icon.active {
-  background-color: var(--ms-bg-activity);
+  background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
   color: var(--ms-text-bright);
   outline: 1px solid var(--ms-accent);
 }

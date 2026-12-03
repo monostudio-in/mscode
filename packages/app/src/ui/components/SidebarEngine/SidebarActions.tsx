@@ -8,7 +8,8 @@
 //   The menuId is: "sidebar/<activityBarId>/<sectionId>/actions"
 //             or: "sidebar/<activityBarId>/header/actions"
 
-import React, { useRef }    from 'react';
+import React, { useRef, useState } from 'react';
+import { haptic } from '@mono/editor';
 import { Icon }             from '@/ui/components/Icon/IconRegistry';
 import { useMenuStore, getResolvedMenu, type MenuItem, type MenuOrigin } from '@/store/menuStore';
 import { t, useLocale }     from '@/core/l10n';
@@ -76,10 +77,18 @@ const ActionButton: React.FC<{
   ) => void;
 }> = ({ item, menuId, menuOrigin = 'top-left', iconSize, buttonPadding, openMenu }) => {
   const btnRef = useRef<HTMLSpanElement>(null);
+  const [popping, setPopping] = useState(false);
+  const timerRef = useRef<number | null>(null);
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (item.disabled) return;
+
+    haptic('light');
+    setPopping(false);
+    requestAnimationFrame(() => setPopping(true));
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setPopping(false), 240);
 
     if (item.children?.length) {
       const rect = btnRef.current?.getBoundingClientRect();
@@ -101,6 +110,7 @@ const ActionButton: React.FC<{
     <span
       ref={btnRef}
       title={translatedLabel ?? item.id}
+      className={`ms-sidebar-action-btn${popping ? ' ms-icon-pop' : ''}`}
       onClick={handleClick}
       style={{
         display:      'flex',
@@ -181,6 +191,8 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
   useLocale();
   const { openMenu, openMenuDirect } = useMenuStore();
   const anchorRef = useRef<HTMLDivElement>(null);
+  const [overflowPopping, setOverflowPopping] = useState(false);
+  const overflowTimerRef = useRef<number | null>(null);
 
   const computeResolved = () => {
     const rawList = typeof actions === 'function' ? actions() : actions;
@@ -200,6 +212,12 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
   // ── Overflow handler (re-evaluates dynamic factory on click so disabled state is never stale) ──
   const handleOverflow = (e: React.MouseEvent) => {
     e.stopPropagation();
+    haptic('light');
+    setOverflowPopping(false);
+    requestAnimationFrame(() => setOverflowPopping(true));
+    if (overflowTimerRef.current) window.clearTimeout(overflowTimerRef.current);
+    overflowTimerRef.current = window.setTimeout(() => setOverflowPopping(false), 240);
+
     const fresh = partitionMenuActions(computeResolved(), maxOverflow).overflowItems;
     const rect = anchorRef.current?.getBoundingClientRect();
     const MENU_MIN_W = 220;
@@ -246,6 +264,7 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
           )}
           <span
             title={t('More Actions…')}
+            className={`ms-sidebar-action-btn${overflowPopping ? ' ms-icon-pop' : ''}`}
             onClick={handleOverflow}
             style={{
               display:     'flex',

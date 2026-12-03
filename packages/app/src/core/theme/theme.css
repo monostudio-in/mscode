@@ -6,8 +6,8 @@
 :root, [data-theme='vs-dark'] {
   --ms-bg-main: #1e1e1e;
   --ms-bg-side: #252526;
-  --ms-bg-activity: #333333;
-  --ms-activitybar-bg: transparent;
+  --ms-bg-activity: transparent;
+  --ms-bg-surface: #333333;
   --ms-activity-hover: #444444;
   --ms-tab-inactive-bg: #2d2d2d;
   --ms-tab-active-bg: #1e1e1e;
@@ -101,11 +101,12 @@ i.codicon {
 [data-theme='one-dark'] {
   --ms-bg-main: #282c34;
   --ms-bg-side: #21252b;
-  --ms-bg-activity: #282c34;
+  --ms-bg-activity: transparent;
+  --ms-bg-surface: #282c34;
   --ms-activity-hover: #3a3f4b;
   --ms-tab-inactive-bg: #21252b;
   --ms-tab-active-bg: #282c34;
-  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
+  --ms-sidebar-section-header-bg: var(--ms-bg-surface);
   --ms-text-main: #abb2bf;
   --ms-text-faded: #5c6370;
   --ms-text-bright: #ffffff;
@@ -135,11 +136,12 @@ i.codicon {
 [data-theme='github-dark'] {
   --ms-bg-main: #0d1117;
   --ms-bg-side: #161b22;
-  --ms-bg-activity: #0d1117;
+  --ms-bg-activity: transparent;
+  --ms-bg-surface: #0d1117;
   --ms-activity-hover: #21262d;
   --ms-tab-inactive-bg: #010409;
   --ms-tab-active-bg: #0d1117;
-  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
+  --ms-sidebar-section-header-bg: var(--ms-bg-surface);
   --ms-text-main: #c9d1d9;
   --ms-text-faded: #8b949e;
   --ms-text-bright: #ffffff;
@@ -169,11 +171,12 @@ i.codicon {
 [data-theme='monokai-pro'] {
   --ms-bg-main: #2d2a2e;
   --ms-bg-side: #221f22;
-  --ms-bg-activity: #2d2a2e;
+  --ms-bg-activity: transparent;
+  --ms-bg-surface: #2d2a2e;
   --ms-activity-hover: #403e41;
   --ms-tab-inactive-bg: #221f22;
   --ms-tab-active-bg: #2d2a2e;
-  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
+  --ms-sidebar-section-header-bg: var(--ms-bg-surface);
   --ms-text-main: #fcfcfa;
   --ms-text-faded: #727072;
   --ms-text-bright: #ffffff;
@@ -203,11 +206,12 @@ i.codicon {
 [data-theme='nord'] {
   --ms-bg-main: #2e3440;
   --ms-bg-side: #3b4252;
-  --ms-bg-activity: #2e3440;
+  --ms-bg-activity: transparent;
+  --ms-bg-surface: #2e3440;
   --ms-activity-hover: #434c5e;
   --ms-tab-inactive-bg: #3b4252;
   --ms-tab-active-bg: #2e3440;
-  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
+  --ms-sidebar-section-header-bg: var(--ms-bg-surface);
   --ms-text-main: #d8dee9;
   --ms-text-faded: #4c566a;
   --ms-text-bright: #eceff4;
@@ -237,11 +241,12 @@ i.codicon {
 [data-theme='solarized-dark'] {
   --ms-bg-main: #002b36;
   --ms-bg-side: #073642;
-  --ms-bg-activity: #002b36;
+  --ms-bg-activity: transparent;
+  --ms-bg-surface: #002b36;
   --ms-activity-hover: #073642;
   --ms-tab-inactive-bg: #073642;
   --ms-tab-active-bg: #002b36;
-  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
+  --ms-sidebar-section-header-bg: var(--ms-bg-surface);
   --ms-text-main: #839496;
   --ms-text-faded: #586e75;
   --ms-text-bright: #fdf6e3;
@@ -271,11 +276,12 @@ i.codicon {
 [data-theme='dracula'] {
   --ms-bg-main: #282a36;
   --ms-bg-side: #21222c;
-  --ms-bg-activity: #28262C;
+  --ms-bg-activity: rgba(255, 255, 255, 0.035);
+  --ms-bg-surface: #28262C;
   --ms-activity-hover: #44475a;
   --ms-tab-inactive-bg: #21222c;
   --ms-tab-active-bg: #282a36;
-  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
+  --ms-sidebar-section-header-bg: var(--ms-bg-surface);
   --ms-text-main: #f8f8f2;
   --ms-text-faded: #6272a4;
   --ms-text-bright: #ffffff;
@@ -305,11 +311,12 @@ i.codicon {
 [data-theme='vs-light'] {
   --ms-bg-main: #ffffff;
   --ms-bg-side: #f3f3f3;
-  --ms-bg-activity: #E7E8E9;
+  --ms-bg-activity: #dcdcdc;
+  --ms-bg-surface: #E7E8E9;
   --ms-activity-hover: #444444;
   --ms-tab-inactive-bg: #ececec;
   --ms-tab-active-bg: #ffffff;
-  --ms-sidebar-section-header-bg: var(--ms-bg-activity);
+  --ms-sidebar-section-header-bg: var(--ms-bg-surface);
   --ms-text-main: #333333;
   --ms-text-faded: #6e6e6e;
   --ms-text-bright: #000000;

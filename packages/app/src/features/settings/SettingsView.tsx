@@ -1,5 +1,6 @@
 // src/features/settings/SettingsView.tsx
-// High-performance virtualized Settings panel with pre-indexed search and deferred filtering.
+// High-performance virtualized Settings panel with pre-indexed search, deferred filtering,
+// and optional Secondary Menu (page-by-page) navigation.
 import React, {
   useState,
   useMemo,
@@ -10,6 +11,7 @@ import React, {
   useDeferredValue,
   useLayoutEffect,
 } from 'react';
+import { haptic } from '@mono/editor';
 import { ClearDataModal } from '@/features/termis/components/terminal/components/ClearDataModal';
 import {
   configRegistry,
@@ -34,6 +36,18 @@ function translateBreadcrumb(breadcrumb: string): string {
     .join(' › ');
 }
 
+function getCategoryIconName(category: string): string {
+  const lower = category.toLowerCase();
+  if (lower.includes('editor') || lower.includes('common')) return 'edit';
+  if (lower.includes('workbench')) return 'layout';
+  if (lower.includes('terminal')) return 'terminal';
+  if (lower.includes('lsp') || lower.includes('language')) return 'code';
+  if (lower.includes('git')) return 'git-branch';
+  if (lower.includes('analytic') || lower.includes('storage')) return 'graph';
+  if (lower.includes('ext')) return 'extensions';
+  return 'settings';
+}
+
 interface SettingGroup {
   settings: SettingDefinition[];
   subGroups: Record<string, SettingGroup>;
@@ -45,6 +59,15 @@ interface IndexedSetting {
   tagsLower: string[];
   hasExtensionTag: boolean;
   haystack: string;
+  category: string;
+  topSubCategory: string;
+}
+
+interface CategoryMenuNode {
+  name: string;
+  icon: string;
+  count: number;
+  subCategories: { name: string; count: number }[];
 }
 
 type FlatRow =
@@ -149,6 +172,7 @@ function estimateSettingHeight(s: SettingDefinition, viewportWidth = 720): numbe
 function flattenGroupTree(
   root: Record<string, SettingGroup>,
   viewportWidth: number,
+  skipTopHeader = false,
 ): {
   rows: FlatRow[];
   idToIndex: Map<string, number>;
@@ -165,7 +189,7 @@ function flattenGroupTree(
         : name
       : parentPath;
 
-    if (name !== '') {
+    if (name !== '' && !(skipTopHeader && depth === 0)) {
       rows.push({
         kind: 'header',
         key: `hdr:${depth}:${breadcrumb}`,
@@ -245,18 +269,27 @@ export const SettingsView: React.FC = memo(() => {
   const deferredQuery = useDeferredValue(searchQuery);
   const [clearDataTarget, setClearDataTarget] = useState<'native' | 'proot' | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [selectedSubCategory, setSelectedSubCategory] = useState<string | null>(null);
+
   const { openMenu } = useMenuStore();
   const localeKey = useLocale();
   const extRecords = useExtensionStore((state) => state.records);
   const activeScope = useSettingsStore((state) => state.activeScope);
   const setActiveScope = useSettingsStore((state) => state.setActiveScope);
+  const updateSetting = useSettingsStore((state) => state.updateSetting);
+  const rawLayout = useSettingsStore((state) => state.settings['workbench.settings.layout']);
+  const settingsLayout: 'all' | 'paginated' = rawLayout === 'paginated' ? 'paginated' : 'all';
+
   const workspaceOverridesCount = useSettingsStore(
     (state) => Object.keys(state.workspaceOverrides).length,
   );
   const workspacePath = useExplorerStore((state) => state.workspacePath);
   const workspaceName = useExplorerStore((state) => state.workspaceName);
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [rootWidth, setRootWidth] = useState(720);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(640);
   const [viewportWidth, setViewportWidth] = useState(720);
@@ -269,6 +302,20 @@ export const SettingsView: React.FC = memo(() => {
   const rowsRef = useRef<FlatRow[]>([]);
   const rowIndexByKeyRef = useRef<Map<string, number>>(new Map());
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Track root container width so split vs mobile menu switches reliably
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const updateRoot = () => {
+      if (el.clientWidth > 0) setRootWidth(el.clientWidth);
+    };
+    updateRoot();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateRoot);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Listen to external commands (like from Git panel) to update search query
   useEffect(() => {
@@ -293,21 +340,6 @@ export const SettingsView: React.FC = memo(() => {
     };
   }, []);
 
-  // Track scroll container dimensions
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const update = () => {
-      if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
-      if (el.clientWidth > 0) setViewportWidth(el.clientWidth);
-    };
-    update();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
   // Pre-index all settings ONCE per extension-set or locale change (< 1ms)
   const indexedSettings = useMemo<IndexedSetting[]>(() => {
     void extRecords;
@@ -317,8 +349,9 @@ export const SettingsView: React.FC = memo(() => {
       const idLower = (def.id || '').toLowerCase();
       const tagsLower = (def.tags ?? []).map((tag) => tag.toLowerCase());
       const title = def.title || '';
-      const category = def.category || '';
+      const category = def.category || 'General';
       const subCategory = def.subCategory || '';
+      const topSubCategory = subCategory ? subCategory.split('>')[0]!.trim() : 'General';
       const desc = def.description || '';
       const mdDesc = def.markdownDescription || '';
       const haystack = [
@@ -343,11 +376,74 @@ export const SettingsView: React.FC = memo(() => {
         tagsLower,
         hasExtensionTag: tagsLower.includes('extension'),
         haystack,
+        category,
+        topSubCategory,
       };
     });
   }, [extRecords, localeKey]);
 
-  // Fast O(N) filtering + flattening using deferredQuery so input stays 60fps
+  // Build hierarchical Category -> Subcategory menu nodes
+  const categoryMenu = useMemo<CategoryMenuNode[]>(() => {
+    const map = new Map<string, { count: number; subs: Map<string, number> }>();
+    for (const item of indexedSettings) {
+      let entry = map.get(item.category);
+      if (!entry) {
+        entry = { count: 0, subs: new Map() };
+        map.set(item.category, entry);
+      }
+      entry.count++;
+      entry.subs.set(item.topSubCategory, (entry.subs.get(item.topSubCategory) ?? 0) + 1);
+    }
+    const result: CategoryMenuNode[] = [];
+    for (const [name, entry] of map.entries()) {
+      const subCategories = Array.from(entry.subs.entries()).map(([subName, count]) => ({
+        name: subName,
+        count,
+      }));
+      result.push({
+        name,
+        icon: getCategoryIconName(name),
+        count: entry.count,
+        subCategories,
+      });
+    }
+    return result;
+  }, [indexedSettings]);
+
+  const hasSearchQuery = deferredQuery.trim().length > 0;
+  const isPaginatedActive = settingsLayout === 'paginated' && !hasSearchQuery;
+  const isWideSplit = rootWidth >= 680;
+  const effectiveCategory = useMemo(() => {
+    if (!isPaginatedActive) return null;
+    if (selectedCategory && categoryMenu.some((c) => c.name === selectedCategory)) {
+      return selectedCategory;
+    }
+    return isWideSplit ? (categoryMenu[0]?.name ?? null) : null;
+  }, [isPaginatedActive, selectedCategory, categoryMenu, isWideSplit]);
+
+  const activeCategoryNode = useMemo(
+    () => (effectiveCategory ? categoryMenu.find((c) => c.name === effectiveCategory) ?? null : null),
+    [effectiveCategory, categoryMenu],
+  );
+
+  const showMobileCategoryMenu = isPaginatedActive && !isWideSplit && effectiveCategory === null;
+
+  // Track scroll container dimensions (re-runs when page list mounts/unmounts)
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => {
+      if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
+      if (el.clientWidth > 0) setViewportWidth(el.clientWidth);
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [showMobileCategoryMenu, isWideSplit, settingsLayout]);
+
+  // Fast O(N) filtering + flattening using deferredQuery and active menu page
   const { rows, idToIndex, settingCount } = useMemo(() => {
     const query = deferredQuery.toLowerCase().trim();
     let filtered = indexedSettings;
@@ -380,6 +476,12 @@ export const SettingsView: React.FC = memo(() => {
         }
         return true;
       });
+    } else if (isPaginatedActive && effectiveCategory) {
+      filtered = indexedSettings.filter((item) => {
+        if (item.category !== effectiveCategory) return false;
+        if (selectedSubCategory && item.topSubCategory !== selectedSubCategory) return false;
+        return true;
+      });
     }
 
     const root: Record<string, SettingGroup> = {};
@@ -400,10 +502,18 @@ export const SettingsView: React.FC = memo(() => {
       currentLevel.settings.push(s);
     }
 
-    return flattenGroupTree(root, viewportWidth);
-  }, [deferredQuery, indexedSettings, viewportWidth]);
+    return flattenGroupTree(root, viewportWidth, isPaginatedActive && !isWideSplit);
+  }, [
+    deferredQuery,
+    indexedSettings,
+    viewportWidth,
+    isPaginatedActive,
+    effectiveCategory,
+    selectedSubCategory,
+    isWideSplit,
+  ]);
 
-  // Reset scroll to top when filter changes (unless jumping to a linked setting)
+  // Reset scroll to top when filter or selected menu page changes (unless jumping to a linked setting)
   useEffect(() => {
     if (pendingJumpIdRef.current) return;
     pendingScrollDeltaRef.current = 0;
@@ -411,7 +521,7 @@ export const SettingsView: React.FC = memo(() => {
       scrollRef.current.scrollTop = 0;
     }
     setScrollTop(0);
-  }, [deferredQuery]);
+  }, [deferredQuery, effectiveCategory, selectedSubCategory, settingsLayout]);
 
   // Keep O(1) lookup refs synced for scroll-anchoring during async row measurement
   const rowIndexByKey = useMemo(() => {
@@ -484,6 +594,13 @@ export const SettingsView: React.FC = memo(() => {
     (targetId: string) => {
       const idx = idToIndex.get(targetId);
       if (idx === undefined) {
+        const targetEntry = indexedSettings.find((x) => x.def.id === targetId);
+        if (targetEntry && isPaginatedActive) {
+          pendingJumpIdRef.current = targetId;
+          setSelectedCategory(targetEntry.category);
+          setSelectedSubCategory(null);
+          return;
+        }
         if (searchQuery) {
           pendingJumpIdRef.current = targetId;
           setSearchQuery('');
@@ -502,10 +619,10 @@ export const SettingsView: React.FC = memo(() => {
       if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
       highlightTimerRef.current = setTimeout(() => setHighlightedId(null), 1500);
     },
-    [idToIndex, offsets, searchQuery, viewportHeight],
+    [idToIndex, indexedSettings, isPaginatedActive, offsets, searchQuery, viewportHeight],
   );
 
-  // Fulfill deferred jump after clearing search query
+  // Fulfill deferred jump after clearing search query or switching menu page
   useEffect(() => {
     const target = pendingJumpIdRef.current;
     if (!target) return;
@@ -520,6 +637,7 @@ export const SettingsView: React.FC = memo(() => {
     (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      haptic('light');
       const applyFilter = (filterText: string) => {
         const cleaned = searchQuery
           .replace(/@(ext|lang|id|exp|tag|not-available):?/gi, '')
@@ -535,6 +653,21 @@ export const SettingsView: React.FC = memo(() => {
       ]);
     },
     [openMenu, searchQuery],
+  );
+
+  const handleSelectCategory = useCallback((categoryName: string, subCategoryName: string | null = null) => {
+    haptic('light');
+    setSelectedCategory(categoryName);
+    setSelectedSubCategory(subCategoryName);
+  }, []);
+
+  const handleLayoutChange = useCallback(
+    (nextLayout: 'all' | 'paginated') => {
+      if (nextLayout === settingsLayout) return;
+      haptic('light');
+      updateSetting('workbench.settings.layout', nextLayout, 'user');
+    },
+    [settingsLayout, updateSetting],
   );
 
   // Compute visible slice [startIdx..endIdx]
@@ -564,7 +697,7 @@ export const SettingsView: React.FC = memo(() => {
 
   return (
     <>
-      <div className="ms-settings-root">
+      <div ref={rootRef} className="ms-settings-root">
         <div className="ms-settings-search-bar">
           <InputBox
             placeholder={t('Search settings...')}
@@ -594,7 +727,10 @@ export const SettingsView: React.FC = memo(() => {
               role="tab"
               aria-selected={activeScope === 'user'}
               className={`ms-settings-scope-tab${activeScope === 'user' ? ' active' : ''}`}
-              onClick={() => setActiveScope('user')}
+              onClick={() => {
+                haptic('light');
+                setActiveScope('user');
+              }}
             >
               {t('User')}
             </button>
@@ -604,85 +740,252 @@ export const SettingsView: React.FC = memo(() => {
                 role="tab"
                 aria-selected={activeScope === 'workspace'}
                 className={`ms-settings-scope-tab${activeScope === 'workspace' ? ' active' : ''}`}
-                onClick={() => setActiveScope('workspace')}
+                onClick={() => {
+                  haptic('light');
+                  setActiveScope('workspace');
+                }}
                 title={t('Workspace overrides stored in {0}/.mscode/settings.json', workspaceName || 'project')}
               >
                 {workspaceOverridesCount > 0 ? t('Workspace ({0})', workspaceOverridesCount) : t('Workspace')}
               </button>
             )}
           </div>
-          {workspacePath && (
-            <button
-              type="button"
-              className="ms-settings-scope-json-btn"
-              onClick={() => {
-                void commands.executeCommand('workbench.action.openWorkspaceSettingsFile');
-              }}
-              title={t('Open .mscode/settings.json')}
-            >
-              <Icon name="json" size={13} />
-              <span>.mscode/settings.json</span>
-            </button>
-          )}
-        </div>
 
-        <div className="ms-settings-meta-row">
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {activeBreadcrumb ? translateBreadcrumb(activeBreadcrumb) : t('Settings')}
-          </span>
-          <span className="ms-settings-meta-count">
-            {deferredQuery.trim()
-              ? tn('{0} setting found', '{0} settings found', settingCount)
-              : tn('{0} setting', '{0} settings', settingCount)}
-          </span>
-        </div>
-
-        <div ref={scrollRef} className="ms-settings-scroll" onScroll={handleScroll}>
-          {rows.length === 0 ? (
-            <div className="ms-settings-empty">
-              {t('No settings match "{0}"', deferredQuery.trim())}
-            </div>
-          ) : (
-            <div style={{ height: `${totalHeight}px`, position: 'relative' }}>
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  transform: `translate3d(0, ${topOffset}px, 0)`,
-                }}
+          <div className="ms-settings-scope-actions">
+            <div className="ms-settings-layout-switch" role="group" aria-label={t('Settings Page Layout')}>
+              <button
+                type="button"
+                className={`ms-settings-layout-btn${settingsLayout === 'all' ? ' active' : ''}`}
+                onClick={() => handleLayoutChange('all')}
+                title={t('Single List')}
               >
-                {visibleRows.map((row) => (
-                  <MeasuredRow key={row.key} rowKey={row.key} onMeasure={handleRowMeasure}>
-                    {row.kind === 'header' ? (
-                      <div
-                        className={`ms-settings-group-header ${
-                          row.depth === 0
-                            ? 'ms-settings-group-header--category'
-                            : 'ms-settings-group-header--sub'
-                        }`}
-                        style={{
-                          paddingInlineStart: `${20 + Math.max(0, row.depth - 1) * 15}px`,
-                          fontSize:
-                            row.depth === 0
-                              ? '17px'
-                              : `${Math.max(11, 16 - row.depth * 2)}px`,
-                        }}
-                      >
-                        {t(row.name)}
-                      </div>
-                    ) : (
-                      <div style={{ marginInlineStart: row.depth > 1 ? '15px' : '0' }}>
-                        <SettingItem
-                          setting={row.setting}
-                          highlighted={highlightedId === row.setting.id}
-                          onLinkClick={scrollToSettingId}
-                        />
+                <Icon name="list-flat" size={13} />
+                <span>{t('All')}</span>
+              </button>
+              <button
+                type="button"
+                className={`ms-settings-layout-btn${settingsLayout === 'paginated' ? ' active' : ''}`}
+                onClick={() => handleLayoutChange('paginated')}
+                title={t('Secondary Menu')}
+              >
+                <Icon name="list-tree" size={13} />
+                <span>{t('Pages')}</span>
+              </button>
+            </div>
+
+            {workspacePath && (
+              <button
+                type="button"
+                className="ms-settings-scope-json-btn"
+                onClick={() => {
+                  haptic('light');
+                  void commands.executeCommand('workbench.action.openWorkspaceSettingsFile');
+                }}
+                title={t('Open .mscode/settings.json')}
+              >
+                <Icon name="json" size={13} />
+                <span>.mscode/settings.json</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className={`ms-settings-body${isPaginatedActive && isWideSplit ? ' ms-settings-body--split' : ''}`}>
+          {/* Wide-screen Left Secondary Navigation Menu */}
+          {isPaginatedActive && isWideSplit && (
+            <nav className="ms-settings-side-menu" aria-label={t('Settings Categories')}>
+              {categoryMenu.map((cat) => {
+                const isCatSelected = effectiveCategory === cat.name;
+                return (
+                  <div key={cat.name} className="ms-settings-side-cat-group">
+                    <button
+                      type="button"
+                      className={`ms-settings-side-cat-btn${isCatSelected && !selectedSubCategory ? ' active' : ''}`}
+                      onClick={() => handleSelectCategory(cat.name, null)}
+                    >
+                      <Icon name={cat.icon} size={15} />
+                      <span className="ms-settings-side-cat-label">{t(cat.name)}</span>
+                      <span className="ms-settings-side-count">{cat.count}</span>
+                    </button>
+                    {isCatSelected && cat.subCategories.length > 1 && (
+                      <div className="ms-settings-side-subs">
+                        <button
+                          type="button"
+                          className={`ms-settings-side-sub-btn${selectedSubCategory === null ? ' active' : ''}`}
+                          onClick={() => handleSelectCategory(cat.name, null)}
+                        >
+                          <span>{t('All')}</span>
+                          <span className="ms-settings-side-count">{cat.count}</span>
+                        </button>
+                        {cat.subCategories.map((sub) => (
+                          <button
+                            key={sub.name}
+                            type="button"
+                            className={`ms-settings-side-sub-btn${selectedSubCategory === sub.name ? ' active' : ''}`}
+                            onClick={() => handleSelectCategory(cat.name, sub.name)}
+                          >
+                            <span className="ms-settings-side-cat-label">{t(sub.name)}</span>
+                            <span className="ms-settings-side-count">{sub.count}</span>
+                          </button>
+                        ))}
                       </div>
                     )}
-                  </MeasuredRow>
-                ))}
+                  </div>
+                );
+              })}
+            </nav>
+          )}
+
+          {/* Mobile Categories Landing Menu */}
+          {showMobileCategoryMenu ? (
+            <div className="ms-settings-menu-screen" role="list" aria-label={t('Settings Categories')}>
+              {categoryMenu.map((cat) => {
+                const previewSubs = cat.subCategories
+                  .slice(0, 3)
+                  .map((sub) => t(sub.name))
+                  .join(' · ');
+                return (
+                  <button
+                    key={cat.name}
+                    type="button"
+                    role="listitem"
+                    className="ms-settings-menu-card"
+                    onClick={() => handleSelectCategory(cat.name, null)}
+                  >
+                    <span className="ms-settings-menu-icon">
+                      <Icon name={cat.icon} size={18} />
+                    </span>
+                    <span className="ms-settings-menu-info">
+                      <span className="ms-settings-menu-title">{t(cat.name)}</span>
+                      <span className="ms-settings-menu-subtitle">
+                        {previewSubs || t('Settings')}
+                      </span>
+                    </span>
+                    <span className="ms-settings-menu-right">
+                      <span>{cat.count}</span>
+                      <Icon name="chevron-right" size={16} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="ms-settings-pane">
+              {/* Mobile Category Page Header + Secondary Sub-menu */}
+              {isPaginatedActive && !isWideSplit && activeCategoryNode && (
+                <>
+                  <div className="ms-settings-page-header">
+                    <button
+                      type="button"
+                      className="ms-settings-back-btn"
+                      onClick={() => {
+                        haptic('light');
+                        setSelectedCategory(null);
+                        setSelectedSubCategory(null);
+                      }}
+                    >
+                      <Icon name="arrow-left" size={14} />
+                      <span>{t('Menu')}</span>
+                    </button>
+                    <span className="ms-settings-page-title">{t(activeCategoryNode.name)}</span>
+                    <span className="ms-settings-meta-count">
+                      {tn('{0} setting', '{0} settings', settingCount)}
+                    </span>
+                  </div>
+
+                  {activeCategoryNode.subCategories.length > 1 && (
+                    <div className="ms-settings-subnav" role="tablist" aria-label={t('Subcategories')}>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedSubCategory === null}
+                        className={`ms-settings-subnav-item${selectedSubCategory === null ? ' active' : ''}`}
+                        onClick={() => handleSelectCategory(activeCategoryNode.name, null)}
+                      >
+                        <span>{t('All')}</span>
+                        <span className="ms-settings-side-count">{activeCategoryNode.count}</span>
+                      </button>
+                      {activeCategoryNode.subCategories.map((sub) => (
+                        <button
+                          key={sub.name}
+                          type="button"
+                          role="tab"
+                          aria-selected={selectedSubCategory === sub.name}
+                          className={`ms-settings-subnav-item${selectedSubCategory === sub.name ? ' active' : ''}`}
+                          onClick={() => handleSelectCategory(activeCategoryNode.name, sub.name)}
+                        >
+                          <span>{t(sub.name)}</span>
+                          <span className="ms-settings-side-count">{sub.count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Breadcrumb + Count Row (shown in unified mode, search results, or wide split pane) */}
+              {(!isPaginatedActive || isWideSplit) && (
+                <div className="ms-settings-meta-row">
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {activeBreadcrumb ? translateBreadcrumb(activeBreadcrumb) : t('Settings')}
+                  </span>
+                  <span className="ms-settings-meta-count">
+                    {deferredQuery.trim()
+                      ? tn('{0} setting found', '{0} settings found', settingCount)
+                      : tn('{0} setting', '{0} settings', settingCount)}
+                  </span>
+                </div>
+              )}
+
+              <div ref={scrollRef} className="ms-settings-scroll" onScroll={handleScroll}>
+                {rows.length === 0 ? (
+                  <div className="ms-settings-empty">
+                    {t('No settings match "{0}"', deferredQuery.trim())}
+                  </div>
+                ) : (
+                  <div style={{ height: `${totalHeight}px`, position: 'relative' }}>
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        transform: `translate3d(0, ${topOffset}px, 0)`,
+                      }}
+                    >
+                      {visibleRows.map((row) => (
+                        <MeasuredRow key={row.key} rowKey={row.key} onMeasure={handleRowMeasure}>
+                          {row.kind === 'header' ? (
+                            <div
+                              className={`ms-settings-group-header ${
+                                row.depth === 0
+                                  ? 'ms-settings-group-header--category'
+                                  : 'ms-settings-group-header--sub'
+                              }`}
+                              style={{
+                                paddingInlineStart: `${20 + Math.max(0, row.depth - 1) * 15}px`,
+                                fontSize:
+                                  row.depth === 0
+                                    ? '17px'
+                                    : `${Math.max(11, 16 - row.depth * 2)}px`,
+                              }}
+                            >
+                              {t(row.name)}
+                            </div>
+                          ) : (
+                            <div style={{ marginInlineStart: row.depth > 1 ? '15px' : '0' }}>
+                              <SettingItem
+                                setting={row.setting}
+                                highlighted={highlightedId === row.setting.id}
+                                onLinkClick={scrollToSettingId}
+                              />
+                            </div>
+                          )}
+                        </MeasuredRow>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

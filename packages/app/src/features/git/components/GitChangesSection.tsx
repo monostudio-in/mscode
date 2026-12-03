@@ -395,7 +395,7 @@ const StagedSection: React.FC = () => {
         <span style={{ fontSize: '11px', fontWeight: 600 }}>
           {t('Staged Changes')}&nbsp;
           <span style={{
-            background: 'var(--ms-bg-activity)', borderRadius: '10px',
+            background: 'var(--ms-bg-surface, var(--ms-icon-hover-bg))', borderRadius: '10px',
             padding: '0 5px', fontSize: '10px', color: 'var(--ms-text-faded)',
           }}>
             {stagedFiles.length}
@@ -467,7 +467,7 @@ const UnstagedSection: React.FC = () => {
         <span style={{ fontSize: '11px', fontWeight: 600 }}>
           {t('Changes')}&nbsp;
           <span style={{
-            background: 'var(--ms-bg-activity)', borderRadius: '10px',
+            background: 'var(--ms-bg-surface, var(--ms-icon-hover-bg))', borderRadius: '10px',
             padding: '0 5px', fontSize: '10px', color: 'var(--ms-text-faded)',
           }}>
             {unstagedFiles.length}

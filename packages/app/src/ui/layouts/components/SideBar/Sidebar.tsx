@@ -241,7 +241,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
       {/* Activity Bar */}
       <div style={{
         width: '44px', minWidth: '44px', flexShrink: 0,
-        height: '100%', zIndex: 2, backgroundColor: 'var(--ms-activitybar-bg, transparent)',
+        height: '100%', zIndex: 2, backgroundColor: 'var(--ms-bg-activity)',
       }}>
         <ActivityBar />
       </div>

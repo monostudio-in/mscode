@@ -77,7 +77,7 @@ function refBadgeStyle(kind: 'head' | 'tag' | 'remote' | 'branch', laneColor: st
     };
   }
   return {
-    background: 'var(--ms-bg-activity, rgba(255,255,255,0.06))',
+    background: 'var(--ms-bg-surface, rgba(255,255,255,0.06))',
     border: '1px solid var(--ms-border-dark, #3a3a3a)',
     color: 'var(--ms-text-bright, #e0e0e0)',
   };
@@ -267,7 +267,7 @@ export const GitGraphView: React.FC = () => {
                 padding: '1px 7px',
                 borderRadius: '3px',
                 fontSize: '11px',
-                background: 'var(--ms-bg-activity, rgba(255,255,255,0.06))',
+                background: 'var(--ms-bg-surface, rgba(255,255,255,0.06))',
                 border: '1px solid var(--ms-border-dark, #3a3a3a)',
                 color: 'var(--ms-text-bright)',
               }}
@@ -346,7 +346,7 @@ export const GitGraphView: React.FC = () => {
               padding: '4px 9px',
               borderRadius: '4px',
               border: '1px solid var(--ms-border-dark, #3a3a3a)',
-              background: 'var(--ms-bg-activity, rgba(255,255,255,0.05))',
+              background: 'var(--ms-bg-surface, rgba(255,255,255,0.05))',
               color: 'var(--ms-text-bright)',
               fontSize: '11.5px',
               cursor: loading || !isGitRepo ? 'not-allowed' : 'pointer',
@@ -733,7 +733,7 @@ export const GitGraphView: React.FC = () => {
                       padding: '5px 10px',
                       borderRadius: '4px',
                       border: '1px solid var(--ms-border-dark, #3a3a3a)',
-                      background: 'var(--ms-bg-activity, rgba(255,255,255,0.06))',
+                      background: 'var(--ms-bg-surface, rgba(255,255,255,0.06))',
                       color: 'var(--ms-text-bright)',
                       fontSize: '12px',
                       cursor: isGitBusy ? 'not-allowed' : 'pointer',
@@ -757,7 +757,7 @@ export const GitGraphView: React.FC = () => {
                       padding: '5px 10px',
                       borderRadius: '4px',
                       border: '1px solid var(--ms-border-dark, #3a3a3a)',
-                      background: 'var(--ms-bg-activity, rgba(255,255,255,0.06))',
+                      background: 'var(--ms-bg-surface, rgba(255,255,255,0.06))',
                       color: 'var(--ms-text-bright)',
                       fontSize: '12px',
                       cursor: isGitBusy ? 'not-allowed' : 'pointer',

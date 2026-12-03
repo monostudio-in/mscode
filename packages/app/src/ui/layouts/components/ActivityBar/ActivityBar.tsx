@@ -1,6 +1,6 @@
 // src/ui/layouts/MainLayout/components/ActivityBar/ActivityBar.tsx
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { haptic } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useSidebarStore }   from "@/store/sidebarStore";
@@ -17,13 +17,14 @@ import { t, useLocale } from '@/core/l10n';
 const ActivityIcon: React.FC<{
   item: ActivityBarItem;
   isActive: boolean;
+  isPopping: boolean;
   onPress: (
     item: ActivityBarItem,
     e: React.MouseEvent<HTMLDivElement>
   ) => void;
-}> = ({ item, isActive, onPress }) => (
+}> = ({ item, isActive, isPopping, onPress }) => (
   <div
-    className={`action-icon ${isActive ? 'active' : ''}`}
+    className={`action-icon${isActive ? ' active' : ''}${isPopping ? ' ms-icon-pop' : ''}`}
     title={item.label ? t(item.label) : undefined}
     onClick={(e) => {
       e.stopPropagation();
@@ -51,7 +52,24 @@ export const ActivityBar: React.FC = () => {
     refreshItems,
   } = useActivityBarStore();
 
-  // const activeTabId = useTabStore(s => s.activeTabId);
+  const [popKey, setPopKey] = useState<string | null>(null);
+  const popTimerRef = useRef<number | null>(null);
+
+  const triggerPop = (key: string) => {
+    setPopKey(null);
+    requestAnimationFrame(() => setPopKey(key));
+    if (popTimerRef.current) window.clearTimeout(popTimerRef.current);
+    popTimerRef.current = window.setTimeout(() => {
+      setPopKey(null);
+      popTimerRef.current = null;
+    }, 240);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (popTimerRef.current) window.clearTimeout(popTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     refreshItems();
@@ -65,6 +83,7 @@ export const ActivityBar: React.FC = () => {
     _e: React.MouseEvent<HTMLDivElement>
   ) => {
     haptic('light');
+    triggerPop(item.id);
     // Fire item's own action
     item.onClick?.();
 
@@ -94,10 +113,11 @@ export const ActivityBar: React.FC = () => {
     >
       {/* Hamburger */}
       <div
-        className="hamburger-menu"
+        className={`hamburger-menu${popKey === '__menu__' ? ' ms-icon-pop' : ''}`}
         title={t('Toggle Sidebar')}
         onClick={() => {
           haptic('light');
+          triggerPop('__menu__');
           toggleMenu();
         }}
         style={{ flexShrink: 0 }}
@@ -120,6 +140,7 @@ export const ActivityBar: React.FC = () => {
             key={item.id}
             item={item}
             isActive={isActive(item)}
+            isPopping={popKey === item.id}
             onPress={handlePress}
           />
         ))}
@@ -140,6 +161,7 @@ export const ActivityBar: React.FC = () => {
             key={item.id}
             item={item}
             isActive={isActive(item)}
+            isPopping={popKey === item.id}
             onPress={handlePress}
           />
         ))}

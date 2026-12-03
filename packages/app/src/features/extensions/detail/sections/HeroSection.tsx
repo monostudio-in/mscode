@@ -50,7 +50,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ manifest }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <h1 style={{ margin: 0, fontSize: '22px', color: 'var(--ms-text-bright)' }}>{manifest.name}</h1>
           {manifest.isVerified && <Icon name="check" size={14} color="var(--ms-accent)" title={t('Verified Publisher')} />}
-          {manifest.isBuiltIn && <span style={{ fontSize: '10px', background: 'var(--ms-bg-activity)', padding: '2px 6px', borderRadius: '4px' }}>{t('Built-in')}</span>}
+          {manifest.isBuiltIn && <span style={{ fontSize: '10px', background: 'var(--ms-bg-surface, var(--ms-icon-hover-bg))', padding: '2px 6px', borderRadius: '4px' }}>{t('Built-in')}</span>}
         </div>
         
         <div style={{ fontSize: '12px', color: 'var(--ms-text-faded)', margin: '4px 0 8px 0' }}>{manifest.id}</div>

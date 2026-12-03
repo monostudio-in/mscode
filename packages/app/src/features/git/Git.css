@@ -30,7 +30,7 @@
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 10px;
-  background: var(--ms-bg-activity);
+  background: var(--ms-bg-surface, var(--ms-icon-hover-bg));
   color: var(--ms-text-faded);
   white-space: nowrap;
 }

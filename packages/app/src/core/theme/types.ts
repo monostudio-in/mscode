@@ -22,9 +22,10 @@ export interface MSCodeUIColors {
   // ── Core Workspace Background Matrix ──
   'ms-bg-main':         string;
   'ms-bg-side':         string;
+  /** Activity Bar surface background. Defaults to transparent on most themes. */
   'ms-bg-activity':     string;
-  /** Activity Bar surface background. Optional: defaults to transparent. */
-  'ms-activitybar-bg':  string;
+  /** Elevated subtle surface background for chips, hover highlights, and controls. */
+  'ms-bg-surface':      string;
   'ms-activity-hover':  string;
   'ms-tab-inactive-bg': string;
   'ms-tab-active-bg':   string;

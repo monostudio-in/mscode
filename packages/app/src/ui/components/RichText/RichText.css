@@ -34,7 +34,7 @@
   padding: 8px;
   border: 1px solid var(--ms-border-light);
   border-radius: 4px;
-  background-color: var(--ms-bg-activity);
+  background-color: var(--ms-bg-surface, var(--ms-bg-side));
 }
 
 .markdown-body summary {

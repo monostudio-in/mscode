@@ -1,9 +1,64 @@
-/* SettingsView virtualized layout & sticky category bar */
+/* SettingsView virtualized layout, secondary menu, & Android-native touch styling */
 .ms-settings-root {
   display: flex;
   flex-direction: column;
   height: 100%;
   background-color: var(--ms-settings-bg);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Android-native touch feel: suppress browser focus borders & tap flash inside Settings */
+.ms-settings-root *:focus,
+.ms-settings-root *:focus-visible {
+  outline: none !important;
+}
+
+.ms-settings-root button,
+.ms-settings-root [role="tab"],
+.ms-settings-root [role="radio"],
+.ms-settings-root .ms-select-trigger,
+.ms-settings-root .ms-select-option,
+.ms-settings-root .ms-checkbox-wrapper,
+.ms-settings-root .ms-theme-swatch-card {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ms-settings-root .ms-select-trigger {
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.ms-settings-root .ms-select-trigger.active {
+  border-color: var(--ms-border-light);
+}
+
+.ms-settings-root .ms-select-dropdown {
+  border-radius: 10px;
+  overflow-y: auto;
+}
+
+.ms-settings-root .ms-inputbox-wrapper {
+  border-radius: 8px;
+}
+
+.ms-settings-root .ms-inputbox-wrapper:focus-within {
+  border-color: color-mix(in srgb, var(--ms-accent) 70%, transparent);
+}
+
+.ms-settings-root .ms-checkbox-box {
+  border-radius: 5px;
+}
+
+.ms-settings-root .ms-btn {
+  border-radius: 8px;
+}
+
+.ms-settings-root .ms-theme-swatch-card:hover {
+  border-color: var(--ms-border-dark, rgba(255, 255, 255, 0.14));
+}
+
+.ms-settings-root .ms-theme-swatch-card:active {
+  transform: scale(0.97);
 }
 
 .ms-settings-search-bar {
@@ -19,11 +74,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 20px;
+  padding: 4px 16px;
   background-color: var(--ms-bg-main);
   border-bottom: 1px solid var(--ms-border-light);
   flex-shrink: 0;
-  min-height: 32px;
+  min-height: 36px;
+  flex-wrap: wrap;
 }
 
 .ms-settings-scope-tabs {
@@ -37,11 +93,15 @@
   border: none;
   border-bottom: 2px solid transparent;
   color: var(--ms-text-faded);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   padding: 6px 10px;
   cursor: pointer;
-  transition: color 0.12s ease, border-color 0.12s ease;
+  transition: color 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+}
+
+.ms-settings-scope-tab:active {
+  transform: scale(0.96);
 }
 
 .ms-settings-scope-tab.active {
@@ -50,21 +110,346 @@
   font-weight: 600;
 }
 
+.ms-settings-scope-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.ms-settings-layout-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--ms-bg-surface, rgba(127, 127, 127, 0.14));
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.ms-settings-layout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--ms-text-faded);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 8px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.ms-settings-layout-btn:active {
+  transform: scale(0.95);
+}
+
+.ms-settings-layout-btn.active {
+  background: var(--ms-bg-main);
+  color: var(--ms-text-main);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
 .ms-settings-scope-json-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   background: transparent;
   border: 1px solid var(--ms-border-light);
-  border-radius: 3px;
+  border-radius: 7px;
   color: var(--ms-text-faded);
   font-size: 11px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   cursor: pointer;
 }
 
 .ms-settings-scope-json-btn:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
+}
+
+/* ── Paginated Secondary Menu Layout ─────────────────────────────────────── */
+.ms-settings-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ms-settings-body--split {
+  flex-direction: row;
+}
+
+/* Wide-screen Left Secondary Navigation Menu */
+.ms-settings-side-menu {
+  width: 224px;
+  flex-shrink: 0;
+  border-inline-end: 1px solid var(--ms-border-light);
+  background-color: var(--ms-bg-side, var(--ms-bg-main));
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ms-settings-side-cat-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ms-settings-side-cat-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ms-text-main);
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: start;
+  transition: background-color 0.14s ease, transform 0.12s ease;
+}
+
+.ms-settings-side-cat-btn:active {
+  transform: scale(0.98);
+  background: color-mix(in srgb, var(--ms-text-main) 7%, transparent);
+}
+
+.ms-settings-side-cat-btn.active {
+  background: color-mix(in srgb, var(--ms-accent) 16%, transparent);
+  color: var(--ms-text-bright, var(--ms-text-main));
+}
+
+.ms-settings-side-cat-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-settings-side-count {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ms-text-faded);
+}
+
+.ms-settings-side-subs {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-inline-start: 22px;
+  margin-bottom: 4px;
+}
+
+.ms-settings-side-sub-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ms-text-faded);
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: start;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.ms-settings-side-sub-btn:active {
+  transform: scale(0.98);
+}
+
+.ms-settings-side-sub-btn.active {
+  background: color-mix(in srgb, var(--ms-accent) 14%, transparent);
+  color: var(--ms-text-main);
+  font-weight: 600;
+}
+
+/* Mobile Android-style Category Menu Screen */
+.ms-settings-menu-screen {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 14px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.ms-settings-menu-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 14px;
+  border: none;
+  border-radius: 12px;
+  background-color: var(--ms-bg-side, rgba(127, 127, 127, 0.08));
+  color: var(--ms-text-main);
+  cursor: pointer;
+  text-align: start;
+  transition: background-color 0.14s ease, transform 0.12s ease;
+}
+
+.ms-settings-menu-card:active {
+  transform: scale(0.985);
+  background-color: color-mix(in srgb, var(--ms-text-main) 8%, var(--ms-bg-side, transparent));
+}
+
+.ms-settings-menu-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--ms-accent) 16%, transparent);
+  color: var(--ms-accent);
+  flex-shrink: 0;
+}
+
+.ms-settings-menu-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ms-settings-menu-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ms-text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-settings-menu-subtitle {
+  font-size: 11.5px;
+  color: var(--ms-text-faded);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-settings-menu-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ms-text-faded);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+/* Mobile Category Page Header + Secondary Sub-menu Strip */
+.ms-settings-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background-color: var(--ms-bg-main);
+  border-bottom: 1px solid var(--ms-border-light);
+  flex-shrink: 0;
+}
+
+.ms-settings-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ms-text-main) 7%, transparent);
+  color: var(--ms-text-main);
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.14s ease;
+}
+
+.ms-settings-back-btn:active {
+  transform: scale(0.95);
+}
+
+.ms-settings-page-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ms-text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-settings-subnav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  overflow-x: auto;
+  white-space: nowrap;
+  background-color: var(--ms-settings-bg);
+  border-bottom: 1px solid var(--ms-border-light);
+  flex-shrink: 0;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ms-settings-subnav::-webkit-scrollbar {
+  display: none;
+}
+
+.ms-settings-subnav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ms-text-main) 6%, transparent);
+  color: var(--ms-text-faded);
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.ms-settings-subnav-item:active {
+  transform: scale(0.95);
+}
+
+.ms-settings-subnav-item.active {
+  background: color-mix(in srgb, var(--ms-accent) 20%, transparent);
+  color: var(--ms-text-bright, var(--ms-text-main));
+  font-weight: 600;
+}
+
+.ms-settings-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .ms-settings-meta-row {
