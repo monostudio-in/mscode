@@ -251,9 +251,9 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
         </div>
         
         {/* Unified Actions Rendering */}
-        {(actions?.length || rightActions) ? (
+        {(typeof actions === 'function' || Boolean(actions?.length) || rightActions) ? (
           <div className="ms-collapsible-actions" onClick={(e) => e.stopPropagation()}>
-            {actions?.length ? (
+            {(typeof actions === 'function' || Boolean(actions?.length)) ? (
               <SidebarActions
                 actions={actions}
                 menuId={actionMenuId || `collapsible-${title?.toString().replace(/\s+/g, '-').toLowerCase() || 'actions'}`}
