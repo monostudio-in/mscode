@@ -33,7 +33,7 @@ Mono Studio is an advanced, cross-platform code editor designed to bring desktop
 
 Based on a strictly typed, modular architecture, Mono Studio offers the following core capabilities:
 
-* **Advanced Editor (Monaco-based):** 
+* **Advanced Editor (Mono Editor based):** 
   * Full-featured code editor with syntax highlighting and auto-completion.
   * Mobile-first touch interactions (Teardrops, Touch Scroll, Touch Interceptors).
   * Diff Editor, Breadcrumbs, Minimap, and Sticky Highlights.
