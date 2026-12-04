@@ -25,6 +25,7 @@ import {
   setCleanContentFingerprint,
 } from '@/core/utils/contentFingerprint';
 import { buildMonoEditorOptions } from '../mono/monoOptions';
+import { getEffectiveSettingsForLanguage } from '@/features/settings/store/settingsStore';
 import { useLocale } from '@/core/l10n';
 
 export interface UseMonoEditorBridgeParams {
@@ -190,7 +191,11 @@ export function useMonoEditorBridge({
   // Settings + locale -> full MonoEditorOptions via updateOptions (+ per-tab readOnly lock)
   useEffect(() => {
     if (!editor || isLoading) return;
-    const patch = buildMonoEditorOptions(settings);
+    const effective = getEffectiveSettingsForLanguage(
+      settings as Record<string, any>,
+      editor.getLanguageId?.(),
+    );
+    const patch = buildMonoEditorOptions(effective);
     editor.updateOptions({
       ...patch,
       readOnly: Boolean(patch.readOnly) || Boolean(tabReadOnly),

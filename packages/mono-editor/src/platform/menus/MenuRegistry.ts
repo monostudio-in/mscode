@@ -288,6 +288,16 @@ export function registerDefaultEditorMenuEntries(): void {
       when: 'editorHasDocumentFormattingProvider && !editorReadonly',
       touchToolbar: 'overflow',
     },
+    {
+      id: 'mono.ctx.formatDocumentWith',
+      menu: MenuId.EditorContext,
+      command: 'editor.action.formatDocument.multiple',
+      title: 'Format Document With...',
+      group: '2_modification',
+      order: 42,
+      when: 'editorHasMultipleDocumentFormattingProviders && !editorReadonly',
+      touchToolbar: 'overflow',
+    },
 
     // Selection & Hints
     {

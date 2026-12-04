@@ -114,7 +114,14 @@ public final class BashEnvWriter {
         b.append("clang() { [ -f \"$PREFIX/bin/clang\" ] || return 127; _mscode_proot \"$PREFIX/bin/clang\" \"$@\"; }\n");
         b.append("_mscode_clangxx() { _mscode_proot \"$PREFIX/bin/clang++\" \"$@\"; }\n");
         b.append("alias 'clang++'=_mscode_clangxx\n");
+        b.append("gcc() { if [ -f \"$PREFIX/bin/gcc\" ]; then _mscode_proot \"$PREFIX/bin/gcc\" \"$@\"; elif [ -f \"$PREFIX/bin/clang\" ]; then _mscode_proot \"$PREFIX/bin/clang\" \"$@\"; else return 127; fi; }\n");
+        b.append("_mscode_gxx() { if [ -f \"$PREFIX/bin/g++\" ]; then _mscode_proot \"$PREFIX/bin/g++\" \"$@\"; elif [ -f \"$PREFIX/bin/clang++\" ]; then _mscode_proot \"$PREFIX/bin/clang++\" \"$@\"; else return 127; fi; }\n");
+        b.append("alias 'g++'=_mscode_gxx\n");
+        b.append("cc() { gcc \"$@\"; }\n");
+        b.append("_mscode_cxx() { _mscode_gxx \"$@\"; }\n");
+        b.append("alias 'c++'=_mscode_cxx\n");
         b.append("elf() { local _b=\"$1\"; shift; [ -f \"$_b\" ] || return 127; if [ -n \"$MSCODE_LINKER\" ]; then \"$MSCODE_LINKER\" \"$_b\" \"$@\"; else \"$_b\" \"$@\"; fi; }\n");
+        b.append("run() { [ $# -lt 1 ] && return 1; local _rb=\"$1\"; shift; case \"$_rb\" in /*) ;; ./*) _rb=\"$PWD/${_rb#./}\" ;; *) _rb=\"$PWD/$_rb\" ;; esac; [ -f \"$_rb\" ] || return 127; local _td=\"${TMPDIR:-$PREFIX/tmp}\"; mkdir -p \"$_td\"; local _rc=\"$_td/mscode_run_$$\"; cp \"$_rb\" \"$_rc\" || return 1; chmod 755 \"$_rc\" 2>/dev/null; local _st=0; if [ -n \"$MSCODE_LINKER\" ] && (grep -q '/system/bin/linker' \"$_rc\" 2>/dev/null || [ -z \"$MSCODE_PROOT\" ]); then \"$MSCODE_LINKER\" \"$_rc\" \"$@\"; _st=$?; elif [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then _mscode_proot \"$_rc\" \"$@\"; _st=$?; else \"$_rc\" \"$@\"; _st=$?; fi; rm -f \"$_rc\"; return $_st; }\n");
         b.append("git() { [ -f \"$PREFIX/bin/git\" ] || return 127; if [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then _mscode_proot \"$PREFIX/bin/git\" \"$@\"; else elf \"$PREFIX/bin/git\" \"$@\"; fi; }\n");
 
         for (String a : ToyboxAppletsFragment.TOYBOX_APPLETS) {

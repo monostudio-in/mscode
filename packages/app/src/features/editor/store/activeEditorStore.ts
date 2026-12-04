@@ -1,6 +1,8 @@
 // src/features/editor/store/activeEditorStore.ts
 import { create } from 'zustand';
 import type { IMonoEditor } from '@mono/editor';
+import { msEvents } from '@/core/extensionAPI/events/EventManager';
+import { getActiveTextEditorSnapshot } from '@/core/extensionAPI/modules/window/editorAPI';
 
 interface ActiveEditorState {
   activeEditor: IMonoEditor | null;
@@ -17,14 +19,22 @@ export const useActiveEditorStore = create<ActiveEditorState>((set, get) => ({
   activeTabId: null,
   editorsByTab: {},
 
-  registerEditor: (tabId, editor) =>
+  registerEditor: (tabId, editor) => {
+    const prevActive = get().activeEditor;
     set((s) => ({
       editorsByTab: { ...s.editorsByTab, [tabId]: editor },
       activeEditor: s.activeTabId === tabId || !s.activeEditor ? editor : s.activeEditor,
       activeTabId: s.activeTabId ?? tabId,
-    })),
+    }));
+    if (get().activeEditor !== prevActive) {
+      queueMicrotask(() => {
+        msEvents.emit('onDidChangeActiveTextEditor', getActiveTextEditorSnapshot());
+      });
+    }
+  },
 
-  unregisterEditor: (tabId, editor) =>
+  unregisterEditor: (tabId, editor) => {
+    const prevActive = get().activeEditor;
     set((s) => {
       const next = { ...s.editorsByTab };
       if (!editor || next[tabId] === editor) {
@@ -39,13 +49,28 @@ export const useActiveEditorStore = create<ActiveEditorState>((set, get) => ({
         activeEditor: nextActive,
         activeTabId: nextActive ? s.activeTabId : null,
       };
-    }),
+    });
+    if (get().activeEditor !== prevActive) {
+      queueMicrotask(() => {
+        msEvents.emit('onDidChangeActiveTextEditor', getActiveTextEditorSnapshot());
+      });
+    }
+  },
 
-  setActiveEditor: (editor, tabId) =>
+  setActiveEditor: (editor, tabId) => {
+    const prevEditor = get().activeEditor;
+    const prevTab = get().activeTabId;
     set((s) => ({
       activeEditor: editor,
       activeTabId: tabId !== undefined ? tabId : s.activeTabId,
-    })),
+    }));
+    const state = get();
+    if (state.activeEditor !== prevEditor || state.activeTabId !== prevTab) {
+      queueMicrotask(() => {
+        msEvents.emit('onDidChangeActiveTextEditor', getActiveTextEditorSnapshot());
+      });
+    }
+  },
 
   getEditorForTab: (tabId) => {
     if (!tabId) return get().activeEditor;

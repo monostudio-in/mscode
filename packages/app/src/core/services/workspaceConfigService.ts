@@ -386,7 +386,7 @@ export const workspaceConfigService = {
     let loadedCount = 0;
     for (const entry of entries) {
       if (entry.isDirectory) continue;
-      if (!entry.name.endsWith('.code-snippets') && !entry.name.endsWith('.json')) continue;
+      if (!/\.(code-snippets|jsonc?)$/i.test(entry.name)) continue;
       try {
         const raw = await fs.readFile(entry.path);
         if (!raw || !raw.trim()) continue;
@@ -394,7 +394,7 @@ export const workspaceConfigService = {
         if (!parsed || typeof parsed !== 'object') continue;
 
         // Group snippets by scope (comma-separated languages) or fallback to filename language
-        const fileLang = entry.name.replace(/\.(code-snippets|json)$/i, '').toLowerCase();
+        const fileLang = entry.name.replace(/\.(code-snippets|jsonc?)$/i, '').toLowerCase();
         const byLang: Record<string, Record<string, any>> = {};
 
         for (const [name, def] of Object.entries(parsed)) {

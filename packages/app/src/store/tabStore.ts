@@ -10,6 +10,7 @@ import {
   clearCleanContentFingerprint,
   migrateCleanContentFingerprint,
 } from '@/core/utils/contentFingerprint';
+import { getActiveTextEditorSnapshot } from '@/core/extensionAPI/modules/window/editorAPI';
 
 /**
  * Defines the schema for a workspace tab.
@@ -98,6 +99,9 @@ export const useTabStore = create<TabState>((set, get) => ({
     }
     
     msEvents.emit('onDidOpenTab', processedTab);
+    queueMicrotask(() => {
+      msEvents.emit('onDidChangeActiveTextEditor', getActiveTextEditorSnapshot());
+    });
     saveTabsToStorage();
   },
 
@@ -140,6 +144,9 @@ export const useTabStore = create<TabState>((set, get) => ({
       recordFileOpened(activeTab.filePath, get().currentWorkspacePath);
     }
     msEvents.emit('onDidChangeActiveTab', activeTab);
+    queueMicrotask(() => {
+      msEvents.emit('onDidChangeActiveTextEditor', getActiveTextEditorSnapshot());
+    });
     
     get().saveTabsToStorage();
   },

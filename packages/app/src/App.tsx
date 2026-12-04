@@ -43,6 +43,7 @@ import { ToastContainer } from '@/ui/components/Toast';
 import { useRecentStore } from '@/store/recentStore';
 import { initNativeStatusBar, watchThemeStatusBar, notifyThemeChanged } from '@/core/native/statusBarSync';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
+import { initWorkspaceTrust } from '@/core/services/workspaceTrustService';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 import {
   consumeSafeModeFlag,
@@ -135,6 +136,11 @@ const App = () => {
           await initWorkspace();
         } catch (e) {
           console.error('[App] initWorkspace failed:', e);
+        }
+        try {
+          await initWorkspaceTrust();
+        } catch (e) {
+          console.error('[App] initWorkspaceTrust failed:', e);
         }
         const workspacePath = useExplorerStore.getState().workspacePath;
 

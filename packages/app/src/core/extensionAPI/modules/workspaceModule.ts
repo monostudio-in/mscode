@@ -8,7 +8,7 @@ import { createWorkspaceAPI } from './workspace/workspaceAPI';
 export const createWorkspaceModule = (extId: string) => ({
   ...createConfigurationAPI(extId),
   ...createRecentAPI(),   
-  ...createWorkspaceAPI(),
+  ...createWorkspaceAPI(extId),
 });
 
 export type WorkspaceModule = ReturnType<typeof createWorkspaceModule>;

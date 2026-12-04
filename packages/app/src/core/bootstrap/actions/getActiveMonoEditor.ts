@@ -49,12 +49,12 @@ export function getActiveMonoEditor(): IMonoEditor | null {
 }
 
 /** Focus the active Mono editor and run an editor action by id. */
-export function triggerOnActiveEditor(actionId: string): void {
+export function triggerOnActiveEditor(actionId: string, payload: unknown = null): void {
   const editor = getActiveMonoEditor();
   if (!editor) {
     console.warn(`[actions] No active Mono editor for: ${actionId}`);
     return;
   }
   editor.focus();
-  editor.trigger('keyboard', actionId, null);
+  editor.trigger('keyboard', actionId, payload);
 }

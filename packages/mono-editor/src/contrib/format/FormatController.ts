@@ -62,7 +62,7 @@ export class FormatController implements IEditorContribution {
 
     host.commands.registerCommand(
       MonoCommands.FormatDocument,
-      () => this.runFormatDocument(),
+      (arg?: unknown) => this.runFormatDocument(typeof arg === 'string' ? arg : undefined),
       { title: 'Format Document', category: 'Format' },
     );
     host.commands.registerCommand(
@@ -130,12 +130,20 @@ export class FormatController implements IEditorContribution {
     }
   }
 
-  async runFormatDocument(): Promise<boolean> {
+  async runFormatDocument(preferredProviderId?: string): Promise<boolean> {
     if (this.host.isReadOnly()) return false;
-    const providers = orderByDefaultFormatter(
-      languageFeatures.getDocumentFormattingProviders(this.host.getModel().getLanguageId()),
-      this.host.getDefaultFormatter?.(),
-    );
+    const allProviders = languageFeatures.getDocumentFormattingProviders(this.host.getModel().getLanguageId());
+    const explicitPref = preferredProviderId?.trim().toLowerCase();
+    const providers = explicitPref
+      ? allProviders.filter((p) => {
+          const named = p as NamedFormatter;
+          return (
+            named.id?.toLowerCase() === explicitPref ||
+            named.extensionId?.toLowerCase() === explicitPref ||
+            named.displayName?.toLowerCase() === explicitPref
+          );
+        })
+      : orderByDefaultFormatter(allProviders, this.host.getDefaultFormatter?.());
     if (!providers.length) return false;
     const modelLike = this.host.modelAsFeatureLike();
     const opts = this.buildFormattingOptions();

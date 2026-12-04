@@ -162,14 +162,35 @@ export const createFilesystemModule = (_extId: string) => ({
    * }
    */
   exists: async (path: string): Promise<boolean> => {
+    if (!path) return false;
+    if (typeof fs.stat === 'function') {
+      try {
+        return (await fs.stat(path)) !== null;
+      } catch {
+        return false;
+      }
+    }
+    const clean = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+    const slashIdx = clean.lastIndexOf('/');
+    const parent = slashIdx > 0 ? clean.slice(0, slashIdx) : slashIdx === 0 ? '/' : '';
+    const baseName = slashIdx >= 0 ? clean.slice(slashIdx + 1) : clean;
+    if (parent && baseName) {
+      try {
+        const siblings = await fs.readDir(parent);
+        if (siblings.some((e) => e.name === baseName || e.path === clean)) {
+          return true;
+        }
+      } catch {
+        /* ignore and try readFile/readDir fallback */
+      }
+    }
     try {
-      // readDir for directories, readFile for files — both throw on missing
-      // const stat = await fs.readDir(path);
-      return true; // path is a directory that could be read
+      await fs.readFile(clean);
+      return true;
     } catch {
       try {
-        await fs.readFile(path);
-        return true; // path is a readable file
+        const entries = await fs.readDir(clean);
+        return Array.isArray(entries) && entries.length > 0;
       } catch {
         return false;
       }
@@ -185,20 +206,42 @@ export const createFilesystemModule = (_extId: string) => ({
    * if (stat?.isDirectory) console.log('it is a folder');
    */
   stat: async (path: string): Promise<FileStat | null> => {
-    // We can infer type from readDir (directory) vs readFile (file)
-    const parts = path.split('/');
-    const name  = parts[parts.length - 1] ?? path;
-
-    try {
-      await fs.readDir(path);
-      return { name, path, isDirectory: true };
-    } catch {
+    if (!path) return null;
+    if (typeof fs.stat === 'function') {
       try {
-        await fs.readFile(path);
-        return { name, path, isDirectory: false };
+        return await fs.stat(path);
       } catch {
         return null;
       }
+    }
+    const clean = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+    const slashIdx = clean.lastIndexOf('/');
+    const parent = slashIdx > 0 ? clean.slice(0, slashIdx) : slashIdx === 0 ? '/' : '';
+    const name = slashIdx >= 0 ? clean.slice(slashIdx + 1) : clean;
+
+    if (parent && name) {
+      try {
+        const siblings = await fs.readDir(parent);
+        const hit = siblings.find((e) => e.name === name || e.path === clean);
+        if (hit) return hit;
+      } catch {
+        /* ignore */
+      }
+    }
+
+    try {
+      await fs.readFile(clean);
+      return { name, path: clean, isDirectory: false };
+    } catch {
+      try {
+        const entries = await fs.readDir(clean);
+        if (Array.isArray(entries) && entries.length > 0) {
+          return { name, path: clean, isDirectory: true };
+        }
+      } catch {
+        /* missing */
+      }
+      return null;
     }
   },
 

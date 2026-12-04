@@ -113,6 +113,11 @@ export interface IFileSystem {
   listSafTrees?(): Promise<Array<{ uri: string; name: string; path?: string }>>;
 
   /**
+   * Optional metadata probe returning `null` if the path does not exist.
+   */
+  stat?(path: string): Promise<FileStat | null>;
+
+  /**
    * Optional cleanup routine: Detaches active document tracking listeners, flushes state tables,
    * and unmounts folder tree file watchers safely.
    */

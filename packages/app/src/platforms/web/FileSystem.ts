@@ -530,6 +530,26 @@ export class WebFileSystem implements IFileSystem {
     console.log(`[Mock FS] Deleting: ${path}`);
   }
 
+  async stat(path: string): Promise<FileStat | null> {
+    if (!path) return null;
+    if (mockStorage[path] !== undefined) {
+      const name = path.split('/').pop() || path;
+      return { name, path, isDirectory: true };
+    }
+    if (mockFileContents[path] !== undefined) {
+      const name = path.split('/').pop() || path;
+      return { name, path, isDirectory: false };
+    }
+    const slashIdx = path.lastIndexOf('/');
+    const parent = slashIdx > 0 ? path.slice(0, slashIdx) : '';
+    const entries = mockStorage[parent];
+    if (Array.isArray(entries)) {
+      const found = entries.find((e) => e.path === path || e.name === path.slice(slashIdx + 1));
+      if (found) return { ...found };
+    }
+    return null;
+  }
+
   async rename(oldPath: string, newPath: string): Promise<void> {
     console.log(`[Mock FS] Renaming ${oldPath} to ${newPath}`);
   }

@@ -215,6 +215,12 @@ public class TerminalCommandBuilder {
         if (inputrc.isFile()) {
             env.add("INPUTRC=" + inputrc.getAbsolutePath());
         }
+        // Hook execve() in interactive shells via libtermux-exec.so so ELF binaries
+        // in $PREFIX/bin or external storage run seamlessly through linker64.
+        File termuxExec = new File(nativeLibDir, "libtermux-exec.so");
+        if (termuxExec.isFile()) {
+            env.add("LD_PRELOAD=" + termuxExec.getAbsolutePath());
+        }
         return env.toArray(new String[0]);
     }
 

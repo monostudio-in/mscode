@@ -8,7 +8,10 @@ import {
   Uri,
 } from '@mono/editor';
 import { useProblemsStore } from '@/features/termis/components/problems/store/problemsStore';
-import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import {
+  getEffectiveSettingsForLanguage,
+  useSettingsStore,
+} from '@/features/settings/store/settingsStore';
 import { useFileLoader } from './hooks/useFileLoader';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
@@ -130,7 +133,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
     registerBuiltinThemes();
     const themePartial = monoThemeService.toPartialEditorTheme();
     const monoOpts = buildMonoEditorOptions(
-      useSettingsStore.getState().settings as Record<string, unknown>,
+      getEffectiveSettingsForLanguage(
+        useSettingsStore.getState().settings as Record<string, any>,
+        language,
+      ),
     );
 
     const modelUri = filePath

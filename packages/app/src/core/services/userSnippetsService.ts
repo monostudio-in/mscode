@@ -4,8 +4,20 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { useTabStore } from '@/store/tabStore';
 import { snippets as snippetRegistry } from '@/core/extensionAPI/registry/snippetRegistry';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
+import { parseJSONC } from '@/utils/jsoncUtils';
 
 const BASE_LANG_DIR = 'storage/user/languages';
+
+/**
+ * Extracts `<languageId>` if `filePath` points to a user snippets file
+ * (`ms-storage://storage/user/languages/<languageId>/snippets.json`).
+ */
+export function extractUserSnippetLanguageId(filePath?: string | null): string | null {
+  if (!filePath) return null;
+  const normalized = filePath.replace(/\\/g, '/').replace(/^ms-storage:\/\//i, '').replace(/^\/+/, '');
+  const match = normalized.match(/^storage\/user\/languages\/([^/]+)\/snippets\.jsonc?$/i);
+  return match?.[1] ?? null;
+}
 
 /**
  * Dispatches diagnostic tracing information simultaneously to the development console 
@@ -27,20 +39,6 @@ const logSnippet = (msg: string, isError = false) => {
     // Structural Guard: Fail silently if the Extension Host output window channel is uninitialized
   }
 };
-
-/**
- * String-literal safe regular-expression comment stripper pattern.
- * Captures string literals intact prior to stripping out block and single-line comment tags.
- * This guarantees URL syntax paths like "http://" or custom regex strings remain uncorrupted.
- */
-function stripJsonComments(raw: string): string {
-  const stripped = raw.replace(
-    /("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
-    (_match, str) => str ? str : ''
-  );
-  logSnippet(`扫 Comment strip: ${raw.length} → ${stripped.length} chars`);
-  return stripped;
-}
 
 export const userSnippetsService = {
 
@@ -130,7 +128,8 @@ export const userSnippetsService = {
 
     try {
       await Filesystem.stat({ path: filePath, directory: Directory.Data });
-    } catch (e) {
+    } catch {
+      snippetRegistry.clearSource(languageId, 'user');
       logSnippet(`   No user snippet file found for '${languageId}', skipping.`);
       return;
     }
@@ -146,33 +145,18 @@ export const userSnippetsService = {
       logSnippet(`   Raw file size: ${rawData.length} chars`);
 
       if (rawData.trim() === '' || rawData.trim() === '{}') {
-        logSnippet(`   File is empty or blank object, nothing to register.`);
+        snippetRegistry.clearSource(languageId, 'user');
+        logSnippet(`   File is empty or blank object, cleared user snippets for '${languageId}'.`);
         return;
       }
 
-      let cleanJson: string;
-      try {
-        cleanJson = stripJsonComments(rawData);
-      } catch (stripErr: any) {
-        logSnippet(`   ❌ Comment stripping failed: ${stripErr.message}`, true);
-        return;
-      }
-
-      logSnippet(`   Attempting JSON.parse...`);
-      let parsed: Record<string, any>;
-      try {
-        parsed = JSON.parse(cleanJson);
-      } catch (parseErr: any) {
-        logSnippet(`   ❌ JSON.parse failed: ${parseErr.message}`, true);
-        logSnippet(`   First 200 chars after strip: ${cleanJson.substring(0, 200)}`, true);
-        return;
-      }
-
+      const parsed = parseJSONC(rawData);
       const count = Object.keys(parsed).length;
       logSnippet(`   Parsed ${count} snippet(s).`);
 
       if (count === 0) {
-        logSnippet(`   File has no snippets defined, skipping registration.`);
+        snippetRegistry.clearSource(languageId, 'user');
+        logSnippet(`   File has no snippets defined, cleared user snippets for '${languageId}'.`);
         return;
       }
 

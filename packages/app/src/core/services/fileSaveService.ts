@@ -7,7 +7,10 @@ import { useEditorViewStateStore } from '@/features/editor/store/editorViewState
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useFilePickerStore } from '@/store/filePickerStore';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
-import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import {
+  getEffectiveSettingsForLanguage,
+  useSettingsStore,
+} from '@/features/settings/store/settingsStore';
 import { runCodeActionsOnSave } from '@/features/editor/mono/codeActionsOnSave';
 import { runFormatOnSave } from '@/features/editor/mono/formatOnSave';
 import { markMonoEditorSaved } from '@/features/editor/hooks/useMonoEditorBridge';
@@ -32,11 +35,19 @@ import {
   setCleanContentFingerprint,
 } from '@/core/utils/contentFingerprint';
 
+import { extractUserSnippetLanguageId, userSnippetsService } from '@/core/services/userSnippetsService';
+
 async function handlePostSaveSideEffects(
   savedPath: string,
   workspacePath: string | null,
 ): Promise<void> {
   void projectAnalyticsService.recordCodingSave(savedPath, workspacePath);
+
+  const userSnippetLang = extractUserSnippetLanguageId(savedPath);
+  if (userSnippetLang) {
+    await userSnippetsService.loadSnippetsForLanguage(userSnippetLang);
+    return;
+  }
 
   if (!workspacePath) return;
   const settings = useSettingsStore.getState().settings;
@@ -228,12 +239,17 @@ export async function saveTabById(
         );
       }
 
+      const saveEffectiveSettings = getEffectiveSettingsForLanguage(
+        settings as Record<string, any>,
+        monoEditor.getLanguageId?.(),
+      );
+
       if (!tab.readOnly) {
-        await runCodeActionsOnSave(monoEditor, settings, Boolean(options.isAutoSave));
+        await runCodeActionsOnSave(monoEditor, saveEffectiveSettings, Boolean(options.isAutoSave));
       }
 
       if (!options.skipFormat && !tab.readOnly) {
-        await runFormatOnSave(monoEditor, tab.filePath, settings, async (p) => {
+        await runFormatOnSave(monoEditor, tab.filePath, saveEffectiveSettings, async (p) => {
           try {
             return await fs.readFile(p);
           } catch {

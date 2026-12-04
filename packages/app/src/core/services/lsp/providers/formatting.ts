@@ -4,8 +4,14 @@ import type { LspState } from '../types';
 import { sendRequest, sendNotify } from '../LspTransport';
 import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 export function registerDocumentFormatting(state: LspState): void {
+  const lspFormatterId = `lsp.${state.languageId}`;
+  const lspDisplayName = `${state.languageId} Language Server`;
+
   state.disposables.push(
     monaco.languages.registerDocumentFormattingEditProvider(state.languageId, {
+      id: lspFormatterId,
+      extensionId: lspFormatterId,
+      displayName: lspDisplayName,
       provideDocumentFormattingEdits: async (model, options) => {
         if (!state.initialized || isNonLspModel(model)) return [];
 
@@ -46,6 +52,9 @@ export function registerDocumentFormatting(state: LspState): void {
   // Optional: format selection / range
   state.disposables.push(
     monaco.languages.registerDocumentRangeFormattingEditProvider(state.languageId, {
+      id: lspFormatterId,
+      extensionId: lspFormatterId,
+      displayName: lspDisplayName,
       provideDocumentRangeFormattingEdits: async (model, range, options) => {
         if (!state.initialized || isNonLspModel(model)) return [];
 

@@ -211,6 +211,57 @@ export class AndroidFileSystem implements IFileSystem {
   }
 
   /**
+   * Probes path metadata and returns `null` when missing.
+   */
+  async stat(path: string): Promise<FileStat | null> {
+    if (!path) return null;
+    const clean = path.endsWith('/') && path.length > 1 ? path.slice(0, -1) : path;
+    const name = clean.split('/').pop() || clean;
+
+    if (clean.startsWith('content://')) {
+      try {
+        const entries = await this.listSafChildren(clean);
+        if (entries.length > 0) {
+          return { name, path: clean, isDirectory: true };
+        }
+      } catch {
+        /* try readFile below */
+      }
+      try {
+        await this.readFile(clean);
+        return { name, path: clean, isDirectory: false };
+      } catch {
+        return null;
+      }
+    }
+
+    try {
+      const options: any = {
+        path: this.isInternal(clean) ? this.getInternalPath(clean) : this.getFullPath(clean),
+      };
+      if (this.isInternal(clean)) {
+        options.directory = Directory.Data;
+      }
+      const st = await Filesystem.stat(options);
+      const normalizeEpochMs = (ts?: number): number | undefined => {
+        if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return undefined;
+        return ts < 1e12 ? ts * 1000 : ts;
+      };
+      const mtime = normalizeEpochMs(st.mtime);
+      return {
+        name,
+        path: clean,
+        isDirectory: st.type === 'directory',
+        size: typeof st.size === 'number' && st.size >= 0 ? st.size : undefined,
+        mtime,
+        ctime: normalizeEpochMs(st.ctime) ?? mtime,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Reads target resource values out of device file nodes.
    * Intercepts and parses protocol paths to route executions across app boxes vs shared drives.
    * * @param {string} path Absolute destination track key or custom protocol reference map.

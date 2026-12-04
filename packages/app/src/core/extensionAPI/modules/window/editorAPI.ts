@@ -2,108 +2,341 @@
 
 import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
+import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import * as monaco from '@/core/mono';
+
+function inferLanguageFromPath(filePath?: string): string {
+  const ext = (filePath || '').split('.').pop()?.toLowerCase() || '';
+  const map: Record<string, string> = {
+    js: 'javascript', mjs: 'javascript', cjs: 'javascript',
+    jsx: 'javascriptreact',
+    ts: 'typescript', mts: 'typescript', cts: 'typescript',
+    tsx: 'typescriptreact',
+    json: 'json', jsonc: 'jsonc', json5: 'json5',
+    html: 'html', htm: 'html',
+    css: 'css', scss: 'scss', less: 'less',
+    md: 'markdown', mdx: 'mdx',
+    yaml: 'yaml', yml: 'yaml',
+    graphql: 'graphql', gql: 'graphql',
+    vue: 'vue', svelte: 'svelte',
+    py: 'python', c: 'c', cpp: 'cpp', h: 'c', hpp: 'cpp',
+    java: 'java', kt: 'kotlin', rs: 'rust', go: 'go', sh: 'shellscript',
+  };
+  return map[ext] || 'plaintext';
+}
+
+function splitLinesPreservePos(text: string): { lines: string[]; lineStarts: number[] } {
+  const lines: string[] = [];
+  const lineStarts: number[] = [0];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10 /* \n */) {
+      const end = i > 0 && text.charCodeAt(i - 1) === 13 ? i - 1 : i;
+      lines.push(text.slice(start, end));
+      start = i + 1;
+      lineStarts.push(start);
+    }
+  }
+  lines.push(text.slice(start));
+  return { lines, lineStarts };
+}
+
+function toOffset(text: string, lineStarts: number[], pos: { line?: number; character?: number; lineNumber?: number; column?: number }): number {
+  const lineIdx = typeof pos.line === 'number'
+    ? Math.max(0, Math.min(lineStarts.length - 1, pos.line))
+    : Math.max(0, Math.min(lineStarts.length - 1, (pos.lineNumber ?? 1) - 1));
+  const charIdx = typeof pos.character === 'number'
+    ? Math.max(0, pos.character)
+    : Math.max(0, (pos.column ?? 1) - 1);
+  const start = lineStarts[lineIdx] ?? 0;
+  const nextLineStart = lineIdx + 1 < lineStarts.length ? lineStarts[lineIdx + 1] - 1 : text.length;
+  return Math.min(text.length, start + Math.min(charIdx, Math.max(0, nextLineStart - start)));
+}
+
+function toPosition(text: string, lineStarts: number[], offset: number): { line: number; character: number } {
+  const clamped = Math.max(0, Math.min(text.length, offset));
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (lineStarts[mid] <= clamped) lo = mid;
+    else hi = mid - 1;
+  }
+  return { line: lo, character: clamped - lineStarts[lo] };
+}
+
+function findMonoInstance(tabId: string, rawPath: string): monaco.IMonoEditor | null {
+  const fromStore = useActiveEditorStore.getState().getEditorForTab(tabId);
+  if (fromStore) return fromStore;
+
+  const editors = monaco.editor.getEditors();
+  const targetFileUri = rawPath.startsWith('file://') || rawPath.startsWith('untitled:')
+    ? rawPath
+    : `file://${rawPath}`;
+  const found = editors.find((e: any) => {
+    const u = e.getModel?.()?.uri;
+    if (!u) return false;
+    const str = u.toString();
+    const fsPath = u.fsPath || u.path || '';
+    return str === targetFileUri || str === rawPath || fsPath === rawPath;
+  });
+  return (found as monaco.IMonoEditor) || null;
+}
+
+export function getActiveTextEditorSnapshot() {
+  const { activeTabId, tabs } = useTabStore.getState();
+  const tab = tabs.find((t) => t.id === activeTabId);
+
+  if (!tab || tab.type !== 'code') return undefined;
+
+  const viewStates = useEditorViewStateStore.getState().viewStates;
+  const currentViewState = viewStates[tab.id] || {};
+  const t = tab as any;
+  const rawPath: string = t.filePath ?? t.path ?? tab.id;
+  const uriString = /^(file|untitled|mscode|content):/i.test(rawPath)
+    ? rawPath
+    : `file://${rawPath}`;
+
+  const getMono = () => findMonoInstance(tab.id, rawPath);
+  const liveMono = getMono();
+
+  const readText = (): string => {
+    const ed = getMono();
+    if (ed) return ed.getValue();
+    return currentViewState.content ?? '';
+  };
+
+  const liveLangId =
+    liveMono?.getLanguageId?.() ||
+    t.languageId ||
+    inferLanguageFromPath(rawPath || tab.title);
+
+  const liveSelection = (() => {
+    const sel = liveMono?.getSelection?.();
+    if (sel) {
+      const start = { line: Math.max(0, sel.startLineNumber - 1), character: Math.max(0, sel.startColumn - 1) };
+      const end = { line: Math.max(0, sel.endLineNumber - 1), character: Math.max(0, sel.endColumn - 1) };
+      const anchor = {
+        line: Math.max(0, (sel.selectionStartLineNumber ?? sel.startLineNumber) - 1),
+        character: Math.max(0, (sel.selectionStartColumn ?? sel.startColumn) - 1),
+      };
+      const active = {
+        line: Math.max(0, (sel.positionLineNumber ?? sel.endLineNumber) - 1),
+        character: Math.max(0, (sel.positionColumn ?? sel.endColumn) - 1),
+      };
+      const isEmpty = sel.startLineNumber === sel.endLineNumber && sel.startColumn === sel.endColumn;
+      return {
+        start,
+        end,
+        anchor,
+        active,
+        isEmpty,
+        startLineNumber: sel.startLineNumber,
+        startColumn: sel.startColumn,
+        endLineNumber: sel.endLineNumber,
+        endColumn: sel.endColumn,
+      };
+    }
+    const lineNum = currentViewState.cursorLine ?? 1;
+    const colNum = currentViewState.cursorColumn ?? 1;
+    const pos = { line: Math.max(0, lineNum - 1), character: Math.max(0, colNum - 1) };
+    return {
+      start: pos,
+      end: pos,
+      anchor: pos,
+      active: pos,
+      isEmpty: true,
+      startLineNumber: lineNum,
+      startColumn: colNum,
+      endLineNumber: lineNum,
+      endColumn: colNum,
+    };
+  })();
+
+  const livePos = liveMono?.getPosition?.();
+  const cursorLine = livePos?.lineNumber ?? currentViewState.cursorLine ?? 1;
+  const cursorColumn = livePos?.column ?? currentViewState.cursorColumn ?? 1;
+  const liveModel = liveMono?.getModel?.();
+
+  return {
+    document: {
+      uri: uriString,
+      fsPath: rawPath,
+      languageId: liveLangId,
+      fileName: rawPath,
+      version: liveModel?.getVersionId?.() ?? 1,
+      isDirty: Boolean(currentViewState.isDirty),
+      eol: liveModel?.getEOL?.() === '\r\n' ? 2 : 1,
+      get lineCount() {
+        const ed = getMono();
+        const model = ed?.getModel?.();
+        if (model?.getLineCount) return model.getLineCount();
+        return splitLinesPreservePos(readText()).lines.length;
+      },
+      lineAt: (lineOrPos: number | { line: number }) => {
+        const line = typeof lineOrPos === 'number' ? lineOrPos : (lineOrPos?.line ?? 0);
+        const fullText = readText();
+        const { lines } = splitLinesPreservePos(fullText);
+        const clamped = Math.max(0, Math.min(lines.length - 1, line));
+        const text = lines[clamped] ?? '';
+        return {
+          lineNumber: clamped,
+          text,
+          range: {
+            start: { line: clamped, character: 0 },
+            end: { line: clamped, character: text.length },
+          },
+          firstNonWhitespaceCharacterIndex: Math.max(0, text.search(/\S|$/)),
+          isEmptyOrWhitespace: text.trim().length === 0,
+        };
+      },
+      offsetAt: (pos: { line?: number; character?: number; lineNumber?: number; column?: number }) => {
+        const fullText = readText();
+        const { lineStarts } = splitLinesPreservePos(fullText);
+        return toOffset(fullText, lineStarts, pos);
+      },
+      positionAt: (offset: number) => {
+        const fullText = readText();
+        const { lineStarts } = splitLinesPreservePos(fullText);
+        return toPosition(fullText, lineStarts, offset);
+      },
+      getText: (range?: any) => {
+        const fullText = readText();
+        if (!range) return fullText;
+        const { lineStarts } = splitLinesPreservePos(fullText);
+        const startOff = range.start
+          ? toOffset(fullText, lineStarts, range.start)
+          : toOffset(fullText, lineStarts, {
+              lineNumber: range.startLineNumber,
+              column: range.startColumn,
+            });
+        const endOff = range.end
+          ? toOffset(fullText, lineStarts, range.end)
+          : toOffset(fullText, lineStarts, {
+              lineNumber: range.endLineNumber,
+              column: range.endColumn,
+            });
+        return fullText.slice(Math.min(startOff, endOff), Math.max(startOff, endOff));
+      },
+    },
+    selection: liveSelection,
+    selections: [liveSelection],
+    cursor: {
+      line: cursorLine,
+      column: cursorColumn,
+    },
+    options: {
+      tabSize: liveMono?.getOption?.('tabSize') ?? currentViewState.tabSize ?? 4,
+      insertSpaces: liveMono?.getOption?.('insertSpaces') ?? currentViewState.insertSpaces ?? true,
+    },
+
+    /**
+     * Safely edits the active editor inside a single undo stop.
+     * Supports both 1-based MS Code `(line, col, text)` and 0-based VS Code `(Range|Position, text)` signatures.
+     */
+    edit: (callback: (editBuilder: any) => void) => {
+      const editorInstance = getMono();
+      if (!editorInstance) {
+        console.warn('[EditorAPI] Cannot edit: Mono instance not found or focused.');
+        return Promise.resolve(false);
+      }
+
+      const edits: monaco.editor.IIdentifiedSingleEditOperation[] = [];
+      const toMonoRange = (r: any): monaco.IRange => {
+        if (typeof r?.startLineNumber === 'number') {
+          return new monaco.Range(r.startLineNumber, r.startColumn, r.endLineNumber, r.endColumn);
+        }
+        return new monaco.Range(
+          (r?.start?.line ?? 0) + 1,
+          (r?.start?.character ?? 0) + 1,
+          (r?.end?.line ?? 0) + 1,
+          (r?.end?.character ?? 0) + 1,
+        );
+      };
+
+      const editBuilder = {
+        insert: (lineOrPos: number | { line: number; character: number }, colOrText: number | string, maybeText?: string) => {
+          if (typeof lineOrPos !== 'number') {
+            const lineNum = (lineOrPos?.line ?? 0) + 1;
+            const colNum = (lineOrPos?.character ?? 0) + 1;
+            edits.push({
+              range: new monaco.Range(lineNum, colNum, lineNum, colNum),
+              text: String(colOrText ?? ''),
+              forceMoveMarkers: true,
+            });
+          } else {
+            const colNum = typeof colOrText === 'number' ? colOrText : 1;
+            edits.push({
+              range: new monaco.Range(lineOrPos, colNum, lineOrPos, colNum),
+              text: String(maybeText ?? ''),
+              forceMoveMarkers: true,
+            });
+          }
+        },
+        replace: (
+          startLineOrRange: number | any,
+          startColOrText: number | string,
+          endLine?: number,
+          endCol?: number,
+          text?: string,
+        ) => {
+          if (typeof startLineOrRange === 'object' && startLineOrRange !== null) {
+            edits.push({
+              range: toMonoRange(startLineOrRange),
+              text: String(startColOrText ?? ''),
+            });
+          } else {
+            edits.push({
+              range: new monaco.Range(
+                startLineOrRange,
+                Number(startColOrText ?? 1),
+                endLine ?? startLineOrRange,
+                endCol ?? Number(startColOrText ?? 1),
+              ),
+              text: String(text ?? ''),
+            });
+          }
+        },
+        delete: (range: any) => {
+          edits.push({
+            range: toMonoRange(range),
+            text: '',
+          });
+        },
+      };
+
+      callback(editBuilder);
+
+      if (edits.length > 0) {
+        editorInstance.pushUndoStop?.();
+        const ok = editorInstance.executeEdits('mscode-extension-api', edits);
+        editorInstance.pushUndoStop?.();
+        return Promise.resolve(ok);
+      }
+      return Promise.resolve(false);
+    },
+
+    /** Raw underlying Mono Editor instance. */
+    get _rawMonacoEditor() {
+      return getMono();
+    },
+  };
+}
+
 export const createEditorAPI = () => ({
-  
   /**
    * Retrieves the currently active editor instance and its document details.
    * Accessed directly via `mscode.window.activeTextEditor`
    */
   get activeTextEditor() {
-    const { activeTabId, tabs } = useTabStore.getState();
-    const tab = tabs.find(t => t.id === activeTabId);
-    
-    if (!tab || tab.type !== 'code') return undefined;
+    return getActiveTextEditorSnapshot();
+  },
 
-    const viewStates = useEditorViewStateStore.getState().viewStates;
-    const currentViewState = viewStates[tab.id] || {};
-    
-    const t = tab as any;
-    // Ensure standard file:// URI format
-    const uriString = t.path ?? (tab.id.startsWith('file://') ? tab.id : `file://${tab.id}`);
-    
-    // ─── HELPER: FIND NATIVE MONACO INSTANCE ───
-    const getMonacoInstance = () => {
-      // Monaco internally keeps track of all mounted editor instances!
-      const editors = monaco.editor.getEditors();
-      // Match the editor by checking if its model URI matches our active tab URI
-      return editors.find(e => e.getModel()?.uri.toString() === uriString) || null;
-    };
-
-    return {
-      document: {
-        uri: uriString,
-        languageId: t.languageId || tab.title.split('.').pop() || '',
-        fileName: tab.title,
-        getText: () => currentViewState.content ?? '',
-      },
-      selection: currentViewState.selection ?? null,
-      cursor: {
-        line: currentViewState.cursorLine ?? 1,
-        column: currentViewState.cursorColumn ?? 1,
-      },
-      options: {
-        tabSize: currentViewState.tabSize ?? 4,
-        insertSpaces: currentViewState.insertSpaces ?? true,
-      },
-
-      // ────────────────────────────────────────────────────────
-      // 1. STANDARD API WAY (The Safe Edit Wrapper)
-      // ────────────────────────────────────────────────────────
-      /**
-       * Safely edits the text in the active editor.
-       * @example 
-       * editor.edit((editBuilder) => {
-       *    editBuilder.insert(1, 1, "Hello World");
-       * });
-       */
-      edit: (callback: (editBuilder: any) => void) => {
-        const editorInstance = getMonacoInstance();
-        if (!editorInstance) {
-          console.warn("[EditorAPI] Cannot edit: Monaco instance not found or focused.");
-          return false;
-        }
-
-        const edits: monaco.editor.IIdentifiedSingleEditOperation[] = [];
-        
-        // Mocking the VS Code EditBuilder pattern
-        const editBuilder = {
-          insert: (line: number, column: number, text: string) => {
-            edits.push({
-              range: new monaco.Range(line, column, line, column),
-              text: text,
-              forceMoveMarkers: true
-            });
-          },
-          replace: (startLine: number, startCol: number, endLine: number, endCol: number, text: string) => {
-            edits.push({
-              range: new monaco.Range(startLine, startCol, endLine, endCol),
-              text: text
-            });
-          }
-        };
-
-        // Let the extension developer push their edits
-        callback(editBuilder);
-
-        // Execute the edits safely in Monaco (this also adds it to the Undo/Redo stack!)
-        if (edits.length > 0) {
-          editorInstance.executeEdits('mscode-extension-api', edits);
-          return true;
-        }
-        return false;
-      },
-
-      // ────────────────────────────────────────────────────────
-      // 2. THE ESCAPE HATCH (The Raw Monaco Instance)
-      // ────────────────────────────────────────────────────────
-      /**
-       * ⚠️ ADVANCED: Returns the raw underlying Monaco Editor instance.
-       * Modifying the editor directly may bypass internal MS Code event listeners.
-       */
-      get _rawMonacoEditor() {
-        return getMonacoInstance();
-      }
-    };
-  }
+  /**
+   * Event fired when the active text editor changes.
+   */
+  onDidChangeActiveTextEditor: (handler: (editor: ReturnType<typeof getActiveTextEditorSnapshot>) => void) => {
+    return { dispose: msEvents.on('onDidChangeActiveTextEditor', handler) };
+  },
 });

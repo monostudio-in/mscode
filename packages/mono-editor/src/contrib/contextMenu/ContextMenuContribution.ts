@@ -243,9 +243,14 @@ export class ContextMenuContribution implements IContextMenuContribution {
     this.host.setContext('editorHasReferenceProvider', languageFeatures.getReferenceProviders(lang).length > 0);
     this.host.setContext('editorHasRenameProvider', languageFeatures.getRenameProviders(lang).length > 0);
     this.host.setContext('editorHasCodeActionsProvider', languageFeatures.getCodeActionProviders(lang).length > 0);
+    const docFormatters = languageFeatures.getDocumentFormattingProviders(lang);
     this.host.setContext(
       'editorHasDocumentFormattingProvider',
-      languageFeatures.getDocumentFormattingProviders(lang).length > 0,
+      docFormatters.length > 0,
+    );
+    this.host.setContext(
+      'editorHasMultipleDocumentFormattingProviders',
+      docFormatters.length > 1,
     );
     this.host.setContext(
       'editorHasDocumentSymbolProvider',

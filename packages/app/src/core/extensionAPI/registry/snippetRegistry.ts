@@ -14,6 +14,12 @@ class SnippetRegistry {
   private snippetsMap: Record<string, Record<string, Record<string, any>>> = {};
   private registeredLanguages = new Set<string>();
 
+  clearSource(languageId: string, source: string = 'default'): void {
+    if (this.snippetsMap[languageId] && this.snippetsMap[languageId][source]) {
+      delete this.snippetsMap[languageId][source];
+    }
+  }
+
   registerSnippets(
     languageId: string,
     snippetsObj: Record<string, any>,
@@ -21,6 +27,7 @@ class SnippetRegistry {
   ): { dispose: () => void } {
     const count = Object.keys(snippetsObj).length;
     if (count === 0) {
+      this.clearSource(languageId, source);
       return { dispose: () => {} };
     }
 
