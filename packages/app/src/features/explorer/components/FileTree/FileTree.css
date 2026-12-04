@@ -2,22 +2,24 @@
 
 .ms-file-item {
   width: 100%;
-  padding: 3px 0;
+  padding: 5px 0;
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 14.3px;
   user-select: none;
+  box-sizing: border-box;
 }
 
 .ms-file-item:hover {
   background-color: var(--ms-menu-hover-bg);
 }
 
-/* Explorer folder collapsible headers: 3px 0 padding (never affects sidebar section headers) */
-.ms-file-tree-root .ms-collapsible-header:not(.ms-sidebar-section-header) {
-  padding: 3px 0;
+/* Explorer & Git folder collapsible headers: 5px 0 padding (never affects sidebar section headers) */
+.ms-file-tree-root .ms-collapsible-header:not(.ms-sidebar-section-header),
+.ms-collapsible-header.ms-git-folder-header {
+  padding: 5px 0;
 }
 
 /* Inline Input Style */
@@ -27,7 +29,7 @@
   border: 1px solid var(--ms-accent);
   color: var(--ms-text-bright);
   padding: 2px 4px;
-  font-size: 13px;
+  font-size: 14.3px;
   outline: none;
   font-family: inherit;
   width: 100%;

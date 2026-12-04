@@ -20,7 +20,10 @@ import {
 import { SettingItem } from './components/SettingItem';
 import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { PanelErrorBoundary } from '@/ui/components/ErrorBoundary/ErrorBoundary';
 import { useMenuStore } from '@/store/menuStore';
+import { useBackButtonStore } from '@/store/backButtonStore';
+import { useTabStore } from '@/store/tabStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
@@ -249,22 +252,35 @@ const MeasuredRow: React.FC<MeasuredRowProps> = memo(({ rowKey, onMeasure, child
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    let alive = true;
     const h = el.offsetHeight;
-    if (h > 0) onMeasure(rowKey, h);
+    if (h > 0 && el.isConnected) onMeasure(rowKey, h);
 
-    if (typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        alive = false;
+      };
+    }
     const ro = new ResizeObserver(() => {
+      if (!alive || !el.isConnected) return;
       const nextH = el.offsetHeight;
       if (nextH > 0) onMeasure(rowKey, nextH);
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      alive = false;
+      ro.disconnect();
+    };
   }, [rowKey, onMeasure]);
 
   return <div ref={ref}>{children}</div>;
 });
 
-export const SettingsView: React.FC = memo(() => {
+interface SettingsViewProps {
+  tabId?: string;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const deferredQuery = useDeferredValue(searchQuery);
   const [clearDataTarget, setClearDataTarget] = useState<'native' | 'proot' | null>(null);
@@ -272,6 +288,7 @@ export const SettingsView: React.FC = memo(() => {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedSubCategory, setSelectedSubCategory] = useState<string | null>(null);
 
+  const isTabActive = useTabStore((s) => !tabId || s.activeTabId === tabId);
   const { openMenu } = useMenuStore();
   const localeKey = useLocale();
   const extRecords = useExtensionStore((state) => state.records);
@@ -289,6 +306,7 @@ export const SettingsView: React.FC = memo(() => {
 
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const isMountedRef = useRef(true);
   const [rootWidth, setRootWidth] = useState(720);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(640);
@@ -307,18 +325,28 @@ export const SettingsView: React.FC = memo(() => {
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el) return;
+    let alive = true;
     const updateRoot = () => {
+      if (!alive || !el.isConnected) return;
       if (el.clientWidth > 0) setRootWidth(el.clientWidth);
     };
     updateRoot();
-    if (typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        alive = false;
+      };
+    }
     const ro = new ResizeObserver(updateRoot);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      alive = false;
+      ro.disconnect();
+    };
   }, []);
 
   // Listen to external commands (like from Git panel) to update search query
   useEffect(() => {
+    isMountedRef.current = true;
     const handleExternalSearch = (e: Event) => {
       const customEvent = e as CustomEvent<string>;
       if (customEvent.detail) {
@@ -333,10 +361,17 @@ export const SettingsView: React.FC = memo(() => {
     };
     document.addEventListener('ms-settings-button', handleSettingsButton);
     return () => {
+      isMountedRef.current = false;
       document.removeEventListener('ms-settings-search', handleExternalSearch);
       document.removeEventListener('ms-settings-button', handleSettingsButton);
-      if (measureRafRef.current !== null) cancelAnimationFrame(measureRafRef.current);
-      if (highlightTimerRef.current !== null) clearTimeout(highlightTimerRef.current);
+      if (measureRafRef.current !== null) {
+        cancelAnimationFrame(measureRafRef.current);
+        measureRafRef.current = null;
+      }
+      if (highlightTimerRef.current !== null) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -428,19 +463,51 @@ export const SettingsView: React.FC = memo(() => {
 
   const showMobileCategoryMenu = isPaginatedActive && !isWideSplit && effectiveCategory === null;
 
+  // Android hardware back button: return from mobile paginated settings page to category menu
+  useEffect(() => {
+    if (!isTabActive || !isPaginatedActive || isWideSplit || effectiveCategory === null) return;
+    const handlerId = `settings-page-back-${tabId || 'default'}`;
+    useBackButtonStore.getState().push(handlerId, () => {
+      haptic('light');
+      setSelectedCategory(null);
+      setSelectedSubCategory(null);
+      return true;
+    });
+    return () => {
+      useBackButtonStore.getState().remove(handlerId);
+    };
+  }, [isTabActive, isPaginatedActive, isWideSplit, effectiveCategory, tabId]);
+
+  // Cancel any pending measurement RAF when switching back to the mobile category menu
+  useEffect(() => {
+    if (showMobileCategoryMenu && measureRafRef.current !== null) {
+      cancelAnimationFrame(measureRafRef.current);
+      measureRafRef.current = null;
+    }
+  }, [showMobileCategoryMenu]);
+
   // Track scroll container dimensions (re-runs when page list mounts/unmounts)
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    let alive = true;
     const update = () => {
+      if (!alive || !el.isConnected) return;
       if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
       if (el.clientWidth > 0) setViewportWidth(el.clientWidth);
     };
     update();
-    if (typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        alive = false;
+      };
+    }
     const ro = new ResizeObserver(update);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      alive = false;
+      ro.disconnect();
+    };
   }, [showMobileCategoryMenu, isWideSplit, settingsLayout]);
 
   // Fast O(N) filtering + flattening using deferredQuery and active menu page
@@ -564,6 +631,7 @@ export const SettingsView: React.FC = memo(() => {
   }, [offsets]);
 
   const handleRowMeasure = useCallback((key: string, height: number) => {
+    if (!isMountedRef.current) return;
     const prev = heightsRef.current.get(key);
     if (prev !== undefined && Math.abs(prev - height) <= 1) return;
 
@@ -580,6 +648,7 @@ export const SettingsView: React.FC = memo(() => {
     if (measureRafRef.current === null) {
       measureRafRef.current = requestAnimationFrame(() => {
         measureRafRef.current = null;
+        if (!isMountedRef.current) return;
         setMeasureVersion((v) => v + 1);
       });
     }
@@ -974,11 +1043,13 @@ export const SettingsView: React.FC = memo(() => {
                             </div>
                           ) : (
                             <div style={{ marginInlineStart: row.depth > 1 ? '15px' : '0' }}>
-                              <SettingItem
-                                setting={row.setting}
-                                highlighted={highlightedId === row.setting.id}
-                                onLinkClick={scrollToSettingId}
-                              />
+                              <PanelErrorBoundary inline title={row.setting.title || row.setting.id}>
+                                <SettingItem
+                                  setting={row.setting}
+                                  highlighted={highlightedId === row.setting.id}
+                                  onLinkClick={scrollToSettingId}
+                                />
+                              </PanelErrorBoundary>
                             </div>
                           )}
                         </MeasuredRow>

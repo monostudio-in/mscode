@@ -47,8 +47,11 @@ export const generateSettingsJSONC = (userSettings: Record<string, any>): string
  */
 export const parseJSONC = (jsoncString: string): Record<string, any> => {
   try {
-    const cleanJson = jsoncString.replace(/\\"|"(?:\\"|[^"])*"|(\/\/.*|\/\*[\s\S]*?\*\/)/g, (m, g) => g ? "" : m);
-    return JSON.parse(cleanJson);
+    const cleanJson = jsoncString
+      .replace(/\\"|"(?:\\"|[^"])*"|(\/\/.*|\/\*[\s\S]*?\*\/)/g, (m, g) => (g ? '' : m))
+      .replace(/\\"|"(?:\\"|[^"])*"|,\s*([}\]])/g, (m, g1) => (g1 ? g1 : m));
+    const parsed = JSON.parse(cleanJson);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   } catch (e) {
     console.error("JSONC Parse Error:", e);
     return {};

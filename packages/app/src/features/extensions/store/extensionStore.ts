@@ -20,6 +20,7 @@ import { fs }                                               from '@/core/fileSys
 import { supabase }                                         from '@/core/server/supabaseClient';
 import { useNotificationStore }                             from '@/store/notificationStore';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
+import { isSafeModeActive } from '@/core/services/safeModeService';
 
 
 // §1  Types & helpers
@@ -161,7 +162,11 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         }
 
         await syncExtensionConfigurations(localExtensions, persistedRecords);
-        await ExtensionHost.initAllEnabledExtensions(persistedRecords);
+        if (!isSafeModeActive()) {
+          await ExtensionHost.initAllEnabledExtensions(persistedRecords);
+        } else {
+          console.info('[ExtensionStore] Safe Mode active — skipping ExtensionHost startup activation.');
+        }
         set({
           allExtensions: localExtensions,
           ...(recordsChanged ? { records: persistedRecords } : {}),
@@ -169,7 +174,9 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         });
 
         // Phase 2 — background: merge registry data + check for updates
-        get().fetchMarketplace(0, true);
+        if (!isSafeModeActive()) {
+          get().fetchMarketplace(0, true);
+        }
       },
 
 
@@ -318,7 +325,9 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             records:          finalRecords,
             updatesAvailable: updates,
           });
-          await ExtensionHost.initAllEnabledExtensions(finalRecords);
+          if (!isSafeModeActive()) {
+            await ExtensionHost.initAllEnabledExtensions(finalRecords);
+          }
 
         } catch {
           set({ isLoading: false, error: t('Failed to load extensions.') });
@@ -565,6 +574,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
       
       // ── §3j  wakeUpByEvent (Lazy Loading Magic) ────────────────────────────
       wakeUpByEvent: async (activationEvent) => {
+        if (isSafeModeActive()) return;
         const ext = get().allExtensions.find(e => e.activates?.includes(activationEvent));
         if (ext) {
           const record = get().records[ext.id];

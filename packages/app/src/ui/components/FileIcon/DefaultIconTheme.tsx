@@ -61,9 +61,21 @@ export interface FileIconProps {
   isOpen?: boolean;
   /** Optional full file path (used to resolve embedded icons inside `.msxt` extension archives). */
   filePath?: string;
+  /** Optional visual scale multiplier (e.g. `1.4` for 140% folder icons). Defaults to `1`. */
+  scale?: number;
 }
 
-export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen, filePath }) => {
+function scaleCssSize(baseSize: string | undefined, scale: number): string {
+  const raw = (baseSize || '16px').trim();
+  if (scale === 1) return raw;
+  const unitMatch = raw.match(/^(-?\d+(?:\.\d+)?)(px|%|em|rem)$/i);
+  if (unitMatch) {
+    return `${Number((parseFloat(unitMatch[1]!) * scale).toFixed(2))}${unitMatch[2]}`;
+  }
+  return `calc(${raw} * ${scale})`;
+}
+
+export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen, filePath, scale = 1 }) => {
   // Re-render when setting, color theme (for light/dark iconPath), or registry changes
   useSettingsStore((s) => s.settings['workbench.iconTheme']);
   useThemeStore((s) => s.activeThemeId);
@@ -122,6 +134,8 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen, filePat
     };
   }, [imagePath]);
 
+  const boxSize = scale === 1 ? 16 : Number((16 * scale).toFixed(2));
+
   // 0. Embedded `.msxt` package icon (from manifest.json/manifest.jsonc inside the archive)
   if (msxtIconSrc) {
     return (
@@ -131,8 +145,8 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen, filePat
         draggable={false}
         className="ms-file-icon-img ms-msxt-icon"
         style={{
-          width: 16,
-          height: 16,
+          width: boxSize,
+          height: boxSize,
           objectFit: 'contain',
           borderRadius: 3,
           flexShrink: 0,
@@ -151,9 +165,10 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen, filePat
         style={{
           fontFamily: icon.fontFamily,
           color: icon.color || 'inherit',
-          fontSize: icon.fontSize || '16px',
+          fontSize: scaleCssSize(icon.fontSize, scale),
           fontWeight: icon.fontWeight || 'normal',
           fontStyle: icon.fontStyle || 'normal',
+          ...(scale !== 1 ? { width: `${boxSize}px`, height: `${boxSize}px` } : {}),
         }}
       >
         {icon.character}
@@ -170,7 +185,7 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen, filePat
         alt={name}
         draggable={false}
         className="ms-file-icon-img"
-        style={{ width: 16, height: 16, objectFit: 'contain', flexShrink: 0, display: 'inline-block' }}
+        style={{ width: boxSize, height: boxSize, objectFit: 'contain', flexShrink: 0, display: 'inline-block' }}
       />
     );
   }
@@ -183,7 +198,7 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen, filePat
           ? 'ms-icon-default-folder-open'
           : 'ms-icon-default-folder'
         : 'ms-icon-default-file';
-      return <div className={`ms-file-icon ${fallbackClass}`} style={{ width: 16, height: 16 }} />;
+      return <div className={`ms-file-icon ${fallbackClass}`} style={{ width: boxSize, height: boxSize }} />;
     }
 
     return (
@@ -192,11 +207,11 @@ export const FileIcon: React.FC<FileIconProps> = ({ name, isDir, isOpen, filePat
         alt={name}
         draggable={false}
         className="ms-file-icon-img"
-        style={{ width: 16, height: 16, objectFit: 'contain', flexShrink: 0, display: 'inline-block' }}
+        style={{ width: boxSize, height: boxSize, objectFit: 'contain', flexShrink: 0, display: 'inline-block' }}
       />
     );
   }
 
   // 4. CSS class fallback
-  return <div className={`ms-file-icon ${icon.value}`} style={{ width: 16, height: 16 }} />;
+  return <div className={`ms-file-icon ${icon.value}`} style={{ width: boxSize, height: boxSize }} />;
 };

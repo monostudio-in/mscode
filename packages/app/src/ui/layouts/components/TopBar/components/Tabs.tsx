@@ -101,6 +101,9 @@ export const Tabs: React.FC = () => {
   const pendingTabIdRef = useRef<string | null>(null);
   /** True while finger is down on a tab (blocks container vertical drag) */
   const tabPointerDownRef = useRef(false);
+  const isTouchPointerRef = useRef(false);
+  const touchDragActiveRef = useRef(false);
+  const touchListenersCleanupRef = useRef<(() => void) | null>(null);
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragX, setDragX] = useState(0);
@@ -192,51 +195,39 @@ export const Tabs: React.FC = () => {
     autoScrollRaf.current = requestAnimationFrame(step);
   }, []);
 
-  const startDragging = useCallback((tabId: string, clientX: number, _clientY?: number) => {
-    const el = tabRefs.current.get(tabId);
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    dragOffsetX.current = clientX - rect.left;
-    draggingIdRef.current = tabId;
+  const updateDragPosition = useCallback((clientX: number) => {
+    const dragId = draggingIdRef.current;
+    if (!dragId) return;
 
-    const base = tabs.map(t => t.id);
-    const idx = base.indexOf(tabId);
-    insertIndexRef.current = idx;
-    liveOrderRef.current = base;
+    setDragX(clientX - dragOffsetX.current);
+    // Keep ghost on the tab bar row (more natural for tab reorder)
+    const barTop = tabContainerRef.current?.getBoundingClientRect().top;
+    if (barTop != null) setDragY(barTop);
 
-    setDraggingId(tabId);
-    setBlockContainerDrag(true);
-    setDragX(rect.left);
-    // Ghost stays on the tab-bar row
-    setDragY(rect.top);
-    setDragW(rect.width);
-    setDragH(rect.height);
-    setLiveOrder(base);
-
-    // Capture on container (tab node is replaced by placeholder on next render)
-    try {
-      tabContainerRef.current?.setPointerCapture(pointerIdRef.current!);
-    } catch { /* ignore */ }
-
-    const tab = tabs.find(t => t.id === tabId);
-    if (tab) {
-      const decoration = tab.filePath ? decorations[tab.filePath] : null;
-      setGhostTab({
-        id: tab.id,
-        title: tab.title,
-        dirty: viewStates[tab.id]?.isDirty ?? false,
-        icon: tab.icon,
-        decoration: decoration ?? null,
-      });
+    const newIndex = getInsertIndexFromX(clientX, liveOrderRef.current, dragId);
+    if (newIndex !== insertIndexRef.current) {
+      insertIndexRef.current = newIndex;
+      const others = liveOrderRef.current.filter(id => id !== dragId);
+      const next = [...others.slice(0, newIndex), dragId, ...others.slice(newIndex)];
+      liveOrderRef.current = next;
+      setLiveOrder(next);
     }
 
-    didDragRef.current = true;
-    haptic('selection');
-  }, [tabs, decorations, viewStates]);
+    // Progressive edge scroll (Android momentum feel)
+    scrollSpeedRef.current = computeEdgeScrollSpeed(clientX);
+    if (scrollSpeedRef.current !== 0) {
+      ensureAutoScrollLoop();
+    }
+  }, [getInsertIndexFromX, computeEdgeScrollSpeed, ensureAutoScrollLoop]);
 
   const finishDrag = useCallback(() => {
     stopAutoScroll();
     clearLongPress();
+
+    touchListenersCleanupRef.current?.();
+    touchListenersCleanupRef.current = null;
+    touchDragActiveRef.current = false;
+    isTouchPointerRef.current = false;
 
     const id = draggingIdRef.current;
     const order = liveOrderRef.current;
@@ -249,12 +240,18 @@ export const Tabs: React.FC = () => {
       }
     }
 
-    // Release pointer capture
-    try {
-      if (pointerIdRef.current != null) {
-        tabContainerRef.current?.releasePointerCapture(pointerIdRef.current);
-      }
-    } catch { /* ignore */ }
+    const container = tabContainerRef.current;
+    if (container) {
+      container.classList.remove('is-reordering');
+      container.style.overflowX = '';
+      container.style.touchAction = '';
+      // Release pointer capture
+      try {
+        if (pointerIdRef.current != null) {
+          container.releasePointerCapture(pointerIdRef.current);
+        }
+      } catch { /* ignore */ }
+    }
 
     draggingIdRef.current = null;
     insertIndexRef.current = null;
@@ -270,6 +267,79 @@ export const Tabs: React.FC = () => {
     setGhostTab(null);
   }, [stopAutoScroll, clearLongPress, reorderTabs]);
 
+  const startDragging = useCallback((tabId: string, clientX: number, _clientY?: number) => {
+    const el = tabRefs.current.get(tabId);
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    dragOffsetX.current = clientX - rect.left;
+    draggingIdRef.current = tabId;
+
+    const base = tabs.map(t => t.id);
+    const idx = base.indexOf(tabId);
+    insertIndexRef.current = idx;
+    liveOrderRef.current = base;
+
+    const container = tabContainerRef.current;
+    if (container) {
+      // Synchronously lock container scrolling before Android WebView latches horizontal scroll
+      container.classList.add('is-reordering');
+      container.style.overflowX = 'hidden';
+      container.style.touchAction = 'none';
+      if (pointerIdRef.current != null) {
+        try {
+          container.setPointerCapture(pointerIdRef.current);
+        } catch { /* ignore */ }
+      }
+    }
+
+    if (isTouchPointerRef.current) {
+      touchDragActiveRef.current = true;
+      touchListenersCleanupRef.current?.();
+      const handleTouchMove = (ev: TouchEvent) => {
+        if (!draggingIdRef.current || ev.touches.length === 0) return;
+        if (ev.cancelable) ev.preventDefault();
+        updateDragPosition(ev.touches[0]!.clientX);
+      };
+      const handleTouchEnd = () => {
+        if (draggingIdRef.current) {
+          finishDrag();
+        }
+      };
+      window.addEventListener('touchmove', handleTouchMove, { passive: false });
+      window.addEventListener('touchend', handleTouchEnd);
+      window.addEventListener('touchcancel', handleTouchEnd);
+      touchListenersCleanupRef.current = () => {
+        window.removeEventListener('touchmove', handleTouchMove);
+        window.removeEventListener('touchend', handleTouchEnd);
+        window.removeEventListener('touchcancel', handleTouchEnd);
+      };
+    }
+
+    setDraggingId(tabId);
+    setBlockContainerDrag(true);
+    setDragX(rect.left);
+    // Ghost stays on the tab-bar row
+    setDragY(rect.top);
+    setDragW(rect.width);
+    setDragH(rect.height);
+    setLiveOrder(base);
+
+    const tab = tabs.find(t => t.id === tabId);
+    if (tab) {
+      const decoration = tab.filePath ? decorations[tab.filePath] : null;
+      setGhostTab({
+        id: tab.id,
+        title: tab.title,
+        dirty: viewStates[tab.id]?.isDirty ?? false,
+        icon: tab.icon,
+        decoration: decoration ?? null,
+      });
+    }
+
+    didDragRef.current = true;
+    haptic('selection');
+  }, [tabs, decorations, viewStates, updateDragPosition, finishDrag]);
+
   const onPointerDownTab = useCallback((e: React.PointerEvent, tabId: string) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if ((e.target as HTMLElement).closest('.tab-action-btn')) return;
@@ -281,6 +351,8 @@ export const Tabs: React.FC = () => {
     pointerIdRef.current = e.pointerId;
     pendingTabIdRef.current = tabId;
     tabPointerDownRef.current = true;
+    isTouchPointerRef.current = e.pointerType === 'touch';
+    touchDragActiveRef.current = false;
     startXRef.current = e.clientX;
     startYRef.current = e.clientY;
     didDragRef.current = false;
@@ -302,12 +374,13 @@ export const Tabs: React.FC = () => {
 
     if (!draggingIdRef.current) {
       // During long-press wait:
-      // - Only cancel if user clearly pulls DOWN (overview gesture), not horizontal
-      // - This was the bug: any small move cancelled long-press / blocked L-R drag
+      // Cancel on clear vertical pull (overview gesture) OR quick horizontal swipe (tab strip scroll)
       const isVerticalPull = Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.4;
-      if (isVerticalPull) {
+      const isTouchHorizontalSwipe = !isDesktop && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy);
+      if (isVerticalPull || isTouchHorizontalSwipe) {
         clearLongPress();
         tabPointerDownRef.current = false;
+        isTouchPointerRef.current = false;
         setBlockContainerDrag(false);
         pendingTabIdRef.current = null;
         pointerIdRef.current = null;
@@ -328,40 +401,23 @@ export const Tabs: React.FC = () => {
     }
 
     // ── Active horizontal reorder drag ───────────────────────────────────
+    if (touchDragActiveRef.current) return; // Handled via non-passive window touchmove
     e.preventDefault();
     e.stopPropagation?.();
-
-    setDragX(e.clientX - dragOffsetX.current);
-    // Keep ghost on the tab bar row (more natural for tab reorder)
-    const barTop = tabContainerRef.current?.getBoundingClientRect().top;
-    if (barTop != null) setDragY(barTop);
-
-    const dragId = draggingIdRef.current;
-    const newIndex = getInsertIndexFromX(e.clientX, liveOrderRef.current, dragId);
-    if (newIndex !== insertIndexRef.current) {
-      insertIndexRef.current = newIndex;
-      const others = liveOrderRef.current.filter(id => id !== dragId);
-      const next = [...others.slice(0, newIndex), dragId, ...others.slice(newIndex)];
-      liveOrderRef.current = next;
-      setLiveOrder(next);
-    }
-
-    // Progressive edge scroll (Android momentum feel)
-    scrollSpeedRef.current = computeEdgeScrollSpeed(e.clientX);
-    if (scrollSpeedRef.current !== 0) {
-      ensureAutoScrollLoop();
-    }
+    updateDragPosition(e.clientX);
   }, [
     isDesktop,
     clearLongPress,
     startDragging,
-    getInsertIndexFromX,
-    computeEdgeScrollSpeed,
-    ensureAutoScrollLoop,
+    updateDragPosition,
   ]);
 
   const onPointerUp = useCallback((e: PointerEvent) => {
     if (pointerIdRef.current !== e.pointerId) return;
+    // Android WebView often emits pointercancel once touch starts moving freely; keep touch drag alive until touchend
+    if (e.type === 'pointercancel' && draggingIdRef.current && touchDragActiveRef.current) {
+      return;
+    }
     clearLongPress();
     if (draggingIdRef.current) {
       finishDrag();
@@ -369,6 +425,7 @@ export const Tabs: React.FC = () => {
       pointerIdRef.current = null;
       pendingTabIdRef.current = null;
       tabPointerDownRef.current = false;
+      isTouchPointerRef.current = false;
       setBlockContainerDrag(false);
     }
   }, [clearLongPress, finishDrag]);
@@ -388,6 +445,8 @@ export const Tabs: React.FC = () => {
     return () => {
       clearLongPress();
       stopAutoScroll();
+      touchListenersCleanupRef.current?.();
+      touchListenersCleanupRef.current = null;
       if (popTimerRef.current) clearTimeout(popTimerRef.current);
     };
   }, [clearLongPress, stopAutoScroll]);

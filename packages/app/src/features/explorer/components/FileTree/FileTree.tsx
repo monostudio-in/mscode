@@ -147,7 +147,7 @@ export const FileTree: React.FC = () => {
   const tabs = useTabStore(s => s.tabs);
 
   const settings = useSettingsStore(s => s.settings);
-  const showFolderIcon = settings['workbench.explorer.showFolderIcons'] ?? false;
+  const showFolderIcon = settings['workbench.explorer.showFolderIcons'] ?? true;
   const showLastEdited = settings['workbench.explorer.showLastEdited'] ?? true;
   const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
 
@@ -369,6 +369,8 @@ export const FileTree: React.FC = () => {
         <div style={{ flex: 1 }}>
           <Collapsible
             defaultExpanded={true}
+            hideIcon={showFolderIcon}
+            titleStyle={showFolderIcon ? { paddingLeft: '6px' } : undefined}
             showGuideLine={true}
             makeSticky={true}
             stickyTop={0}
@@ -390,7 +392,7 @@ export const FileTree: React.FC = () => {
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: '8px',
-                  fontSize: '13px',
+                  fontSize: '14.3px',
                   width: '100%',
                   minWidth: 0,
                   paddingRight: '8px',
@@ -399,7 +401,7 @@ export const FileTree: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: '0 1 auto' }}>
                   {showFolderIcon && (
                     <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                      <FileIcon name={displayWorkspaceName} isDir={true} isOpen={true} />
+                      <FileIcon name={displayWorkspaceName} isDir={true} isOpen={true} scale={1.4} />
                     </div>
                   )}
                   <span

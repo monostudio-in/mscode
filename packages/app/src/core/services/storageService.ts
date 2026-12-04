@@ -87,10 +87,14 @@ export const saveGlobalState = async (data: any) => {
   } catch (e) { console.error("Failed to save global state:", e); }
 };
 
+const isPlainObject = (v: unknown): v is Record<string, any> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
 export const loadGlobalState = async () => {
   try {
     const contents = await Filesystem.readFile({ path: GLOBAL_STATE_FILE, directory: Directory.Data, encoding: Encoding.UTF8 });
-    return JSON.parse(contents.data as string);
+    const parsed = JSON.parse(contents.data as string);
+    return isPlainObject(parsed) ? parsed : {};
   } catch (e) { return {}; }
 };
 
@@ -113,7 +117,8 @@ export const loadWorkspaceState = async (workspacePath: string | null) => {
     const path = `storage/workspaces/${hash}/state.json`;
 
     const contents = await Filesystem.readFile({ path, directory: Directory.Data, encoding: Encoding.UTF8 });
-    return JSON.parse(contents.data as string);
+    const parsed = JSON.parse(contents.data as string);
+    return isPlainObject(parsed) ? parsed : null;
   } catch (e) { return null; }
 };
 
@@ -136,7 +141,8 @@ export const loadEditorViewState = async (workspacePath: string | null) => {
     const path = `storage/workspaces/${hash}/editorState.json`;
 
     const contents = await Filesystem.readFile({ path, directory: Directory.Data, encoding: Encoding.UTF8 });
-    return JSON.parse(contents.data as string);
+    const parsed = JSON.parse(contents.data as string);
+    return isPlainObject(parsed) ? parsed : null;
   } catch (e) { return null; }
 };
 
@@ -260,16 +266,100 @@ export const getDirtyBackupFiles = async (workspacePath: string | null): Promise
   }
 };
 
-// LAYER 7: SAFE MODE ONE-SHOT LAUNCH FLAG
+// LAYER 7: SAFE MODE ONE-SHOT LAUNCH FLAG & BOOT LOOP HELPERS
 const SAFE_MODE_FLAG_FILE = 'storage/safe_mode.flag';
+const SAFE_MODE_LOCAL_KEY = 'mscode.safeMode';
+const BOOT_PENDING_KEY = 'mscode.bootPendingCount';
+
+export type SafeModeTriggerSource = 'shortcut' | 'crash-loop' | null;
+
+interface WindowWithSafeMode extends Window {
+  MsSafeModeNative?: {
+    isSafeMode?: () => boolean;
+    consumeSafeMode?: () => boolean;
+  };
+  __MS_SAFE_MODE__?: boolean;
+}
+
+export const setSafeModePendingFlag = (enabled: boolean): void => {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    if (enabled) localStorage.setItem(SAFE_MODE_LOCAL_KEY, '1');
+    else localStorage.removeItem(SAFE_MODE_LOCAL_KEY);
+  } catch {
+    /* ignore storage errors */
+  }
+};
+
+export const readBootPendingCount = (): number => {
+  if (typeof localStorage === 'undefined') return 0;
+  try {
+    return parseInt(localStorage.getItem(BOOT_PENDING_KEY) || '0', 10) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+export const clearBootPendingCount = (): void => {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(BOOT_PENDING_KEY);
+  } catch {
+    /* ignore */
+  }
+};
 
 /**
- * Checks whether Android's "Open as Safe Mode" app shortcut (or web `?safeMode=1`)
- * requested Safe Mode for this launch, and consumes the one-shot flag so subsequent
- * normal launches behave normally.
+ * Checks synchronously whether early boot (URL param, native Android intent bridge,
+ * localStorage flag, or boot crash loop) marked this session for Safe Mode.
+ */
+export const detectEarlySafeModeSource = (): SafeModeTriggerSource => {
+  if (typeof window === 'undefined') return null;
+
+  try {
+    const nativeBridge = (window as WindowWithSafeMode).MsSafeModeNative;
+    if (nativeBridge && typeof nativeBridge.isSafeMode === 'function' && nativeBridge.isSafeMode()) {
+      return 'shortcut';
+    }
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('safeMode') === '1' || params.get('safeMode') === 'true') {
+      return 'shortcut';
+    }
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    if (localStorage.getItem(SAFE_MODE_LOCAL_KEY) === '1') {
+      return 'shortcut';
+    }
+  } catch {
+    /* ignore */
+  }
+
+  if (readBootPendingCount() >= 2) {
+    return 'crash-loop';
+  }
+
+  if ((window as WindowWithSafeMode).__MS_SAFE_MODE__ === true) {
+    return 'shortcut';
+  }
+
+  return null;
+};
+
+/**
+ * Checks whether Android's "Open as Safe Mode" app shortcut, web `?safeMode=1`,
+ * `mscode.safeMode`, or boot crash-loop guard requested Safe Mode for this launch,
+ * and consumes the one-shot flags so subsequent normal launches behave normally.
  */
 export const consumeSafeModeFlag = async (): Promise<boolean> => {
-  let triggered = false;
+  let triggered = Boolean(detectEarlySafeModeSource());
 
   try {
     await Filesystem.readFile({
@@ -285,6 +375,14 @@ export const consumeSafeModeFlag = async (): Promise<boolean> => {
 
   if (typeof window !== 'undefined') {
     try {
+      const nativeBridge = (window as WindowWithSafeMode).MsSafeModeNative;
+      if (nativeBridge && typeof nativeBridge.consumeSafeMode === 'function' && nativeBridge.consumeSafeMode()) {
+        triggered = true;
+      }
+    } catch {
+      /* ignore native bridge errors */
+    }
+    try {
       const params = new URLSearchParams(window.location.search);
       if (params.get('safeMode') === '1' || params.get('safeMode') === 'true') {
         triggered = true;
@@ -297,9 +395,9 @@ export const consumeSafeModeFlag = async (): Promise<boolean> => {
       /* ignore URL parse issues */
     }
     try {
-      if (localStorage.getItem('mscode.safeMode') === '1') {
+      if (localStorage.getItem(SAFE_MODE_LOCAL_KEY) === '1') {
         triggered = true;
-        localStorage.removeItem('mscode.safeMode');
+        localStorage.removeItem(SAFE_MODE_LOCAL_KEY);
       }
     } catch {
       /* ignore storage errors */

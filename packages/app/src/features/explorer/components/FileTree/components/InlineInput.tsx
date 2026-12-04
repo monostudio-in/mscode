@@ -17,7 +17,7 @@ export const InlineInput: React.FC<InlineInputProps> = ({ action, onSubmit, onCa
   
   const settings = useSettingsStore(s => s.settings);
   const showFileIcon = settings['workbench.explorer.showFileIcons'] ?? true;
-  const showFolderIcon = settings['workbench.explorer.showFolderIcons'] ?? false;
+  const showFolderIcon = settings['workbench.explorer.showFolderIcons'] ?? true;
   
   const isFolder = action.type === 'newFolder';
   const shouldShowIcon = isFolder ? showFolderIcon : showFileIcon;
@@ -38,19 +38,19 @@ export const InlineInput: React.FC<InlineInputProps> = ({ action, onSubmit, onCa
   };
 
   return (
-    <div style={{ height: `${ROW_HEIGHT}px`, paddingLeft: '4px', paddingRight: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+    <div style={{ height: `${ROW_HEIGHT}px`, padding: '5px 10px 5px 4px', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: '6px' }}>
       
       {/* Conditional Icon */}
       {shouldShowIcon && (
         <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-          <FileIcon name={value} isDir={isFolder} />
+          <FileIcon name={value} isDir={isFolder} scale={isFolder ? 1.4 : 1} />
         </div>
       )}
       
       <input
         ref={inputRef} value={value} onChange={e => setValue(e.target.value)}
         onKeyDown={handleKeyDown} onBlur={() => onSubmit(value)}
-        style={{ flex: 1, minWidth: 0, background: 'var(--ms-bg-main)', color: 'var(--ms-text-main)', border: '1px solid var(--ms-accent)', outline: 'none', padding: '2px 4px', fontSize: '13px', userSelect: 'text' }}
+        style={{ flex: 1, minWidth: 0, background: 'var(--ms-bg-main)', color: 'var(--ms-text-main)', border: '1px solid var(--ms-accent)', outline: 'none', padding: '2px 4px', fontSize: '14.3px', userSelect: 'text' }}
       />
     </div>
   );

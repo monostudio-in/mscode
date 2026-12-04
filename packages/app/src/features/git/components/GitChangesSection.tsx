@@ -223,17 +223,20 @@ const TreeNodeRow: React.FC<{
       <Collapsible
         expanded={expanded}
         onToggle={() => setChangeFolderExpanded(node.path, !expanded)}
+        hideIcon={showFolderIcon}
+        headerClassName="ms-git-folder-header"
+        titleStyle={showFolderIcon ? { paddingLeft: '4px' } : undefined}
         showGuideLine={true}
         onHeaderContextMenu={e => openCollapseContextMenu(e, { kind: 'folder', path: node.path, node })}
         title={
           <div
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', width: '100%' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13.3px', width: '100%' }}
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
           >
             {showFolderIcon && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                <FileIcon name={node.name} isDir={true} isOpen={expanded} />
+                <FileIcon name={node.name} isDir={true} isOpen={expanded} scale={1.4} />
               </div>
             )}
             <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -345,7 +348,7 @@ const ChangeTreeList: React.FC<{
   );
   const showFolderIcon = resolveIconVisibility(
     settings['git.changes.showFolderIcons'] as IconMode | undefined,
-    settings['workbench.explorer.showFolderIcons'] ?? false,
+    settings['workbench.explorer.showFolderIcons'] ?? true,
   );
 
   return (

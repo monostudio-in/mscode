@@ -11,14 +11,77 @@
     <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0" /> -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
  
-    <!-- <script src="http://localhost:8080/dt/suger-dev.min.js"></script> -->
-    <!-- <script src="https://cdn.jsdelivr.net/gh/Sou6900/suger-devtool@main/dist/suger-dev.min.js"></script> -->
-    
-    <script src="https://suger-cdn.vercel.app/suger-dev.min.js"></script>
-    <!-- <script>setTimeout(()=>{suger.init()} ,100);</script> -->
-    
-    <!-- <script src="https://cdn.jsdelivr.net/npm/eruda"></script> -->
-    <!-- <script>eruda.init();</script> -->
+    <!-- Boot crash-loop & Safe Mode guard + non-blocking external devtool loader -->
+    <script>
+      (function () {
+        var safeMode = false;
+        try {
+          var params = new URLSearchParams(window.location.search);
+          if (params.get('safeMode') === '1' || params.get('safeMode') === 'true') {
+            safeMode = true;
+          }
+        } catch (e) {}
+
+        try {
+          if (window.MsSafeModeNative && typeof window.MsSafeModeNative.isSafeMode === 'function' && window.MsSafeModeNative.isSafeMode()) {
+            safeMode = true;
+          }
+        } catch (e) {}
+
+        var pending = 0;
+        try {
+          if (localStorage.getItem('mscode.safeMode') === '1') {
+            safeMode = true;
+          }
+          pending = parseInt(localStorage.getItem('mscode.bootPendingCount') || '0', 10) || 0;
+          if (pending >= 2) {
+            safeMode = true;
+          }
+          localStorage.setItem('mscode.bootPendingCount', String(Math.min(pending + 1, 9)));
+        } catch (e) {}
+
+        if (safeMode) {
+          window.__MS_SAFE_MODE__ = true;
+          // Clear only transient external devtool UI keys so a broken devtool state
+          // cannot keep crashing the WebView; user MS Code settings/data remain untouched.
+          try {
+            var keysToRemove = [];
+            for (var i = 0; i < localStorage.length; i++) {
+              var k = localStorage.key(i);
+              if (k && (/^suger/i.test(k) || /^eruda/i.test(k))) {
+                keysToRemove.push(k);
+              }
+            }
+            for (var j = 0; j < keysToRemove.length; j++) {
+              localStorage.removeItem(keysToRemove[j]);
+            }
+          } catch (e) {}
+          return;
+        }
+
+        // Skip external devtool after an interrupted boot attempt; load async after DOM ready otherwise
+        if (pending >= 1) {
+          return;
+        }
+
+        var loadSuger = function () {
+          try {
+            if (window.__MS_SAFE_MODE__) return;
+            var s = document.createElement('script');
+            s.src = 'https://suger-cdn.vercel.app/suger-dev.min.js';
+            s.async = true;
+            s.defer = true;
+            s.onerror = function () {};
+            document.head.appendChild(s);
+          } catch (e) {}
+        };
+        if (document.readyState === 'loading') {
+          window.addEventListener('DOMContentLoaded', function () { setTimeout(loadSuger, 400); }, { once: true });
+        } else {
+          setTimeout(loadSuger, 400);
+        }
+      })();
+    </script>
     <title>ms-code-editor</title>
   </head>
   <body style="user-select:none;">

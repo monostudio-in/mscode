@@ -31,6 +31,7 @@ import { bootstrapTab } from  './core/bootstrap/tabRegistration';
 import { registerPreviewer } from  './core/bootstrap/previewerRegistration';
 import { installMediaRegistryGlobal } from './core/media/playerRegistry';
 import { registerCoreMenus } from './core/bootstrap/menuRegistration';
+import { registerGlobalContexts } from './core/bootstrap/contextKeysBootstrap';
 
 import { themeService } from '@/core/theme/service/themeService';
 import { iconThemeService } from '@/core/theme/service/iconThemeService';
@@ -43,8 +44,15 @@ import { useRecentStore } from '@/store/recentStore';
 import { initNativeStatusBar, watchThemeStatusBar, notifyThemeChanged } from '@/core/native/statusBarSync';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
-import { consumeSafeModeFlag } from '@/core/services/storageService';
-import { applySafeMode } from '@/core/services/safeModeService';
+import {
+  consumeSafeModeFlag,
+  detectEarlySafeModeSource,
+} from '@/core/services/storageService';
+import {
+  applySafeMode,
+  enterSafeModeRuntime,
+  markBootSucceeded,
+} from '@/core/services/safeModeService';
 import { setLocale } from '@/core/l10n';
 
 /**
@@ -89,6 +97,7 @@ const App = () => {
   
   useEffect(() => {
     let backButtonListener: PluginListenerHandle | null = null;
+    let disposeGlobalContexts: (() => void) | null = null;
     
     // xtension Lazy-Loader Listener
     const handleExtensionActivation = async (e: any) => {
@@ -98,151 +107,176 @@ const App = () => {
     };
 
     const initializeApp = async () => {
-      // 1. Core Configuration & Layout Bootstrapping
-      await initSettings(); 
-      await initLayout();
-
-      // 2. State Restoral: Loads the last active workspace directory
-      await initWorkspace();
-      const workspacePath = useExplorerStore.getState().workspacePath;
-      // Load layered `.mscode/settings.json` (Workspace > User > Default) before theme & tabs init
-      await useSettingsStore.getState().loadWorkspaceSettings(workspacePath);
-      await setLocale(String(useSettingsStore.getState().settings['workbench.language'] ?? 'auto'));
-      let lastLanguage = useSettingsStore.getState().settings['workbench.language'];
-      const unsubLang = useSettingsStore.subscribe((state) => {
-        const nextLang = state.settings['workbench.language'];
-        if (nextLang !== lastLanguage) {
-          lastLanguage = nextLang;
-          void setLocale(String(nextLang ?? 'auto'));
-        }
-      });
-      (window as any).__msL10nUnsub = unsubLang;
-      const cfgFolder = workspaceConfigService.getConfigFolderName(useSettingsStore.getState().settings);
-      await workspaceConfigService.loadWorkspaceSnippets(workspacePath, cfgFolder);
-      if (workspacePath) {
-        void projectAnalyticsService.scanAndRecordProjectMetrics(workspacePath);
-      }
-      loadRecents();
-      
-      await useExtensionStore.getState().initExtensions();
-      
-      // Theme synchronization workflows
-      await themeService.init();
-      useThemeStore.getState().sync();
-      iconThemeService.init();
-      productIconThemeService.init();
-
-      // Android system status bar ↔ theme (--ms-statusbar-bg / --ms-bg-side)
-      initNativeStatusBar();
       try {
-        const disposeWatch = watchThemeStatusBar();
-        let lastTheme = useSettingsStore.getState().settings['workbench.theme'];
-        const unsubSettings = useSettingsStore.subscribe((state) => {
-          const next = state.settings['workbench.theme'];
-          if (next !== lastTheme) {
-            lastTheme = next;
-            setTimeout(() => notifyThemeChanged(), 80);
-            setTimeout(() => notifyThemeChanged(), 250);
+        // 0. Early Safe Mode Check (Android shortcut, crash-loop guard, ErrorBoundary, or ?safeMode=1)
+        const earlyReason = detectEarlySafeModeSource();
+        if (earlyReason) {
+          enterSafeModeRuntime(earlyReason);
+        }
+        const shouldEnterSafeMode = await consumeSafeModeFlag();
+        if (shouldEnterSafeMode) {
+          enterSafeModeRuntime(earlyReason ?? 'shortcut');
+        }
+
+        // 1. Core Configuration & Layout Bootstrapping
+        try {
+          await initSettings();
+        } catch (e) {
+          console.error('[App] initSettings failed:', e);
+        }
+        try {
+          await initLayout();
+        } catch (e) {
+          console.error('[App] initLayout failed:', e);
+        }
+
+        // 2. State Restoral: Loads the last active workspace directory
+        try {
+          await initWorkspace();
+        } catch (e) {
+          console.error('[App] initWorkspace failed:', e);
+        }
+        const workspacePath = useExplorerStore.getState().workspacePath;
+
+        // Load layered `.mscode/settings.json` (Workspace > User > Default) before theme & tabs init
+        try {
+          await useSettingsStore.getState().loadWorkspaceSettings(workspacePath);
+        } catch (e) {
+          console.error('[App] loadWorkspaceSettings failed:', e);
+        }
+        disposeGlobalContexts = registerGlobalContexts();
+        try {
+          await setLocale(String(useSettingsStore.getState().settings['workbench.language'] ?? 'auto'));
+        } catch (e) {
+          console.error('[App] setLocale failed:', e);
+        }
+        let lastLanguage = useSettingsStore.getState().settings['workbench.language'];
+        const unsubLang = useSettingsStore.subscribe((state) => {
+          const nextLang = state.settings['workbench.language'];
+          if (nextLang !== lastLanguage) {
+            lastLanguage = nextLang;
+            void setLocale(String(nextLang ?? 'auto'));
           }
         });
-        (window as any).__msStatusBarDispose = () => {
-          disposeWatch();
-          unsubSettings();
-        };
-      } catch (e) {
-        console.warn('[App] status bar theme watcher init failed', e);
-      }
+        (window as any).__msL10nUnsub = unsubLang;
+        try {
+          const cfgFolder = workspaceConfigService.getConfigFolderName(useSettingsStore.getState().settings);
+          await workspaceConfigService.loadWorkspaceSnippets(workspacePath, cfgFolder);
+        } catch (e) {
+          console.warn('[App] loadWorkspaceSnippets failed:', e);
+        }
+        if (workspacePath && !shouldEnterSafeMode) {
+          void projectAnalyticsService.scanAndRecordProjectMetrics(workspacePath);
+        }
+        loadRecents();
 
-      // 3. Workspace Contextual Loading: Restores context-specific open tabs and editor view states
-      await initTabs(workspacePath); 
-      await initViewStates(workspacePath);
-
-      // 3b. Safe Mode check (Android long-press "Open as Safe Mode" shortcut or ?safeMode=1):
-      // Closes open tabs while keeping every dirty file's unsaved backup intact & notifying user.
-      const shouldEnterSafeMode = await consumeSafeModeFlag();
-      if (shouldEnterSafeMode) {
-        await applySafeMode(workspacePath);
-      }
-      
-      // 4. Registration 
-      // Core Navigation Structures: Registers primary and inline action menus
-      registerCoreMenus();
-      
-      bootstrapActivity();
-      bootstrapAction();
-      bootstrapTab();
-      installMediaRegistryGlobal();
-      registerPreviewer();
-      
-    
-      // // Environment Checks: Inject mock data fixtures when executing in browser runtime architectures
-      // if (Capacitor.getPlatform() === 'web') {
-      //   console.log('[Web Debug] Injecting Fake Snippets for UI Testing...');
-        
-      //   const fakeJsSnippets = {
-      //     "Web Debug Log": {
-      //       prefix: "logs",
-      //       body: ["console.log('WEB DEBUG:', $1);", "$2"],
-      //       description: "Fake console.log for testing"
-      //     },
-      //     "Web Debug For": {
-      //       prefix: ["for", "forloop"],
-      //       body: ["for (let ${1:i} = 0; ${1:i} < ${2:array}.length; ${1:i}++) {", "\t$0", "}"],
-      //       description: "Fake for loop for testing keyboard bounce"
-      //     }
-      //   };
-
-      //   const fakePySnippets = {
-      //     "Web Debug Print": {
-      //       prefix: "logs",
-      //       body: ["print(f' WEB DEBUG: {$1}')", "$2"],
-      //       description: "Fake python print for testing"
-      //     }
-      //   };
-
-      //   // Inject configuration payloads into runtime memory caches under the 'web-debug' namespace origin
-      //   snippets.registerSnippets('javascript', fakeJsSnippets, 'web-debug');
-      //   snippets.registerSnippets('typescript', fakeJsSnippets, 'web-debug');
-      //   snippets.registerSnippets('python', fakePySnippets, 'web-debug');
-      // }
-
-      // 5. Preload all localized custom user-configured extensions or syntax descriptors
-      await preloadUserSnippets();
-
-      // 6. Native Back-Button Handling: Implements a Last-In, First-Out (LIFO) execution stack
-      backButtonListener = await CapacitorApp.addListener('backButton', async () => {
-        const handlers = useBackButtonStore.getState().handlers;
-        
-        // Traverse back-navigation listeners sequentially starting from top of stack
-        for (let i = handlers.length - 1; i >= 0; i--) {
-          const handled = await handlers[i].callback();
-          if (handled) return;
+        // Extension manifests & config sync (ExtensionHost startup is skipped automatically in Safe Mode)
+        try {
+          await useExtensionStore.getState().initExtensions();
+        } catch (e) {
+          console.error('[App] initExtensions failed:', e);
         }
 
-        // Default global application exit sequence trigger when interception stack is cleared
-        commands.executeCommand('workbench.action.quit');
-      });
+        // Theme synchronization workflows
+        try {
+          await themeService.init();
+          useThemeStore.getState().sync();
+          iconThemeService.init();
+          productIconThemeService.init();
+        } catch (e) {
+          console.error('[App] theme init failed:', e);
+        }
 
-      // 7. Event Interceptors: Mount subsystem layout keyboard shortcut managers
-      keybindingManager.initialize();
-      userKeybindingStore.initialize();
-      
-      // ≡≡≡ lazy load extensions ≡≡≡
-      window.addEventListener('ms-trigger-activation', handleExtensionActivation);
-      // ≡≡≡ lazy load extensions ≡≡≡
+        // Android system status bar ↔ theme (--ms-statusbar-bg / --ms-bg-side)
+        initNativeStatusBar();
+        try {
+          const disposeWatch = watchThemeStatusBar();
+          let lastTheme = useSettingsStore.getState().settings['workbench.theme'];
+          const unsubSettings = useSettingsStore.subscribe((state) => {
+            const next = state.settings['workbench.theme'];
+            if (next !== lastTheme) {
+              lastTheme = next;
+              setTimeout(() => notifyThemeChanged(), 80);
+              setTimeout(() => notifyThemeChanged(), 250);
+            }
+          });
+          (window as any).__msStatusBarDispose = () => {
+            disposeWatch();
+            unsubSettings();
+          };
+        } catch (e) {
+          console.warn('[App] status bar theme watcher init failed', e);
+        }
 
-      // Live Safe Mode trigger when app is already running and Android shortcut fires onNewIntent
-      const handleEnterSafeMode = () => {
-        void (async () => {
-          await consumeSafeModeFlag();
-          const ws = useExplorerStore.getState().workspacePath;
-          await applySafeMode(ws);
-        })();
-      };
-      window.addEventListener('ms-enter-safe-mode', handleEnterSafeMode);
-      (window as any).__msSafeModeDispose = () => {
-        window.removeEventListener('ms-enter-safe-mode', handleEnterSafeMode);
-      };
+        // 3. Workspace Contextual Loading:
+        //    In Safe Mode, hydrate viewStates FIRST for dirty-buffer preservation and skip
+        //    mounting potentially crashing tabs, then run non-destructive Safe Mode cleanup.
+        if (shouldEnterSafeMode) {
+          await initViewStates(workspacePath);
+          await applySafeMode(workspacePath, earlyReason ?? 'shortcut');
+        } else {
+          await initTabs(workspacePath);
+          await initViewStates(workspacePath);
+        }
+
+        // 4. Registration
+        // Core Navigation Structures: Registers primary and inline action menus
+        registerCoreMenus();
+
+        bootstrapActivity();
+        bootstrapAction();
+        bootstrapTab();
+        installMediaRegistryGlobal();
+        registerPreviewer();
+
+        // 5. Preload all localized custom user-configured extensions or syntax descriptors
+        await preloadUserSnippets();
+
+        // 6. Native Back-Button Handling: Implements a Last-In, First-Out (LIFO) execution stack
+        backButtonListener = await CapacitorApp.addListener('backButton', async () => {
+          const handlers = useBackButtonStore.getState().handlers;
+
+          // Traverse back-navigation listeners sequentially starting from top of stack
+          for (let i = handlers.length - 1; i >= 0; i--) {
+            const handled = await handlers[i]!.callback();
+            if (handled) return;
+          }
+
+          // Default global application exit sequence trigger when interception stack is cleared
+          commands.executeCommand('workbench.action.quit');
+        });
+
+        // 7. Event Interceptors: Mount subsystem layout keyboard shortcut managers
+        keybindingManager.initialize();
+        userKeybindingStore.initialize();
+
+        // ≡≡≡ lazy load extensions ≡≡≡
+        window.addEventListener('ms-trigger-activation', handleExtensionActivation);
+        // ≡≡≡ lazy load extensions ≡≡≡
+
+        // Live Safe Mode trigger when app is already running and Android shortcut fires onNewIntent
+        const handleEnterSafeMode = () => {
+          void (async () => {
+            enterSafeModeRuntime('shortcut');
+            await consumeSafeModeFlag();
+            const ws = useExplorerStore.getState().workspacePath;
+            await applySafeMode(ws, 'shortcut');
+          })();
+        };
+        type SafeModeWindow = Window & {
+          __msHandleNativeSafeMode?: () => void;
+          __msSafeModeDispose?: () => void;
+        };
+        const smWin = window as SafeModeWindow;
+        smWin.__msHandleNativeSafeMode = handleEnterSafeMode;
+        window.addEventListener('ms-enter-safe-mode', handleEnterSafeMode);
+        smWin.__msSafeModeDispose = () => {
+          delete smWin.__msHandleNativeSafeMode;
+          window.removeEventListener('ms-enter-safe-mode', handleEnterSafeMode);
+        };
+      } finally {
+        markBootSucceeded();
+      }
     };
     
     initializeApp();
@@ -258,6 +292,8 @@ const App = () => {
       window.removeEventListener('ms-trigger-activation', handleExtensionActivation);
       (window as any).__msSafeModeDispose?.();
       (window as any).__msL10nUnsub?.();
+      (window as any).__msStatusBarDispose?.();
+      disposeGlobalContexts?.();
     };
   }, [initWorkspace, initTabs, initLayout, initSettings, initViewStates , loadRecents]);
 

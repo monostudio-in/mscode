@@ -149,7 +149,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
 
   const settings         = useSettingsStore(s => s.settings);
   const showFileIcon     = settings['workbench.explorer.showFileIcons']   ?? true;
-  const showFolderIcon   = settings['workbench.explorer.showFolderIcons'] ?? false;
+  const showFolderIcon   = settings['workbench.explorer.showFolderIcons'] ?? true;
   const showLastEdited   = settings['workbench.explorer.showLastEdited']  ?? true;
   const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
   const lastEditedClock  = settings['workbench.explorer.lastEditedClock']  === '12h'  ? '12h'  : '24h';
@@ -539,7 +539,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   // ── Sticky Scroll Settings ──────────────────────────────────────────────────
   const maxStickyFolders = settings['workbench.explorer.stickyScroll.maxItemCount'] ?? 5;
   const shouldStick   = depth <= maxStickyFolders;
-  const headerHeight  = 28;
+  const headerHeight  = ROW_HEIGHT;
   const currentZIndex = 30 - depth;
 
   // ── Directory Rendering ─────────────────────────────────────────────────────
@@ -558,6 +558,8 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         expanded={isOpen}
         onToggle={() => toggleFolder(targetPath, !isOpen)}
         toggleOnHeaderClick={!selectionMode}
+        hideIcon={showFolderIcon}
+        titleStyle={showFolderIcon ? { paddingLeft: '4px' } : undefined}
         showGuideLine={true}
         makeSticky={shouldStick}
         stickyTop={depth * headerHeight}
@@ -570,10 +572,10 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
           'data-drop-is-dir': 'true',
         }}
         title={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13.3px', width: '100%' }}>
             {showFolderIcon && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                <FileIcon name={file.name} isDir={true} isOpen={isOpen} />
+                <FileIcon name={file.name} isDir={true} isOpen={isOpen} scale={1.4} />
               </div>
             )}
             <span
@@ -689,8 +691,9 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
             ? 'var(--ms-bg-surface, var(--ms-icon-hover-bg))'
             : isActiveTab ? 'var(--ms-menu-hover-bg)' : 'transparent',
         marginLeft:  '0px',
-        paddingLeft: '4px',
+        padding:     '5px 0 5px 4px',
         height:      `${ROW_HEIGHT}px`,
+        boxSizing:   'border-box',
         display:     'flex',
         alignItems:  'center',
         gap:         '6px',
@@ -713,7 +716,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
           whiteSpace:   'nowrap',
           overflow:     'hidden',
           textOverflow: 'ellipsis',
-          fontSize:     '13px',
+          fontSize:     '14.3px',
           // Color the filename itself when decorated (e.g. yellow for Modified)
           color: ownDecoration ? ownDecoration.color : undefined,
         }}

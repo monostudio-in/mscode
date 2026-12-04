@@ -257,7 +257,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
       }
       const preserveTyped =
         setting.type === 'image_select_option' || setting.type === 'image_select';
-      if (setting.options) {
+      if (Array.isArray(setting.options)) {
         return setting.options.map((opt) => ({
           ...opt,
           label: typeof opt.label === 'string' ? t(opt.label) : String(opt.label ?? ''),
@@ -266,7 +266,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         }));
       }
       return (
-        setting.enum?.map((e, idx) => ({
+        (Array.isArray(setting.enum) ? setting.enum : [])?.map((e, idx) => ({
           value: preserveTyped && e !== null ? e : String(e),
           label: setting.enumItemLabels?.[idx] ? t(setting.enumItemLabels[idx]) : String(e),
           image: setting.enumItemImages?.[idx],

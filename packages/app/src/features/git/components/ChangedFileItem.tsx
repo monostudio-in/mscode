@@ -52,8 +52,7 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
         display:     'flex',
         alignItems:  'center',
         gap:         '6px',
-        paddingLeft: '4px',
-        paddingRight: '8px',
+        padding:     '5px 8px 5px 4px',
         cursor:      'pointer',
         backgroundColor: hovered ? 'var(--ms-menu-hover-bg)' : 'transparent',
         userSelect:  'none',
@@ -63,13 +62,13 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
     >
       {showFileIcon && (
         <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-          <FileIcon name={file.name} isDir={!!file.isDirectory} />
+          <FileIcon name={file.name} isDir={!!file.isDirectory} scale={file.isDirectory ? 1.4 : 1} />
         </div>
       )}
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, lineHeight: 1.15 }}>
         <span style={{
-          fontSize:       '13px',
+          fontSize:       '14.3px',
           whiteSpace:     'nowrap',
           overflow:       'hidden',
           textOverflow:   'ellipsis',

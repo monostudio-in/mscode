@@ -526,15 +526,18 @@ export function formatScore(items: number[]): string {
 }`;
 
 function extractThemeSwatchColors(def: ThemeDefinition): string[] {
-  const bgMain = def.uiColors['ms-bg-main'] || '#1e1e1e';
-  const bgSide = def.uiColors['ms-bg-side'] || bgMain;
-  const accent = def.uiColors['ms-accent'] || '#007acc';
-  const fg = def.uiColors['ms-text-main'] || '#d4d4d4';
+  const ui = def?.uiColors ?? ({} as ThemeDefinition['uiColors']);
+  const bgMain = ui['ms-bg-main'] || '#1e1e1e';
+  const bgSide = ui['ms-bg-side'] || bgMain;
+  const accent = ui['ms-accent'] || '#007acc';
+  const fg = ui['ms-text-main'] || '#d4d4d4';
+  const tokenColors = Array.isArray(def?.tokenColors) ? def.tokenColors : [];
 
   const pickToken = (scopeMatch: string): string | undefined => {
-    for (const t of def.tokenColors) {
+    for (const t of tokenColors) {
+      if (!t || !t.scope) continue;
       const scopes = Array.isArray(t.scope) ? t.scope : [t.scope];
-      if (scopes.some((s) => s.includes(scopeMatch)) && t.settings?.foreground) {
+      if (scopes.some((s) => typeof s === 'string' && s.includes(scopeMatch)) && t.settings?.foreground) {
         return t.settings.foreground;
       }
     }
@@ -563,34 +566,64 @@ export const ThemeWorkbenchPreviewControl: React.FC<{
     const host = editorHostRef.current;
     if (!host) return;
 
-    registerBuiltinThemes();
-    const themePartial = monoThemeService.toPartialEditorTheme();
+    let disposed = false;
+    let editor: IMonoEditor | null = null;
+    let ro: ResizeObserver | null = null;
 
-    const editor = createMonoEditor(host, {
-      value: THEME_PREVIEW_SNIPPET,
-      language: 'typescript',
-      readOnly: true,
-      fontSize: 12,
-      lineNumbers: 'on',
-      scrollBeyondLastLine: false,
-      wordWrap: 'off',
-      minimap: { enabled: false },
-      folding: false,
-      stickyScroll: { enabled: false },
-      theme: themePartial,
-    });
+    try {
+      registerBuiltinThemes();
+      const themePartial = monoThemeService.toPartialEditorTheme();
 
-    miniEditorRef.current = editor;
+      editor = createMonoEditor(host, {
+        value: THEME_PREVIEW_SNIPPET,
+        language: 'typescript',
+        readOnly: true,
+        fontSize: 12,
+        lineNumbers: 'on',
+        scrollBeyondLastLine: false,
+        wordWrap: 'off',
+        minimap: { enabled: false },
+        folding: false,
+        stickyScroll: { enabled: false },
+        theme: themePartial,
+      });
 
-    const ro = new ResizeObserver(() => {
-      editor.layout();
-    });
-    ro.observe(host);
+      if (disposed) {
+        editor.dispose();
+        return;
+      }
+
+      miniEditorRef.current = editor;
+
+      if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(() => {
+          if (disposed || !editor || !host.isConnected) return;
+          if (host.clientWidth <= 0 || host.clientHeight <= 0) return;
+          try {
+            editor.layout();
+          } catch {
+            // ignore layout calls during teardown
+          }
+        });
+        ro.observe(host);
+      }
+    } catch (e) {
+      console.warn('[ThemeWorkbenchPreviewControl] mini editor init failed:', e);
+    }
 
     return () => {
-      ro.disconnect();
+      disposed = true;
+      try {
+        ro?.disconnect();
+      } catch {
+        // ignore
+      }
       miniEditorRef.current = null;
-      editor.dispose();
+      try {
+        editor?.dispose();
+      } catch {
+        // ignore dispose errors on rapid unmount
+      }
     };
   }, []);
 

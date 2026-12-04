@@ -69,6 +69,8 @@ export interface CollapsibleProps {
   iconExpanded?: string | React.ReactNode;
   /** Custom icon when collapsed. Default: 'chevron-right' */
   iconCollapsed?: string | React.ReactNode;
+  /** Hides the left expand/collapse chevron icon even while remaining collapsible */
+  hideIcon?: boolean;
 
   /** Allows the content area to consume remaining flex space */
   fillHeight?: boolean; 
@@ -137,6 +139,7 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
   isCollapsible = true,
   iconExpanded = 'chevron-down',
   iconCollapsed = 'chevron-right',
+  hideIcon = false,
   fillHeight = false,
   constrainHeight = false,
   showGuideLine = false, 
@@ -263,6 +266,9 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
 
   // Smart Icon Resolver
   const renderIcon = () => {
+    if (hideIcon) {
+      return null;
+    }
     // If not collapsible and using default chevrons, hide the icon completely
     if (!isCollapsible && iconExpanded === 'chevron-down' && iconCollapsed === 'chevron-right') {
       return null; 

@@ -91,10 +91,13 @@ const CLIENT_CAPABILITIES = {
             'refactor.rewrite',
             'source',
             'source.organizeImports',
+            'source.fixAll',
           ],
         },
       },
-      resolveSupport: { properties: ['edit'] },
+      disabledSupport: true,
+      dataSupport: true,
+      resolveSupport: { properties: ['edit', 'command', 'disabled', 'data'] },
     },
     codeLens: {
       dynamicRegistration: true,
@@ -126,8 +129,18 @@ const CLIENT_CAPABILITIES = {
     },
   },
   workspace: {
+    applyEdit: true,
+    workspaceEdit: {
+      documentChanges: true,
+      resourceOperations: ['create', 'rename', 'delete'],
+      failureHandling: 'textOnlyTransactional',
+    },
     didChangeConfiguration: { dynamicRegistration: true },
     workspaceFolders: true,
+    codeLens: { refreshSupport: true },
+    inlayHint: { refreshSupport: true },
+    semanticTokens: { refreshSupport: true },
+    diagnostics: { refreshSupport: true },
   },
 };
 
@@ -339,6 +352,7 @@ export function handlePublishDiagnostics(state: LspState, params: any): void {
       endColumn: endCol,
       message: String(d.message ?? ''),
       source: d.source ?? state.languageId,
+      rawLspDiagnostic: d,
       ...(d.code !== undefined && d.code !== null
         ? { code: typeof d.code === 'object' ? String(d.code.value ?? '') : String(d.code) }
         : {}),

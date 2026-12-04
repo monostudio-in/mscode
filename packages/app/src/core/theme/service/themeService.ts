@@ -214,6 +214,11 @@ class ThemeService {
     if (!uiColors['ms-statusbar-text'] && uiColors['ms-text-main']) {
       uiColors['ms-statusbar-text'] = uiColors['ms-text-main'];
     }
+    if (!uiColors['ms-bg-activity'] || uiColors['ms-bg-activity'] === 'transparent') {
+      uiColors['ms-bg-activity'] = def.type === 'light'
+        ? 'rgba(220, 220, 220, 0.55)'
+        : 'rgba(37, 37, 38, 0.5)';
+    }
     for (const [key, cssVar] of Object.entries(CSS_VAR_MAP)) {
       const value = uiColors[key as keyof MSCodeUIColors];
       if (value !== undefined) {

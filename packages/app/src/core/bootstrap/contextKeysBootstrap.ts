@@ -47,7 +47,7 @@ export const GlobalContexts = {
  * Bootstraps the reactive synchronization between Zustand stores and the Context Engine.
  * Must be called once during app startup.
  */
-export function registerGlobalContexts() {
+export function registerGlobalContexts(): () => void {
   
   // 1. Sync Tab Store State -> Context Keys (Reactive)
   const syncTabContexts = (state: ReturnType<typeof useTabStore.getState>) => {
@@ -96,7 +96,13 @@ export function registerGlobalContexts() {
   syncEditorCssVars(useSettingsStore.getState());
 
   // ── Subscribe to Future Changes ──
-  useTabStore.subscribe(syncTabContexts);
-  useSettingsStore.subscribe(syncSettingsContexts);
-  useSettingsStore.subscribe(syncEditorCssVars);
+  const unsubTabs = useTabStore.subscribe(syncTabContexts);
+  const unsubSettings = useSettingsStore.subscribe(syncSettingsContexts);
+  const unsubCssVars = useSettingsStore.subscribe(syncEditorCssVars);
+
+  return () => {
+    unsubTabs();
+    unsubSettings();
+    unsubCssVars();
+  };
 }

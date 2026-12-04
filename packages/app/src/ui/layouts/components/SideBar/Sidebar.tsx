@@ -14,6 +14,7 @@ import { useActivityBarStore }    from '@/store/activityBarStore';
 import { sidebarRegistry }        from '@/core/extensionAPI/registry/sidebarRegistry';
 import { SidebarEngine }          from '@/ui/components/SidebarEngine/SidebarEngine';
 import { ActivityBar }            from '../ActivityBar/ActivityBar';
+import { PanelErrorBoundary }     from '@/ui/components/ErrorBoundary/ErrorBoundary';
 import { t, useLocale }           from '@/core/l10n';
 
 // ─── Fallback ─────────────────────────────────────────────────────────────────
@@ -293,7 +294,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
                 overflow: 'hidden',
               }}
             >
-              {renderPanel()}
+              {renderPanel() && (
+                <PanelErrorBoundary title={activePanel || 'Sidebar Panel'}>
+                  {renderPanel()}
+                </PanelErrorBoundary>
+              )}
             </motion.div>
           </AnimatePresence>
         </div>

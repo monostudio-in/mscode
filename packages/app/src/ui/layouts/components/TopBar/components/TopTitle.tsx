@@ -124,6 +124,9 @@ function resolveEntry(
   updateSetting:    (id: string, val: any) => void,
   setModalSetting:  (id: string) => void,
 ): MenuItem | null {
+  if (!entry || (typeof entry !== 'string' && typeof entry !== 'object')) {
+    return null;
+  }
 
   const baseOrder = 200 + idx * 10;
 
@@ -170,7 +173,7 @@ function resolveEntry(
   }
 
   // ── (c) Full MenuItem object ─────────────────────────────────────────────────
-  const children: MenuItem[] | undefined = entry.children?.length
+  const children: MenuItem[] | undefined = Array.isArray(entry.children) && entry.children.length > 0
     ? (entry.children
         .map((child, ci) => resolveEntry(child, ci, settings, updateSetting, setModalSetting))
         .filter((x): x is MenuItem => x !== null))
@@ -254,7 +257,8 @@ export const TopTitle: React.FC = () => {
 
   const dynamicItems = useMemo((): MenuItem[] => {
     void localeKey;
-    const raw: (string | ActionEntry)[] = settings['workbench.topBar.actions'] ?? [];
+    const rawSetting = settings['workbench.topBar.actions'];
+    const raw: (string | ActionEntry)[] = Array.isArray(rawSetting) ? rawSetting : [];
 
     const items = raw
       .map((entry, idx) =>

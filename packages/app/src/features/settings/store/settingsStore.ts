@@ -21,15 +21,18 @@ function valuesEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
+const toPlainObj = (v: unknown): Record<string, any> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, any>) : {};
+
 function computeEffectiveSettings(
   defaults: Record<string, any>,
   userOverrides: Record<string, any>,
   workspaceOverrides: Record<string, any>,
 ): Record<string, any> {
   return {
-    ...defaults,
-    ...userOverrides,
-    ...workspaceOverrides,
+    ...toPlainObj(defaults),
+    ...toPlainObj(userOverrides),
+    ...toPlainObj(workspaceOverrides),
   };
 }
 
@@ -218,28 +221,35 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   initSettings: async () => {
-    const jsoncText = await loadUserSettingsText();
     const defaults = getDefaultSettings();
     const { workspaceOverrides } = get();
+    try {
+      const jsoncText = await loadUserSettingsText();
 
-    if (jsoncText) {
-      const userConfig = parseJSONC(jsoncText) || {};
-      const cleanedUser: Record<string, any> = {};
-      for (const [k, v] of Object.entries(userConfig)) {
-        if (!valuesEqual(v, defaults[k])) {
-          cleanedUser[k] = v;
+      if (jsoncText !== null) {
+        const userConfig = parseJSONC(jsoncText) || {};
+        const cleanedUser: Record<string, any> = {};
+        for (const [k, v] of Object.entries(userConfig)) {
+          if (!valuesEqual(v, defaults[k])) {
+            cleanedUser[k] = v;
+          }
         }
+        set({
+          userOverrides: cleanedUser,
+          settings: computeEffectiveSettings(defaults, cleanedUser, workspaceOverrides),
+        });
+      } else {
+        set({
+          userOverrides: {},
+          settings: computeEffectiveSettings(defaults, {}, workspaceOverrides),
+        });
+        void get().saveSettingsToDisk();
       }
+    } catch (e) {
+      console.error('[settingsStore] initSettings failed safely without wiping user settings:', e);
       set({
-        userOverrides: cleanedUser,
-        settings: computeEffectiveSettings(defaults, cleanedUser, workspaceOverrides),
+        settings: computeEffectiveSettings(defaults, get().userOverrides, workspaceOverrides),
       });
-    } else {
-      set({
-        userOverrides: {},
-        settings: computeEffectiveSettings(defaults, {}, workspaceOverrides),
-      });
-      void get().saveSettingsToDisk();
     }
   },
 

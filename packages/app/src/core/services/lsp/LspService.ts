@@ -28,6 +28,11 @@ import {
   clearAllContentListeners,
 } from './LspDocumentManager';
 import { registerProviders, teardownProviders } from './LspProviders';
+import {
+  bindLspCommandBridge,
+  registerBuiltinLspClientCommands,
+  unbindLspCommandBridge,
+} from './lspCommandBridge';
 
 export class LspService implements ILspService {
   private state = createInitialState();
@@ -157,6 +162,8 @@ export class LspService implements ILspService {
     const s = this.state;
     try {
       await initializeLsp(s);
+      registerBuiltinLspClientCommands();
+      bindLspCommandBridge(s);
       registerProviders(s, options);
       syncOpenEditors(s);
 
@@ -326,6 +333,7 @@ export class LspService implements ILspService {
         s._initReject?.(new Error(`WebSocket closed before initialized (code ${e.code})`));
         s._initResolve = s._initReject = null;
       }
+      unbindLspCommandBridge(s);
       teardownProviders(s);
       clearAllContentListeners(s);
     };
@@ -336,6 +344,7 @@ export class LspService implements ILspService {
   disconnect(): void {
     const s = this.state;
 
+    unbindLspCommandBridge(s);
     teardownProviders(s);
     clearAllContentListeners(s);
     s.openedUris.clear();

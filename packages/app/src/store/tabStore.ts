@@ -195,17 +195,30 @@ export const useTabStore = create<TabState>((set, get) => ({
   },
 
   initTabs: async (workspacePath) => {
-    const data = await loadWorkspaceState(workspacePath);
-    if (data) {
-      set({ 
-        currentWorkspacePath: workspacePath,
-        tabs: data.tabs || [], 
-        activeTabId: data.activeTabId || null,
-        recentTabIds: data.recentTabIds || [] 
-      });
-    } else {
-      set({ currentWorkspacePath: workspacePath, tabs: [], activeTabId: null, recentTabIds: [] });
+    try {
+      const data = await loadWorkspaceState(workspacePath);
+      if (data && typeof data === 'object') {
+        const safeTabs = Array.isArray(data.tabs)
+          ? data.tabs.filter((t: any): t is Tab => Boolean(t && typeof t === 'object' && typeof t.id === 'string' && typeof t.type === 'string'))
+          : [];
+        const safeRecent = Array.isArray(data.recentTabIds)
+          ? data.recentTabIds.filter((id: any): id is string => typeof id === 'string')
+          : [];
+        const safeActive = typeof data.activeTabId === 'string' && safeTabs.some((t) => t.id === data.activeTabId)
+          ? data.activeTabId
+          : (safeTabs[0]?.id ?? null);
+        set({
+          currentWorkspacePath: workspacePath,
+          tabs: safeTabs,
+          activeTabId: safeActive,
+          recentTabIds: safeRecent,
+        });
+        return;
+      }
+    } catch (e) {
+      console.warn('[tabStore] Failed to hydrate workspace tabs:', e);
     }
+    set({ currentWorkspacePath: workspacePath, tabs: [], activeTabId: null, recentTabIds: [] });
   },
 
   saveTabsToStorage: async () => {

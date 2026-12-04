@@ -1,6 +1,7 @@
 // src/features/git/components/CommitBox.tsx
 
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { createPortal }     from 'react-dom';
 import { Icon }             from '@/ui/components/Icon/IconRegistry';
 import { Button }           from '@/ui/components/Button/Button';
 import { useGitStore }      from '../store/gitStore';
@@ -19,7 +20,10 @@ export const CommitBox: React.FC = () => {
   const settings = useSettingsStore(s => s.settings);
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number }>({ right: 8 });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const splitWrapperRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const isClean = stagedFiles.length === 0 && unstagedFiles.length === 0;
   
@@ -43,12 +47,53 @@ export const CommitBox: React.FC = () => {
     }
   }, [commitMessage]);
 
-  // Click outside to close dropdown
+  const updateDropdownPosition = useCallback(() => {
+    const wrapper = splitWrapperRef.current;
+    if (!wrapper) return;
+    const rect = wrapper.getBoundingClientRect();
+    const estimatedHeight = 160;
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const right = Math.max(8, Math.min(window.innerWidth - rect.right, window.innerWidth - 158));
+
+    if (spaceBelow < estimatedHeight && rect.top > estimatedHeight) {
+      setMenuPos({
+        bottom: Math.max(8, window.innerHeight - rect.top + 4),
+        right,
+      });
+    } else {
+      setMenuPos({
+        top: Math.min(rect.bottom + 4, window.innerHeight - 40),
+        right,
+      });
+    }
+  }, []);
+
+  // Click outside + reposition on scroll/resize while dropdown is open
   useEffect(() => {
-    const handleOutsideClick = () => setDropdownOpen(false);
-    if (dropdownOpen) document.addEventListener('click', handleOutsideClick);
-    return () => document.removeEventListener('click', handleOutsideClick);
-  }, [dropdownOpen]);
+    if (!dropdownOpen) return;
+    updateDropdownPosition();
+
+    const handleOutsideClick = (ev: MouseEvent) => {
+      const target = ev.target as Node | null;
+      if (
+        (target && dropdownRef.current?.contains(target)) ||
+        (target && splitWrapperRef.current?.contains(target))
+      ) {
+        return;
+      }
+      setDropdownOpen(false);
+    };
+    const handleReposition = () => updateDropdownPosition();
+
+    document.addEventListener('click', handleOutsideClick);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+    return () => {
+      document.removeEventListener('click', handleOutsideClick);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+    };
+  }, [dropdownOpen, updateDropdownPosition]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -109,7 +154,7 @@ export const CommitBox: React.FC = () => {
         ) : null // Fully Synced: Show nothing! (VS Code behavior)
       ) : (
         // ── Dirty State: Commit Split Button ──
-        <div style={{ position: 'relative' }}>
+        <div ref={splitWrapperRef} style={{ position: 'relative' }}>
           <Button
             fullWidth
             variant="type2"
@@ -122,16 +167,29 @@ export const CommitBox: React.FC = () => {
               },
               { 
                 icon: <Icon name="chevron-down" size={12}/>, 
-                onClick: (e) => { e.stopPropagation(); setDropdownOpen(!dropdownOpen); },
+                onClick: (e) => {
+                  e.stopPropagation();
+                  if (!dropdownOpen) updateDropdownPosition();
+                  setDropdownOpen(prev => !prev);
+                },
                 style: { padding: '6px 4px' }
               }
             ]}
             splitRatios={[6, 1]} 
           />
 
-          {/* Dropdown Menu Overlay */}
-          {dropdownOpen && (
-            <div style={dropdownOverlayStyle}>
+          {/* Dropdown Menu Overlay rendered in portal so short sidebar containers never clip it */}
+          {dropdownOpen && createPortal(
+            <div
+              ref={dropdownRef}
+              onClick={e => e.stopPropagation()}
+              style={{
+                ...dropdownOverlayStyle,
+                top: menuPos.top,
+                bottom: menuPos.bottom,
+                right: menuPos.right,
+              }}
+            >
               {[
                 // Wrapped all in arrow functions to block MouseEvent from mapping
                 { label: t('Commit'),           onClick: () => commit() },
@@ -149,7 +207,8 @@ export const CommitBox: React.FC = () => {
                   {opt.label}
                 </button>
               ))}
-            </div>
+            </div>,
+            document.body
           )}
         </div>
       )}
@@ -168,10 +227,10 @@ const textareaStyle: React.CSSProperties = {
 };
 
 const dropdownOverlayStyle: React.CSSProperties = {
-  position: 'absolute', top: '100%', right: 0, marginTop: '4px',
+  position: 'fixed',
   background: 'var(--ms-bg-main)', border: '1px solid var(--ms-border-dark)',
   borderRadius: '4px', boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
-  zIndex: 100, minWidth: '150px', display: 'flex', flexDirection: 'column', padding: '4px'
+  zIndex: 100020, minWidth: '150px', display: 'flex', flexDirection: 'column', padding: '4px'
 };
 
 const dropdownItemStyle: React.CSSProperties = {

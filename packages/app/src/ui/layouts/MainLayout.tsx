@@ -39,6 +39,8 @@ import { scanAllOpenTabsExternalChanges } from '@/core/services/externalFileSync
 import './MainLayout.css';
 import { notifyThemeChanged } from '@/core/native/statusBarSync';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+import { PanelErrorBoundary } from '@/ui/components/ErrorBoundary/ErrorBoundary';
+import { triggerRestartNormally, useSafeModeStore } from '@/core/services/safeModeService';
 
 export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { tabs, activeTabId, addTab, recentTabIds } = useTabStore();
@@ -50,6 +52,11 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const { settings } = useSettingsStore();
   const termisIsOpen = useTermisStore((s) => s.isOpen);
   const termisLocation = useTermisStore((s) => s.location);
+  const safeModeActive = useSafeModeStore((s) => s.active);
+  const safeModeReason = useSafeModeStore((s) => s.reason);
+  const safeModeDirtyItems = useSafeModeStore((s) => s.dirtyItems);
+  const safeModeBannerDismissed = useSafeModeStore((s) => s.bannerDismissed);
+  const dismissSafeModeBanner = useSafeModeStore((s) => s.dismissBanner);
 
   const currentTheme = settings['workbench.theme'] || 'dracula';
   const maxCachedTabs = settings['workbench.editor.maxCachedTabs'] ?? 10;
@@ -244,6 +251,100 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
 
         <div className="content-area" style={{ position: 'relative', zIndex: 1 }} onClick={handleEditorClick}>
           <TopBar />
+          {safeModeActive && !safeModeBannerDismissed && (
+            <div
+              role="status"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                padding: '6px 12px',
+                background: 'rgba(204, 167, 0, 0.14)',
+                borderBottom: '1px solid rgba(204, 167, 0, 0.35)',
+                color: 'var(--ms-text-main)',
+                fontSize: '12px',
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                <span style={{ fontWeight: 700, color: '#cca700', whiteSpace: 'nowrap' }}>
+                  {safeModeReason === 'crash-loop' ? 'Safe Mode (Auto Recovery)' : 'Safe Mode'}
+                </span>
+                <span style={{ color: 'var(--ms-text-faded)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  Extensions paused · Settings & unsaved edits preserved
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                {safeModeDirtyItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      for (const item of safeModeDirtyItems) {
+                        addTab({
+                          id: item.id,
+                          type: 'code',
+                          title: item.title,
+                          filePath: item.filePath,
+                        });
+                      }
+                    }}
+                    style={{
+                      padding: '3px 8px',
+                      borderRadius: '4px',
+                      border: '1px solid rgba(204, 167, 0, 0.45)',
+                      background: 'transparent',
+                      color: 'var(--ms-text-main)',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Open Dirty ({safeModeDirtyItems.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerRestartNormally();
+                  }}
+                  style={{
+                    padding: '3px 9px',
+                    borderRadius: '4px',
+                    border: 'none',
+                    background: 'var(--ms-accent)',
+                    color: '#ffffff',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Restart Normally
+                </button>
+                <button
+                  type="button"
+                  aria-label="Dismiss Safe Mode banner"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    dismissSafeModeBanner();
+                  }}
+                  style={{
+                    padding: '2px 6px',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--ms-text-faded)',
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
           {termisIsOpen && termisLocation === 'top' && <TermisPanel mode="panel" />}
           <div className="ms-editor-stage">
             <article className="editor-view">
@@ -267,45 +368,50 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
 
                   return (
                     <div key={tab.id} style={{ display: activeTabId === tab.id ? 'block' : 'none', height: '100%', width: '100%' }}>
-                      {/* Routing logic for tabs */}
-                      {(() => {
-                        // LAYER 1: Direct Content Injection (Legacy support)
-                        if ((tab as any).content) {
-                          return (tab as any).content;
-                        }
-
-                        // LAYER 1.5: Custom Previewer Registry (Images, PDFs, etc.)
-                        if (tab.type !== 'fallback_text') {
-                          const CustomPreviewer = customPreviewerRegistry.getPreviewerForExtension(tab.filePath || tab.id);
-                          if (CustomPreviewer) {
-                            const PreviewerComponent = CustomPreviewer.component;
-                            return <PreviewerComponent tabId={tab.id} filePath={tab.filePath || tab.id} />;
+                      <PanelErrorBoundary
+                        title={tab.title || tab.type}
+                        onClose={() => useTabStore.getState().closeTab(tab.id)}
+                      >
+                        {/* Routing logic for tabs */}
+                        {(() => {
+                          // LAYER 1: Direct Content Injection (Legacy support)
+                          if ((tab as any).content) {
+                            return (tab as any).content;
                           }
-                        }
 
-                        // LAYER 2: Extension API & Core Registry (The Standard Way)
-                        const resolveType = tab.type === 'fallback_text' ? 'code' : tab.type;
-                        const RegisteredCustomView = tabRegistry.getTab(resolveType);
-                        
-                        if (RegisteredCustomView) {
+                          // LAYER 1.5: Custom Previewer Registry (Images, PDFs, etc.)
+                          if (tab.type !== 'fallback_text') {
+                            const CustomPreviewer = customPreviewerRegistry.getPreviewerForExtension(tab.filePath || tab.id);
+                            if (CustomPreviewer) {
+                              const PreviewerComponent = CustomPreviewer.component;
+                              return <PreviewerComponent tabId={tab.id} filePath={tab.filePath || tab.id} />;
+                            }
+                          }
+
+                          // LAYER 2: Extension API & Core Registry (The Standard Way)
+                          const resolveType = tab.type === 'fallback_text' ? 'code' : tab.type;
+                          const RegisteredCustomView = tabRegistry.getTab(resolveType);
+                          
+                          if (RegisteredCustomView) {
+                            return (
+                               <RegisteredCustomView 
+                                 tabId={tab.id} 
+                                 filePath={tab.filePath || tab.id} 
+                                 tab={tab}
+                                 extensionId={tab.filePath} 
+                                 mode={resolveType === 'termis' ? 'fullscreen' : undefined} 
+                               />
+                            );
+                          }
+
+                          // LAYER 3: Ultimate Fallback if view isn't registered
                           return (
-                             <RegisteredCustomView 
-                               tabId={tab.id} 
-                               filePath={tab.filePath || tab.id} 
-                               tab={tab}
-                               extensionId={tab.filePath} 
-                               mode={resolveType === 'termis' ? 'fullscreen' : undefined} 
-                             />
+                            <div style={{ padding: '20px', color: 'var(--ms-text-faded)' }}>
+                              ⚠️ No view registered for tab type: <b>{tab.type}</b>
+                            </div>
                           );
-                        }
-
-                        // LAYER 3: Ultimate Fallback if view isn't registered
-                        return (
-                          <div style={{ padding: '20px', color: 'var(--ms-text-faded)' }}>
-                            ⚠️ No view registered for tab type: <b>{tab.type}</b>
-                          </div>
-                        );
-                      })()}
+                        })()}
+                      </PanelErrorBoundary>
                     </div>
                   );
                 });

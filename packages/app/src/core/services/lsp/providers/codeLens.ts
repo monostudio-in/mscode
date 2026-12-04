@@ -4,9 +4,41 @@ import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
 import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 import { toMonacoRange } from './helpers';
+const codeLensEmitters = new Map<string, { fire: () => void; event: (l: () => void) => { dispose: () => void } }>();
+
+function getOrCreateCodeLensEmitter(langId: string) {
+  let em = codeLensEmitters.get(langId);
+  if (em) return em;
+  const listeners = new Set<() => void>();
+  em = {
+    fire: () => {
+      for (const l of [...listeners]) {
+        try { l(); } catch { /* ignore */ }
+      }
+    },
+    event: (listener: () => void) => {
+      listeners.add(listener);
+      return { dispose: () => { listeners.delete(listener); } };
+    },
+  };
+  codeLensEmitters.set(langId, em);
+  return em;
+}
+
+export function refreshCodeLenses(langId?: string): void {
+  if (langId) {
+    codeLensEmitters.get(langId)?.fire();
+    return;
+  }
+  for (const em of codeLensEmitters.values()) em.fire();
+}
+
 export function registerCodeLens(state: LspState): void {
+  const emitter = getOrCreateCodeLensEmitter(state.languageId);
   state.disposables.push(
     monaco.languages.registerCodeLensProvider(state.languageId, {
+      onDidChange: emitter.event as any,
+      onDidChangeCodeLenses: emitter.event as any,
       provideCodeLenses: async (model) => {
         if (!state.initialized || isNonLspModel(model)) return { lenses: [], dispose: () => {} };
         try {
@@ -59,6 +91,6 @@ export function registerCodeLens(state: LspState): void {
         } catch { /* keep unresolved */ }
         return codeLens;
       },
-    })
+    } as any)
   );
 }

@@ -604,7 +604,7 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       title: 'Show Folder Icons',
       subCategory: 'Explorer',
       type: 'boolean',
-      defaultValue: false,
+      defaultValue: true,
       markdownDescription: 'Controls whether folder icons are shown in the explorer tree.'
     },
     'workbench.explorer.openFilesOnFolderChange': {

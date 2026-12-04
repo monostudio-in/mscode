@@ -51,6 +51,23 @@ export class ReferencesController implements IEditorContribution {
       },
       { title: 'Find All References', category: 'Go' },
     );
+
+    const handleShowReferences = (_uriOrPos?: unknown, posArg?: unknown, locsArg?: unknown) => {
+      const normalized = this.normalizeExternalShowReferencesArgs(_uriOrPos, posArg, locsArg);
+      if (!normalized) return false;
+      return this.showProvidedLocations(normalized.pos, normalized.locs);
+    };
+
+    host.commands.registerCommand(
+      'editor.action.showReferences',
+      handleShowReferences,
+      { title: 'Show References', category: 'Go' },
+    );
+    host.commands.registerCommand(
+      'java.show.references',
+      handleShowReferences,
+      { title: 'Show Java References', category: 'Go' },
+    );
   }
 
   onKeyDown(e: KeyboardEvent): boolean {
@@ -106,7 +123,13 @@ export class ReferencesController implements IEditorContribution {
       }
     }
     if (!locs.length) return false;
+    return this.showProvidedLocations(pos, locs);
+  }
 
+  showProvidedLocations(pos: { lineNumber: number; column: number }, locs: Location[]): boolean {
+    if (this.host.isPeekEditor || !locs.length) return false;
+    const model = this.host.getModel();
+    const word = this.host.wordAtPosition(pos.lineNumber, pos.column);
     const currentUriKey = this.host.getModelUriKey();
     const splitUriLabel = (uriStr: string): { fileName: string; dirPath: string } => {
       const cleaned = uriStr.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '').replace(/^\/+/, '');
@@ -183,6 +206,84 @@ export class ReferencesController implements IEditorContribution {
     this.host.view.paint();
     this.syncPosition();
     return true;
+  }
+
+  private normalizeExternalShowReferencesArgs(
+    uriOrPos: unknown,
+    posArg: unknown,
+    locsArg: unknown,
+  ): { pos: { lineNumber: number; column: number }; locs: Location[] } | null {
+    const toPos = (raw: unknown): { lineNumber: number; column: number } | null => {
+      if (!raw || typeof raw !== 'object') return null;
+      const obj = raw as { lineNumber?: number; column?: number; line?: number; character?: number };
+      if (typeof obj.lineNumber === 'number' && typeof obj.column === 'number') {
+        return { lineNumber: Math.max(1, obj.lineNumber), column: Math.max(1, obj.column) };
+      }
+      if (typeof obj.line === 'number' && typeof obj.character === 'number') {
+        return { lineNumber: Math.max(1, obj.line + 1), column: Math.max(1, obj.character + 1) };
+      }
+      return null;
+    };
+
+    const toLocations = (raw: unknown): Location[] => {
+      if (!Array.isArray(raw)) return [];
+      const out: Location[] = [];
+      for (const entry of raw) {
+        if (!entry || typeof entry !== 'object') continue;
+        const e = entry as {
+          uri?: string | { toString(): string };
+          targetUri?: string | { toString(): string };
+          range?: {
+            startLineNumber?: number;
+            startColumn?: number;
+            endLineNumber?: number;
+            endColumn?: number;
+            start?: { line: number; character: number };
+            end?: { line: number; character: number };
+          };
+          targetRange?: {
+            start?: { line: number; character: number };
+            end?: { line: number; character: number };
+          };
+        };
+        const rawUri = e.uri ?? e.targetUri;
+        const uri = typeof rawUri === 'string' ? { toString: () => rawUri } : rawUri;
+        const r = e.range ?? e.targetRange;
+        if (!r) continue;
+        if (
+          typeof (r as { startLineNumber?: number }).startLineNumber === 'number' &&
+          typeof (r as { startColumn?: number }).startColumn === 'number'
+        ) {
+          const mr = r as { startLineNumber: number; startColumn: number; endLineNumber?: number; endColumn?: number };
+          out.push({
+            uri,
+            range: {
+              startLineNumber: mr.startLineNumber,
+              startColumn: mr.startColumn,
+              endLineNumber: mr.endLineNumber ?? mr.startLineNumber,
+              endColumn: mr.endColumn ?? mr.startColumn,
+            },
+          });
+        } else if (r.start && r.end) {
+          out.push({
+            uri,
+            range: {
+              startLineNumber: r.start.line + 1,
+              startColumn: r.start.character + 1,
+              endLineNumber: r.end.line + 1,
+              endColumn: r.end.character + 1,
+            },
+          });
+        }
+      }
+      return out;
+    };
+
+    const pos = toPos(posArg) ?? toPos(uriOrPos) ?? this.host.getPosition();
+    const rawLocs = Array.isArray(locsArg) ? locsArg : Array.isArray(posArg) ? posArg : [];
+    const locs = toLocations(rawLocs);
+    if (!locs.length) return null;
+    return { pos, locs };
   }
 
   dispose(): void { this.peek.dispose(); }

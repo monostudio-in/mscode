@@ -20,6 +20,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
@@ -72,6 +73,8 @@ public class MainActivity extends BridgeActivity {
     private Dialog splashDialog;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean splashDismissed = false;
+    private volatile boolean launchedInSafeMode = false;
+    private boolean safeModeJsInterfaceAttached = false;
 
     public int getLastStatusBarColor() {
         return lastStatusBarColor;
@@ -83,6 +86,20 @@ public class MainActivity extends BridgeActivity {
         final boolean[] dialogReady = { false };
         SplashScreen systemSplash = SplashScreen.installSplashScreen(this);
         systemSplash.setKeepOnScreenCondition(() -> !dialogReady[0]);
+
+        // ─── PRE-WEBVIEW EMERGENCY RESET & SAFE MODE LOGIC ───
+        // Must run BEFORE super.onCreate so safe_mode.flag & launchedInSafeMode are ready
+        // the instant Capacitor WebView loads index.html.
+        Intent intent = getIntent();
+        if (intent != null && "com.editor.mscode.RESET_IDE".equals(intent.getAction())) {
+            clearIDEState();
+            Toast.makeText(this, "IDE State & Filesystem Reset Successful", Toast.LENGTH_LONG).show();
+        } else if (intent != null && "com.editor.mscode.SAFE_MODE".equals(intent.getAction())) {
+            launchedInSafeMode = true;
+            writeSafeModeFlag();
+            Toast.makeText(this, "Opening in Safe Mode…", Toast.LENGTH_SHORT).show();
+        }
+        // ─────────────────────────────────────────────────────
 
         // Native plugins before super (Capacitor requirement)
         registerPlugin(NativeSearchPlugin.class);
@@ -102,18 +119,8 @@ public class MainActivity extends BridgeActivity {
         // will appear — request it up front so playback UX works fully.
         requestNotificationPermissionIfNeeded();
 
-        // ─── EMERGENCY RESET & SAFE MODE LOGIC ───
-        Intent intent = getIntent();
-        if (intent != null && "com.editor.mscode.RESET_IDE".equals(intent.getAction())) {
-            clearIDEState();
-            Toast.makeText(this, "IDE State & Filesystem Reset Successful", Toast.LENGTH_LONG).show();
-        } else if (intent != null && "com.editor.mscode.SAFE_MODE".equals(intent.getAction())) {
-            writeSafeModeFlag();
-            Toast.makeText(this, "Opening in Safe Mode…", Toast.LENGTH_SHORT).show();
-        }
-        // ─────────────────────────────────────────
-
-        // Phase 5: WebView shell — GPU layer + parent must not steal editor touches
+        // Phase 5: WebView shell — GPU layer + Safe Mode bridge + parent must not steal editor touches
+        attachSafeModeJsInterface();
         configureEditorWebViewShell();
 
         // Custom splash (logo + shimmer) — no prior launcher icon flash
@@ -147,9 +154,10 @@ public class MainActivity extends BridgeActivity {
         if (intent == null) return;
         String action = intent.getAction();
         if ("com.editor.mscode.SAFE_MODE".equals(action)) {
+            launchedInSafeMode = true;
             writeSafeModeFlag();
             Toast.makeText(this, "Entering Safe Mode…", Toast.LENGTH_SHORT).show();
-            notifyWebViewSafeMode();
+            notifyWebViewSafeModeOrRecreate();
         } else if ("com.editor.mscode.RESET_IDE".equals(action)) {
             clearIDEState();
             Toast.makeText(this, "IDE State & Filesystem Reset Successful", Toast.LENGTH_LONG).show();
@@ -158,6 +166,31 @@ public class MainActivity extends BridgeActivity {
     }
 
     // ─── Phase 5: WebView shell (SPCK-feel native) ────────────────────────────
+
+    private void attachSafeModeJsInterface() {
+        if (safeModeJsInterfaceAttached || this.bridge == null || this.bridge.getWebView() == null) {
+            return;
+        }
+        try {
+            this.bridge.getWebView().addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public boolean isSafeMode() {
+                    return launchedInSafeMode || hasSafeModeFlagFile();
+                }
+
+                @JavascriptInterface
+                public boolean consumeSafeMode() {
+                    boolean active = launchedInSafeMode || hasSafeModeFlagFile();
+                    launchedInSafeMode = false;
+                    deleteSafeModeFlagFile();
+                    return active;
+                }
+            }, "MsSafeModeNative");
+            safeModeJsInterfaceAttached = true;
+        } catch (Exception e) {
+            android.util.Log.w("MainActivity", "Failed to attach MsSafeModeNative", e);
+        }
+    }
 
     /**
      * - hardware layer on WebView (compositor-friendly scroll / teardrop)
@@ -172,6 +205,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
 
+        attachSafeModeJsInterface();
         final WebView webView = this.bridge.getWebView();
 
         try {
@@ -690,6 +724,25 @@ public class MainActivity extends BridgeActivity {
 
     // ─── Safe Mode helpers ───────────────────────────────────────────────────
 
+    private boolean hasSafeModeFlagFile() {
+        try {
+            File flagFile = new File(new File(getFilesDir(), "storage"), "safe_mode.flag");
+            return flagFile.exists();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void deleteSafeModeFlagFile() {
+        try {
+            File flagFile = new File(new File(getFilesDir(), "storage"), "safe_mode.flag");
+            if (flagFile.exists()) {
+                flagFile.delete();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private void writeSafeModeFlag() {
         try {
             File storageDir = new File(getFilesDir(), "storage");
@@ -705,17 +758,48 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void notifyWebViewSafeMode() {
+    private void notifyWebViewSafeModeOrRecreate() {
         runOnUiThread(() -> {
-            try {
-                if (this.bridge != null && this.bridge.getWebView() != null) {
-                    this.bridge.getWebView().evaluateJavascript(
-                        "window.dispatchEvent(new CustomEvent('ms-enter-safe-mode'));",
-                        null
-                    );
+            if (this.bridge == null || this.bridge.getWebView() == null) {
+                recreate();
+                return;
+            }
+            final WebView webView = this.bridge.getWebView();
+            final boolean[] resolved = { false };
+            final Runnable fallbackRecreate = () -> {
+                if (!resolved[0] && !isFinishing()) {
+                    resolved[0] = true;
+                    recreate();
                 }
+            };
+            // If WebView JS is frozen or on a black screen, recreate cleanly in Safe Mode without erasing user data
+            mainHandler.postDelayed(fallbackRecreate, 450);
+
+            try {
+                webView.evaluateJavascript(
+                    "(function(){try{" +
+                    "if(typeof window.__msHandleNativeSafeMode==='function'){window.__msHandleNativeSafeMode();return 'handled';}" +
+                    "}catch(e){}return 'unmounted';})();",
+                    value -> {
+                        if (resolved[0]) return;
+                        resolved[0] = true;
+                        mainHandler.removeCallbacks(fallbackRecreate);
+                        if (value == null || !value.contains("handled")) {
+                            // Reload / recreate in Safe Mode when React app crashed before listener mounted
+                            try {
+                                webView.clearCache(false);
+                            } catch (Exception ignored) {}
+                            recreate();
+                        }
+                    }
+                );
             } catch (Exception e) {
-                android.util.Log.w("MainActivity", "Failed to dispatch ms-enter-safe-mode", e);
+                android.util.Log.w("MainActivity", "Failed to dispatch Safe Mode to WebView, recreating", e);
+                if (!resolved[0]) {
+                    resolved[0] = true;
+                    mainHandler.removeCallbacks(fallbackRecreate);
+                    recreate();
+                }
             }
         });
     }
