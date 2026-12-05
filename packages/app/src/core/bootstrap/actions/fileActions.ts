@@ -5,6 +5,9 @@ import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useTermisStore } from '@/features/termis/store/termisStore';
 import { saveTabById, saveAllDirtyTabs } from '@/core/services/fileSaveService';
+import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { handleLanguageClick } from '@/features/statusbar/items/language';
+import { useStatusHubStore } from '@/features/statusbar/store/statusHubStore';
 
 let isSavingActiveFile = false;
 
@@ -75,5 +78,24 @@ export function registerFileActions(): void {
       useTermisStore.getState().setActiveView('problems');
     },
     { title: 'View: Focus on Problems View', category: 'View' },
+  );
+
+  commands.registerCommand(
+    'workbench.action.editor.changeLanguageMode',
+    () => {
+      const activeEditor = useActiveEditorStore.getState().activeEditor;
+      if (activeEditor) {
+        handleLanguageClick(activeEditor as any);
+      }
+    },
+    { title: 'Syntax Highlight: Change Language Mode', category: 'Editor', icon: 'symbol-color' },
+  );
+
+  commands.registerCommand(
+    'workbench.action.openStatusHub',
+    () => {
+      useStatusHubStore.getState().open();
+    },
+    { title: 'Status: Open Status Hub', category: 'View', icon: 'pulse' },
   );
 }

@@ -105,7 +105,7 @@ export function applyEditorCssVars(settings: Record<string, unknown> | null | un
 
   // Global Context Menu (Mono Studio UI chrome — NOT Mono Editor canvas menu)
   const menuFontSize = clampNum(s['workbench.contextMenu.fontSize'], 13, 10, 22);
-  const menuItemHeight = clampNum(s['workbench.contextMenu.itemHeight'], 30, 20, 56);
+  const menuItemHeight = clampNum(s['workbench.contextMenu.itemHeight'], 40, 20, 56);
   const menuItemPadY = clampNum(s['workbench.contextMenu.itemPaddingY'], 4, 0, 20);
   const menuItemPadX = clampNum(s['workbench.contextMenu.itemPaddingX'], 12, 4, 32);
   const menuContainerPad = clampNum(s['workbench.contextMenu.containerPadding'], 4, 0, 20);

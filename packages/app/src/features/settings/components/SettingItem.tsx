@@ -613,20 +613,51 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
           );
 
         case 'number':
-        case 'string':
+        case 'string': {
+          const isColorSetting =
+            setting.id === 'workbench.statusBar.customBackgroundColor' ||
+            setting.id === 'workbench.statusBar.customForegroundColor';
+          const strVal = String(value ?? '');
+          const swatchVal = /^#[0-9a-fA-F]{6}$/.test(strVal.trim())
+            ? strVal.trim()
+            : setting.id === 'workbench.statusBar.customForegroundColor'
+              ? '#ffffff'
+              : '#007acc';
+
           return (
             <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {liveWidgetPreview}
-              <div style={{ maxWidth: '300px' }}>
-                <InputBox
-                  value={String(value ?? '')}
-                  onChange={(val) =>
-                    handleChange(setting.type === 'string' ? val : Number(val) || 0)
-                  }
-                />
+              <div style={{ maxWidth: '300px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {isColorSetting && (
+                  <input
+                    type="color"
+                    aria-label={displayTitle}
+                    value={swatchVal}
+                    onChange={(e) => handleChange(e.target.value)}
+                    style={{
+                      width: '34px',
+                      height: '32px',
+                      padding: '2px',
+                      border: '1px solid var(--ms-border-light)',
+                      borderRadius: '4px',
+                      background: 'var(--ms-bg-main)',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
+                <div style={{ flex: 1 }}>
+                  <InputBox
+                    value={strVal}
+                    onChange={(val) =>
+                      handleChange(setting.type === 'string' ? val : Number(val) || 0)
+                    }
+                  />
+                </div>
               </div>
             </div>
           );
+        }
 
         case 'array': {
           const firstItem =
@@ -636,7 +667,170 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                 ? defaultValue[0]
                 : null;
 
-          const isComplexArray = typeof firstItem === 'object' && firstItem !== null;
+          const isComplexArray =
+            setting.id === 'workbench.statusBar.customItems' ||
+            (typeof firstItem === 'object' && firstItem !== null);
+
+          if (setting.id === 'workbench.statusBar.customItems') {
+            const list = Array.isArray(value)
+              ? (value as Array<{
+                  id?: string;
+                  label?: string;
+                  icon?: string;
+                  command?: string;
+                  alignment?: 'left' | 'right';
+                  tooltip?: string;
+                  priority?: number;
+                }>)
+              : [];
+
+            const addCustomItem = () => {
+              const nextIdx = list.length + 1;
+              handleChange([
+                ...list,
+                {
+                  id: `custom.cmd.${Date.now().toString(36)}`,
+                  label: `Action ${nextIdx}`,
+                  icon: 'zap',
+                  command: 'workbench.action.openSettings',
+                  alignment: 'right',
+                  tooltip: `Custom Action ${nextIdx}`,
+                  priority: 30,
+                },
+              ]);
+            };
+
+            const updateItemAt = (idx: number, patch: Record<string, unknown>) => {
+              const next = list.map((it, i) => (i === idx ? { ...it, ...patch } : it));
+              handleChange(next);
+            };
+
+            const removeItemAt = (idx: number) => {
+              handleChange(list.filter((_, i) => i !== idx));
+            };
+
+            return (
+              <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px', maxWidth: '520px' }}>
+                {list.map((entry, idx) => (
+                  <div
+                    key={entry.id || idx}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: '6px',
+                      padding: '8px',
+                      border: '1px solid var(--ms-border-light)',
+                      borderRadius: '6px',
+                      background: 'var(--ms-bg-main)',
+                    }}
+                  >
+                    <input
+                      placeholder={t('Label (e.g. Format)')}
+                      value={entry.label ?? ''}
+                      onChange={(e) => updateItemAt(idx, { label: e.target.value })}
+                      style={{
+                        background: 'var(--ms-bg-side)',
+                        color: 'var(--ms-text-main)',
+                        border: '1px solid var(--ms-border-light)',
+                        padding: '5px 8px',
+                        fontSize: '12px',
+                        borderRadius: '4px',
+                      }}
+                    />
+                    <input
+                      placeholder={t('Command ID (e.g. editor.action.formatDocument)')}
+                      value={entry.command ?? ''}
+                      onChange={(e) => updateItemAt(idx, { command: e.target.value })}
+                      style={{
+                        background: 'var(--ms-bg-side)',
+                        color: 'var(--ms-text-main)',
+                        border: '1px solid var(--ms-border-light)',
+                        padding: '5px 8px',
+                        fontSize: '12px',
+                        borderRadius: '4px',
+                      }}
+                    />
+                    <input
+                      placeholder={t('Icon name (e.g. zap, play, terminal)')}
+                      value={entry.icon ?? ''}
+                      onChange={(e) => updateItemAt(idx, { icon: e.target.value })}
+                      style={{
+                        background: 'var(--ms-bg-side)',
+                        color: 'var(--ms-text-main)',
+                        border: '1px solid var(--ms-border-light)',
+                        padding: '5px 8px',
+                        fontSize: '12px',
+                        borderRadius: '4px',
+                      }}
+                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <select
+                        value={entry.alignment === 'left' ? 'left' : 'right'}
+                        onChange={(e) =>
+                          updateItemAt(idx, { alignment: e.target.value === 'left' ? 'left' : 'right' })
+                        }
+                        style={{
+                          flex: 1,
+                          background: 'var(--ms-bg-side)',
+                          color: 'var(--ms-text-main)',
+                          border: '1px solid var(--ms-border-light)',
+                          padding: '5px 8px',
+                          fontSize: '12px',
+                          borderRadius: '4px',
+                        }}
+                      >
+                        <option value="right">{t('Right Side')}</option>
+                        <option value="left">{t('Left Side')}</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => removeItemAt(idx)}
+                        title={t('Remove')}
+                        style={{
+                          background: 'transparent',
+                          border: '1px solid var(--ms-border-light)',
+                          color: 'var(--ms-text-faded)',
+                          borderRadius: '4px',
+                          padding: '5px 7px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Icon name="close" size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <Button
+                    variant="type1"
+                    onClick={addCustomItem}
+                    icon={<Icon name="add" size={14} />}
+                  >
+                    {t('Add Status Bar Command')}
+                  </Button>
+                  <Button
+                    variant="type2"
+                    onClick={() => setIsModalOpen(true)}
+                    icon={<Icon name="edit" size={14} />}
+                  >
+                    {t('Edit JSON Array')}
+                  </Button>
+                </div>
+                {isModalOpen && (
+                  <ModalEditor
+                    isOpen={isModalOpen}
+                    title={t('Edit: {0}', displayTitle)}
+                    initialValue={value}
+                    type="array"
+                    onClose={() => setIsModalOpen(false)}
+                    onSave={handleChange}
+                  />
+                )}
+              </div>
+            );
+          }
 
           if (isComplexArray) {
             return (

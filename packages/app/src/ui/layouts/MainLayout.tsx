@@ -18,7 +18,12 @@ import { ContextMenu } from '@/ui/components/ContextMenu';
 import { CommandPalette } from '@/ui/components/CommandPalette';
 import { NotificationUI } from '@/ui/components/Notification/NotificationUI';
 import { QuickKeyboardBar } from '@/ui/components/QuickKeyboard/QuickKeyboardBar';
-import { StatusBar } from '@/features/statusbar/StatusBar';
+import { StatusBar, StatusBarController } from '@/features/statusbar/StatusBar';
+import { StatusHubModal } from '@/features/statusbar/StatusHubModal';
+import {
+  normalizeStatusBarPosition,
+  normalizeStatusBarSplit,
+} from '@/features/statusbar/utils/statusBarLayout';
 import { TermisPanel } from '@/features/termis/TermisPanel';
 import { useTermisStore } from '@/features/termis/store/termisStore';
 
@@ -61,6 +66,8 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const currentTheme = settings['workbench.theme'] || 'dracula';
   const maxCachedTabs = settings['workbench.editor.maxCachedTabs'] ?? 10;
   const clickOutsideAction = settings['workbench.sidebar.clickOutsideAction'] || 'collapse';
+  const statusBarPosition = normalizeStatusBarPosition(settings['workbench.statusBar.position']);
+  const statusBarSplit = normalizeStatusBarSplit(settings['workbench.statusBar.split']);
 
   // Pin the tab that owns background media so LRU eviction cannot unmount it
   const [pinnedMediaTabId, setPinnedMediaTabId] = useState<string | null>(() =>
@@ -235,7 +242,19 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
         )}
       </AnimatePresence>
 
-      <div className="ms-editor-layout" onClick={closeMenu} style={{ position: 'relative' }}>
+      {/* Single status-bar data sync controller (stays active even when Status Bar is hidden) */}
+      <StatusBarController />
+
+      {/* Top edge Status Bars (primary and/or split) */}
+      {statusBarPosition === 'top' && <StatusBar role="primary" edge="top" />}
+      {statusBarSplit === 'top' && <StatusBar role="split" edge="top" />}
+
+      <div className="ms-workbench-body">
+        {/* Left edge Status Bars (primary and/or split) */}
+        {statusBarPosition === 'left' && <StatusBar role="primary" edge="left" />}
+        {statusBarSplit === 'left' && <StatusBar role="split" edge="left" />}
+
+        <div className="ms-editor-layout" onClick={closeMenu} style={{ position: 'relative' }}>
         
         {/* Pass drag configurations through to the Sidebar sub-tree component */}
         <Sidebar dragControls={dragControls} isLargeScreen={isLargeScreen} />
@@ -428,10 +447,19 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
         </div>
         {termisIsOpen && termisLocation === 'right' && <TermisPanel mode="panel" />}
       </div>
+
+        {/* Right edge Status Bars (primary and/or split) */}
+        {statusBarSplit === 'right' && <StatusBar role="split" edge="right" />}
+        {statusBarPosition === 'right' && <StatusBar role="primary" edge="right" />}
+      </div>
       
       <NotificationUI />
 
-      <StatusBar />
+      {/* Bottom edge primary Status Bar */}
+      {statusBarPosition === 'bottom' && <StatusBar role="primary" edge="bottom" />}
+
+      <StatusHubModal />
+
       {(isOpen || isClosing) && items.length > 0 && (
         <ContextMenu
           items={items}

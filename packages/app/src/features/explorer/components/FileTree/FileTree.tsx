@@ -14,6 +14,7 @@ import { t, tn, useLocale } from '@/core/l10n';
 
 import { TreeNode }            from './components/TreeNode';
 import { InlineInput }         from './components/InlineInput';
+import { ExplorerInputModal }  from './components/ExplorerInputModal';
 import { EmptyWorkspace }      from './components/EmptyWorkspace';
 import { resolveExplorerMetrics } from './constant/constants';
 import { useExplorerActions }  from '../../hooks/useExplorerActions';
@@ -169,6 +170,7 @@ export const FileTree: React.FC = () => {
   const showFolderIcon = settings['workbench.explorer.showFolderIcons'] ?? true;
   const showLastEdited = settings['workbench.explorer.showLastEdited'] ?? true;
   const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
+  const explorerInputMode = settings['workbench.explorer.inputMode'] === 'modal' ? 'modal' : 'inline';
   const metrics = useMemo(() => resolveExplorerMetrics(settings), [settings]);
 
   const {
@@ -300,6 +302,9 @@ export const FileTree: React.FC = () => {
     if (!scrollEl || !rootEl) return;
 
     restoredScrollWsRef.current = workspacePath;
+    if (useSettingsStore.getState().settings['workbench.session.restoreExplorerScroll'] === false) {
+      return;
+    }
     const { explorerScrollTop, explorerScrollLeft } = useExplorerStore.getState();
     const targetTop = Math.max(0, Math.round(explorerScrollTop));
     const targetLeft = Math.max(0, Math.round(explorerScrollLeft));
@@ -584,7 +589,9 @@ export const FileTree: React.FC = () => {
             onHeaderDragLeave={handleRootDragLeave}
             onHeaderDrop={handleRootDrop}
           >
-            {inlineAction?.parentPath === workspacePath && inlineAction.type !== 'rename' && (
+            {explorerInputMode === 'inline' &&
+              inlineAction?.parentPath === workspacePath &&
+              inlineAction.type !== 'rename' && (
               <InlineInput action={inlineAction} onSubmit={handleInlineSubmit} onCancel={() => setInlineAction(null)} />
             )}
 
@@ -669,6 +676,13 @@ export const FileTree: React.FC = () => {
             )}
           </div>
         </div>
+      )}
+      {explorerInputMode === 'modal' && inlineAction && (
+        <ExplorerInputModal
+          action={inlineAction}
+          onSubmit={handleInlineSubmit}
+          onCancel={() => setInlineAction(null)}
+        />
       )}
     </div>
   );

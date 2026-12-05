@@ -1,5 +1,15 @@
 /* src/ui/layouts/MainLayout/MainLayout.css */
 
+.ms-workbench-body {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .ms-editor-layout {
   display: flex;
   flex: 1;

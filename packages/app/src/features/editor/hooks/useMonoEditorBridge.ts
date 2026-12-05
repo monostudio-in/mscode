@@ -46,6 +46,35 @@ function isValidZoomFontSize(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 6 && v <= 100;
 }
 
+function readCollapsedLinesFromEditor(editor: IMonoEditor): number[] {
+  try {
+    const saved = editor.saveViewState?.();
+    const foldState = saved?.contributionsState?.['editor.contrib.folding'] as
+      | { collapsedLines?: unknown }
+      | undefined;
+    if (!Array.isArray(foldState?.collapsedLines)) return [];
+    const unique = new Set<number>();
+    for (const ln of foldState.collapsedLines) {
+      if (typeof ln === 'number' && Number.isInteger(ln) && ln >= 1) {
+        unique.add(ln);
+      }
+    }
+    return Array.from(unique).sort((a, b) => a - b);
+  } catch {
+    return [];
+  }
+}
+
+function sameNumberArray(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {
+  const lenA = a?.length ?? 0;
+  const lenB = b?.length ?? 0;
+  if (lenA !== lenB) return false;
+  for (let i = 0; i < lenA; i++) {
+    if (a![i] !== b![i]) return false;
+  }
+  return true;
+}
+
 /**
  * - Restore cursor / selection / scroll (top & left) / zoom fontSize from view state
  * - Persist cursor / selection / scroll / zoom on change (with instant localStorage + debounced Filesystem sync)
@@ -94,7 +123,7 @@ export function useMonoEditorBridge({
     return () => dFocus?.dispose();
   }, [editor, isLoading, tabId]);
 
-  // Restore view state (cursor, selection, scrollTop, scrollLeft) once per file mount
+  // Restore view state (folds, cursor, selection, scrollTop, scrollLeft) once per file mount
   useEffect(() => {
     if (!editor || isLoading) return;
     const key = `${tabId}:${filePath}`;
@@ -105,39 +134,60 @@ export function useMonoEditorBridge({
       useEditorViewStateStore.getState().viewStates[tabId] ??
       useEditorViewStateStore.getState().viewStates[filePath];
 
+    const restoreFolds = settings['workbench.session.restoreEditorFolds'] !== false;
+    const restoreCursor = settings['workbench.session.restoreEditorCursor'] !== false;
+    const restoreScroll = settings['workbench.session.restoreEditorScroll'] !== false;
+
+    const savedCollapsedLines = Array.isArray(vs?.collapsedLines)
+      ? vs.collapsedLines.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1)
+      : [];
+
     const hasSavedScroll =
-      typeof vs?.scrollPos === 'number' || typeof vs?.scrollLeft === 'number';
+      restoreScroll &&
+      (typeof vs?.scrollPos === 'number' || typeof vs?.scrollLeft === 'number');
     const targetScrollTop = typeof vs?.scrollPos === 'number' ? Math.max(0, vs.scrollPos) : 0;
     const targetScrollLeft = typeof vs?.scrollLeft === 'number' ? Math.max(0, vs.scrollLeft) : 0;
 
     restoringViewRef.current = true;
 
     try {
-      const sel = vs?.selection;
-      const hasValidSelection =
-        sel &&
-        typeof sel.startLineNumber === 'number' &&
-        typeof sel.startColumn === 'number' &&
-        typeof sel.endLineNumber === 'number' &&
-        typeof sel.endColumn === 'number' &&
-        (sel.startLineNumber !== sel.endLineNumber || sel.startColumn !== sel.endColumn);
+      // Restore folds FIRST so projection line heights are accurate before scroll restoration
+      if (restoreFolds && savedCollapsedLines.length > 0 && typeof editor.restoreViewState === 'function') {
+        editor.restoreViewState({
+          cursorState: [],
+          contributionsState: {
+            'editor.contrib.folding': { collapsedLines: savedCollapsedLines },
+          },
+        } as any);
+      }
 
-      if (hasValidSelection) {
-        editor.setSelection({
-          startLineNumber: Math.max(1, sel.startLineNumber),
-          startColumn: Math.max(1, sel.startColumn),
-          endLineNumber: Math.max(1, sel.endLineNumber),
-          endColumn: Math.max(1, sel.endColumn),
-          selectionStartLineNumber: sel.selectionStartLineNumber,
-          selectionStartColumn: sel.selectionStartColumn,
-          positionLineNumber: sel.positionLineNumber,
-          positionColumn: sel.positionColumn,
-        });
-      } else if (vs?.cursorLine != null) {
-        editor.setPosition({
-          lineNumber: Math.max(1, vs.cursorLine),
-          column: Math.max(1, vs.cursorColumn ?? 1),
-        });
+      if (restoreCursor) {
+        const sel = vs?.selection;
+        const hasValidSelection =
+          sel &&
+          typeof sel.startLineNumber === 'number' &&
+          typeof sel.startColumn === 'number' &&
+          typeof sel.endLineNumber === 'number' &&
+          typeof sel.endColumn === 'number' &&
+          (sel.startLineNumber !== sel.endLineNumber || sel.startColumn !== sel.endColumn);
+
+        if (hasValidSelection) {
+          editor.setSelection({
+            startLineNumber: Math.max(1, sel.startLineNumber),
+            startColumn: Math.max(1, sel.startColumn),
+            endLineNumber: Math.max(1, sel.endLineNumber),
+            endColumn: Math.max(1, sel.endColumn),
+            selectionStartLineNumber: sel.selectionStartLineNumber,
+            selectionStartColumn: sel.selectionStartColumn,
+            positionLineNumber: sel.positionLineNumber,
+            positionColumn: sel.positionColumn,
+          });
+        } else if (vs?.cursorLine != null) {
+          editor.setPosition({
+            lineNumber: Math.max(1, vs.cursorLine),
+            column: Math.max(1, vs.cursorColumn ?? 1),
+          });
+        }
       }
 
       if (hasSavedScroll) {
@@ -145,7 +195,7 @@ export function useMonoEditorBridge({
           scrollTop: targetScrollTop,
           scrollLeft: targetScrollLeft,
         });
-      } else if (vs?.cursorLine != null) {
+      } else if (restoreCursor && vs?.cursorLine != null) {
         editor.revealPositionInCenter?.({
           lineNumber: Math.max(1, vs.cursorLine),
           column: Math.max(1, vs.cursorColumn ?? 1),
@@ -235,11 +285,13 @@ export function useMonoEditorBridge({
     return () => cancelAnimationFrame(rafId);
   }, [editor, isLoading, pendingNavigation, activeTabId, tabId, filePath]);
 
-  // Persist cursor, selection, scrollTop, scrollLeft & pinch-zoom fontSize
+  // Persist cursor, selection, scrollTop, scrollLeft, code folds & pinch-zoom fontSize
   useEffect(() => {
     if (!editor || isLoading) return;
 
     let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
+    let foldSaveTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastSavedFolds: number[] = readCollapsedLinesFromEditor(editor);
 
     const persistPatch = (patch: Record<string, unknown>, immediate = false) => {
       updateViewState(tabId, patch);
@@ -253,6 +305,24 @@ export function useMonoEditorBridge({
       }
     };
 
+    const captureFoldsIfChanged = (immediate = false) => {
+      if (restoringViewRef.current) return;
+      const nextFolds = readCollapsedLinesFromEditor(editor);
+      if (!sameNumberArray(nextFolds, lastSavedFolds)) {
+        lastSavedFolds = nextFolds;
+        persistPatch({ collapsedLines: nextFolds }, immediate);
+      }
+    };
+
+    const scheduleFoldCapture = () => {
+      if (restoringViewRef.current) return;
+      if (foldSaveTimer) clearTimeout(foldSaveTimer);
+      foldSaveTimer = setTimeout(() => {
+        foldSaveTimer = null;
+        captureFoldsIfChanged(false);
+      }, 160);
+    };
+
     const captureScroll = (immediate = false) => {
       if (scrollSaveTimer) {
         clearTimeout(scrollSaveTimer);
@@ -261,7 +331,9 @@ export function useMonoEditorBridge({
       if (restoringViewRef.current) return;
       const scrollTop = Math.max(0, Math.round(editor.getScrollTop()));
       const scrollLeft = Math.max(0, Math.round(editor.getScrollLeft()));
-      persistPatch({ scrollPos: scrollTop, scrollLeft }, immediate);
+      const collapsedLines = readCollapsedLinesFromEditor(editor);
+      lastSavedFolds = collapsedLines;
+      persistPatch({ scrollPos: scrollTop, scrollLeft, collapsedLines }, immediate);
     };
 
     const captureCursorAndSelection = () => {
@@ -274,6 +346,8 @@ export function useMonoEditorBridge({
       const sel = editor.getSelection?.();
       const scrollTop = Math.max(0, Math.round(editor.getScrollTop()));
       const scrollLeft = Math.max(0, Math.round(editor.getScrollLeft()));
+      const collapsedLines = readCollapsedLinesFromEditor(editor);
+      lastSavedFolds = collapsedLines;
       const selectionSnapshot = sel
         ? {
             startLineNumber: sel.startLineNumber,
@@ -292,6 +366,7 @@ export function useMonoEditorBridge({
         selection: selectionSnapshot,
         scrollPos: scrollTop,
         scrollLeft,
+        collapsedLines,
       });
     };
 
@@ -308,27 +383,50 @@ export function useMonoEditorBridge({
         persistPatch({ zoomFontSize: patch.fontSize });
       }
     });
+    const dBlur = editor.onDidBlurEditorText?.(() => captureFoldsIfChanged(false));
+
+    const domNode = editor.getDomNode?.();
+    domNode?.addEventListener('pointerup', scheduleFoldCapture, { passive: true });
+    domNode?.addEventListener('keyup', scheduleFoldCapture, { passive: true });
+
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') captureFoldsIfChanged(true);
+    };
+    const onPageHide = () => captureFoldsIfChanged(true);
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
 
     return () => {
       dCursor.dispose();
       dSelection?.dispose();
       dScroll.dispose();
       dConfig?.dispose();
+      dBlur?.dispose();
+      domNode?.removeEventListener('pointerup', scheduleFoldCapture);
+      domNode?.removeEventListener('keyup', scheduleFoldCapture);
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
       if (scrollSaveTimer) {
         clearTimeout(scrollSaveTimer);
         scrollSaveTimer = null;
+      }
+      if (foldSaveTimer) {
+        clearTimeout(foldSaveTimer);
+        foldSaveTimer = null;
       }
       if (!restoringViewRef.current) {
         try {
           const pos = editor.getPosition();
           const scrollTop = Math.max(0, Math.round(editor.getScrollTop()));
           const scrollLeft = Math.max(0, Math.round(editor.getScrollLeft()));
+          const collapsedLines = readCollapsedLinesFromEditor(editor);
           persistPatch(
             {
               cursorLine: pos.lineNumber,
               cursorColumn: pos.column,
               scrollPos: scrollTop,
               scrollLeft,
+              collapsedLines,
             },
             true,
           );
@@ -363,7 +461,7 @@ export function useMonoEditorBridge({
         }
         useEditorViewStateStore.getState().scheduleSaveToStorage();
       }
-    } else {
+    } else if (settings['workbench.session.restoreEditorZoom'] !== false) {
       const storeStates = useEditorViewStateStore.getState().viewStates;
       const savedZoom = storeStates[tabId]?.zoomFontSize ?? storeStates[filePath]?.zoomFontSize;
       if (isValidZoomFontSize(savedZoom)) {

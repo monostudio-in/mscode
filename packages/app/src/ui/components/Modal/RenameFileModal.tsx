@@ -1,13 +1,14 @@
 // src/features/ui/components/Modal/RenameFileModal.tsx
 import React, { useState, useEffect } from 'react';
 import { Modal } from '@/ui/components/Modal/Modal';
-import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
+import { InputAction } from '@/ui/components/InputBox/InputBox';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { useTabStore } from '@/store/tabStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { migrateFileMetadata } from '@/core/services/fileMetadataService';
 import { fs } from '@/core/fileSystem';
+import { ExplorerNameInput } from '@/features/explorer/components/FileTree/components/ExplorerNameInput';
 
 export const RenameFileModal: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -16,6 +17,9 @@ export const RenameFileModal: React.FC = () => {
   
   const activeTab = tabs.find(t => t.id === activeTabId);
   const oldName = activeTab?.title || '';
+  const oldPath = activeTab?.filePath || '';
+  const lastSlash = oldPath.lastIndexOf('/');
+  const parentPath = lastSlash >= 0 ? oldPath.slice(0, lastSlash) : (useExplorerStore.getState().workspacePath || '/');
 
   useEffect(() => {
     const handleOpen = () => {
@@ -30,25 +34,25 @@ export const RenameFileModal: React.FC = () => {
     return () => window.removeEventListener('ms-open-rename-modal', handleOpen);
   }, []);
 
-  const handleRename = async () => {
-    const trimmed = newName.trim();
+  const handleRename = async (submittedName?: string) => {
+    const trimmed = (submittedName ?? newName).trim();
     if (!activeTab?.filePath || !trimmed || trimmed === oldName) {
       setIsOpen(false);
       return;
     }
 
-    const oldPath = activeTab.filePath;
-    const lastSlash = oldPath.lastIndexOf('/');
-    const parentPath = lastSlash >= 0 ? oldPath.slice(0, lastSlash) : '';
-    const newPath = parentPath ? `${parentPath}/${trimmed}` : trimmed;
+    const currentOldPath = activeTab.filePath;
+    const slash = currentOldPath.lastIndexOf('/');
+    const dir = slash >= 0 ? currentOldPath.slice(0, slash) : '';
+    const newPath = dir ? `${dir}/${trimmed}` : trimmed;
 
     try {
-      await fs.rename(oldPath, newPath);
-      updateTabPaths(oldPath, newPath);
+      await fs.rename(currentOldPath, newPath);
+      updateTabPaths(currentOldPath, newPath);
       const explorer = useExplorerStore.getState();
-      explorer.migrateBinaryWarningPath(oldPath, newPath);
-      migrateFileMetadata(oldPath, newPath);
-      if (explorer.selectedItem?.path === oldPath) {
+      explorer.migrateBinaryWarningPath(currentOldPath, newPath);
+      migrateFileMetadata(currentOldPath, newPath);
+      if (explorer.selectedItem?.path === currentOldPath) {
         explorer.setSelectedItem({ path: newPath, isDirectory: false });
       }
       explorer.triggerRefresh();
@@ -66,34 +70,39 @@ export const RenameFileModal: React.FC = () => {
       onClose={() => setIsOpen(false)}
     >
       <div style={{ padding: '15px' }}>
-        <InputBox 
-          value={newName}
-          onChange={setNewName}
-          placeholder="Enter new name..."
-          autoFocus
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              void handleRename();
-            }
-          }}
-          
-          // Outside Left: Live File Icon
-          leftOutsideIcon={<FileIcon name={newName} isDir={false} />}
-          
-          // Inside Right: Clear All
-          rightInsideIcons={
-            newName && <InputAction icon={<Icon name="clear-all" size={14} />} onClick={() => setNewName('')} />
-          }
-          
-          // Outside Right: Save Icon
-          rightOutsideIcons={
-            <InputAction 
-               icon={<Icon name="save" size={16} color="var(--ms-primary)" />} 
-               onClick={handleRename} 
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
+            <FileIcon name={newName || oldName} isDir={false} />
+          </div>
+
+          <ExplorerNameInput
+            value={newName}
+            onChange={setNewName}
+            onSubmit={(val) => {
+              void handleRename(val);
+            }}
+            onCancel={() => setIsOpen(false)}
+            kind="rename"
+            parentPath={parentPath}
+            initialValue={oldName}
+            placeholder="Enter new name..."
+            autoFocus={true}
+            selectBaseName={true}
+            variant="modal"
+          />
+
+          {newName && (
+            <InputAction
+              icon={<Icon name="clear-all" size={14} />}
+              onClick={() => setNewName('')}
             />
-          }
-        />
+          )}
+
+          <InputAction
+            icon={<Icon name="save" size={16} color="var(--ms-primary)" />}
+            onClick={() => void handleRename()}
+          />
+        </div>
 
         {/* Rename Preview with Info Icon */}
         <div style={{ 

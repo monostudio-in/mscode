@@ -6,7 +6,7 @@
   --ms-menu-enter-ms: 180;
   --ms-menu-padding-y: 4px;
   --ms-menu-padding-x: 0px;
-  --ms-menu-item-height: 30px;
+  --ms-menu-item-height: 40px;
   --ms-menu-item-padding-y: 4px;
   --ms-menu-item-padding-x: 12px;
   --ms-menu-font-size: 13px;
@@ -162,7 +162,7 @@ html[dir="rtl"] .ms-context-menu {
 .ms-context-menu-item {
   display: flex;
   align-items: center;
-  min-height: var(--ms-menu-item-height, 30px);
+  min-height: var(--ms-menu-item-height, 40px);
   padding: var(--ms-menu-item-padding-y, 4px) var(--ms-menu-item-padding-x, 12px);
   box-sizing: border-box;
   cursor: pointer;

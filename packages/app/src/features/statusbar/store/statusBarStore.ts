@@ -51,12 +51,16 @@ export interface StatusBarItem {
    * @example 'var(--ms-error)' or '#ff5555'
    */
   color?: string;
+  /** Optional custom background color for this individual status bar item. */
+  backgroundColor?: string;
+  /** Optional command ID executed when clicked (if no direct onClick handler is supplied). */
+  command?: string;
   /** Flags whether the inner icon token executes an infinite spin animation loop (ideal for loaders). */
   spin?: boolean;
   /** Toggles item rendering. If true, the item is completely unmounted from the DOM layout. */
   hidden?: boolean;
   /** Asynchronous click event execution logic intercepting client pointer selections. */
-  onClick?: (e: React.MouseEvent) => void;
+  onClick?: (e?: React.MouseEvent) => void;
   /** Native inline styling overrides passed directly down to sub-container elements. */
   style?: React.CSSProperties; 
   /** Dynamic layout tracking classes appended onto root rendering blocks. */

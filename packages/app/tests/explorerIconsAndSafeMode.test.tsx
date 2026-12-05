@@ -541,4 +541,237 @@ describe('Save/Reload ViewState Sanitization, Explorer Active Effect & UI Sessio
   });
 });
 
+describe('Context Menu Default, Fold Persistence, Status Bar Overhaul, Status Hub & Explorer Suggestions', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('registers contextMenu itemHeight=40 and all session, statusBar, topBar, and explorer input settings', async () => {
+    const { workbenchSection } = await import(
+      '@/features/settings/config/branchs/workbench/workbenchSettings'
+    );
+    const props = workbenchSection.properties;
+
+    expect(props['workbench.contextMenu.itemHeight']?.defaultValue).toBe(40);
+    expect(props['workbench.session.restoreEditorFolds']?.defaultValue).toBe(true);
+    expect(props['workbench.session.restoreEditorCursor']?.defaultValue).toBe(true);
+    expect(props['workbench.session.restoreEditorScroll']?.defaultValue).toBe(true);
+    expect(props['workbench.session.restoreEditorZoom']?.defaultValue).toBe(true);
+    expect(props['workbench.session.restoreTabScroll']?.defaultValue).toBe(true);
+    expect(props['workbench.session.restoreExplorerScroll']?.defaultValue).toBe(true);
+    expect(props['workbench.session.restoreExpandedFolders']?.defaultValue).toBe(true);
+
+    expect(props['workbench.statusBar.height']?.defaultValue).toBe(24);
+    expect(props['workbench.statusBar.backgroundMode']?.defaultValue).toBe('auto');
+    expect(props['workbench.statusBar.foregroundMode']?.defaultValue).toBe('auto');
+    expect(props['workbench.statusBar.position']?.enum).toEqual(['bottom', 'top', 'left', 'right']);
+    expect(props['workbench.statusBar.split']?.defaultValue).toBe('noSplit');
+    expect(props['workbench.statusBar.split']?.enum).toEqual(['noSplit', 'top', 'left', 'right']);
+    expect(props['workbench.statusBar.items.notifications']?.defaultValue).toBe(true);
+    expect(props['workbench.statusBar.customItems']?.defaultValue).toEqual([]);
+
+    const topBarDefaults = props['workbench.topBar.actions']?.defaultValue as Array<{ id?: string; command?: string }>;
+    expect(topBarDefaults.some((a) => a.command === 'workbench.action.editor.changeLanguageMode')).toBe(true);
+    expect(topBarDefaults.some((a) => a.command === 'workbench.action.openStatusHub')).toBe(true);
+
+    expect(props['workbench.explorer.inputMode']?.defaultValue).toBe('inline');
+    expect(props['workbench.explorer.inputSuggestions.enabled']?.defaultValue).toBe(true);
+    expect(props['workbench.explorer.inputSuggestions.style']?.defaultValue).toBe('both');
+  });
+
+  it('persists and restores editor folded lines (collapsedLines) across restarts', async () => {
+    useEditorViewStateStore.setState({ currentWorkspacePath: '/ws-folds', viewStates: {} });
+    useEditorViewStateStore.getState().updateViewState('/ws-folds/main.ts', {
+      isDirty: false,
+      cursorLine: 10,
+      cursorColumn: 3,
+      collapsedLines: [4, 18, 42],
+    });
+    await useEditorViewStateStore.getState().saveToStorage();
+
+    useEditorViewStateStore.setState({ currentWorkspacePath: null, viewStates: {} });
+    await useEditorViewStateStore.getState().initViewStates('/ws-folds');
+    expect(useEditorViewStateStore.getState().viewStates['/ws-folds/main.ts']?.collapsedLines).toEqual([
+      4, 18, 42,
+    ]);
+  });
+
+  it('partitions split status bar items accurately, filters item toggles, resolves custom commands, and hides overflowing items', async () => {
+    const {
+      computeOverflowSplit,
+      filterVisibleStatusBarItems,
+      partitionStatusBarItems,
+      resolveCustomStatusBarItems,
+    } = await import('@/features/statusbar/utils/statusBarLayout');
+
+    const executed: string[] = [];
+    const customItems = resolveCustomStatusBarItems(
+      [
+        {
+          id: 'fmt',
+          label: 'Prettier',
+          icon: 'check',
+          command: 'editor.action.formatDocument',
+          alignment: 'right',
+        },
+      ],
+      (cmd) => executed.push(cmd),
+    );
+    expect(customItems).toHaveLength(1);
+    customItems[0]!.onClick?.();
+    expect(executed).toEqual(['editor.action.formatDocument']);
+
+    const mockItems = [
+      { id: 'git.branch', alignment: 'left' as const, priority: 10050, label: 'main' },
+      { id: 'problems-error', alignment: 'left' as const, priority: 10000, label: '2' },
+      { id: 'cursor-pos', alignment: 'right' as const, priority: 100, label: 'Ln 32, Col 6' },
+      { id: 'indent', alignment: 'right' as const, priority: 80, label: 'Spc: 2' },
+      { id: 'encoding', alignment: 'right' as const, priority: 70, label: 'UTF-8' },
+      { id: 'eol', alignment: 'right' as const, priority: 60, label: 'CRLF' },
+      { id: 'quick-keyboard', alignment: 'right' as const, priority: 45, icon: 'keyboard' },
+      { id: 'lsp-status', alignment: 'right' as const, priority: 55, label: '{js}' },
+      { id: 'ext.golive', alignment: 'right' as const, priority: 40, label: 'Go Live' },
+      { id: 'notif-bell', alignment: 'right' as const, priority: 1000, pinned: true, icon: 'bell' },
+      ...customItems,
+    ];
+
+    // Toggle off notifications via settings
+    const filtered = filterVisibleStatusBarItems(
+      mockItems,
+      { 'workbench.statusBar.items.notifications': false },
+      () => true,
+    );
+    expect(filtered.some((i) => i.id === 'notif-bell')).toBe(false);
+
+    // Split mode moves ONLY basic options to splitItems, leaving left + extensions + custom on primary
+    const split = partitionStatusBarItems(filtered, 'top');
+    expect(split.splitItems.map((i) => i.id)).toEqual([
+      'quick-keyboard',
+      'eol',
+      'encoding',
+      'indent',
+      'cursor-pos',
+    ]);
+    expect(split.primaryLeft.map((i) => i.id)).toEqual(['git.branch', 'problems-error']);
+    expect(split.primaryRight.map((i) => i.id)).toEqual(['lsp-status', 'ext.golive', 'custom.fmt']);
+
+    // Overflow split: total = 240px, available = 150px, more button = 40px -> budget = 110px
+    const overflow = computeOverflowSplit([60, 50, 70, 60], 150, 40, [false, false, false, false]);
+    expect(overflow.visibleIndices).toEqual([0, 1]);
+    expect(overflow.overflowIndices).toEqual([2, 3]);
+
+    // When everything fits, no overflow indices are returned
+    const fitsAll = computeOverflowSplit([40, 40, 40], 200, 40);
+    expect(fitsAll.visibleIndices).toEqual([0, 1, 2]);
+    expect(fitsAll.overflowIndices).toEqual([]);
+  });
+
+  it('renders StatusHubModal with Git first, Problems & Terminal strip, Metro tiles, and zero horizontal overflow even when status bar is hidden', async () => {
+    const { StatusHubModal } = await import('@/features/statusbar/StatusHubModal');
+    const { useStatusHubStore } = await import('@/features/statusbar/store/statusHubStore');
+    const { useStatusBarStore } = await import('@/features/statusbar/store/statusBarStore');
+
+    const mockItems = {
+      'git.branch': { id: 'git.branch', alignment: 'left' as const, priority: 10050, icon: 'git-branch', label: 'main' },
+      'problems-error': { id: 'problems-error', alignment: 'left' as const, priority: 10000, icon: 'error', label: '3' },
+      'problems-warn': { id: 'problems-warn', alignment: 'left' as const, priority: 9990, icon: 'warning', label: '1' },
+      'cursor-pos': { id: 'cursor-pos', alignment: 'right' as const, priority: 100, label: 'Ln 14, Col 2' },
+      'lang-mode': { id: 'lang-mode', alignment: 'right' as const, priority: 50, label: 'typescript' },
+    };
+
+    useSettingsStore.setState((s) => ({
+      settings: { ...s.settings, 'workbench.statusBar.visible': false },
+    }));
+    useStatusBarStore.setState({ items: mockItems });
+    useStatusHubStore.getState().open();
+    expect(useStatusHubStore.getState().isOpen).toBe(true);
+
+    const html = renderToStaticMarkup(
+      React.createElement(StatusHubModal, {
+        forceOpen: useStatusHubStore.getState().isOpen,
+        itemsOverride: useStatusBarStore.getState().items,
+      }),
+    );
+    expect(html).toContain('ms-status-hub-sheet');
+    expect(html).toContain('main');
+    expect(html).toContain('Terminal');
+    expect(html).toContain('Ln 14, Col 2');
+    expect(html).toContain('typescript');
+    // Git section must appear before Diagnostics & Terminal, which appears before Metro grid
+    expect(html.indexOf('ms-status-hub-git-row')).toBeLessThan(html.indexOf('ms-status-hub-priority-grid'));
+    expect(html.indexOf('ms-status-hub-priority-grid')).toBeLessThan(html.indexOf('ms-status-hub-metro-grid'));
+
+    const hubCss = readFileSync(
+      resolve(import.meta.dir, '../src/features/statusbar/StatusHubModal.css'),
+      'utf8',
+    );
+    expect(hubCss).toContain('overflow-y: auto;');
+    expect(hubCss).toContain('overflow-x: hidden;');
+    useStatusHubStore.getState().close();
+    expect(useStatusHubStore.getState().isOpen).toBe(false);
+  });
+
+  it('computes memory-bounded Explorer suggestions with sibling extensions, path segments, rename swaps, and ghost text', async () => {
+    const {
+      clearExplorerSuggestionCache,
+      computeExplorerSuggestions,
+      computeGhostSuffix,
+      getExplorerSuggestionCacheSize,
+      setCachedShallowDir,
+    } = await import('@/features/explorer/utils/explorerInputSuggestions');
+
+    const loadedDirEntries = {
+      '/proj': [
+        { path: '/proj/components', isDirectory: true },
+        { path: '/proj/index.tsx', isDirectory: false },
+        { path: '/proj/App.tsx', isDirectory: false },
+        { path: '/proj/App.css', isDirectory: false },
+      ],
+      '/proj/components': [
+        { path: '/proj/components/Button.tsx', isDirectory: false },
+        { path: '/proj/components/Card.tsx', isDirectory: false },
+      ],
+    };
+
+    // 1. Sibling extension inference on New File
+    const fileSugs = computeExplorerSuggestions({
+      query: 'Header',
+      kind: 'newFile',
+      parentPath: '/proj',
+      loadedDirEntries,
+    });
+    expect(fileSugs.some((s) => s.insertText === 'Header.tsx')).toBe(true);
+    expect(computeGhostSuffix('Header', 'Header.tsx')).toBe('.tsx');
+
+    // 2. Path segment suggestion into existing folder
+    const pathSugs = computeExplorerSuggestions({
+      query: 'comp',
+      kind: 'newFile',
+      parentPath: '/proj',
+      loadedDirEntries,
+    });
+    expect(pathSugs[0]?.insertText).toBe('components/');
+    expect(computeGhostSuffix('comp', pathSugs[0]?.insertText)).toBe('onents/');
+
+    // 3. Rename mode suggests extension swaps and excludes unchanged name
+    const renameSugs = computeExplorerSuggestions({
+      query: 'App.',
+      kind: 'rename',
+      parentPath: '/proj',
+      initialValue: 'App.tsx',
+      loadedDirEntries,
+    });
+    expect(renameSugs.some((s) => s.insertText === 'App.ts')).toBe(true);
+    expect(renameSugs.some((s) => s.insertText === 'App.tsx')).toBe(false);
+
+    // 4. Bounded LRU cache caps memory strictly at 20 directories
+    clearExplorerSuggestionCache();
+    for (let i = 0; i < 30; i++) {
+      setCachedShallowDir(`/proj/dir-${i}`, [{ path: `/proj/dir-${i}/a.ts`, isDirectory: false }]);
+    }
+    expect(getExplorerSuggestionCacheSize()).toBeLessThanOrEqual(20);
+  });
+});
+
+
 

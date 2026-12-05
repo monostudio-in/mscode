@@ -266,6 +266,45 @@ export const TopTitle: React.FC = () => {
       )
       .filter((x): x is MenuItem => x !== null);
 
+    // Ensure Syntax Highlight is available for code tabs even with legacy persisted configs
+    const hasSyntaxHighlight = raw.some(
+      (entry) =>
+        entry === 'workbench.action.editor.changeLanguageMode' ||
+        (typeof entry === 'object' &&
+          entry !== null &&
+          (entry.id === 'title.actions.syntax_highlight' ||
+            entry.command === 'workbench.action.editor.changeLanguageMode')),
+    );
+    if (!hasSyntaxHighlight) {
+      items.push({
+        id: 'title.actions.syntax_highlight',
+        label: t('Syntax Highlight'),
+        icon: 'symbol-color',
+        when: "activeTabType == 'code'",
+        order: 11.5,
+        onClick: () => commands.executeCommand('workbench.action.editor.changeLanguageMode'),
+      });
+    }
+
+    // Ensure Status Hub is always available in the Top Title menu even with legacy persisted configs
+    const hasStatusHub = raw.some(
+      (entry) =>
+        entry === 'workbench.action.openStatusHub' ||
+        (typeof entry === 'object' &&
+          entry !== null &&
+          (entry.id === 'title.actions.status_hub' ||
+            entry.command === 'workbench.action.openStatusHub')),
+    );
+    if (!hasStatusHub) {
+      items.push({
+        id: 'title.actions.status_hub',
+        label: t('Status'),
+        icon: 'pulse',
+        order: 13.5,
+        onClick: () => commands.executeCommand('workbench.action.openStatusHub'),
+      });
+    }
+
     // Ensure Settings is always available in the Top Title menu even with legacy persisted configs
     const hasSettings = raw.some(
       (entry) =>

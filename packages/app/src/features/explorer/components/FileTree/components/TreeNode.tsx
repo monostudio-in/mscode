@@ -529,8 +529,10 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     clearDragState();
   };
 
+  const isModalInputMode = settings['workbench.explorer.inputMode'] === 'modal';
+
   // ── Rename Inline Input ─────────────────────────────────────────────────────
-  if (inlineAction?.type === 'rename' && inlineAction.targetPath === targetPath) {
+  if (!isModalInputMode && inlineAction?.type === 'rename' && inlineAction.targetPath === targetPath) {
     return (
       <InlineInput
         action={inlineAction}
@@ -633,7 +635,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         onHeaderTouchStart={handleTouchStart}
       >
         {/* New file / folder inline input inside this folder */}
-        {inlineAction?.parentPath === targetPath && inlineAction.type !== 'rename' && (
+        {!isModalInputMode && inlineAction?.parentPath === targetPath && inlineAction.type !== 'rename' && (
           <InlineInput
             action={inlineAction}
             onSubmit={onInlineSubmit}

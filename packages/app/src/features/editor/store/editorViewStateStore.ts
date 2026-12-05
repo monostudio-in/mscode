@@ -19,6 +19,8 @@ export interface EditorViewState {
   scrollLeft?: number;
   zoomFontSize?: number;
   folds?: Array<{ from: number; to: number }>;
+  /** 1-based folded start line numbers captured from MonoEditor folding model. */
+  collapsedLines?: number[];
   cursorLine?: number;
   cursorColumn?: number;
   languageId?: string;

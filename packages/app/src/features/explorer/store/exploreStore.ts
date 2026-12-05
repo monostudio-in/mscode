@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { loadGlobalState, saveGlobalState } from '@/core/services/storageService'; 
 import { useRecentStore } from '@/store/recentStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 
 export type InlineAction = {
   type: 'newFile' | 'newFolder' | 'rename';
@@ -327,6 +328,9 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
     const config = await loadGlobalState();
     if (config && config.lastWorkspace) {
       const wsPath = config.lastWorkspace.path ?? null;
+      const settings = useSettingsStore.getState().settings;
+      const restoreExpanded = settings['workbench.session.restoreExpandedFolders'] !== false;
+      const restoreScroll = settings['workbench.session.restoreExplorerScroll'] !== false;
       const lsScroll = readExplorerScrollSnapshot(wsPath);
       const fsSavedAt = typeof config.lastWorkspace.scrollSavedAt === 'number' ? config.lastWorkspace.scrollSavedAt : 0;
       const fsTop = typeof config.lastWorkspace.scrollTop === 'number' ? Math.max(0, Math.round(config.lastWorkspace.scrollTop)) : 0;
@@ -335,9 +339,11 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
       set({
         workspaceName: config.lastWorkspace.name,
         workspacePath: wsPath,
-        expandedFolders: config.lastWorkspace.expandedFolders || [],
-        explorerScrollTop: useLs ? lsScroll!.scrollTop : fsTop,
-        explorerScrollLeft: useLs ? lsScroll!.scrollLeft : fsLeft,
+        expandedFolders: restoreExpanded
+          ? (config.lastWorkspace.expandedFolders || [])
+          : (wsPath ? [wsPath] : []),
+        explorerScrollTop: restoreScroll ? (useLs ? lsScroll!.scrollTop : fsTop) : 0,
+        explorerScrollLeft: restoreScroll ? (useLs ? lsScroll!.scrollLeft : fsLeft) : 0,
       });
     }
   },

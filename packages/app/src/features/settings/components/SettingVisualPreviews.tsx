@@ -1467,7 +1467,7 @@ export const GlobalContextMenuLivePreview: React.FC = memo(() => {
   const animation = String(settings['workbench.contextMenu.animation'] ?? 'scale');
   const durationMs = Number(settings['workbench.contextMenu.animationDuration'] ?? 180) || 180;
   const fontSize = Math.max(10, Math.min(22, Number(settings['workbench.contextMenu.fontSize'] ?? 13) || 13));
-  const itemHeight = Math.max(20, Math.min(56, Number(settings['workbench.contextMenu.itemHeight'] ?? 30) || 30));
+  const itemHeight = Math.max(20, Math.min(56, Number(settings['workbench.contextMenu.itemHeight'] ?? 40) || 40));
   const padY = Math.max(0, Math.min(20, Number(settings['workbench.contextMenu.itemPaddingY'] ?? 4)));
   const padX = Math.max(4, Math.min(32, Number(settings['workbench.contextMenu.itemPaddingX'] ?? 12)));
   const containerPad = Math.max(0, Math.min(20, Number(settings['workbench.contextMenu.containerPadding'] ?? 4)));

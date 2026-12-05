@@ -138,11 +138,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
         language,
       ),
     };
-    const savedViewStates = useEditorViewStateStore.getState().viewStates;
-    const savedZoom =
-      savedViewStates[tabId]?.zoomFontSize ?? savedViewStates[filePath]?.zoomFontSize;
-    if (typeof savedZoom === 'number' && Number.isFinite(savedZoom) && savedZoom >= 6 && savedZoom <= 100) {
-      effectiveSettings['editor.fontSize'] = savedZoom;
+    const restoreZoom = useSettingsStore.getState().settings['workbench.session.restoreEditorZoom'] !== false;
+    if (restoreZoom) {
+      const savedViewStates = useEditorViewStateStore.getState().viewStates;
+      const savedZoom =
+        savedViewStates[tabId]?.zoomFontSize ?? savedViewStates[filePath]?.zoomFontSize;
+      if (typeof savedZoom === 'number' && Number.isFinite(savedZoom) && savedZoom >= 6 && savedZoom <= 100) {
+        effectiveSettings['editor.fontSize'] = savedZoom;
+      }
     }
     const monoOpts = buildMonoEditorOptions(effectiveSettings);
 

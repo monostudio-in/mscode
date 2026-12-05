@@ -518,6 +518,8 @@ export const Tabs: React.FC = () => {
     if (restoredTabScrollWsRef.current === wsKey) return;
     restoredTabScrollWsRef.current = wsKey;
 
+    if (settings['workbench.session.restoreTabScroll'] === false) return;
+
     const target = Math.max(0, Math.round(tabBarScrollLeft));
     if (target <= 0) return;
 
