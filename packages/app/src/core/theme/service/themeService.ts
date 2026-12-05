@@ -202,12 +202,20 @@ class ThemeService {
    * Translates incoming schema configurations into low-level CSS properties and editor syntax maps.
    */
   private _applyDefinition(def: ThemeDefinition, source: string = 'builtin'): void {
-    const root = document.documentElement;
-    root.setAttribute('data-theme', def.id);
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (root && typeof root.setAttribute === 'function') {
+      root.setAttribute('data-theme', def.id);
+    }
 
     // Phase 1: Bind interface background, boundary, and typographical color channels to root DOM styles
     const uiColors: Partial<MSCodeUIColors> = { ...def.uiColors };
-    // Status bar defaults when theme omits explicit keys
+    // Status bar & sidebar/activity text defaults when theme omits explicit keys
+    if (!uiColors['ms-text-side'] && uiColors['ms-text-main']) {
+      uiColors['ms-text-side'] = uiColors['ms-text-main'];
+    }
+    if (!uiColors['ms-text-activity'] && uiColors['ms-text-main']) {
+      uiColors['ms-text-activity'] = uiColors['ms-text-main'];
+    }
     if (!uiColors['ms-statusbar-bg'] && uiColors['ms-bg-side']) {
       uiColors['ms-statusbar-bg'] = uiColors['ms-bg-side'];
     }
@@ -219,13 +227,15 @@ class ThemeService {
         ? 'rgba(220, 220, 220, 0.55)'
         : 'rgba(37, 37, 38, 0.5)';
     }
-    for (const [key, cssVar] of Object.entries(CSS_VAR_MAP)) {
-      const value = uiColors[key as keyof MSCodeUIColors];
-      if (value !== undefined) {
-        root.style.setProperty(cssVar, value);
-      } else if (OPTIONAL_UI_KEYS.has(key)) {
-        // Optional tokens: a theme that omits them must not inherit the previous theme's value
-        root.style.removeProperty(cssVar);
+    if (root?.style) {
+      for (const [key, cssVar] of Object.entries(CSS_VAR_MAP)) {
+        const value = uiColors[key as keyof MSCodeUIColors];
+        if (value !== undefined) {
+          root.style.setProperty(cssVar, value);
+        } else if (OPTIONAL_UI_KEYS.has(key)) {
+          // Optional tokens: a theme that omits them must not inherit the previous theme's value
+          root.style.removeProperty(cssVar);
+        }
       }
     }
 
@@ -304,6 +314,34 @@ class ThemeService {
       throw new Error('[ThemeService] Structural parsing failure — Target entity schema misses critical theme fields.');
     }
     return this.registerTheme(def, extensionId);
+  }
+
+  public unregisterTheme(id: string): void {
+    const entry = this.registry.get(id);
+    if (!entry || entry.source === 'builtin') return;
+    this.registry.delete(id);
+    this._updateSettingsOptions();
+    if (this.activeId === id) {
+      this.applyTheme('mscode-dark', true);
+    }
+  }
+
+  public unregisterThemesByExtension(extensionId: string): void {
+    let removedActive = false;
+    let removedAny = false;
+    for (const [id, entry] of Array.from(this.registry.entries())) {
+      if (entry.source === 'extension' && entry.extensionId === extensionId) {
+        this.registry.delete(id);
+        removedAny = true;
+        if (this.activeId === id) removedActive = true;
+      }
+    }
+    if (removedAny) {
+      this._updateSettingsOptions();
+      if (removedActive) {
+        this.applyTheme('mscode-dark', true);
+      }
+    }
   }
 
   public getActiveThemeId(): string { return this.activeId; }

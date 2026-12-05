@@ -11,6 +11,71 @@ import {
   migrateCleanContentFingerprint,
 } from '@/core/utils/contentFingerprint';
 import { getActiveTextEditorSnapshot } from '@/core/extensionAPI/modules/window/editorAPI';
+import { contextKeyService } from '@/core/keybindings/contextKeyService';
+
+function syncActiveTabTypeContext(tab: Tab | undefined): void {
+  const resolvedType = tab?.type === 'fallback_text' ? 'code' : (tab?.type ?? '');
+  contextKeyService.setContext('activeTabType', resolvedType);
+}
+
+const TAB_SCROLL_SNAPSHOT_KEY = 'ms-tab-scroll-snapshot';
+const MAX_TAB_SCROLL_WORKSPACES = 12;
+
+interface TabScrollSnapshotEntry {
+  scrollLeft: number;
+  savedAt: number;
+}
+
+function tabScrollWsKey(workspacePath: string | null): string {
+  return workspacePath || '__default_workspace__';
+}
+
+function readTabScrollSnapshot(workspacePath: string | null): TabScrollSnapshotEntry | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(TAB_SCROLL_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, TabScrollSnapshotEntry>;
+    const entry = map?.[tabScrollWsKey(workspacePath)];
+    if (entry && typeof entry.scrollLeft === 'number' && Number.isFinite(entry.scrollLeft)) {
+      return entry;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function writeTabScrollSnapshot(workspacePath: string | null, scrollLeft: number, savedAt: number): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    let map: Record<string, TabScrollSnapshotEntry> = {};
+    try {
+      const raw = localStorage.getItem(TAB_SCROLL_SNAPSHOT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          map = parsed;
+        }
+      }
+    } catch {
+      map = {};
+    }
+    map[tabScrollWsKey(workspacePath)] = { scrollLeft, savedAt };
+    const keys = Object.keys(map);
+    if (keys.length > MAX_TAB_SCROLL_WORKSPACES) {
+      keys
+        .sort((a, b) => (map[b]?.savedAt ?? 0) - (map[a]?.savedAt ?? 0))
+        .slice(MAX_TAB_SCROLL_WORKSPACES)
+        .forEach((k) => delete map[k]);
+    }
+    localStorage.setItem(TAB_SCROLL_SNAPSHOT_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
+}
+
+let tabScrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * Defines the schema for a workspace tab.
@@ -45,13 +110,15 @@ interface TabState {
   currentWorkspacePath: string | null;
   tabs: Tab[];
   activeTabId: string | null;
-  recentTabIds: string[]; 
-  
+  recentTabIds: string[];
+  tabBarScrollLeft: number;
+
   addTab: (tab: Tab) => void;
   closeTab: (id: string) => void;
   setActiveTab: (id: string) => void;
   reorderTabs: (ids: string[]) => void;
-  
+  setTabBarScrollLeft: (scrollLeft: number) => void;
+
   updateTab: (id: string, updates: Partial<Tab>) => void;
   /** Updates tab IDs and file paths recursively, typically after folder/file renames. */
   updateTabPaths: (oldPath: string, newPath: string) => void;
@@ -69,6 +136,7 @@ export const useTabStore = create<TabState>((set, get) => ({
   tabs: [],
   activeTabId: null,
   recentTabIds: [],
+  tabBarScrollLeft: 0,
 
   addTab: (tab) => {
     const { tabs, recentTabIds, saveTabsToStorage } = get();
@@ -98,6 +166,7 @@ export const useTabStore = create<TabState>((set, get) => ({
       });
     }
     
+    syncActiveTabTypeContext(processedTab);
     msEvents.emit('onDidOpenTab', processedTab);
     queueMicrotask(() => {
       msEvents.emit('onDidChangeActiveTextEditor', getActiveTextEditorSnapshot());
@@ -117,6 +186,7 @@ export const useTabStore = create<TabState>((set, get) => ({
     }
     
     set({ tabs: newTabs, activeTabId: newActive, recentTabIds: newRecentIds });
+    syncActiveTabTypeContext(newTabs.find(t => t.id === newActive));
     msEvents.emit('onDidCloseTab', id);
     saveTabsToStorage();
 
@@ -140,6 +210,7 @@ export const useTabStore = create<TabState>((set, get) => ({
     }));
     
     const activeTab = get().tabs.find(t => t.id === id);
+    syncActiveTabTypeContext(activeTab);
     if (activeTab?.filePath) {
       recordFileOpened(activeTab.filePath, get().currentWorkspacePath);
     }
@@ -163,6 +234,18 @@ export const useTabStore = create<TabState>((set, get) => ({
     set({ tabs: reordered });
     saveTabsToStorage();
   },
+
+  setTabBarScrollLeft: (scrollLeft) => {
+    const safeScrollLeft = Math.max(0, Math.round(Number.isFinite(scrollLeft) ? scrollLeft : 0));
+    const { currentWorkspacePath } = get();
+    set({ tabBarScrollLeft: safeScrollLeft });
+    writeTabScrollSnapshot(currentWorkspacePath, safeScrollLeft, Date.now());
+    if (tabScrollSaveTimer) clearTimeout(tabScrollSaveTimer);
+    tabScrollSaveTimer = setTimeout(() => {
+      tabScrollSaveTimer = null;
+      void get().saveTabsToStorage();
+    }, 450);
+  },
   
   // Perticular tab's data update
   updateTab: (id, updates) => set((state) => ({
@@ -181,6 +264,12 @@ export const useTabStore = create<TabState>((set, get) => ({
         const updatedTitle = updatedId.split('/').pop() || t.title;
         migrateCleanContentFingerprint(t.id, updatedId);
         return { ...t, id: updatedId, filePath: updatedId, title: updatedTitle };
+      }
+      if (t.filePath === oldPath || t.filePath?.startsWith(oldPath + '/')) {
+        changed = true;
+        const updatedFilePath = t.filePath === oldPath ? newPath : newPath + t.filePath.substring(oldPath.length);
+        const updatedTitle = updatedFilePath.split('/').pop() || t.title;
+        return { ...t, filePath: updatedFilePath, title: updatedTitle };
       }
       return t;
     });
@@ -202,6 +291,7 @@ export const useTabStore = create<TabState>((set, get) => ({
   },
 
   initTabs: async (workspacePath) => {
+    const lsScroll = readTabScrollSnapshot(workspacePath);
     try {
       const data = await loadWorkspaceState(workspacePath);
       if (data && typeof data === 'object') {
@@ -214,26 +304,51 @@ export const useTabStore = create<TabState>((set, get) => ({
         const safeActive = typeof data.activeTabId === 'string' && safeTabs.some((t) => t.id === data.activeTabId)
           ? data.activeTabId
           : (safeTabs[0]?.id ?? null);
+        const fsSavedAt = typeof data.savedAt === 'number' ? data.savedAt : 0;
+        const fsScrollLeft =
+          typeof data.tabBarScrollLeft === 'number' && Number.isFinite(data.tabBarScrollLeft)
+            ? Math.max(0, Math.round(data.tabBarScrollLeft))
+            : 0;
+        const resolvedScrollLeft =
+          lsScroll && lsScroll.savedAt >= fsSavedAt ? Math.max(0, Math.round(lsScroll.scrollLeft)) : fsScrollLeft;
         set({
           currentWorkspacePath: workspacePath,
           tabs: safeTabs,
           activeTabId: safeActive,
           recentTabIds: safeRecent,
+          tabBarScrollLeft: resolvedScrollLeft,
         });
+        syncActiveTabTypeContext(safeTabs.find(t => t.id === safeActive));
         return;
       }
     } catch (e) {
       console.warn('[tabStore] Failed to hydrate workspace tabs:', e);
     }
-    set({ currentWorkspacePath: workspacePath, tabs: [], activeTabId: null, recentTabIds: [] });
+    set({
+      currentWorkspacePath: workspacePath,
+      tabs: [],
+      activeTabId: null,
+      recentTabIds: [],
+      tabBarScrollLeft: lsScroll ? Math.max(0, Math.round(lsScroll.scrollLeft)) : 0,
+    });
+    syncActiveTabTypeContext(undefined);
   },
 
   saveTabsToStorage: async () => {
-    const { tabs, activeTabId, recentTabIds, currentWorkspacePath } = get();
-    await saveWorkspaceState(currentWorkspacePath, { tabs, activeTabId, recentTabIds });
+    const { tabs, activeTabId, recentTabIds, tabBarScrollLeft, currentWorkspacePath } = get();
+    const savedAt = Date.now();
+    writeTabScrollSnapshot(currentWorkspacePath, tabBarScrollLeft, savedAt);
+    await saveWorkspaceState(currentWorkspacePath, {
+      tabs,
+      activeTabId,
+      recentTabIds,
+      tabBarScrollLeft,
+      savedAt,
+    });
   },
 
   clearTabs: () => {
-    set({ tabs: [], activeTabId: null, recentTabIds: [] });
+    set({ tabs: [], activeTabId: null, recentTabIds: [], tabBarScrollLeft: 0 });
+    syncActiveTabTypeContext(undefined);
   },
 }));

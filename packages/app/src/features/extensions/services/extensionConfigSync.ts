@@ -22,9 +22,21 @@ import { snippets as snippetRegistry } from '@/core/extensionAPI/registry/snippe
 
 import { useActivityBarStore } from '@/store/activityBarStore';
 import { sidebarRegistry } from '@/core/extensionAPI/registry/sidebarRegistry';
+import { useSidebarStore } from '@/store/sidebarStore';
 import { keybindingManager } from '@/core/keybindings/keybindingManager';
-import { useMenuStore , type MenuItem} from '@/store/menuStore'; 
+import { useMenuStore, type MenuItem } from '@/store/menuStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+
+// Scoped contribution tracking so disabling/uninstalling/reloading removes stale contributions cleanly
+const trackedColorThemes = new Set<string>();
+const trackedFileIconThemes = new Set<string>();
+const trackedProductIconThemes = new Set<string>();
+const trackedSnippetSources = new Set<string>();
+const trackedKeybindingSources = new Set<string>();
+const trackedActivityBarIds = new Set<string>();
+const trackedSidebarPanelIds = new Set<string>();
+const trackedMenuItems = new Map<string, Set<string>>(); // menuPath -> Set<itemId>
+const trackedCommandStubIds = new Set<string>();
 
 const logSync = (msg: string, isError = false) => {
   const time = formatTime(new Date());
@@ -35,7 +47,9 @@ const logSync = (msg: string, isError = false) => {
     const outputStore = useOutputStore.getState();
     outputStore.createChannel('Extension Host');
     outputStore.appendLog('Extension Host', `${formatted}\n`);
-  } catch (e) {}
+  } catch {
+    // Output store may not be initialized in unit tests
+  }
 };
 
 async function resolveContributionData(storeDir: string, data: any, extId?: string): Promise<any> {
@@ -63,23 +77,49 @@ async function resolveContributionData(storeDir: string, data: any, extId?: stri
   return {};
 }
 
-
 export const syncExtensionConfigurations = async (
   allExtensions: Extension[],
   records: Record<string, ExtensionRecord>,
-  options?: { silentL10n?: boolean },
+  options?: { silentL10n?: boolean; wakeUpCommand?: (event: string) => Promise<void> },
 ) => {
   logSync(`═══════════════════════════════════════`);
   logSync(`   syncExtensionConfigurations started`);
   logSync(`   Total extensions: ${allExtensions.length}`);
   logSync(`   Records: ${Object.keys(records).length}`);
 
-  // Clear previous settings and language pack contributions before re-evaluating active extensions
+  // ── Phase 0: Clear stateless extension-scoped registrations before rebuilding ──
   clearSyncedLocalizationPacks(true);
   let hasLocalizationPacks = false;
-  if (typeof (configRegistry as any).removeSettingsByTag === 'function') {
-    (configRegistry as any).removeSettingsByTag('extension');
+  if (typeof configRegistry.removeSettingsByTag === 'function') {
+    configRegistry.removeSettingsByTag('extension');
   }
+
+  // Clear previously synced snippets, dynamic keybindings, and extension menus
+  for (const source of Array.from(trackedSnippetSources)) {
+    snippetRegistry.clearAllBySource(source);
+  }
+  trackedSnippetSources.clear();
+
+  for (const source of Array.from(trackedKeybindingSources)) {
+    keybindingManager.removeDynamicBindingsBySource(source);
+  }
+  trackedKeybindingSources.clear();
+
+  const menuStore = useMenuStore.getState();
+  for (const [menuPath, itemIds] of Array.from(trackedMenuItems.entries())) {
+    if (itemIds.size > 0) {
+      menuStore.unregisterMenuItems(menuPath, Array.from(itemIds));
+    }
+  }
+  trackedMenuItems.clear();
+
+  // Track what remains active in this sync pass so themes/icons/panels only fall back when truly removed
+  const nextColorThemes = new Set<string>();
+  const nextFileIconThemes = new Set<string>();
+  const nextProductIconThemes = new Set<string>();
+  const nextActivityBarIds = new Set<string>();
+  const nextSidebarPanelIds = new Set<string>();
+  const nextCommandStubIds = new Set<string>();
 
   const extensionSettingsProps: Record<string, any> = {};
 
@@ -96,7 +136,6 @@ export const syncExtensionConfigurations = async (
 
     logSync(`   State: ${record.state}`);
 
-    // Standard lifecycle safety gate: bypass disabled or partially corrupted installations
     const isActive = record.state === 'installed-enabled' || record.state === 'installed-dev';
     if (!isActive) {
       logSync(`   Not enabled — skipping.`);
@@ -119,12 +158,12 @@ export const syncExtensionConfigurations = async (
         await syncExtensionLocalizationPacks(ext.id, rawContributions.localizations, tryExtJson, true);
       }
 
+      // ─── 1. SETTINGS CONFIGURATION ─────────────────────────────────────────
       const resolvedConfig = await resolveContributionData(actualStoreDir, rawContributions.configuration, ext.id);
-
       const configToAdd: Record<string, any> = {};
 
       if (Array.isArray(resolvedConfig)) {
-        resolvedConfig.forEach(block => {
+        resolvedConfig.forEach((block) => {
           if (block && block.properties) {
             Object.assign(configToAdd, block.properties);
           }
@@ -135,108 +174,85 @@ export const syncExtensionConfigurations = async (
         Object.assign(configToAdd, resolvedConfig);
       }
 
-      Object.keys(configToAdd).forEach(key => {
+      Object.keys(configToAdd).forEach((key) => {
         const value = configToAdd[key];
         extensionSettingsProps[key] = {
           ...value,
           category: value.category || 'Extensions',
           subCategory: value.subCategory || localizedExtName,
-          tags: ['extension', ext.id, ...(value.tags || [])]
+          tags: ['extension', ext.id, ...(value.tags || [])],
         };
       });
 
-      // ============================================================================
-      // ─── 2. TEXT/THEME SCHEMAS CONFIGURATION ────────────────────────────────────
-      // ============================================================================
-       
+      // ─── 2. COLOR THEMES ───────────────────────────────────────────────────
       logSync(`   [2/8] Processing themes...`);
-
-      // 1. External Path (JSON file) Support: Utilizing resolveContributionData
       const resolvedThemes = await resolveContributionData(actualStoreDir, rawContributions.themes, ext.id);
-      
-      // 2. Flexible Structure Check: Handle both direct arrays and object wrappers
       const themeItems = Array.isArray(resolvedThemes)
         ? resolvedThemes
-        : (resolvedThemes?.themes || []);
+        : resolvedThemes?.themes || [];
 
       if (Array.isArray(themeItems) && themeItems.length > 0) {
         logSync(`   Found ${themeItems.length} theme(s).`);
         for (const themeMeta of themeItems) {
-          logSync(`   Loading theme: '${themeMeta.label || 'Unnamed'}'`);
           try {
             let themeDef: any;
-
             if (themeMeta.path) {
               const cleanPath = themeMeta.path.replace(/^\.\//, '');
-              logSync(`      Reading from path: '${cleanPath}'`);
               themeDef = await loadExtensionJsonSafely(actualStoreDir, cleanPath);
             } else {
-              themeDef = themeMeta;
+              themeDef = { ...themeMeta };
             }
 
-            // Fallback generation for ID and Name
             if (!themeDef.id) {
               themeDef.id = `${ext.id}-${themeMeta.label || 'theme'}`.replace(/\s+/g, '-').toLowerCase();
             }
             if (!themeDef.name) {
               themeDef.name = themeMeta.label || 'Unknown Theme';
             }
-            
+
             themeService.registerFromJson(themeDef, ext.id);
+            nextColorThemes.add(themeDef.id);
             logSync(`      ✅ Theme registered: '${themeDef.name}' (id: ${themeDef.id})`);
           } catch (err: any) {
             logSync(`      ❌ Theme load failed: ${err.message}`, true);
           }
         }
-
-        useThemeStore.getState().sync();
-
       } else {
         logSync(`   No themes in this extension.`);
       }
 
-      // ============================================================================
-      // ─── 3. FILE ICON PACK MAPS REPOSITORY ──────────────────────────────────────
-      // ============================================================================
+      // ─── 3. FILE ICON THEMES ───────────────────────────────────────────────
       logSync(`   [3/8] Processing icon themes...`);
-      
-      // 1. External Path (JSON file) Support: Utilizing resolveContributionData
       const resolvedIconThemes = await resolveContributionData(actualStoreDir, rawContributions.iconThemes, ext.id);
-      
-      // 2. Flexible Structure Check: Handle both direct arrays and object wrappers
       const iconThemeItems = Array.isArray(resolvedIconThemes)
         ? resolvedIconThemes
-        : (resolvedIconThemes?.iconThemes || []);
+        : resolvedIconThemes?.iconThemes || [];
 
       if (Array.isArray(iconThemeItems) && iconThemeItems.length > 0) {
         logSync(`   Found ${iconThemeItems.length} icon theme(s).`);
         for (const iconMeta of iconThemeItems) {
-          logSync(`   Loading icon theme: '${iconMeta.label}'`);
           try {
             const cleanPath = iconMeta.path.replace(/^\.\//, '');
-            logSync(`      Reading from path: '${cleanPath}'`);
-            
-            // This loads the actual icon mapping schema (e.g., icons/theme.json)
             const themeData = await loadExtensionJsonSafely(actualStoreDir, cleanPath);
 
             const lastSlashIndex = cleanPath.lastIndexOf('/');
             const relativeDir = lastSlashIndex !== -1 ? cleanPath.substring(0, lastSlashIndex) : '';
-            
-            // Dynamic prefix: if local folder then don't add ms-storage
             const prefix = (actualStoreDir.startsWith('/') || actualStoreDir.startsWith('file://')) ? '' : 'ms-storage://';
-            
+
             const basePath = relativeDir
               ? `${prefix}${actualStoreDir}/${relativeDir}`
               : `${prefix}${actualStoreDir}`;
 
             themeData.basePath = basePath;
-            logSync(`      basePath set to: '${basePath}'`);
+            const iconThemeId = iconMeta.id || `${ext.id}-${iconMeta.label}`;
 
             iconThemeService.registerIconTheme({
-              id: iconMeta.id || `${ext.id}-${iconMeta.label}`,
+              id: iconThemeId,
               name: iconMeta.label || 'Unknown Icon Theme',
-              themeMap: themeData
+              themeMap: themeData,
+              source: 'extension',
             });
+            nextFileIconThemes.add(iconThemeId);
             logSync(`      ✅ Icon theme registered: '${iconMeta.label}'`);
           } catch (e: any) {
             logSync(`      ❌ Icon theme load failed for '${iconMeta.label}': ${e.message}`, true);
@@ -246,11 +262,8 @@ export const syncExtensionConfigurations = async (
         logSync(`   No icon themes in this extension.`);
       }
 
-      // ============================================================================
-      // ─── 3b. PRODUCT (APP) ICON THEMES REPOSITORY ───────────────────────────────
-      // ============================================================================
+      // ─── 3b. PRODUCT (APP) ICON THEMES ─────────────────────────────────────
       logSync(`   [3b/8] Processing product icon themes...`);
-
       const resolvedProductIconThemes = await resolveContributionData(
         actualStoreDir,
         rawContributions.productIconThemes,
@@ -258,12 +271,11 @@ export const syncExtensionConfigurations = async (
       );
       const productIconThemeItems = Array.isArray(resolvedProductIconThemes)
         ? resolvedProductIconThemes
-        : (resolvedProductIconThemes?.productIconThemes || []);
+        : resolvedProductIconThemes?.productIconThemes || [];
 
       if (Array.isArray(productIconThemeItems) && productIconThemeItems.length > 0) {
         logSync(`   Found ${productIconThemeItems.length} product icon theme(s).`);
         for (const prodMeta of productIconThemeItems) {
-          logSync(`   Loading product icon theme: '${prodMeta.label || prodMeta.id || 'Unnamed'}'`);
           try {
             const prefix =
               actualStoreDir.startsWith('/') || actualStoreDir.startsWith('file://')
@@ -283,7 +295,6 @@ export const syncExtensionConfigurations = async (
                 ? `${prefix}${actualStoreDir}/${relativeDir}`
                 : `${prefix}${actualStoreDir}`;
             } else {
-              // Inline product icon theme (e.g. pure SVG/PNG iconDefinitions right inside manifest)
               themeData = prodMeta;
             }
 
@@ -294,8 +305,9 @@ export const syncExtensionConfigurations = async (
                   ? themeData.icons
                   : {};
 
+            const prodThemeId = prodMeta.id || `${ext.id}-${prodMeta.label || 'product-icons'}`;
             productIconThemeService.registerProductIconTheme({
-              id: prodMeta.id || `${ext.id}-${prodMeta.label || 'product-icons'}`,
+              id: prodThemeId,
               name: prodMeta.label || 'Unknown Product Icon Theme',
               themeMap: {
                 fonts: Array.isArray(themeData?.fonts) && themeData.fonts.length > 0 ? themeData.fonts : undefined,
@@ -314,6 +326,7 @@ export const syncExtensionConfigurations = async (
               },
               source: 'extension',
             });
+            nextProductIconThemes.add(prodThemeId);
             logSync(`      ✅ Product icon theme registered: '${prodMeta.label || prodMeta.id}'`);
           } catch (e: any) {
             logSync(`      ❌ Product icon theme load failed for '${prodMeta.label || prodMeta.id}': ${e.message}`, true);
@@ -323,53 +336,39 @@ export const syncExtensionConfigurations = async (
         logSync(`   No product icon themes in this extension.`);
       }
 
-      // ============================================================================
-      // ─── 4. SNIPPETS AND AUTOCOMPLETE INJECTIONS ────────────────────────────────
-      // ============================================================================
-       
+      // ─── 4. SNIPPETS ───────────────────────────────────────────────────────
       logSync(`   [4/8] Processing snippets...`);
-      
-      // 1. External Path (JSON file) Support: resolveContributionData
-      const resolvedSnippets = await resolveContributionData(actualStoreDir, rawContributions.snippets);
-      
-      // 2. Flexible Structure Check: array or obj handler
+      const resolvedSnippets = await resolveContributionData(actualStoreDir, rawContributions.snippets, ext.id);
       const snippetEntries = Array.isArray(resolvedSnippets)
         ? resolvedSnippets
-        : (resolvedSnippets?.snippets || []);
+        : resolvedSnippets?.snippets || [];
 
       if (Array.isArray(snippetEntries) && snippetEntries.length > 0) {
         logSync(`   Found ${snippetEntries.length} snippet entry(ies).`);
         for (const snippetMeta of snippetEntries) {
           const langId = snippetMeta.language;
-          const cleanPath = snippetMeta.path?.replace(/^\.\//, '');
+          const rawPath = snippetMeta.path;
 
-          logSync(`   Snippet entry: language='${langId}' path='${cleanPath}'`);
-
-          if (!langId || !cleanPath) {
+          if (!langId || !rawPath) {
             logSync(`      ⚠️ Invalid snippet entry in '${ext.id}', missing language or path.`, true);
             continue;
           }
 
           try {
-            logSync(`      Reading snippet file: '${cleanPath}'`);
-            const snippetData = await loadExtensionJsonSafely(actualStoreDir, cleanPath);
+            const snippetData =
+              typeof rawPath === 'string'
+                ? await loadExtensionJsonSafely(actualStoreDir, rawPath.replace(/^\.\//, ''))
+                : typeof rawPath === 'object'
+                  ? rawPath
+                  : null;
+            if (!snippetData || typeof snippetData !== 'object') continue;
+
             const snippetCount = Object.keys(snippetData).length;
-            logSync(`      Parsed ${snippetCount} snippet(s) for language '${langId}'.`);
-
-            if (snippetCount === 0) {
-              logSync(`      ⚠️ Snippet file empty for '${langId}', skipping registration.`);
-              continue;
-            }
-
-            // Output trace analytics regarding injected syntax parameters
-            Object.entries(snippetData).forEach(([name, snippet]: [string, any]) => {
-              const prefixes = Array.isArray(snippet.prefix) ? snippet.prefix : [snippet.prefix];
-              logSync(`         → '${name}' | prefix: [${prefixes.join(', ')}]`);
-            });
+            if (snippetCount === 0) continue;
 
             snippetRegistry.registerSnippets(langId, snippetData, ext.id);
-            logSync(`      ✅ Snippets registered for '${langId}' from '${ext.name}'.`);
-
+            trackedSnippetSources.add(ext.id);
+            logSync(`      ✅ Snippets registered for '${langId}' from '${localizedExtName}'.`);
           } catch (e: any) {
             logSync(`      ❌ Snippet load failed for '${langId}' in '${ext.id}': ${e.message}`, true);
           }
@@ -377,110 +376,71 @@ export const syncExtensionConfigurations = async (
       } else {
         logSync(`   No snippets in this extension.`);
       }
-      
-      
-      // ============================================================================
-      // ─── 5. ACTIVITY BAR VISUAL INTERFACE COMPONENT ─────────────────────────────
-      // ============================================================================
-      
-       
+
+      // ─── 5. ACTIVITY BAR & SIDEBAR PANELS ──────────────────────────────────
       logSync(`   [5/8] Processing Activity Bar...`);
-      
-      /** * Resolve raw manifest string/object paths into standardized JSON payload object schemas.
-       * @type {ActivityBarContribution[] | ActivityBarFileSchema | null}
-       */
       const resolvedActivityBar = await resolveContributionData(actualStoreDir, rawContributions.activityBar, ext.id);
-      
-      /** * Extract flat items array from direct manifest inputs or external configuration wrappers.
-       * @type {ActivityBarContribution[]}
-       */
-      const activityBarItems = Array.isArray(resolvedActivityBar) 
-        ? resolvedActivityBar 
-        : (resolvedActivityBar?.activityBar || []); // Safety fallback normalization
+      const activityBarItems = Array.isArray(resolvedActivityBar)
+        ? resolvedActivityBar
+        : resolvedActivityBar?.activityBar || [];
 
       if (Array.isArray(activityBarItems) && activityBarItems.length > 0) {
-        logSync(`   Found ${activityBarItems.length} activity bar item(s).`);
-        
         for (const abItem of activityBarItems) {
-          // Enforce structural integrity constraints on primary fields
-          if (!abItem.id || !abItem.title) {
-            logSync(`      ⚠️ Invalid activity bar entry, missing id or title.`, true);
-            continue;
-          }
+          if (!abItem.id || !abItem.title) continue;
 
-          logSync(`      Registering Activity Bar Item: '${abItem.id}'`);
-          
-          // 1. Flush visual element token downstream to populate toolbar slot positions
           useActivityBarStore.getState().registerItem({
             id: abItem.id,
-            icon: abItem.icon || 'extension', 
+            icon: abItem.icon || 'extension',
             label: abItem.title,
             position: abItem.position || 'top',
             priority: abItem.priority || 60,
-            openSidebarContent: true, 
+            openSidebarContent: true,
           });
+          nextActivityBarIds.add(abItem.id);
 
-          // 2. Provision an immutable layout structural boundary framework inside SidebarRegistry
           if (!sidebarRegistry.getPanel(abItem.id)) {
             sidebarRegistry.registerPanel({
               activityBarId: abItem.id,
               header: { title: abItem.title },
-              sections: [] // Initial empty view container allocation
+              sections: [],
             });
+            nextSidebarPanelIds.add(abItem.id);
+          } else if (trackedSidebarPanelIds.has(abItem.id)) {
+            nextSidebarPanelIds.add(abItem.id);
           }
-          
+
           logSync(`      ✅ Activity Bar Item registered: '${abItem.title}'`);
         }
       } else {
         logSync(`   No activity bar contributions in this extension.`);
       }
 
-
-      
-      // ============================================================================
-      // ─── 6. DYNAMIC MACRO KEYBINDING MAPS INTERACTION ───────────────────────────
-      // ============================================================================
-       
+      // ─── 6. DYNAMIC KEYBINDINGS ────────────────────────────────────────────
       logSync(`   [6/8] Processing Keybindings...`);
-      
-      // 1. External Path (JSON file) Support: Utilizing resolveContributionData
-      const resolvedKeybindings = await resolveContributionData(actualStoreDir, rawContributions.keybindings);
-      
-      // 2. Flexible Structure Check: Handle both direct arrays and object wrappers
+      const resolvedKeybindings = await resolveContributionData(actualStoreDir, rawContributions.keybindings, ext.id);
       const keybindingItems = Array.isArray(resolvedKeybindings)
         ? resolvedKeybindings
-        : (resolvedKeybindings?.keybindings || []);
-      
-      if (Array.isArray(keybindingItems) && keybindingItems.length > 0) {
-        logSync(`   Found ${keybindingItems.length} keybinding(s).`);
-        for (const kb of keybindingItems) {
-          if (!kb.command || !kb.key) {
-            logSync(`      ⚠️ Invalid keybinding entry, missing 'command' or 'key'.`, true);
-            continue;
-          }
+        : resolvedKeybindings?.keybindings || [];
 
-          // Inject configuration context data streams into core input routing modules
+      if (Array.isArray(keybindingItems) && keybindingItems.length > 0) {
+        for (const kb of keybindingItems) {
+          if (!kb.command || !kb.key) continue;
+
           keybindingManager.addDynamicBinding({
             command: kb.command,
             key: kb.key,
             when: kb.when,
-            args: kb.args
+            args: kb.args,
+            source: ext.id,
           });
-          
+          trackedKeybindingSources.add(ext.id);
           logSync(`      ✅ Keybinding registered: '${kb.key}' -> '${kb.command}'`);
         }
       } else {
         logSync(`   No keybinding contributions in this extension.`);
       }
-      
-      
-      
-      // ============================================================================
-      // ─── 7. DECLARATIVE CONTEXT MENUS & UI ACTIONS ──────────────────────────────
-      // ============================================================================
-      
-      
-      //  Explicitly declared TS Interface
+
+      // ─── 7. DECLARATIVE MENUS ──────────────────────────────────────────────
       interface RawMenuItem {
         command?: string;
         id?: string;
@@ -493,63 +453,56 @@ export const syncExtensionConfigurations = async (
         flat?: boolean | number;
         children?: RawMenuItem[];
       }
-      
-      
-      logSync(`   [7/8] Processing Menus...`);
-      
-      /** * Resolve raw target manifest schemas into parsed runtime contribution payloads.
-       * @type {MenuContributionSchema | null}
-       */
-      const resolvedMenus = await resolveContributionData(actualStoreDir, rawContributions.menus, ext.id);
-      
-      if (resolvedMenus && Object.keys(resolvedMenus).length > 0) {
-        const menuPaths = Object.keys(resolvedMenus);
-        logSync(`   Found ${menuPaths.length} menu target location(s).`);
 
-        for (const menuPath of menuPaths) {
+      logSync(`   [7/8] Processing Menus...`);
+      const resolvedMenus = await resolveContributionData(actualStoreDir, rawContributions.menus, ext.id);
+
+      if (resolvedMenus && Object.keys(resolvedMenus).length > 0) {
+        for (const menuPath of Object.keys(resolvedMenus)) {
           const items = resolvedMenus[menuPath];
           if (!Array.isArray(items)) continue;
 
-          logSync(`      Injecting ${items.length} item(s) into '${menuPath}'`);
-          
-          const processMenuItems = (menuItems: RawMenuItem[]): MenuItem[] => {
-            return menuItems.map((item): MenuItem | null => {
-              // 1. Separator Structural Handling
-              if (item.type === 'separator') {
+          const processMenuItems = (menuItems: RawMenuItem[], prefixIdx = ''): MenuItem[] => {
+            return menuItems
+              .map((item, idx): MenuItem | null => {
+                if (item.type === 'separator') {
+                  return {
+                    id: item.id || `ext-sep-${ext.id}-${menuPath}-${prefixIdx}${idx}`,
+                    type: 'separator',
+                    order: item.order || 0,
+                  } as MenuItem;
+                }
+
+                if (!item.command && (!item.children || item.children.length === 0)) {
+                  return null;
+                }
+
                 return {
-                  id: item.id || `sep-${Math.random().toString(36).substring(2, 11)}`,
-                  type: 'separator',
-                  order: item.order || 0
+                  id: item.id || item.command || `ext-menu-${ext.id}-${prefixIdx}${idx}`,
+                  label: item.label || item.command,
+                  icon: item.icon,
+                  when: item.when,
+                  order: item.order || 0,
+                  shortcut: item.shortcut,
+                  flat: item.flat as any,
+                  children: item.children ? processMenuItems(item.children, `${prefixIdx}${idx}-`) : undefined,
+                  onClick: item.command ? () => commands.executeCommand(item.command!) : undefined,
                 } as MenuItem;
-              }
-
-              // Integrity Verification: Requires either a command endpoint or nested entries
-              if (!item.command && (!item.children || item.children.length === 0)) {
-                logSync(`        ⚠️ Invalid menu item: missing 'command' or 'children'.`, true);
-                return null;
-              }
-
-              // 2. Normalize data fields and attach command trigger closures
-              return {
-                id: item.command || `menu-group-${Math.random().toString(36).substring(2, 11)}`,
-                label: item.label || item.command,
-                icon: item.icon,
-                when: item.when,
-                order: item.order || 0,
-                shortcut: item.shortcut,
-                flat: item.flat as any,
-                // Nested downstream execution mapping
-                children: item.children ? processMenuItems(item.children) : undefined,
-                onClick: item.command ? () => commands.executeCommand(item.command!) : undefined
-              } as MenuItem;
-            }).filter((res): res is MenuItem => res !== null); 
+              })
+              .filter((res): res is MenuItem => res !== null);
           };
 
           const processedItems = processMenuItems(items);
-
           if (processedItems.length > 0) {
-            // 3. Register the verified schema into the centralized menu state layer
-            useMenuStore.getState().registerMenuItems(menuPath, processedItems);
+            menuStore.registerMenuItems(menuPath, processedItems);
+            let idSet = trackedMenuItems.get(menuPath);
+            if (!idSet) {
+              idSet = new Set<string>();
+              trackedMenuItems.set(menuPath, idSet);
+            }
+            for (const pItem of processedItems) {
+              if (pItem.id) idSet.add(pItem.id);
+            }
             logSync(`        ✅ Mapped ${processedItems.length} valid item(s) to '${menuPath}'`);
           }
         }
@@ -557,24 +510,17 @@ export const syncExtensionConfigurations = async (
         logSync(`   No menu contributions in this extension.`);
       }
 
-  
-  // ============================================================================
-      // ─── 8. COMMAND PALETTE METADATA INJECTIONS ─────────────────────────────────
-      // ============================================================================
-      
+      // ─── 8. COMMAND PALETTE STUBS ──────────────────────────────────────────
       logSync(`   [8/8] Processing Commands...`);
-      
-      /** * Resolve raw target manifest schemas or external JSON paths into parsed contribution payloads.
-       * @type {CommandContribution[] | CommandFileSchema | null}
-       */
       const resolvedCommands = await resolveContributionData(actualStoreDir, rawContributions.commands, ext.id);
-      const commandItems = Array.isArray(resolvedCommands) 
-        ? resolvedCommands 
-        : (resolvedCommands?.commands || []);
+      const commandItems = Array.isArray(resolvedCommands)
+        ? resolvedCommands
+        : resolvedCommands?.commands || [];
 
       if (Array.isArray(commandItems) && commandItems.length > 0) {
         for (const cmd of commandItems) {
           if (!cmd.id || !cmd.title) continue;
+          nextCommandStubIds.add(cmd.id);
 
           const existingCmd = commands.getCommand(cmd.id);
           if (existingCmd && existingCmd.handler && !(existingCmd.handler as any).isStub) {
@@ -587,72 +533,124 @@ export const syncExtensionConfigurations = async (
           }
 
           const stubHandler = async (...args: any[]) => {
-            window.dispatchEvent(new CustomEvent('ms-trigger-activation', { 
-                detail: `onCommand:${cmd.id}` 
-            }));
-            for (let i = 0; i < 20; i++) { 
-                await new Promise(resolve => setTimeout(resolve, 100));
-                const currentCmd = commands.getCommand(cmd.id);
-                if (currentCmd && !(currentCmd.handler as any).isStub) {
-                    return currentCmd.handler(...args); 
-                }
+            const activationEvent = `onCommand:${cmd.id}`;
+            if (options?.wakeUpCommand) {
+              await options.wakeUpCommand(activationEvent);
+            } else if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+              window.dispatchEvent(
+                new CustomEvent('ms-trigger-activation', { detail: activationEvent }),
+              );
+            }
+            const immediateCmd = commands.getCommand(cmd.id);
+            if (immediateCmd && !(immediateCmd.handler as any).isStub) {
+              return immediateCmd.handler(...args);
+            }
+            for (let i = 0; i < 20; i++) {
+              await new Promise((resolve) => setTimeout(resolve, 100));
+              const currentCmd = commands.getCommand(cmd.id);
+              if (currentCmd && !(currentCmd.handler as any).isStub) {
+                return currentCmd.handler(...args);
+              }
             }
           };
-          (stubHandler as any).isStub = true; 
+          (stubHandler as any).isStub = true;
 
-          commands.registerCommand(
-            cmd.id,
-            stubHandler,
-            { 
-              title: cmd.title, 
-              category: cmd.category || localizedExtName, 
-              icon: cmd.icon 
-            }
-          );
+          commands.registerCommand(cmd.id, stubHandler, {
+            title: cmd.title,
+            category: cmd.category || localizedExtName,
+            icon: cmd.icon,
+          });
         }
-        
-        
       } else {
         logSync(`   No command contributions in this extension.`);
       }
-
     } catch (err: any) {
       logSync(`❌ Fatal error processing '${ext.id}': ${err.message}`, true);
     }
   }
-    
 
-  // ============================================================================
-  // ─── BATCH REGISTER SUB-SYSTEM INTERFACES ───────────────────────────────────
-  // ============================================================================
+  // ── Phase 2: Teardown any previously synced themes/icons/panels/stubs no longer active ──
+  for (const oldThemeId of Array.from(trackedColorThemes)) {
+    if (!nextColorThemes.has(oldThemeId)) {
+      themeService.unregisterTheme(oldThemeId);
+    }
+  }
+  trackedColorThemes.clear();
+  nextColorThemes.forEach((id) => trackedColorThemes.add(id));
+
+  for (const oldIconId of Array.from(trackedFileIconThemes)) {
+    if (!nextFileIconThemes.has(oldIconId)) {
+      iconThemeService.unregisterIconTheme(oldIconId);
+    }
+  }
+  trackedFileIconThemes.clear();
+  nextFileIconThemes.forEach((id) => trackedFileIconThemes.add(id));
+
+  for (const oldProdId of Array.from(trackedProductIconThemes)) {
+    if (!nextProductIconThemes.has(oldProdId)) {
+      productIconThemeService.unregisterProductIconTheme(oldProdId);
+    }
+  }
+  trackedProductIconThemes.clear();
+  nextProductIconThemes.forEach((id) => trackedProductIconThemes.add(id));
+
+  const activityBarStore = useActivityBarStore.getState();
+  for (const oldAbId of Array.from(trackedActivityBarIds)) {
+    if (!nextActivityBarIds.has(oldAbId)) {
+      activityBarStore.unregisterItem(oldAbId);
+    }
+  }
+  trackedActivityBarIds.clear();
+  nextActivityBarIds.forEach((id) => trackedActivityBarIds.add(id));
+
+  for (const oldPanelId of Array.from(trackedSidebarPanelIds)) {
+    if (!nextSidebarPanelIds.has(oldPanelId)) {
+      sidebarRegistry.unregisterPanel(oldPanelId);
+      if (useSidebarStore.getState().activePanel === oldPanelId) {
+        useSidebarStore.setState({ activePanel: 'explorer' });
+        void useSidebarStore.getState().saveToStorage();
+      }
+    }
+  }
+  trackedSidebarPanelIds.clear();
+  nextSidebarPanelIds.forEach((id) => trackedSidebarPanelIds.add(id));
+
+  for (const oldCmdId of Array.from(trackedCommandStubIds)) {
+    if (!nextCommandStubIds.has(oldCmdId)) {
+      const cmd = commands.getCommand(oldCmdId);
+      if (cmd && (cmd.handler as any)?.isStub) {
+        commands.unregisterCommand(oldCmdId);
+      }
+    }
+  }
+  trackedCommandStubIds.clear();
+  nextCommandStubIds.forEach((id) => trackedCommandStubIds.add(id));
+
+  // ── Phase 3: Batch-register collected settings and sync theme/l10n stores ──
   const settingCount = Object.keys(extensionSettingsProps).length;
   logSync(`───────────────────────────────────────`);
   logSync(` Registering ${settingCount} total extension setting(s)...`);
 
-  // Mass register collected setting configuration properties in one unified layout payload
   if (settingCount > 0) {
     configRegistry.registerConfiguration({
       id: 'extensions_dynamic',
       title: 'Extensions',
       order: 99,
-      properties: extensionSettingsProps
+      properties: extensionSettingsProps,
     });
   }
 
-  // Verify missing default configuration variables, safe-applying presets in a single batched write
   const currentSettings = useSettingsStore.getState().settings;
   const defaultsToApply: Record<string, unknown> = {};
   Object.entries(extensionSettingsProps).forEach(([key, settingDef]: [string, any]) => {
     if (currentSettings[key] === undefined && settingDef.default !== undefined) {
       defaultsToApply[key] = settingDef.default;
-      logSync(`   Default applied: '${key}' = ${JSON.stringify(settingDef.default)}`);
     }
   });
   if (Object.keys(defaultsToApply).length > 0) {
     useSettingsStore.getState().mergeDefaults(defaultsToApply);
   }
 
-  // Re-evaluate current workspace visual theme and l10n packs gracefully
   useThemeStore.getState().sync();
   if (hasLocalizationPacks && !options?.silentL10n) {
     refreshCurrentLocaleBundles();

@@ -103,7 +103,7 @@ export function resetSafeModeForTests(): void {
 }
 
 const CORE_SAFE_PANELS = new Set([
-  'files',
+  'explorer',
   'search',
   'git',
   'extensions',
@@ -275,7 +275,7 @@ export async function applySafeMode(
   // Keep in-memory sidebar on a built-in core panel if activePanel came from a suspended extension
   const curPanel = useSidebarStore.getState().activePanel;
   if (curPanel && !CORE_SAFE_PANELS.has(curPanel)) {
-    useSidebarStore.setState({ activePanel: 'files' });
+    useSidebarStore.setState({ activePanel: 'explorer' });
   }
 
   // Ensure transient external devtool keys stay cleared in Safe Mode without touching MS Code user data

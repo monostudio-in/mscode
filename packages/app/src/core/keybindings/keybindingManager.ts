@@ -15,6 +15,8 @@ export interface Keybinding {
   when?: string;
   /** Supplemental contextual payload arguments dispatched directly into command executions. */
   args?: any;
+  /** Optional owner identifier (e.g. extension ID) for scoped cleanup on disable/uninstall. */
+  source?: string;
 }
 
 /**
@@ -312,7 +314,7 @@ class KeybindingManager {
   public addDynamicBinding(binding: Keybinding): void {
     const normalizedTarget = this.normalizeKeyCombo(binding.key);
     const exists = this.keybindings.some(
-      kb => kb.key === normalizedTarget && kb.command === binding.command
+      kb => kb.key === normalizedTarget && kb.command === binding.command && kb.source === binding.source
     );
 
     if (!exists) {
@@ -321,6 +323,22 @@ class KeybindingManager {
         key: normalizedTarget
       });
     }
+  }
+
+  /** Removes a dynamic binding matching command (and optionally key and/or source). */
+  public removeDynamicBinding(command: string, key?: string, source?: string): void {
+    const normalizedKey = key ? this.normalizeKeyCombo(key) : undefined;
+    this.keybindings = this.keybindings.filter((kb) => {
+      if (kb.command !== command) return true;
+      if (normalizedKey && kb.key !== normalizedKey) return true;
+      if (source !== undefined && kb.source !== source) return true;
+      return false;
+    });
+  }
+
+  /** Removes all dynamic keybindings registered by a given owner source (e.g. extension ID). */
+  public removeDynamicBindingsBySource(source: string): void {
+    this.keybindings = this.keybindings.filter((kb) => kb.source !== source);
   }
   
   /**

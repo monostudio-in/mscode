@@ -99,7 +99,7 @@ export const LineHeightLivePreview: React.FC<{ value: unknown }> = ({ value }) =
 // ─── Live Tab Size SVG Preview ──────────────────────────────────────────────
 
 export const TabSizeLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
-  const tabSize = Math.max(1, Math.min(16, Math.round(Number(value) || 4)));
+  const tabSize = Math.max(1, Math.min(16, Math.round(Number(value) || 2)));
   const indentPx = Math.min(112, tabSize * 8);
 
   return (

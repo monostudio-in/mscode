@@ -71,7 +71,7 @@ export const defaultKeybindings: Keybinding[] = [
   { key: 'ctrl+shift+u', command: 'termis.open.output' },
   { key: 'ctrl+shift+m', command: 'termis.open.problems' },
 
-  { key: 'f2', command: 'workbench.action.renameActiveFile', when: 'editorTextFocus' },
+  { key: 'f2', command: 'workbench.action.renameActiveFile', when: "activeTabType == 'code'" },
   { key: 'ctrl+k ctrl+t', command: 'workbench.action.selectTheme' },
   
   // .. MONO STUDIO ADDING MORE 

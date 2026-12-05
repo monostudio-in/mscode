@@ -1,66 +1,112 @@
 // src/features/extensions/components/ExtensionIcon.tsx
 
 import React, { useState, useEffect } from 'react';
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { fs } from '@/core/fileSystem';
+import { isBinaryFilePath, toIconDataUri } from '@/core/fileSystem/assetEncoding';
+import { isBuiltinStoreDir, loadBuiltinIcon } from '../builtin/builtinExtensions';
 
 interface ExtensionIconProps {
-  icon?: string;
+  icon?: string | { light?: string; dark?: string; default?: string };
   storeDir: string;
   name: string;
   iconColor?: string;
   iconLetter?: string;
-  size?: number; 
+  size?: number;
   className?: string;
 }
 
+function resolveIconSpec(icon?: ExtensionIconProps['icon']): string | undefined {
+  if (!icon) return undefined;
+  if (typeof icon === 'string') return icon.trim() || undefined;
+  const isLight =
+    typeof document !== 'undefined' &&
+    (document.documentElement.getAttribute('data-theme') === 'light' ||
+      document.documentElement.classList.contains('ms-theme-light'));
+  const chosen = isLight
+    ? icon.light || icon.dark || icon.default
+    : icon.dark || icon.light || icon.default;
+  return chosen?.trim() || undefined;
+}
+
 /**
- * Visual asset component optimized for Capacitor.
- * Bypasses custom fs (which forces UTF-8) and natively reads pure Base64 to bypass WebView CSP blocks.
+ * Visual asset component supporting HTTP/data URIs, built-in icons, UTF-8 vector SVGs,
+ * and Base64 raster icons across both Capacitor Android and Web runtimes.
  */
 export const ExtensionIcon: React.FC<ExtensionIconProps> = ({
-  icon, 
-  storeDir, 
-  name, 
-  iconColor, 
-  iconLetter, 
-  size = 42, 
-  className = ''
+  icon,
+  storeDir,
+  name,
+  iconColor,
+  iconLetter,
+  size = 42,
+  className = '',
 }) => {
-  const letterContent = iconLetter || name.charAt(0).toUpperCase();
-  const isHttp = icon ? /^https?:\/\//i.test(icon) : false;
+  const resolvedIcon = resolveIconSpec(icon);
+  const letterContent = iconLetter || (name?.charAt(0) || 'E').toUpperCase();
+  const isDirectUrl = resolvedIcon ? /^(https?:|data:|blob:)/i.test(resolvedIcon) : false;
 
-  const [imgSrc, setImgSrc] = useState<string | undefined>(isHttp ? icon : undefined);
+  const [imgSrc, setImgSrc] = useState<string | undefined>(isDirectUrl ? resolvedIcon : undefined);
   const [imgError, setImgError] = useState<boolean>(false);
 
   useEffect(() => {
     let isMounted = true;
+    setImgError(false);
+
+    if (!resolvedIcon) {
+      setImgSrc(undefined);
+      return;
+    }
+
+    if (isDirectUrl) {
+      setImgSrc(resolvedIcon);
+      return;
+    }
+
+    if (isBuiltinStoreDir(storeDir)) {
+      const builtinUrl = loadBuiltinIcon(storeDir);
+      if (builtinUrl) {
+        setImgSrc(builtinUrl);
+        return;
+      }
+    }
 
     const loadLocalIcon = async () => {
-      if (!icon || isHttp) return;
-
       try {
-        const cleanIconPath = icon.replace(/^\//, '');
-        let base64Data = '';
+        const cleanIconPath = resolvedIcon.replace(/^\.\//, '').replace(/^\/+/, '');
+        const binary = isBinaryFilePath(cleanIconPath);
+        let payload = '';
 
-        if (storeDir.startsWith('/') || storeDir.startsWith('file://')) {
-          const result = await Filesystem.readFile({
-            path: `${storeDir}/${cleanIconPath}`
-          });
-          base64Data = result.data as string;
-        } else {
-          const cleanStoreDir = storeDir.replace('ms-storage://', '');
-          const result = await Filesystem.readFile({
-            path: `${cleanStoreDir}/${cleanIconPath}`,
-            directory: Directory.Data 
-          });
-          base64Data = result.data as string;
+        // Prefer Capacitor Filesystem directly on native Android with aligned encoding;
+        // fall back cleanly to unified `fs.readFile` for web/virtual storage.
+        try {
+          if (storeDir.startsWith('/') || storeDir.startsWith('file://')) {
+            const result = await Filesystem.readFile({
+              path: `${storeDir}/${cleanIconPath}`,
+              ...(binary ? {} : { encoding: Encoding.UTF8 }),
+            });
+            payload = (result.data as string) ?? '';
+          } else {
+            const cleanStoreDir = storeDir.replace(/^ms-storage:\/\/\/?/, '');
+            const result = await Filesystem.readFile({
+              path: `${cleanStoreDir}/${cleanIconPath}`,
+              directory: Directory.Data,
+              ...(binary ? {} : { encoding: Encoding.UTF8 }),
+            });
+            payload = (result.data as string) ?? '';
+          }
+        } catch {
+          const targetPath =
+            storeDir.startsWith('/') || storeDir.startsWith('file://')
+              ? `${storeDir}/${cleanIconPath}`
+              : `ms-storage://${storeDir.replace(/^ms-storage:\/\/\/?/, '')}/${cleanIconPath}`;
+          payload = await fs.readFile(targetPath);
         }
 
-        const ext = icon.split('.').pop()?.toLowerCase() || 'png';
-        const mime = ext === 'svg' ? 'image/svg+xml' : ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
-
-        if (isMounted && base64Data) {
-          setImgSrc(`data:${mime};base64,${base64Data}`);
+        if (isMounted && payload) {
+          setImgSrc(toIconDataUri(cleanIconPath, payload));
+        } else if (isMounted) {
+          setImgError(true);
         }
       } catch (err) {
         console.error(`[ExtensionIcon] Failed to load icon from ${storeDir}`, err);
@@ -68,14 +114,16 @@ export const ExtensionIcon: React.FC<ExtensionIconProps> = ({
       }
     };
 
-    loadLocalIcon();
+    void loadLocalIcon();
 
-    return () => { isMounted = false; };
-  }, [icon, storeDir, isHttp]);
+    return () => {
+      isMounted = false;
+    };
+  }, [resolvedIcon, storeDir, isDirectUrl]);
 
   const fallbackStyle: React.CSSProperties = {
-    backgroundColor: iconColor || 'var(--ms-activity-hover)', 
-    width: `${size}px`, 
+    backgroundColor: iconColor || 'var(--ms-activity-hover)',
+    width: `${size}px`,
     height: `${size}px`,
     display: 'flex',
     alignItems: 'center',
@@ -84,23 +132,23 @@ export const ExtensionIcon: React.FC<ExtensionIconProps> = ({
     borderRadius: '8px',
     color: '#fff',
     fontWeight: 'bold',
-    flexShrink: 0
+    flexShrink: 0,
   };
 
-  if (icon && !imgError) {
+  if (resolvedIcon && !imgError) {
     return (
       <>
-        <img 
-          src={imgSrc} 
-          alt={name} 
+        <img
+          src={imgSrc}
+          alt={name}
           className={className}
-          style={{ 
-            width: `${size}px`, 
-            height: `${size}px`, 
-            borderRadius: '8px', 
+          style={{
+            width: `${size}px`,
+            height: `${size}px`,
+            borderRadius: '8px',
             objectFit: 'contain',
             flexShrink: 0,
-            display: imgSrc ? 'block' : 'none'
+            display: imgSrc ? 'block' : 'none',
           }}
           onError={() => setImgError(true)}
         />

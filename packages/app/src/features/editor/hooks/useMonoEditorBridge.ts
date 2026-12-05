@@ -6,6 +6,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import type { IMonoEditor } from '@mono/editor';
 import { monoThemeService, registerBuiltinThemes } from '@mono/editor';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
+import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useTabStore } from '@/store/tabStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import {
@@ -37,10 +38,18 @@ export interface UseMonoEditorBridgeParams {
   tabReadOnly?: boolean;
 }
 
+function getCanonicalWorkspacePath(): string | null {
+  return useExplorerStore.getState().workspacePath ?? useTabStore.getState().currentWorkspacePath;
+}
+
+function isValidZoomFontSize(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 6 && v <= 100;
+}
+
 /**
- * - Restore cursor / scroll from view state
- * - Persist cursor / scroll on change
- * - Apply ALL editor.* settings via buildMonoEditorOptions -> updateOptions (+ per-tab readOnly)
+ * - Restore cursor / selection / scroll (top & left) / zoom fontSize from view state
+ * - Persist cursor / selection / scroll / zoom on change (with instant localStorage + debounced Filesystem sync)
+ * - Apply ALL editor.* settings via buildMonoEditorOptions -> updateOptions (+ per-tab readOnly & zoom preservation)
  * - Sync workbench theme -> monoThemeService
  * - Register active editor for commands
  * - Dirty version tracking (alternativeVersionId)
@@ -59,6 +68,9 @@ export function useMonoEditorBridge({
   const localeKey = useLocale();
   const savedVersionRef = useRef<number>(0);
   const restoredRef = useRef<string | null>(null);
+  const restoringViewRef = useRef<boolean>(false);
+  const syncingOptionsRef = useRef<boolean>(false);
+  const prevSettingsFontSizeRef = useRef<unknown>(settings['editor.fontSize']);
   const prevActiveTabRef = useRef<string | null>(activeTabId);
 
   // Active editor + focus
@@ -82,7 +94,7 @@ export function useMonoEditorBridge({
     return () => dFocus?.dispose();
   }, [editor, isLoading, tabId]);
 
-  // Restore view state once per file mount
+  // Restore view state (cursor, selection, scrollTop, scrollLeft) once per file mount
   useEffect(() => {
     if (!editor || isLoading) return;
     const key = `${tabId}:${filePath}`;
@@ -93,18 +105,54 @@ export function useMonoEditorBridge({
       useEditorViewStateStore.getState().viewStates[tabId] ??
       useEditorViewStateStore.getState().viewStates[filePath];
 
-    if (vs?.cursorLine != null) {
-      editor.setPosition({
-        lineNumber: vs.cursorLine,
-        column: vs.cursorColumn ?? 1,
-      });
-      editor.revealPositionInCenter?.({
-        lineNumber: vs.cursorLine,
-        column: vs.cursorColumn ?? 1,
-      });
-    }
-    if (typeof vs?.scrollPos === 'number') {
-      editor.setScrollTop(vs.scrollPos);
+    const hasSavedScroll =
+      typeof vs?.scrollPos === 'number' || typeof vs?.scrollLeft === 'number';
+    const targetScrollTop = typeof vs?.scrollPos === 'number' ? Math.max(0, vs.scrollPos) : 0;
+    const targetScrollLeft = typeof vs?.scrollLeft === 'number' ? Math.max(0, vs.scrollLeft) : 0;
+
+    restoringViewRef.current = true;
+
+    try {
+      const sel = vs?.selection;
+      const hasValidSelection =
+        sel &&
+        typeof sel.startLineNumber === 'number' &&
+        typeof sel.startColumn === 'number' &&
+        typeof sel.endLineNumber === 'number' &&
+        typeof sel.endColumn === 'number' &&
+        (sel.startLineNumber !== sel.endLineNumber || sel.startColumn !== sel.endColumn);
+
+      if (hasValidSelection) {
+        editor.setSelection({
+          startLineNumber: Math.max(1, sel.startLineNumber),
+          startColumn: Math.max(1, sel.startColumn),
+          endLineNumber: Math.max(1, sel.endLineNumber),
+          endColumn: Math.max(1, sel.endColumn),
+          selectionStartLineNumber: sel.selectionStartLineNumber,
+          selectionStartColumn: sel.selectionStartColumn,
+          positionLineNumber: sel.positionLineNumber,
+          positionColumn: sel.positionColumn,
+        });
+      } else if (vs?.cursorLine != null) {
+        editor.setPosition({
+          lineNumber: Math.max(1, vs.cursorLine),
+          column: Math.max(1, vs.cursorColumn ?? 1),
+        });
+      }
+
+      if (hasSavedScroll) {
+        editor.setScrollPosition({
+          scrollTop: targetScrollTop,
+          scrollLeft: targetScrollLeft,
+        });
+      } else if (vs?.cursorLine != null) {
+        editor.revealPositionInCenter?.({
+          lineNumber: Math.max(1, vs.cursorLine),
+          column: Math.max(1, vs.cursorColumn ?? 1),
+        });
+      }
+    } catch {
+      /* ignore clamped positions */
     }
 
     try {
@@ -112,6 +160,49 @@ export function useMonoEditorBridge({
     } catch {
       savedVersionRef.current = 0;
     }
+
+    // Re-apply scroll once layout settles (ResizeObserver / canvas sizing may clamp on frame 0)
+    let cancelled = false;
+    let raf1: number | null = null;
+    let raf2: number | null = null;
+
+    if (hasSavedScroll) {
+      raf1 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        try {
+          editor.layout();
+          editor.setScrollPosition({
+            scrollTop: targetScrollTop,
+            scrollLeft: targetScrollLeft,
+          });
+        } catch {
+          /* ignore */
+        }
+        raf2 = requestAnimationFrame(() => {
+          if (cancelled) return;
+          try {
+            editor.setScrollPosition({
+              scrollTop: targetScrollTop,
+              scrollLeft: targetScrollLeft,
+            });
+          } catch {
+            /* ignore */
+          }
+          restoringViewRef.current = false;
+        });
+      });
+    } else {
+      raf1 = requestAnimationFrame(() => {
+        restoringViewRef.current = false;
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      restoringViewRef.current = false;
+      if (raf1 != null) cancelAnimationFrame(raf1);
+      if (raf2 != null) cancelAnimationFrame(raf2);
+    };
   }, [editor, tabId, filePath, isLoading]);
 
   // Consume pending jump-to-location navigation (from Problems panel, Search, Go-to-Definition)
@@ -135,72 +226,162 @@ export function useMonoEditorBridge({
         editor.setPosition(targetPos);
         editor.revealPositionInCenter(targetPos);
         editor.focus();
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
       useNavigationStore.getState().clearNavigation();
     });
 
     return () => cancelAnimationFrame(rafId);
   }, [editor, isLoading, pendingNavigation, activeTabId, tabId, filePath]);
 
-  // Persist cursor + scroll (debounce high-frequency scroll writes to keep 60-120fps smooth)
+  // Persist cursor, selection, scrollTop, scrollLeft & pinch-zoom fontSize
   useEffect(() => {
     if (!editor || isLoading) return;
 
     let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
-    const flushScroll = () => {
+
+    const persistPatch = (patch: Record<string, unknown>, immediate = false) => {
+      updateViewState(tabId, patch);
+      if (filePath && filePath !== tabId) {
+        updateViewState(filePath, patch);
+      }
+      if (immediate) {
+        useEditorViewStateStore.getState().flushSaveToStorage();
+      } else {
+        useEditorViewStateStore.getState().scheduleSaveToStorage();
+      }
+    };
+
+    const captureScroll = (immediate = false) => {
       if (scrollSaveTimer) {
         clearTimeout(scrollSaveTimer);
         scrollSaveTimer = null;
       }
-      const scrollTop = editor.getScrollTop();
-      updateViewState(tabId, { scrollPos: scrollTop });
-      updateViewState(filePath, { scrollPos: scrollTop });
+      if (restoringViewRef.current) return;
+      const scrollTop = Math.max(0, Math.round(editor.getScrollTop()));
+      const scrollLeft = Math.max(0, Math.round(editor.getScrollLeft()));
+      persistPatch({ scrollPos: scrollTop, scrollLeft }, immediate);
     };
 
-    const saveCursor = () => {
+    const captureCursorAndSelection = () => {
+      if (restoringViewRef.current) return;
       if (scrollSaveTimer) {
         clearTimeout(scrollSaveTimer);
         scrollSaveTimer = null;
       }
       const pos = editor.getPosition();
-      const scrollTop = editor.getScrollTop();
-      updateViewState(tabId, {
+      const sel = editor.getSelection?.();
+      const scrollTop = Math.max(0, Math.round(editor.getScrollTop()));
+      const scrollLeft = Math.max(0, Math.round(editor.getScrollLeft()));
+      const selectionSnapshot = sel
+        ? {
+            startLineNumber: sel.startLineNumber,
+            startColumn: sel.startColumn,
+            endLineNumber: sel.endLineNumber,
+            endColumn: sel.endColumn,
+            selectionStartLineNumber: sel.selectionStartLineNumber,
+            selectionStartColumn: sel.selectionStartColumn,
+            positionLineNumber: sel.positionLineNumber,
+            positionColumn: sel.positionColumn,
+          }
+        : undefined;
+      persistPatch({
         cursorLine: pos.lineNumber,
         cursorColumn: pos.column,
+        selection: selectionSnapshot,
         scrollPos: scrollTop,
-      });
-      updateViewState(filePath, {
-        cursorLine: pos.lineNumber,
-        cursorColumn: pos.column,
-        scrollPos: scrollTop,
+        scrollLeft,
       });
     };
 
-    const d1 = editor.onDidChangeCursorPosition(() => saveCursor());
-    const d2 = editor.onDidScrollChange(() => {
+    const dCursor = editor.onDidChangeCursorPosition(() => captureCursorAndSelection());
+    const dSelection = editor.onDidChangeCursorSelection?.(() => captureCursorAndSelection());
+    const dScroll = editor.onDidScrollChange(() => {
+      if (restoringViewRef.current) return;
       if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
-      scrollSaveTimer = setTimeout(flushScroll, 180);
+      scrollSaveTimer = setTimeout(() => captureScroll(false), 140);
     });
+    const dConfig = editor.onDidChangeConfiguration?.((patch) => {
+      if (syncingOptionsRef.current) return;
+      if (isValidZoomFontSize(patch?.fontSize)) {
+        persistPatch({ zoomFontSize: patch.fontSize });
+      }
+    });
+
     return () => {
-      d1.dispose();
-      d2.dispose();
-      if (scrollSaveTimer) flushScroll();
+      dCursor.dispose();
+      dSelection?.dispose();
+      dScroll.dispose();
+      dConfig?.dispose();
+      if (scrollSaveTimer) {
+        clearTimeout(scrollSaveTimer);
+        scrollSaveTimer = null;
+      }
+      if (!restoringViewRef.current) {
+        try {
+          const pos = editor.getPosition();
+          const scrollTop = Math.max(0, Math.round(editor.getScrollTop()));
+          const scrollLeft = Math.max(0, Math.round(editor.getScrollLeft()));
+          persistPatch(
+            {
+              cursorLine: pos.lineNumber,
+              cursorColumn: pos.column,
+              scrollPos: scrollTop,
+              scrollLeft,
+            },
+            true,
+          );
+        } catch {
+          /* editor may already be disposing */
+        }
+      }
     };
   }, [editor, tabId, filePath, isLoading, updateViewState]);
 
-  // Settings + locale -> full MonoEditorOptions via updateOptions (+ per-tab readOnly lock)
+  // Settings + locale -> full MonoEditorOptions via updateOptions (+ per-tab readOnly & preserved zoom)
   useEffect(() => {
     if (!editor || isLoading) return;
-    const effective = getEffectiveSettingsForLanguage(
-      settings as Record<string, any>,
-      editor.getLanguageId?.(),
-    );
+    const effective = {
+      ...getEffectiveSettingsForLanguage(
+        settings as Record<string, any>,
+        editor.getLanguageId?.(),
+      ),
+    };
+
+    const nextSettingsFontSize = settings['editor.fontSize'];
+    const settingsFontSizeChanged = nextSettingsFontSize !== prevSettingsFontSizeRef.current;
+    prevSettingsFontSizeRef.current = nextSettingsFontSize;
+
+    if (settingsFontSizeChanged) {
+      // User explicitly changed editor.fontSize in Settings — reset per-tab pinch zoom override
+      const vs = useEditorViewStateStore.getState().viewStates[tabId];
+      if (vs?.zoomFontSize !== undefined) {
+        updateViewState(tabId, { zoomFontSize: undefined });
+        if (filePath && filePath !== tabId) {
+          updateViewState(filePath, { zoomFontSize: undefined });
+        }
+        useEditorViewStateStore.getState().scheduleSaveToStorage();
+      }
+    } else {
+      const storeStates = useEditorViewStateStore.getState().viewStates;
+      const savedZoom = storeStates[tabId]?.zoomFontSize ?? storeStates[filePath]?.zoomFontSize;
+      if (isValidZoomFontSize(savedZoom)) {
+        effective['editor.fontSize'] = savedZoom;
+      }
+    }
+
     const patch = buildMonoEditorOptions(effective);
-    editor.updateOptions({
-      ...patch,
-      readOnly: Boolean(patch.readOnly) || Boolean(tabReadOnly),
-    });
-  }, [editor, isLoading, settings, tabReadOnly, localeKey]);
+    syncingOptionsRef.current = true;
+    try {
+      editor.updateOptions({
+        ...patch,
+        readOnly: Boolean(patch.readOnly) || Boolean(tabReadOnly),
+      });
+    } finally {
+      syncingOptionsRef.current = false;
+    }
+  }, [editor, isLoading, settings, tabReadOnly, localeKey, tabId, filePath, updateViewState]);
 
   // Workbench theme id -> mono
   useEffect(() => {
@@ -266,30 +447,41 @@ export function useMonoEditorBridge({
       }
       updateViewState(tabId, { isDirty: dirty });
 
-      const workspacePath = useTabStore.getState().currentWorkspacePath;
+      const workspacePath = getCanonicalWorkspacePath();
       if (dirty && !isInternalPath(filePath)) {
         projectAnalyticsService.recordCodingEdit(filePath, workspacePath);
       }
 
       // Hot-exit backup maintenance
-      if (backupTimer) clearTimeout(backupTimer);
+      if (backupTimer) {
+        clearTimeout(backupTimer);
+        backupTimer = null;
+      }
       if (dirty && !isInternalPath(filePath)) {
         backupTimer = setTimeout(async () => {
+          backupTimer = null;
           if (!mounted) return;
+          // Double-check dirty state right before writing backup so rapid Ctrl+S never resurrects .bak
+          if (!isDirtyNow()) return;
           try {
-            const activeBackups = await getBackupFilesList(workspacePath);
+            const ws = getCanonicalWorkspacePath();
+            const activeBackups = await getBackupFilesList(ws);
             const fName = await getFileSafeName(filePath);
             const currentSafeName = `${fName}.bak`;
             if (activeBackups.length >= maxBackupLimit && !activeBackups.includes(currentSafeName)) {
               return;
             }
-            await saveFileBackup(workspacePath, filePath, editor.getValue());
+            await saveFileBackup(ws, filePath, editor.getValue());
           } catch {
             /* non-fatal */
           }
         }, 800);
       } else if (!dirty) {
         void deleteFileBackup(workspacePath, filePath);
+        const tabWs = useTabStore.getState().currentWorkspacePath;
+        if (tabWs !== workspacePath) {
+          void deleteFileBackup(tabWs, filePath);
+        }
       }
 
       // Auto Save: afterDelay
@@ -350,6 +542,10 @@ export function useMonoEditorBridge({
         if (delayTimer) {
           clearTimeout(delayTimer);
           delayTimer = null;
+        }
+        if (backupTimer) {
+          clearTimeout(backupTimer);
+          backupTimer = null;
         }
         savedVersionRef.current = detail.alt ?? editor.getAlternativeVersionId?.() ?? 0;
         updateViewState(tabId, { isDirty: false });

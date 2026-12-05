@@ -432,7 +432,7 @@ export function buildMonoEditorOptions(
     // Editing & Indentation
     readOnly: bool(settings['editor.readOnly'], false),
     readOnlyMessage,
-    tabSize: Math.max(1, Math.min(32, num(settings['editor.tabSize'], 4))),
+    tabSize: Math.max(1, Math.min(32, num(settings['editor.tabSize'], 2))),
     indentSize,
     insertSpaces: bool(settings['editor.insertSpaces'], true),
     detectIndentation: bool(settings['editor.detectIndentation'], true),

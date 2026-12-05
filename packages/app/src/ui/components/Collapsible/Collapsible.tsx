@@ -178,6 +178,8 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
 }) => {
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
   const isExpanded = expanded !== undefined ? expanded : internalExpanded;
+  const [isTouchActive, setIsTouchActive] = useState(false);
+  const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
   const didDragRef = useRef(false);
   const onHeaderDragResizeRef = useRef(onHeaderDragResize);
   onHeaderDragResizeRef.current = onHeaderDragResize;
@@ -290,7 +292,7 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
       style={style}
     >
       <div 
-        className={`ms-collapsible-header ${makeSticky ? 'is-sticky' : ''} ${!isCollapsible ? 'not-collapsible' : ''} ${headerClassName}`} 
+        className={`ms-collapsible-header ${makeSticky ? 'is-sticky' : ''} ${!isCollapsible ? 'not-collapsible' : ''} ${isTouchActive ? 'ms-touch-active' : ''} ${headerClassName}`} 
         draggable={headerDraggable}
         {...headerDataAttrs}
         onMouseDown={(e) => {
@@ -316,15 +318,37 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
         onDrop={onHeaderDrop}
         onDragEnd={onHeaderDragEnd}
         onTouchStart={(e) => {
+          if (e.touches.length === 1) {
+            const pt = e.touches[0]!;
+            touchStartPosRef.current = { x: pt.clientX, y: pt.clientY };
+            setIsTouchActive(true);
+          }
           if (onHeaderTouchStart) onHeaderTouchStart(e);
           if (!onHeaderDragResizeRef.current || e.touches.length !== 1) return;
           if ((e.target as HTMLElement | null)?.closest('.ms-collapsible-actions')) return;
           didDragRef.current = false;
           startHeaderResizeTrack(e.touches[0].clientY, true);
         }}
-        onTouchMove={onHeaderTouchMove}
-        onTouchEnd={onHeaderTouchEnd}
-        onTouchCancel={onHeaderTouchCancel}
+        onTouchMove={(e) => {
+          if (touchStartPosRef.current && e.touches.length === 1) {
+            const pt = e.touches[0]!;
+            if (Math.hypot(pt.clientX - touchStartPosRef.current.x, pt.clientY - touchStartPosRef.current.y) > 8) {
+              touchStartPosRef.current = null;
+              setIsTouchActive(false);
+            }
+          }
+          if (onHeaderTouchMove) onHeaderTouchMove(e);
+        }}
+        onTouchEnd={(e) => {
+          touchStartPosRef.current = null;
+          setIsTouchActive(false);
+          if (onHeaderTouchEnd) onHeaderTouchEnd(e);
+        }}
+        onTouchCancel={(e) => {
+          touchStartPosRef.current = null;
+          setIsTouchActive(false);
+          if (onHeaderTouchCancel) onHeaderTouchCancel(e);
+        }}
         tabIndex={isCollapsible ? 0 : -1} // Only focusable if it's actionable
         style={{
           cursor: isCollapsible ? 'pointer' : 'default', // Change cursor dynamically

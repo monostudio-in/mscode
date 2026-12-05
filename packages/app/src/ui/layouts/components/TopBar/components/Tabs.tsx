@@ -44,7 +44,7 @@ const DecorationBadge: React.FC<{ badge: string; color: string; tooltip?: string
   </span>
 );
 
-const LONG_PRESS_MS = 400;
+const LONG_PRESS_MS = 340;
 /** Edge zone width — deeper into zone = faster scroll (Android-like) */
 const EDGE_SCROLL_ZONE = 72;
 const EDGE_SCROLL_MIN = 1.5;
@@ -59,7 +59,16 @@ type GhostTab = {
 };
 
 export const Tabs: React.FC = () => {
-  const { tabs, activeTabId, setActiveTab, reorderTabs, updateTab } = useTabStore();
+  const {
+    tabs,
+    activeTabId,
+    currentWorkspacePath,
+    tabBarScrollLeft,
+    setActiveTab,
+    reorderTabs,
+    updateTab,
+    setTabBarScrollLeft,
+  } = useTabStore();
   const { viewStates } = useEditorViewStateStore();
   const { settings } = useSettingsStore();
   const decorations = useDecorationStore(s => s.decorations);
@@ -68,6 +77,8 @@ export const Tabs: React.FC = () => {
   const reappearMode = settings['workbench.editor.tabPopupReappearMode'] ?? false;
   const showTabsIcon = settings['workbench.editor.showTabsIcon'] ?? true;
   const showTabsIconOnPopup = settings['workbench.editor.showTabsIconOnPopup'] ?? true;
+  const tabGapRaw = Number(settings['workbench.editor.tabGap'] ?? 0);
+  const tabGap = Number.isFinite(tabGapRaw) ? Math.max(0, Math.min(16, tabGapRaw)) : 0;
 
   const [showOverview, setShowOverview] = useState(false);
   /** Peek mode triggered by long-pressing a tab in the Tab Overview popup. */
@@ -92,6 +103,7 @@ export const Tabs: React.FC = () => {
   const startXRef = useRef(0);
   const startYRef = useRef(0);
   const dragOffsetX = useRef(0);
+  const dragOffsetY = useRef(0);
   const autoScrollRaf = useRef<number | null>(null);
   const scrollSpeedRef = useRef(0); // signed px/frame, updated every move
   const didDragRef = useRef(false);
@@ -114,6 +126,8 @@ export const Tabs: React.FC = () => {
   const [ghostTab, setGhostTab] = useState<GhostTab | null>(null);
   const [poppingTabId, setPoppingTabId] = useState<string | null>(null);
   const popTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restoringTabScrollRef = useRef(false);
+  const restoredTabScrollWsRef = useRef<string | null>(null);
   /** Blocks framer vertical drag while interacting with a tab */
   const [blockContainerDrag, setBlockContainerDrag] = useState(false);
 
@@ -195,14 +209,14 @@ export const Tabs: React.FC = () => {
     autoScrollRaf.current = requestAnimationFrame(step);
   }, []);
 
-  const updateDragPosition = useCallback((clientX: number) => {
+  const updateDragPosition = useCallback((clientX: number, clientY?: number) => {
     const dragId = draggingIdRef.current;
     if (!dragId) return;
 
     setDragX(clientX - dragOffsetX.current);
-    // Keep ghost on the tab bar row (more natural for tab reorder)
-    const barTop = tabContainerRef.current?.getBoundingClientRect().top;
-    if (barTop != null) setDragY(barTop);
+    if (clientY != null) {
+      setDragY(clientY - dragOffsetY.current);
+    }
 
     const newIndex = getInsertIndexFromX(clientX, liveOrderRef.current, dragId);
     if (newIndex !== insertIndexRef.current) {
@@ -243,7 +257,6 @@ export const Tabs: React.FC = () => {
     const container = tabContainerRef.current;
     if (container) {
       container.classList.remove('is-reordering');
-      container.style.overflowX = '';
       container.style.touchAction = '';
       // Release pointer capture
       try {
@@ -264,14 +277,16 @@ export const Tabs: React.FC = () => {
     setBlockContainerDrag(false);
     setLiveOrder([]);
     setDragX(0);
+    setDragY(0);
     setGhostTab(null);
   }, [stopAutoScroll, clearLongPress, reorderTabs]);
 
-  const startDragging = useCallback((tabId: string, clientX: number, _clientY?: number) => {
+  const startDragging = useCallback((tabId: string, clientX: number, clientY?: number) => {
     const el = tabRefs.current.get(tabId);
     if (!el) return;
     const rect = el.getBoundingClientRect();
     dragOffsetX.current = clientX - rect.left;
+    dragOffsetY.current = clientY != null ? clientY - rect.top : rect.height / 2;
     draggingIdRef.current = tabId;
 
     const base = tabs.map(t => t.id);
@@ -281,11 +296,9 @@ export const Tabs: React.FC = () => {
 
     const container = tabContainerRef.current;
     if (container) {
-      // Synchronously lock container scrolling before Android WebView latches horizontal scroll
       container.classList.add('is-reordering');
-      container.style.overflowX = 'hidden';
       container.style.touchAction = 'none';
-      if (pointerIdRef.current != null) {
+      if (!isTouchPointerRef.current && pointerIdRef.current != null) {
         try {
           container.setPointerCapture(pointerIdRef.current);
         } catch { /* ignore */ }
@@ -298,9 +311,11 @@ export const Tabs: React.FC = () => {
       const handleTouchMove = (ev: TouchEvent) => {
         if (!draggingIdRef.current || ev.touches.length === 0) return;
         if (ev.cancelable) ev.preventDefault();
-        updateDragPosition(ev.touches[0]!.clientX);
+        const pt = ev.touches[0]!;
+        updateDragPosition(pt.clientX, pt.clientY);
       };
-      const handleTouchEnd = () => {
+      const handleTouchEnd = (ev: TouchEvent) => {
+        if (ev.type === 'touchend' && ev.touches.length > 0) return;
         if (draggingIdRef.current) {
           finishDrag();
         }
@@ -318,7 +333,6 @@ export const Tabs: React.FC = () => {
     setDraggingId(tabId);
     setBlockContainerDrag(true);
     setDragX(rect.left);
-    // Ghost stays on the tab-bar row
     setDragY(rect.top);
     setDragW(rect.width);
     setDragH(rect.height);
@@ -376,7 +390,7 @@ export const Tabs: React.FC = () => {
       // During long-press wait:
       // Cancel on clear vertical pull (overview gesture) OR quick horizontal swipe (tab strip scroll)
       const isVerticalPull = Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.4;
-      const isTouchHorizontalSwipe = !isDesktop && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy);
+      const isTouchHorizontalSwipe = !isDesktop && Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.15;
       if (isVerticalPull || isTouchHorizontalSwipe) {
         clearLongPress();
         tabPointerDownRef.current = false;
@@ -400,11 +414,11 @@ export const Tabs: React.FC = () => {
       return;
     }
 
-    // ── Active horizontal reorder drag ───────────────────────────────────
+    // ── Active reorder drag ──────────────────────────────────────────────
     if (touchDragActiveRef.current) return; // Handled via non-passive window touchmove
     e.preventDefault();
     e.stopPropagation?.();
-    updateDragPosition(e.clientX);
+    updateDragPosition(e.clientX, e.clientY);
   }, [
     isDesktop,
     clearLongPress,
@@ -450,6 +464,100 @@ export const Tabs: React.FC = () => {
       if (popTimerRef.current) clearTimeout(popTimerRef.current);
     };
   }, [clearLongPress, stopAutoScroll]);
+
+  // Persist horizontal tab bar scrollLeft across restarts (debounced + immediate lifecycle flush)
+  useEffect(() => {
+    const el = tabContainerRef.current;
+    if (!el) return;
+
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const flushScrollLeft = () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      if (restoringTabScrollRef.current) return;
+      setTabBarScrollLeft(el.scrollLeft);
+    };
+
+    const onScroll = () => {
+      if (restoringTabScrollRef.current) return;
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(flushScrollLeft, 120);
+    };
+
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') flushScrollLeft();
+    };
+
+    el.addEventListener('scroll', onScroll, { passive: true });
+    document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('pagehide', flushScrollLeft);
+
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('pagehide', flushScrollLeft);
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      if (!restoringTabScrollRef.current) {
+        setTabBarScrollLeft(el.scrollLeft);
+      }
+    };
+  }, [setTabBarScrollLeft]);
+
+  // Restore saved horizontal tab bar scrollLeft once tabs mount for the current workspace
+  useEffect(() => {
+    const el = tabContainerRef.current;
+    if (!el || tabs.length === 0) return;
+
+    const wsKey = currentWorkspacePath || '__default_workspace__';
+    if (restoredTabScrollWsRef.current === wsKey) return;
+    restoredTabScrollWsRef.current = wsKey;
+
+    const target = Math.max(0, Math.round(tabBarScrollLeft));
+    if (target <= 0) return;
+
+    let cancelled = false;
+    let rafId: number | null = null;
+    let attempts = 0;
+    restoringTabScrollRef.current = true;
+
+    const cancelRestore = () => {
+      cancelled = true;
+      restoringTabScrollRef.current = false;
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      el.removeEventListener('touchstart', cancelRestore);
+      el.removeEventListener('wheel', cancelRestore);
+      el.removeEventListener('pointerdown', cancelRestore);
+    };
+
+    const applyScroll = () => {
+      if (cancelled) return;
+      el.scrollLeft = target;
+      attempts += 1;
+      const reached = Math.abs(el.scrollLeft - target) <= 2;
+      const hasOverflow = el.scrollWidth > el.clientWidth;
+      if ((reached && hasOverflow) || attempts >= 12) {
+        cancelRestore();
+        return;
+      }
+      rafId = requestAnimationFrame(applyScroll);
+    };
+
+    el.addEventListener('touchstart', cancelRestore, { passive: true });
+    el.addEventListener('wheel', cancelRestore, { passive: true });
+    el.addEventListener('pointerdown', cancelRestore, { passive: true });
+    rafId = requestAnimationFrame(applyScroll);
+
+    return () => cancelRestore();
+  }, [tabs.length, currentWorkspacePath, tabBarScrollLeft]);
 
   // Disable vertical pull-down while tab pointer is down or reordering
   const containerDragEnabled = !blockContainerDrag && !draggingId;
@@ -782,8 +890,13 @@ export const Tabs: React.FC = () => {
       <motion.div
         ref={tabContainerRef}
         className={`tab-container${draggingId ? ' is-reordering' : ''}`}
+        data-has-gap={tabGap > 0 ? 'true' : undefined}
         drag={containerDragEnabled && !peekTab ? 'y' : false}
-        style={{ visibility: showOverview || peekTab ? 'hidden' : 'visible', position: 'relative' }}
+        style={{
+          visibility: showOverview || peekTab ? 'hidden' : 'visible',
+          position: 'relative',
+          '--ms-tab-gap': `${tabGap}px`,
+        } as React.CSSProperties}
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={0.2}
         onDragEnd={handleDragEndTopBar}
@@ -801,28 +914,6 @@ export const Tabs: React.FC = () => {
             const isAfterActive = activeIndex >= 0 && index === activeIndex + 1;
             const neighborClasses = `${isBeforeActive ? ' tab-before-active' : ''}${isAfterActive ? ' tab-after-active' : ''}`;
 
-            // Shadow of the real tab at the drop slot (not just a dashed box)
-            if (isDraggingThis) {
-              return (
-                <motion.div
-                  key={`placeholder-${tab.id}`}
-                  layout
-                  transition={{ type: 'spring', stiffness: 500, damping: 35, mass: 0.6 }}
-                  className={`tab tab-drag-placeholder${isActive ? ' active' : ''}${neighborClasses}`}
-                  style={{
-                    width: dragW || undefined,
-                    minWidth: dragW || 100,
-                    maxWidth: dragW || 160,
-                    flexShrink: 0,
-                    pointerEvents: 'none',
-                  }}
-                  aria-hidden
-                >
-                  {renderTabInner(tab, { faded: true })}
-                </motion.div>
-              );
-            }
-
             return (
               <motion.div
                 key={tab.id}
@@ -832,13 +923,26 @@ export const Tabs: React.FC = () => {
                 }}
                 layout={!!draggingId}
                 transition={{ type: 'spring', stiffness: 500, damping: 35, mass: 0.6 }}
-                className={`tab${isActive ? ' active' : ''}${neighborClasses}${poppingTabId === tab.id ? ' ms-tab-pop' : ''}${draggingId ? ' tab-shift' : ''}`}
-                onClick={() => handleTabClick(tab.id)}
-                onContextMenu={(e) => handleTabContextMenu(e, tab)}
-                onPointerDown={(e) => onPointerDownTab(e, tab.id)}
+                className={`tab${isDraggingThis ? ' tab-drag-placeholder' : ''}${isActive ? ' active' : ''}${neighborClasses}${!isDraggingThis && poppingTabId === tab.id ? ' ms-tab-pop' : ''}${!isDraggingThis && draggingId ? ' tab-shift' : ''}`}
+                style={isDraggingThis ? {
+                  width: dragW || undefined,
+                  minWidth: dragW || 100,
+                  maxWidth: dragW || 160,
+                  flexShrink: 0,
+                  pointerEvents: 'none',
+                } : undefined}
+                aria-hidden={isDraggingThis || undefined}
+                onClick={isDraggingThis ? undefined : () => handleTabClick(tab.id)}
+                onContextMenu={isDraggingThis ? undefined : (e) => handleTabContextMenu(e, tab)}
+                onTouchStart={isDraggingThis ? undefined : (e) => {
+                  if (!(e.target as HTMLElement).closest('.tab-action-btn')) {
+                    e.stopPropagation();
+                  }
+                }}
+                onPointerDown={isDraggingThis ? undefined : (e) => onPointerDownTab(e, tab.id)}
                 data-dirty={isDirty(tab.id) ? 'true' : 'false'}
               >
-                {renderTabInner(tab)}
+                {renderTabInner(tab, isDraggingThis ? { faded: true } : undefined)}
               </motion.div>
             );
           });

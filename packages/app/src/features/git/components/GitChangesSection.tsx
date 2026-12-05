@@ -26,6 +26,10 @@ import {
   collectAllFolderPaths,
   type ChangeTreeNode,
 } from './changeTree';
+import {
+  resolveExplorerMetrics,
+  type ExplorerMetrics,
+} from '@/features/explorer/components/FileTree/constant/constants';
 // Reuse explorer tree row styles so SCM Changes matches the FileTree theme
 import '@/features/explorer/components/FileTree/FileTree.css';
 
@@ -66,32 +70,32 @@ function openCollapseContextMenu(e: React.MouseEvent, target: CollapseTarget) {
   const collapseChildren = () => {
     if (target.kind === 'section') {
       const roots = target.section === 'staged' ? stagedTree : unstagedTree;
-      store.setCollapsedChangeFolders(collectAllFolderPaths(roots), true);
+      store.setExpandedChangeFolders(collectAllFolderPaths(roots), false);
     } else {
       const kids = collectFolderPaths(target.node).filter(p => p !== target.path);
-      store.setCollapsedChangeFolders(kids, true);
+      store.setExpandedChangeFolders(kids, false);
     }
   };
   const expandChildren = () => {
     if (target.kind === 'section') {
       const roots = target.section === 'staged' ? stagedTree : unstagedTree;
-      store.setCollapsedChangeFolders(collectAllFolderPaths(roots), false);
+      store.setExpandedChangeFolders(collectAllFolderPaths(roots), true);
     } else {
       const kids = collectFolderPaths(target.node).filter(p => p !== target.path);
-      store.setCollapsedChangeFolders(kids, false);
+      store.setExpandedChangeFolders(kids, true);
     }
   };
   const collapseAll = () => {
     store.setStagedSectionExpanded(false);
     store.setUnstagedSectionExpanded(false);
-    const map: Record<string, true> = {};
-    for (const p of allFolderPaths) map[p] = true;
-    store.replaceCollapsedChangeFolders(map);
+    store.replaceExpandedChangeFolders({});
   };
   const expandAll = () => {
     store.setStagedSectionExpanded(true);
     store.setUnstagedSectionExpanded(true);
-    store.replaceCollapsedChangeFolders({});
+    const map: Record<string, true> = {};
+    for (const p of allFolderPaths) map[p] = true;
+    store.replaceExpandedChangeFolders(map);
   };
 
   useMenuStore.getState().openMenuDirect(e.clientX, e.clientY, [
@@ -189,6 +193,7 @@ const TreeNodeRow: React.FC<{
   isStaged: boolean;
   showFileIcon: boolean;
   showFolderIcon: boolean;
+  metrics: ExplorerMetrics;
   actionIcon: string;
   actionTitle: string;
   onAction: (path: string) => void;
@@ -197,16 +202,16 @@ const TreeNodeRow: React.FC<{
   onAction2?: (path: string) => void;
 }> = ({
   node, depth, isStaged,
-  showFileIcon, showFolderIcon,
+  showFileIcon, showFolderIcon, metrics,
   actionIcon, actionTitle, onAction,
   action2Icon, action2Title, onAction2,
 }) => {
   useLocale();
   const [hovered, setHovered] = useState(false);
-  // Persist folder expand/collapse in git store (survives activity-tab switches)
-  const collapsedChangeFolders = useGitStore(s => s.collapsedChangeFolders);
+  // Persist folder expand/collapse in git store (collapsed by default)
+  const expandedChangeFolders = useGitStore(s => s.expandedChangeFolders);
   const setChangeFolderExpanded = useGitStore(s => s.setChangeFolderExpanded);
-  const expanded = !collapsedChangeFolders[node.path];
+  const expanded = Boolean(expandedChangeFolders[node.path]);
 
   if (node.isDirectory) {
     const childFiles = collectFilePaths(node);
@@ -225,18 +230,22 @@ const TreeNodeRow: React.FC<{
         onToggle={() => setChangeFolderExpanded(node.path, !expanded)}
         hideIcon={showFolderIcon}
         headerClassName="ms-git-folder-header"
+        headerStyle={{
+          padding: `${metrics.rowPaddingY}px 0`,
+          minHeight: `${metrics.rowHeight}px`,
+        }}
         titleStyle={showFolderIcon ? { paddingLeft: '4px' } : undefined}
         showGuideLine={true}
         onHeaderContextMenu={e => openCollapseContextMenu(e, { kind: 'folder', path: node.path, node })}
         title={
           <div
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13.3px', width: '100%' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: `${metrics.fontSize}px`, width: '100%' }}
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
           >
             {showFolderIcon && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                <FileIcon name={node.name} isDir={true} isOpen={expanded} scale={1.4} />
+                <FileIcon name={node.name} isDir={true} isOpen={expanded} scale={metrics.folderScale} />
               </div>
             )}
             <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -299,6 +308,7 @@ const TreeNodeRow: React.FC<{
             isStaged={isStaged}
             showFileIcon={showFileIcon}
             showFolderIcon={showFolderIcon}
+            metrics={metrics}
             actionIcon={actionIcon}
             actionTitle={actionTitle}
             onAction={onAction}
@@ -341,6 +351,7 @@ const ChangeTreeList: React.FC<{
   const cwd = getCwd() || '';
   const tree = useMemo(() => buildChangeTree(files, cwd), [files, cwd]);
   const settings = useSettingsStore(s => s.settings);
+  const metrics = useMemo(() => resolveExplorerMetrics(settings), [settings]);
 
   const showFileIcon = resolveIconVisibility(
     settings['git.changes.showFileIcons'] as IconMode | undefined,
@@ -353,13 +364,18 @@ const ChangeTreeList: React.FC<{
 
   return (
     <div
-      className="ms-file-tree-container"
+      className="ms-file-tree-container ms-git-changes-tree"
       style={{
         position: 'relative',
         width: 'max-content',
         minWidth: '100%',
         padding: 0,
-      }}
+        '--ms-explorer-font-size': `${metrics.fontSize}px`,
+        '--ms-explorer-padding-y': `${metrics.rowPaddingY}px`,
+        '--ms-explorer-row-height': `${metrics.rowHeight}px`,
+        '--ms-explorer-indent-margin': `${metrics.indentMargin}px`,
+        '--ms-explorer-indent-pad': `${metrics.indentPadding}px`,
+      } as React.CSSProperties}
     >
       {tree.map(node => (
         <TreeNodeRow
@@ -369,6 +385,7 @@ const ChangeTreeList: React.FC<{
           isStaged={isStaged}
           showFileIcon={showFileIcon}
           showFolderIcon={showFolderIcon}
+          metrics={metrics}
           actionIcon={actionIcon}
           actionTitle={actionTitle}
           onAction={onAction}

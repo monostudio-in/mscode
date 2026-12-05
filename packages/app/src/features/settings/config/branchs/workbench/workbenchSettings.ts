@@ -607,6 +607,56 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       defaultValue: true,
       markdownDescription: 'Controls whether folder icons are shown in the explorer tree.'
     },
+    'workbench.explorer.folderIconSize': {
+      title: 'Folder Icon Size (%)',
+      subCategory: 'Explorer',
+      type: 'number',
+      defaultValue: 130,
+      minimum: 80,
+      maximum: 220,
+      tags: ['explorer', 'icon', 'folder', 'size'],
+      markdownDescription: 'Controls the scale percentage of folder icons in Explorer and Source Control (default `130`%).'
+    },
+    'workbench.explorer.fontSize': {
+      title: 'Explorer Font Size (px)',
+      subCategory: 'Explorer',
+      type: 'number',
+      defaultValue: 14.3,
+      minimum: 10,
+      maximum: 24,
+      tags: ['explorer', 'font', 'size'],
+      markdownDescription: 'Controls the font size (in pixels) of file and folder names in Explorer.'
+    },
+    'workbench.explorer.rowHeight': {
+      title: 'Explorer Row Height (px)',
+      subCategory: 'Explorer',
+      type: 'number',
+      defaultValue: 38,
+      minimum: 24,
+      maximum: 64,
+      tags: ['explorer', 'height', 'row', 'density'],
+      markdownDescription: 'Controls the minimum row height (in pixels) for items in Explorer.'
+    },
+    'workbench.explorer.rowPaddingY': {
+      title: 'Explorer Vertical Padding (px)',
+      subCategory: 'Explorer',
+      type: 'number',
+      defaultValue: 8,
+      minimum: 2,
+      maximum: 20,
+      tags: ['explorer', 'padding', 'row', 'spacing'],
+      markdownDescription: 'Controls top and bottom padding (in pixels) for Explorer rows and folder headers.'
+    },
+    'workbench.explorer.indent': {
+      title: 'Explorer Child Indent (px)',
+      subCategory: 'Explorer',
+      type: 'number',
+      defaultValue: 22,
+      minimum: 8,
+      maximum: 48,
+      tags: ['explorer', 'indent', 'tree', 'spacing'],
+      markdownDescription: 'Controls the horizontal indentation gap (in pixels) per nesting level for children inside expanded folders.'
+    },
     'workbench.explorer.openFilesOnFolderChange': {
       title: 'Open Files on Folder Change',
       subCategory: 'Explorer',
@@ -707,6 +757,16 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       markdownDescription: 'Configure glob patterns for excluding files and folders in fulltext searches.'
     },
     
+    'workbench.editor.tabGap': {
+      title: 'Tab Gap (px)',
+      subCategory: 'Tab Management',
+      type: 'number',
+      defaultValue: 0,
+      minimum: 0,
+      maximum: 16,
+      tags: ['tabs', 'gap', 'spacing', 'layout'],
+      markdownDescription: 'Controls the horizontal gap (in pixels) between editor tabs in the top tab bar.'
+    },
     'workbench.editor.closeOverviewOnClick': {
       title: 'Close Tab Overview on Click',
       subCategory: 'Tab Management',

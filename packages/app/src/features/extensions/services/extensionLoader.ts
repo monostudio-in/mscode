@@ -1,5 +1,6 @@
 // src/features/extensions/services/extensionLoader.ts
 import { fs } from '@/core/fileSystem';
+import { toIconDataUri } from '@/core/fileSystem/assetEncoding';
 import { getLocale } from '@/core/l10n';
 import { parseJSONC } from '@/utils/jsoncUtils';
 import {
@@ -67,28 +68,29 @@ export const tryLoadExtensionJson = async (
 };
 
 /**
- * Loads an image from the virtual file system safely as a Blob URL (or bundled URL for built-ins).
+ * Loads an extension icon from storage safely as a display-ready URI (data URI or bundled URL).
+ * Handles UTF-8 SVG markup and Base64 raster icons identically without corrupting binary payloads.
  */
 export const loadExtensionIconSafely = async (storeDir: string, iconPath: string): Promise<string> => {
   if (!iconPath) return '';
+
+  if (iconPath.startsWith('data:') || /^https?:\/\//i.test(iconPath)) {
+    return iconPath;
+  }
 
   if (isBuiltinStoreDir(storeDir)) {
     return loadBuiltinIcon(storeDir) || iconPath;
   }
 
+  const cleanIconPath = iconPath.replace(/^\.\//, '').replace(/^\/+/, '');
   const targetPath = (storeDir.startsWith('/') || storeDir.startsWith('file://'))
-    ? `${storeDir}/${iconPath}`
-    : `ms-storage://${storeDir}/${iconPath}`;
+    ? `${storeDir}/${cleanIconPath}`
+    : `ms-storage://${storeDir.replace(/^ms-storage:\/\/\/?/, '')}/${cleanIconPath}`;
 
   try {
     const fileData = await fs.readFile(targetPath);
-
-    const ext = iconPath.split('.').pop()?.toLowerCase();
-    const mimeType = ext === 'svg' ? 'image/svg+xml' : `image/${ext || 'png'}`;
-
-    const blob = new Blob([fileData], { type: mimeType });
-
-    return URL.createObjectURL(blob);
+    if (!fileData) return '/assets/default-extension-icon.png';
+    return toIconDataUri(cleanIconPath, fileData);
   } catch (error) {
     console.error(`❌ [ExtensionLoader] Failed to load icon: '${targetPath}'`, error);
     return '/assets/default-extension-icon.png';

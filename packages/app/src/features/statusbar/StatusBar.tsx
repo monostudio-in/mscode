@@ -40,7 +40,13 @@ const StatusBarItemView: React.FC<{ item: StatusBarItem }> = ({ item }) => (
   <div
     className={`ms-statusbar-item ${item.onClick ? 'clickable' : ''} ${item.className || ''}`}
     onClick={item.onClick}
-    onPointerDown={item.onClick ? () => haptic('soft') : undefined}
+    onMouseDown={(e) => {
+      e.preventDefault();
+    }}
+    onPointerDown={(e) => {
+      if (e.pointerType !== 'touch') e.preventDefault();
+      if (item.onClick) haptic('soft');
+    }}
     title={item.tooltip}
     style={{ color: item.color, ...item.style }}
   >
@@ -98,7 +104,15 @@ const SideWrapper: React.FC<SideWrapperProps> = ({ items, alignment, overflowMod
         ))}
       </div>
       {overflowMode === 'more' && hasOverflow && (
-        <div className="ms-statusbar-item clickable" onClick={handleMoreClick} onPointerDown={() => haptic('soft')}>
+        <div
+          className="ms-statusbar-item clickable"
+          onClick={handleMoreClick}
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            if (e.pointerType !== 'touch') e.preventDefault();
+            haptic('soft');
+          }}
+        >
           <Icon name="more-vertical" size={16} />
         </div>
       )}
@@ -158,7 +172,18 @@ export const StatusBar: React.FC = () => {
   const position = settings['workbench.statusBar.position'] || 'bottom';
 
   return (
-    <div className={`ms-statusbar-container position-${position}`}>
+    <div
+      className={`ms-statusbar-container position-${position}`}
+      data-mono-keep-focus="true"
+      onMouseDown={(e) => {
+        e.preventDefault();
+      }}
+      onPointerDown={(e) => {
+        if (e.pointerType !== 'touch') {
+          e.preventDefault();
+        }
+      }}
+    >
       <SideWrapper items={leftItems} alignment="left" overflowMode={overflowMode} position={position} />
       <div className="ms-statusbar-partition" />
       <SideWrapper items={[...scrollableRightItems].reverse()} alignment="right" overflowMode={overflowMode} position={position} />

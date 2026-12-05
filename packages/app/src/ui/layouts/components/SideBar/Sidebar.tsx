@@ -294,11 +294,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
                 overflow: 'hidden',
               }}
             >
-              {renderPanel() && (
-                <PanelErrorBoundary title={activePanel || 'Sidebar Panel'}>
-                  {renderPanel()}
-                </PanelErrorBoundary>
-              )}
+              {(() => {
+                const panelNode = renderPanel();
+                return panelNode ? (
+                  <PanelErrorBoundary title={activePanel || 'Sidebar Panel'}>
+                    {panelNode}
+                  </PanelErrorBoundary>
+                ) : null;
+              })()}
             </motion.div>
           </AnimatePresence>
         </div>

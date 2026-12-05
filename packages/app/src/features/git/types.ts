@@ -87,17 +87,17 @@ export interface UISlice {
 
   stagedSectionExpanded:   boolean;
   unstagedSectionExpanded: boolean;
-  collapsedChangeFolders:  Record<string, true>;
+  expandedChangeFolders:   Record<string, true>;
 
-  setCommitMessage:              (msg: string) => void;
-  toggleRepositories:            () => void;
-  toggleChanges:                 () => void;
-  setSortMode:                   (mode: GitSortMode) => void;
-  setStagedSectionExpanded:      (v: boolean) => void;
-  setUnstagedSectionExpanded:    (v: boolean) => void;
-  setChangeFolderExpanded:       (path: string, expanded: boolean) => void;
-  setCollapsedChangeFolders:     (paths: string[], collapsed: boolean) => void;
-  replaceCollapsedChangeFolders: (map: Record<string, true>) => void;
+  setCommitMessage:             (msg: string) => void;
+  toggleRepositories:           () => void;
+  toggleChanges:                () => void;
+  setSortMode:                  (mode: GitSortMode) => void;
+  setStagedSectionExpanded:     (v: boolean) => void;
+  setUnstagedSectionExpanded:   (v: boolean) => void;
+  setChangeFolderExpanded:      (path: string, expanded: boolean) => void;
+  setExpandedChangeFolders:     (paths: string[], expanded: boolean) => void;
+  replaceExpandedChangeFolders: (map: Record<string, true>) => void;
 }
 
 export interface StatusSlice {

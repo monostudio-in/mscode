@@ -138,8 +138,8 @@ class MonoKeybindingBridge {
       keyStr = String.fromCharCode(key - KeyCode.KeyA + 97);
     } else if (key >= KeyCode.Digit0 && key <= KeyCode.Digit9) {
       keyStr = String.fromCharCode(key - KeyCode.Digit0 + 48);
-    } else if (key === KeyCode.F1) {
-      keyStr = 'f1';
+    } else if (key >= KeyCode.F1 && key <= KeyCode.F12) {
+      keyStr = `f${key - KeyCode.F1 + 1}`;
     } else if (key === KeyCode.Slash) {
       keyStr = '/';
     }

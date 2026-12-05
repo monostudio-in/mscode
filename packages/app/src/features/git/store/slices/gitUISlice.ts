@@ -16,7 +16,7 @@ export const createUISlice: StateCreator<GitState, [], [], UISlice> = (set) => {
 
     stagedSectionExpanded:   true,
     unstagedSectionExpanded: true,
-    collapsedChangeFolders:  {},
+    expandedChangeFolders:   {},
 
     setCommitMessage:   (msg)  => set({ commitMessage: msg }),
     toggleRepositories: ()     => set(s => ({ showRepositories: !s.showRepositories })),
@@ -26,19 +26,19 @@ export const createUISlice: StateCreator<GitState, [], [], UISlice> = (set) => {
     setStagedSectionExpanded:   (v) => set({ stagedSectionExpanded: v }),
     setUnstagedSectionExpanded: (v) => set({ unstagedSectionExpanded: v }),
     setChangeFolderExpanded: (path, expanded) => set(s => {
-      const next = { ...s.collapsedChangeFolders };
-      if (expanded) delete next[path];
-      else next[path] = true;
-      return { collapsedChangeFolders: next };
+      const next = { ...s.expandedChangeFolders };
+      if (expanded) next[path] = true;
+      else delete next[path];
+      return { expandedChangeFolders: next };
     }),
-    setCollapsedChangeFolders: (paths, collapsed) => set(s => {
-      const next = { ...s.collapsedChangeFolders };
+    setExpandedChangeFolders: (paths, expanded) => set(s => {
+      const next = { ...s.expandedChangeFolders };
       for (const p of paths) {
-        if (collapsed) next[p] = true;
+        if (expanded) next[p] = true;
         else delete next[p];
       }
-      return { collapsedChangeFolders: next };
+      return { expandedChangeFolders: next };
     }),
-    replaceCollapsedChangeFolders: (map) => set({ collapsedChangeFolders: map }),
+    replaceExpandedChangeFolders: (map) => set({ expandedChangeFolders: map }),
   };
 };

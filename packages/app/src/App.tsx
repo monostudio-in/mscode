@@ -221,8 +221,8 @@ const App = () => {
           await initViewStates(workspacePath);
           await applySafeMode(workspacePath, earlyReason ?? 'shortcut');
         } else {
-          await initTabs(workspacePath);
           await initViewStates(workspacePath);
+          await initTabs(workspacePath);
         }
 
         // 4. Registration

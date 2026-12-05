@@ -132,12 +132,19 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
 
     registerBuiltinThemes();
     const themePartial = monoThemeService.toPartialEditorTheme();
-    const monoOpts = buildMonoEditorOptions(
-      getEffectiveSettingsForLanguage(
+    const effectiveSettings = {
+      ...getEffectiveSettingsForLanguage(
         useSettingsStore.getState().settings as Record<string, any>,
         language,
       ),
-    );
+    };
+    const savedViewStates = useEditorViewStateStore.getState().viewStates;
+    const savedZoom =
+      savedViewStates[tabId]?.zoomFontSize ?? savedViewStates[filePath]?.zoomFontSize;
+    if (typeof savedZoom === 'number' && Number.isFinite(savedZoom) && savedZoom >= 6 && savedZoom <= 100) {
+      effectiveSettings['editor.fontSize'] = savedZoom;
+    }
+    const monoOpts = buildMonoEditorOptions(effectiveSettings);
 
     const modelUri = filePath
       ? /^(file|untitled|mscode):/i.test(filePath)

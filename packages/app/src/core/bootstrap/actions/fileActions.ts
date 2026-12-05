@@ -37,7 +37,6 @@ export function registerFileActions(): void {
     'workbench.action.renameActiveFile',
     () => {
       window.dispatchEvent(new CustomEvent('ms-open-rename-modal'));
-      commands.executeCommand('workbench.files.action.refreshFilesExplorer');
     },
     { title: 'File: Rename Active File', category: 'File', icon: 'edit' },
   );

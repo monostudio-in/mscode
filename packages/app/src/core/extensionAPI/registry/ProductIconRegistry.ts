@@ -148,16 +148,39 @@ function resolveAssetPath(rawPath: string, basePath?: string): string {
   ) {
     return rawPath;
   }
-  const clean = rawPath.replace(/^\.\//, '');
-  return basePath ? `${basePath.replace(/\/$/, '')}/${clean}` : `/${clean}`;
+
+  const combined = basePath
+    ? `${basePath.replace(/\/+$/, '')}/${rawPath.replace(/^\.\//, '')}`
+    : `/${rawPath.replace(/^\.\//, '')}`;
+
+  const schemeMatch = combined.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(.*)$/);
+  const prefix = schemeMatch ? schemeMatch[1] : combined.startsWith('/') ? '/' : '';
+  const body = schemeMatch ? schemeMatch[2] : combined.replace(/^\/+/, '');
+
+  const stack: string[] = [];
+  for (const part of body.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (stack.length > 0) stack.pop();
+    } else {
+      stack.push(part);
+    }
+  }
+  return `${prefix}${stack.join('/')}`;
 }
 
 function isLightUiTheme(): boolean {
   if (typeof document === 'undefined') return false;
-  const attr = document.documentElement.getAttribute('data-theme');
-  if (attr === 'light') return true;
-  if (attr === 'dark') return false;
-  return document.documentElement.classList.contains('ms-theme-light');
+  const docEl = document.documentElement;
+  const bodyEl = document.body;
+  const attr = (
+    (typeof docEl?.getAttribute === 'function' ? docEl.getAttribute('data-theme') : '') ||
+    (typeof bodyEl?.getAttribute === 'function' ? bodyEl.getAttribute('data-theme') : '') ||
+    ''
+  ).toLowerCase();
+  if (attr.includes('light') || attr.includes('latte')) return true;
+  if (attr.includes('dark') || attr.includes('amoled')) return false;
+  return Boolean(docEl?.classList && typeof docEl.classList.contains === 'function' && docEl.classList.contains('ms-theme-light'));
 }
 
 function isSvgAssetPath(path: string): boolean {

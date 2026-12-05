@@ -9,7 +9,7 @@ import { useDecorationStore }          from '@/features/explorer/store/decoratio
 import { FileIcon }                    from '@/ui/components/FileIcon/DefaultIconTheme';
 import { Collapsible }                 from '@/ui/components/Collapsible/Collapsible';
 import { InlineInput }                 from './InlineInput';
-import { ROW_HEIGHT }                  from '../constant/constants';
+import { resolveExplorerMetrics }      from '../constant/constants';
 import { useSettingsStore }            from '@/features/settings/store/settingsStore';
 import { useTabStore }                 from '@/store/tabStore';
 import { useClipboardStore }           from '@/store/clipboardStore';
@@ -154,8 +154,10 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
   const lastEditedClock  = settings['workbench.explorer.lastEditedClock']  === '12h'  ? '12h'  : '24h';
   const dragWithoutSelection = Boolean(settings['workbench.explorer.dragAndDropWithoutSelection']);
+  const metrics = resolveExplorerMetrics(settings);
 
-  // GIT ILLUSION STATE
+  // Touch active feedback + GIT ILLUSION STATE
+  const [isTouchActive, setIsTouchActive] = useState(false);
   const [magicDir, setMagicDir] = useState<string | null>(null);
 
   // Touch long-press + seamless drag-after-long-press refs
@@ -299,6 +301,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     const startY = first.clientY;
     const startedInSelection = useExplorerStore.getState().selectionMode;
 
+    setIsTouchActive(true);
     let longPressed = false;
     let dragging = false;
     let pathsToDrag: string[] = [];
@@ -314,6 +317,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     };
 
     const cleanup = () => {
+      setIsTouchActive(false);
       if (longPressTimerRef.current) {
         clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = null;
@@ -539,12 +543,13 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   // ── Sticky Scroll Settings ──────────────────────────────────────────────────
   const maxStickyFolders = settings['workbench.explorer.stickyScroll.maxItemCount'] ?? 5;
   const shouldStick   = depth <= maxStickyFolders;
-  const headerHeight  = ROW_HEIGHT;
+  const headerHeight  = metrics.rowHeight;
   const currentZIndex = 30 - depth;
 
   // ── Directory Rendering ─────────────────────────────────────────────────────
   if (isDir) {
     const dirHeaderClasses = [
+      isTouchActive ? 'ms-touch-active' : '',
       isMultiSelected ? 'ms-tree-item--selected' : '',
       isDropTarget ? `ms-tree-drop-target${dragMode === 'copy' ? ' ms-tree-drop-target--copy' : ''}` : '',
     ]
@@ -565,6 +570,10 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         stickyTop={depth * headerHeight}
         stickyZIndex={currentZIndex}
         style={{ opacity: itemOpacity }}
+        headerStyle={{
+          padding: `${metrics.rowPaddingY}px 0`,
+          minHeight: `${metrics.rowHeight}px`,
+        }}
         headerClassName={dirHeaderClasses}
         headerDraggable={canDragCurrentItem}
         headerDataAttrs={{
@@ -572,10 +581,10 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
           'data-drop-is-dir': 'true',
         }}
         title={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13.3px', width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: `${metrics.fontSize}px`, width: '100%' }}>
             {showFolderIcon && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                <FileIcon name={file.name} isDir={true} isOpen={isOpen} scale={1.4} />
+                <FileIcon name={file.name} isDir={true} isOpen={isOpen} scale={metrics.folderScale} />
               </div>
             )}
             <span
@@ -657,7 +666,11 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   // ── File Rendering ──────────────────────────────────────────────────────────
   return (
     <div
-      className={`ms-file-item${isMultiSelected ? ' ms-tree-item--selected' : ''}`}
+      className={[
+        'ms-file-item',
+        isTouchActive ? 'ms-touch-active' : '',
+        isMultiSelected ? 'ms-tree-item--selected' : '',
+      ].filter(Boolean).join(' ')}
       draggable={canDragCurrentItem}
       data-drop-dir={parentPath}
       data-drop-is-dir="false"
@@ -685,14 +698,14 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
       onDragEnd={handleDragEnd}
       onTouchStart={handleTouchStart}
       style={{
-        backgroundColor: isMultiSelected
+        backgroundColor: (isMultiSelected || isTouchActive)
           ? undefined
           : isSelected
             ? 'var(--ms-bg-surface, var(--ms-icon-hover-bg))'
-            : isActiveTab ? 'var(--ms-menu-hover-bg)' : 'transparent',
+            : isActiveTab ? 'var(--ms-menu-hover-bg)' : undefined,
         marginLeft:  '0px',
-        padding:     '5px 0 5px 4px',
-        height:      `${ROW_HEIGHT}px`,
+        padding:     `${metrics.rowPaddingY}px 0 ${metrics.rowPaddingY}px 4px`,
+        minHeight:   `${metrics.rowHeight}px`,
         boxSizing:   'border-box',
         display:     'flex',
         alignItems:  'center',
@@ -716,7 +729,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
           whiteSpace:   'nowrap',
           overflow:     'hidden',
           textOverflow: 'ellipsis',
-          fontSize:     '14.3px',
+          fontSize:     `${metrics.fontSize}px`,
           // Color the filename itself when decorated (e.g. yellow for Modified)
           color: ownDecoration ? ownDecoration.color : undefined,
         }}

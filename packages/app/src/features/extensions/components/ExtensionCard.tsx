@@ -51,6 +51,7 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
             </span>
           )}
           {ext.isBuiltIn && <span className="ms-ext-card__badge ms-ext-card__badge--builtin">{t('built-in')}</span>}
+          {state === 'installed-dev' && <span className="ms-ext-card__badge ms-ext-card__badge--builtin">{t('linked')}</span>}
           {isDisabled && <span className="ms-ext-card__badge ms-ext-card__badge--disabled">{t('disabled')}</span>}
         </div>
 
@@ -98,8 +99,8 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
               </Button>
             )}
 
-            {/* INSTALLED ENABLED → settings + disable + uninstall */}
-            {state === 'installed-enabled' && (
+            {/* INSTALLED ENABLED / DEV LINKED → settings + disable + uninstall */}
+            {(state === 'installed-enabled' || state === 'installed-dev') && (
               <div className="ms-ext-card__installed-actions">
                 <Icon
                   name="settings"

@@ -12,8 +12,15 @@ import { msEvents } from '@/core/extensionAPI/events/EventManager';
  */
 export type SidebarState = 'expanded' | 'collapsed' | 'hidden';
 
-/** Unique semantic token taxonomy matching registered workflow channels (e.g., `'files'`, `'search'`, `'git'`). */
+/** Unique semantic token taxonomy matching registered workflow channels (e.g., `'explorer'`, `'search'`, `'git'`). */
 export type PanelType = string;
+
+export const DEFAULT_SIDEBAR_PANEL: PanelType = 'explorer';
+
+function normalizePanelId(panel?: string | null): PanelType {
+  if (!panel || panel === 'files') return DEFAULT_SIDEBAR_PANEL;
+  return panel;
+}
 
 /**
  * Interface blueprint holding requirements for the IDE Sidebar control orchestration system.
@@ -56,7 +63,7 @@ interface SidebarStoreState {
   /** Cache buffer tracking the last visible configuration prior to a `'hidden'` command workflow trigger. */
   lastActiveState: 'expanded' | 'collapsed'; 
 
-  /** Target token identity string identifying the currently visible module view structure (e.g., `'files'`). */
+  /** Target token identity string identifying the currently visible module view structure (e.g., `'explorer'`). */
   activePanel: PanelType;
 
   /** Boundary scale tracking layout dimensions directly in screen pixels. */
@@ -113,7 +120,7 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
   // ────────────────────────────────────────────────────────
   state: initialSnapshot?.state || 'expanded',
   lastActiveState: initialSnapshot?.lastActiveState || 'expanded',
-  activePanel: initialSnapshot?.activePanel || 'files',
+  activePanel: normalizePanelId(initialSnapshot?.activePanel),
   width: !initialSnapshot?.width || initialSnapshot.width === 270 ? 300 : initialSnapshot.width,
   initialized: false,
 
@@ -148,9 +155,10 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
   },
 
   clickActivityIcon: (panel) => {
+    const normalizedPanel = normalizePanelId(panel);
     const { activePanel, state } = get();
 
-    if (activePanel === panel) {
+    if (activePanel === normalizedPanel) {
       // Toggle structure dynamically when clicking matching tracking nodes
       const newState = state === 'expanded' ? 'collapsed' : 'expanded';
       set({ state: newState, lastActiveState: newState });
@@ -158,9 +166,9 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
       msEvents.emit('onDidChangeSidebarState', newState);
     } else {
       // Direct pass translation converting new node injections straight into an open window
-      set({ activePanel: panel, state: 'expanded', lastActiveState: 'expanded' });
+      set({ activePanel: normalizedPanel, state: 'expanded', lastActiveState: 'expanded' });
       
-      msEvents.emit('onDidChangeActiveSidebarPanel', panel);
+      msEvents.emit('onDidChangeActiveSidebarPanel', normalizedPanel);
       if (state !== 'expanded') {
         msEvents.emit('onDidChangeSidebarState', 'expanded');
       }
@@ -194,7 +202,7 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
         const resolved: SidebarSnapshot = {
           state: globalState.sidebarState.state || 'expanded',
           lastActiveState: globalState.sidebarState.lastActiveState || 'expanded',
-          activePanel: globalState.sidebarState.activePanel || 'files',
+          activePanel: normalizePanelId(globalState.sidebarState.activePanel),
           width: !savedWidth || savedWidth === 270 ? 300 : savedWidth,
         };
         set({ ...resolved, initialized: true });

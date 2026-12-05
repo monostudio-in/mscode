@@ -227,7 +227,7 @@ export function getActiveTextEditorSnapshot() {
       column: cursorColumn,
     },
     options: {
-      tabSize: liveMono?.getOption?.('tabSize') ?? currentViewState.tabSize ?? 4,
+      tabSize: liveMono?.getOption?.('tabSize') ?? currentViewState.tabSize ?? 2,
       insertSpaces: liveMono?.getOption?.('insertSpaces') ?? currentViewState.insertSpaces ?? true,
     },
 

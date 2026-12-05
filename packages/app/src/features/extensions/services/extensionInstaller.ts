@@ -3,6 +3,11 @@
 import { Filesystem } from '@capacitor/filesystem';
 import JSZip from 'jszip';
 import { fs } from '@/core/fileSystem';
+import {
+  isBinaryFilePath,
+  isValidExtensionId,
+  normalizeArchiveRelativePath,
+} from '@/core/fileSystem/assetEncoding';
 import { getLocale, t } from '@/core/l10n';
 import type { Extension, ExtensionManifest } from '../types';
 import { parseJSONC } from '@/utils/jsoncUtils';
@@ -14,22 +19,26 @@ import {
   setRawExtensionManifest,
 } from './extensionNls';
 
-// -------- helper is binary ? ---------
-function isBinary(relativePath: string) {
-  return /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|eot|wasm)$/i.test(relativePath);
+export interface ExtractArchiveOptions {
+  /** Override manifest `id` (used for cloud installs whose catalog ID is authoritative). */
+  forceExtensionId?: string;
+  /** Optional filesystem adapter override for deterministic unit testing. */
+  fsAdapter?: Pick<typeof fs, 'writeFile' | 'delete' | 'rename' | 'copy' | 'mkdir' | 'stat'>;
 }
 
 /**
  * Locate manifest.json(c) either at zip root or inside a single top-level directory
  * (e.g. when a user zips the `ts/` folder directly into `ts.msxt`).
  */
-function findManifestEntry(zip: JSZip): { entry: JSZip.JSZipObject; stripPrefix: string } | null {
+export function findManifestEntry(
+  zip: JSZip,
+): { entry: JSZip.JSZipObject; stripPrefix: string } | null {
   const direct = zip.file('manifest.jsonc') || zip.file('manifest.json');
-  if (direct) return { entry: direct, stripPrefix: '' };
+  if (direct && !direct.dir) return { entry: direct, stripPrefix: '' };
 
   for (const [relPath, entry] of Object.entries(zip.files)) {
     if (entry.dir) continue;
-    const normalized = relPath.replace(/^\/+/, '');
+    const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
     const parts = normalized.split('/');
     if (parts.length === 2 && (parts[1] === 'manifest.jsonc' || parts[1] === 'manifest.json')) {
       return { entry, stripPrefix: `${parts[0]}/` };
@@ -55,15 +64,180 @@ function createZipJsonReader(zip: JSZip, stripPrefix: string) {
   };
 }
 
+function validateManifestMetadata(rawManifest: unknown, forcedId?: string): ExtensionManifest {
+  if (!rawManifest || typeof rawManifest !== 'object' || Array.isArray(rawManifest)) {
+    throw new Error(t('Invalid .msxt package: manifest.json(c) is malformed.'));
+  }
+
+  const manifest = { ...(rawManifest as Record<string, unknown>) };
+  const resolvedId = forcedId ?? manifest.id;
+  if (!isValidExtensionId(resolvedId)) {
+    throw new Error(t('Invalid .msxt package: manifest.id is missing or contains invalid characters.'));
+  }
+  manifest.id = resolvedId.trim();
+
+  if (typeof manifest.version !== 'string' || !manifest.version.trim()) {
+    throw new Error(t('Invalid .msxt package: manifest.version is missing.'));
+  }
+
+  if (typeof manifest.name !== 'string' || !manifest.name.trim()) {
+    manifest.name = manifest.id;
+  }
+
+  return manifest as unknown as ExtensionManifest;
+}
+
+async function safeDeletePath(
+  adapter: Pick<typeof fs, 'delete'>,
+  targetPath: string,
+): Promise<void> {
+  try {
+    await adapter.delete(targetPath);
+  } catch {
+    // Path may not exist yet — ignore cleanup errors
+  }
+}
+
+async function moveDirectoryAtomically(
+  adapter: Pick<typeof fs, 'rename' | 'copy' | 'delete' | 'writeFile'>,
+  stagingPath: string,
+  targetPath: string,
+  extractedFiles: Array<{ relativePath: string; content: string }>,
+): Promise<void> {
+  const backupPath = `${targetPath}.__backup_${Date.now()}`;
+  let backedUp = false;
+
+  try {
+    await adapter.rename(targetPath, backupPath);
+    backedUp = true;
+  } catch {
+    // No existing install or adapter lacks rename on existing target — try direct delete if rename later fails
+  }
+
+  try {
+    await adapter.rename(stagingPath, targetPath);
+  } catch {
+    // Fallback for virtual/mock adapters that do not implement directory rename
+    await safeDeletePath(adapter, targetPath);
+    try {
+      await adapter.copy(stagingPath, targetPath);
+      await safeDeletePath(adapter, stagingPath);
+    } catch {
+      // Final fallback: write validated extracted files directly to target
+      for (const file of extractedFiles) {
+        await adapter.writeFile(`${targetPath}/${file.relativePath}`, file.content);
+      }
+      await safeDeletePath(adapter, stagingPath);
+    }
+  }
+
+  if (backedUp) {
+    await safeDeletePath(adapter, backupPath);
+  }
+}
+
 /**
- * Parses and extracts a local, packaged application extension archive file (.msxt / .zip)
- * directly into the sandbox system storage layer (preserving `manifest.nls*.json(c)` and `l10n/`).
- *
- * @param localFilePath Source path pointing to the compressed asset bundle location.
- * @returns Resolves with the populated extension metadata and its isolated target storage directory.
+ * Validates, stages, extracts, and atomically commits a `.msxt` / `.zip` archive
+ * into `ms-storage://extensions/<id>` with rollback on any mid-install failure.
+ */
+export async function extractAndCommitMsxtArchive(
+  zip: JSZip,
+  options: ExtractArchiveOptions = {},
+): Promise<{
+  rawManifest: ExtensionManifest;
+  localizedManifest: ExtensionManifest;
+  storeDir: string;
+  extractedCount: number;
+}> {
+  const adapter = options.fsAdapter ?? fs;
+  const found = findManifestEntry(zip);
+  if (!found) {
+    throw new Error(t('Invalid .msxt package: manifest.json(c) is missing.'));
+  }
+
+  const manifestStr = await found.entry.async('string');
+  const parsedRaw = parseJSONC(manifestStr);
+  const rawManifest = validateManifestMetadata(parsedRaw, options.forceExtensionId);
+
+  const storeDir = `extensions/${rawManifest.id}`;
+  const targetBasePath = `ms-storage://${storeDir}`;
+  const stagingBasePath = `ms-storage://extensions/.staging-${rawManifest.id}-${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 7)}`;
+
+  // Pre-validate every archive entry path before writing anything
+  const entriesToExtract: Array<{ relativePath: string; zipEntry: JSZip.JSZipObject }> = [];
+  for (const [rawPath, zipEntry] of Object.entries(zip.files)) {
+    if (zipEntry.dir) continue;
+    const relativePath = normalizeArchiveRelativePath(rawPath, found.stripPrefix);
+    if (!relativePath) {
+      // Skip macOS metadata or out-of-prefix entries; reject explicit traversal attempts
+      if (rawPath.includes('..')) {
+        throw new Error(t('Unsafe path detected inside extension package: {0}', rawPath));
+      }
+      continue;
+    }
+    if (relativePath.startsWith('__MACOSX/')) continue;
+    entriesToExtract.push({ relativePath, zipEntry });
+  }
+
+  const extractedFiles: Array<{ relativePath: string; content: string }> = [];
+
+  try {
+    for (const { relativePath, zipEntry } of entriesToExtract) {
+      const binary = isBinaryFilePath(relativePath);
+      let fileContent = await zipEntry.async(binary ? 'base64' : 'string');
+
+      if (
+        options.forceExtensionId &&
+        (relativePath === 'manifest.json' || relativePath === 'manifest.jsonc')
+      ) {
+        try {
+          const patched = { ...(parseJSONC(fileContent) as Record<string, unknown>) };
+          patched.id = options.forceExtensionId;
+          fileContent = JSON.stringify(patched, null, 2);
+        } catch (parseError) {
+          console.warn(`[Installer] Failed to patch manifest ID for ${rawManifest.id}`, parseError);
+        }
+      }
+
+      await adapter.writeFile(`${stagingBasePath}/${relativePath}`, fileContent ?? '');
+      extractedFiles.push({ relativePath, content: fileContent ?? '' });
+    }
+
+    await moveDirectoryAtomically(adapter, stagingBasePath, targetBasePath, extractedFiles);
+  } catch (extractErr) {
+    // Atomic rollback: remove staging directory so no partial/corrupt files remain
+    await safeDeletePath(adapter, stagingBasePath);
+    throw extractErr;
+  }
+
+  // Preload NLS and runtime l10n bundles directly from the archive (both local & cloud installs)
+  const zipReader = createZipJsonReader(zip, found.stripPrefix);
+  const activeLocale = getLocale();
+  const chain = await loadNlsChain(zipReader, activeLocale);
+  setRawExtensionManifest(rawManifest.id, rawManifest as unknown as Record<string, unknown>);
+  setCachedManifestNlsChain(rawManifest.id, chain);
+  await loadRuntimeBundlesForExtension(rawManifest.id, rawManifest.l10n, zipReader, activeLocale);
+  const localizedManifest = resolveManifestNls(
+    rawManifest as unknown as Record<string, unknown>,
+    chain,
+  ) as unknown as ExtensionManifest;
+
+  return {
+    rawManifest,
+    localizedManifest,
+    storeDir,
+    extractedCount: extractedFiles.length,
+  };
+}
+
+/**
+ * Parses and extracts a local packaged extension archive (`.msxt` / `.zip`)
+ * into private app storage with unified encoding rules and atomic rollback.
  */
 export const installExtensionFromLocal = async (
-  localFilePath: string
+  localFilePath: string,
 ): Promise<{ manifest: Extension; storeDir: string }> => {
   try {
     let base64Data: string;
@@ -74,49 +248,14 @@ export const installExtensionFromLocal = async (
       base64Data = await fs.readFile(localFilePath);
     }
 
-    const zip = await JSZip.loadAsync(base64Data, { base64: true });
+    const stripped =
+      typeof base64Data === 'string' && base64Data.startsWith('data:')
+        ? base64Data.slice(base64Data.indexOf(',') + 1)
+        : base64Data;
 
-    const found = findManifestEntry(zip);
-    if (!found) {
-      throw new Error(t('Invalid .msxt package: manifest.json(c) is missing.'));
-    }
+    const zip = await JSZip.loadAsync(stripped, { base64: true });
+    const { localizedManifest, storeDir } = await extractAndCommitMsxtArchive(zip);
 
-    const manifestStr = await found.entry.async('string');
-    const rawManifest = parseJSONC(manifestStr) as ExtensionManifest;
-
-    const storeDir = `extensions/${rawManifest.id}`;
-    const internalBasePath = `ms-storage://${storeDir}`;
-
-    for (const [rawPath, zipEntry] of Object.entries(zip.files)) {
-      if (zipEntry.dir) {
-        continue;
-      }
-      const normalized = rawPath.replace(/^\/+/, '');
-      if (found.stripPrefix && !normalized.startsWith(found.stripPrefix)) {
-        continue;
-      }
-      const relativePath = found.stripPrefix
-        ? normalized.slice(found.stripPrefix.length)
-        : normalized;
-      if (!relativePath || relativePath.includes('..')) {
-        continue;
-      }
-
-      // image/font/wasm → base64 & code/json/jsonc/nls/md → string
-      const fileContent = await zipEntry.async(isBinary(relativePath) ? 'base64' : 'string');
-      await fs.writeFile(`${internalBasePath}/${relativePath}`, fileContent);
-    }
-
-    // Parse NLS and l10n bundles directly from the archive so UI & runtime reflect current locale immediately
-    const zipReader = createZipJsonReader(zip, found.stripPrefix);
-    const activeLocale = getLocale();
-    const chain = await loadNlsChain(zipReader, activeLocale);
-    setRawExtensionManifest(rawManifest.id, rawManifest as Record<string, any>);
-    setCachedManifestNlsChain(rawManifest.id, chain);
-    await loadRuntimeBundlesForExtension(rawManifest.id, rawManifest.l10n, zipReader, activeLocale);
-    const localizedManifest = resolveManifestNls(rawManifest as Record<string, any>, chain) as ExtensionManifest;
-
-    // Hydrate localized manifest fields with contextual structural flags for internal catalog processing
     const completeExtension: Extension = {
       ...localizedManifest,
       storeDir,
@@ -129,16 +268,13 @@ export const installExtensionFromLocal = async (
 
     return { manifest: completeExtension, storeDir };
   } catch (error: any) {
-    throw new Error(t('Failed to install extension: {0}', error.message));
+    throw new Error(t('Failed to install extension: {0}', error?.message || String(error)));
   }
 };
 
 /**
- * Fetches a remote compressed distribution package over the network, streams the binary data buffer 
- * into memory, and inflates the file records to the sandbox storage layer.
- *
- * @param extension Targeted package entry record structure holding cloud catalog metadata records.
- * @returns Target structural subdirectory folder location path mapping.
+ * Downloads, validates, and atomically installs a remote cloud `.msxt` package,
+ * including immediate NLS and runtime l10n bundle preloading.
  */
 export const installExtensionFromCloud = async (extension: Extension): Promise<string> => {
   try {
@@ -153,47 +289,13 @@ export const installExtensionFromCloud = async (extension: Extension): Promise<s
 
     const blob = await response.blob();
     const zip = await JSZip.loadAsync(blob);
-    const found = findManifestEntry(zip);
-    const stripPrefix = found?.stripPrefix || '';
-
-    const storeDir = `extensions/${extension.id}`;
-    const internalBasePath = `ms-storage://${storeDir}`;
-
-    for (const [rawPath, zipEntry] of Object.entries(zip.files)) {
-      if (zipEntry.dir) {
-        continue;
-      }
-      const normalized = rawPath.replace(/^\/+/, '');
-      if (stripPrefix && !normalized.startsWith(stripPrefix)) {
-        continue;
-      }
-      const relativePath = stripPrefix ? normalized.slice(stripPrefix.length) : normalized;
-      if (!relativePath || relativePath.includes('..')) {
-        continue;
-      }
-
-      let fileContent = await zipEntry.async(isBinary(relativePath) ? 'base64' : 'string');
-
-      if (relativePath === 'manifest.json' || relativePath === 'manifest.jsonc') {
-        try {
-          const parsedManifest = parseJSONC(fileContent) as any;
-
-          parsedManifest.id = extension.id; // Force ID to be 'user-xxx.code-runner'
-
-          // Convert back to string to save in filesystem
-          fileContent = JSON.stringify(parsedManifest, null, 2);
-        } catch (parseError) {
-          console.warn(`[Installer] Failed to patch manifest ID for ${extension.id}`, parseError);
-        }
-      }
-
-      await fs.writeFile(`${internalBasePath}/${relativePath}`, fileContent);
-    }
+    const { storeDir } = await extractAndCommitMsxtArchive(zip, {
+      forceExtensionId: extension.id,
+    });
 
     return storeDir;
-
   } catch (error: any) {
     console.error('Cloud Installation Error:', error);
-    throw new Error(t('Failed to install from cloud: {0}', error.message));
+    throw new Error(t('Failed to install from cloud: {0}', error?.message || String(error)));
   }
 };

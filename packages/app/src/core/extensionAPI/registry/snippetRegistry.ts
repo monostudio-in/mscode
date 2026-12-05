@@ -20,6 +20,18 @@ class SnippetRegistry {
     }
   }
 
+  clearAllBySource(source: string): void {
+    for (const langId of Object.keys(this.snippetsMap)) {
+      if (this.snippetsMap[langId] && this.snippetsMap[langId][source]) {
+        delete this.snippetsMap[langId][source];
+      }
+    }
+  }
+
+  hasSource(languageId: string, source: string): boolean {
+    return Boolean(this.snippetsMap[languageId]?.[source]);
+  }
+
   registerSnippets(
     languageId: string,
     snippetsObj: Record<string, any>,

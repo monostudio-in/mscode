@@ -86,7 +86,7 @@ function resolveCssVarValue(raw: string, depth = 0): string {
 }
 
 function updateMetaThemeColor(hex: string): void {
-  if (typeof document === 'undefined') return;
+  if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
   let meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
   if (!meta) {
     meta = document.createElement('meta');

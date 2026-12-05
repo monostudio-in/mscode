@@ -570,7 +570,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
           format: {
             enable: true,
             insertSpaces: settings['editor.insertSpaces'] ?? true,
-            tabSize: settings['editor.tabSize'] ?? 4,
+            tabSize: settings['editor.tabSize'] ?? 2,
           },
           suggest: { html5: true },
         });

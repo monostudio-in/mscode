@@ -20,17 +20,39 @@ import {
   useExternalConflictStore,
 } from '@/core/services/externalFileSyncService';
 import {
+  computeContentFingerprint,
+  fingerprintsEqual,
   hasCleanContentFingerprint,
   matchesCleanContentFingerprint,
   setCleanContentFingerprint,
 } from '@/core/utils/contentFingerprint';
 import { guardActiveTabIfBinaryOrOversized } from '@/core/services/binaryFileGuard';
 import { useTabStore } from '@/store/tabStore';
-import { loadFileBackup } from '@/core/services/storageService';
+import { deleteFileBackup, loadFileBackup } from '@/core/services/storageService';
 
 interface UseFileLoaderOptions {
   tabId:    string;
   filePath: string;
+}
+
+async function loadBackupWithFallback(filePath: string): Promise<string | null> {
+  const explorerWs = useExplorerStore.getState().workspacePath;
+  const tabWs = useTabStore.getState().currentWorkspacePath;
+  const primary = await loadFileBackup(explorerWs, filePath);
+  if (primary !== null) return primary;
+  if (tabWs !== explorerWs) {
+    return await loadFileBackup(tabWs, filePath);
+  }
+  return null;
+}
+
+async function deleteBackupWithFallback(filePath: string): Promise<void> {
+  const explorerWs = useExplorerStore.getState().workspacePath;
+  const tabWs = useTabStore.getState().currentWorkspacePath;
+  await deleteFileBackup(explorerWs, filePath).catch(() => {});
+  if (tabWs !== explorerWs) {
+    await deleteFileBackup(tabWs, filePath).catch(() => {});
+  }
 }
 
 export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
@@ -51,21 +73,31 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
       recordFileOpened(filePath, useExplorerStore.getState().workspacePath);
     }
 
-    // If we already have cached content, do NOT flip isLoading → true (that used to
-    // unmount Monaco and race with setModel → InstantiationService disposed).
-    const cached = useEditorViewStateStore.getState().viewStates[tabId]?.content;
-    if (cached === undefined) {
+    const initialViewState = useEditorViewStateStore.getState().viewStates[tabId];
+    // For real disk files, only treat cached content as an immediate buffer when it represents
+    // genuine unsaved dirty edits; clean files must always load fresh from disk.
+    const hasUsableCache = isRealDiskFile
+      ? Boolean(initialViewState?.isDirty && initialViewState?.content !== undefined)
+      : initialViewState?.content !== undefined;
+
+    if (!hasUsableCache) {
       setIsLoading(true);
     } else {
-      setInitialContent(cached);
+      setInitialContent(initialViewState!.content!);
       setIsLoading(false);
     }
 
     (async () => {
       const currentViewState = useEditorViewStateStore.getState().viewStates[tabId];
-      let content = currentViewState?.content;
+      const hasDirtyBuffer = Boolean(
+        isRealDiskFile && currentViewState?.isDirty && currentViewState?.content !== undefined,
+      );
+      let content = isRealDiskFile
+        ? (hasDirtyBuffer ? currentViewState!.content : undefined)
+        : currentViewState?.content;
 
       if (content === undefined) {
+        let diskReadSucceeded = false;
         try {
           // Virtual File Interception
           if (filePath === 'mscode://internal/keybindings.json') {
@@ -75,6 +107,7 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
             content = '';
           } else {
             content = await fs.readFile(filePath);
+            diskReadSucceeded = true;
             setDiskBaseline(filePath, content);
           }
         } catch {
@@ -88,30 +121,52 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
           return;
         }
         if (mounted) {
-          // Check whether a preserved hot-exit dirty backup exists (e.g. after Safe Mode closed tabs)
-          const wsPath = useExplorerStore.getState().workspacePath;
-          const preservedBackup =
-            isRealDiskFile ? await loadFileBackup(wsPath, filePath) : null;
+          // Check whether a preserved hot-exit dirty backup exists (e.g. after crash or Safe Mode)
+          const preservedBackup = isRealDiskFile ? await loadBackupWithFallback(filePath) : null;
           if (!mounted) return;
+
+          const diskFp = diskReadSucceeded ? computeContentFingerprint(content) : undefined;
 
           if (preservedBackup !== null && preservedBackup !== content) {
             const diskSnapshot = content;
             content = preservedBackup;
             setCleanContentFingerprint(tabId, diskSnapshot);
-            updateViewState(tabId, { content: preservedBackup, isDirty: true });
-            reportExternalConflict(tabId, filePath, diskSnapshot, 'startup');
+            const prevBaseFp = currentViewState?.baseContentFingerprint;
+            const diskChangedExternally = Boolean(
+              diskFp && prevBaseFp && !fingerprintsEqual(prevBaseFp, diskFp),
+            );
+            updateViewState(tabId, {
+              content: preservedBackup,
+              isDirty: true,
+              ...(diskFp && !prevBaseFp ? { baseContentFingerprint: diskFp } : {}),
+            });
+            if (diskChangedExternally) {
+              reportExternalConflict(tabId, filePath, diskSnapshot, 'startup');
+            } else {
+              clearExternalConflictForTab(tabId);
+              if (diskReadSucceeded) setDiskBaseline(filePath, diskSnapshot);
+            }
           } else {
+            if (preservedBackup !== null && isRealDiskFile) {
+              // Stale backup matches disk identically — remove it
+              void deleteBackupWithFallback(filePath);
+            }
             setCleanContentFingerprint(tabId, content);
-            updateViewState(tabId, { content, isDirty: false });
+            updateViewState(tabId, {
+              content,
+              isDirty: false,
+              ...(diskFp ? { baseContentFingerprint: diskFp } : {}),
+            });
             if (isRealDiskFile) {
               clearExternalConflictForTab(tabId);
-              if (content !== '// File not found.') setDiskBaseline(filePath, content);
+              if (diskReadSucceeded) setDiskBaseline(filePath, content);
             }
           }
         }
       } else if (isRealDiskFile) {
-        // Cached content exists (e.g. after app restart / session restore):
-        // Verify against disk immediately so external updates never go unnoticed.
+        // Genuine dirty unsaved buffer restored from session / Safe Mode / LRU:
+        // Verify against disk immediately and only report conflict if disk actually diverged
+        // from the base version the user edited against.
         try {
           const diskContent = await fs.readFile(filePath);
           if (!mounted) return;
@@ -121,15 +176,27 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
           if (guardActiveTabIfBinaryOrOversized(currentTab, diskContent, isActive)) {
             return;
           }
+          const diskFp = computeContentFingerprint(diskContent);
           setCleanContentFingerprint(tabId, diskContent);
+
           if (diskContent === content) {
             setDiskBaseline(filePath, diskContent);
             clearExternalConflictForTab(tabId);
-            updateViewState(tabId, { isDirty: false });
+            updateViewState(tabId, { isDirty: false, baseContentFingerprint: diskFp });
+            void deleteBackupWithFallback(filePath);
+            useEditorViewStateStore.getState().scheduleSaveToStorage();
           } else {
-            // Disk differs from cached buffer: mark tab dirty & warn with Diff/Reload options
-            updateViewState(tabId, { isDirty: true });
-            reportExternalConflict(tabId, filePath, diskContent, 'startup');
+            const baseFp = currentViewState?.baseContentFingerprint;
+            if (baseFp && fingerprintsEqual(baseFp, diskFp)) {
+              // Disk is untouched since user began editing — restore dirty draft silently
+              setDiskBaseline(filePath, diskContent);
+              clearExternalConflictForTab(tabId);
+              updateViewState(tabId, { isDirty: true });
+            } else {
+              // Disk changed externally while editor held unsaved edits
+              updateViewState(tabId, { isDirty: true });
+              reportExternalConflict(tabId, filePath, diskContent, 'startup');
+            }
           }
         } catch {
           // File may not exist on disk yet — keep cached buffer safely
@@ -145,13 +212,17 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
     })();
 
     return () => { mounted = false; };
-  }, [filePath, tabId, updateViewState]); 
+  }, [filePath, tabId, updateViewState]);
 
   const handleEditorChange = (value: string | undefined) => {
     if (value !== undefined) {
       if (isTabReloadingFromDisk(tabId)) {
         setCleanContentFingerprint(tabId, value);
-        updateViewState(tabId, { content: value, isDirty: false });
+        updateViewState(tabId, {
+          content: value,
+          isDirty: false,
+          baseContentFingerprint: computeContentFingerprint(value),
+        });
         return;
       }
       const now = Date.now();
@@ -170,6 +241,7 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
         isDirty,
         ...(isDirty ? { lastModifiedAt: now } : {}),
       });
+      useEditorViewStateStore.getState().scheduleSaveToStorage();
       if (isDirty && now - lastEditRecordRef.current >= 1500) {
         lastEditRecordRef.current = now;
         recordFileEdited(filePath, useExplorerStore.getState().workspacePath);

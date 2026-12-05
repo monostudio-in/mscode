@@ -6,7 +6,7 @@ import { useFilePickerStore } from '@/store/filePickerStore';
 import { MarketplaceSection } from './components/MarketplaceSection';
 import { InstalledSection } from './components/InstalledSection';
 import { ExtensionSearchWrapper } from './components/ExtensionSearchWrapper';
-import { useThemeStore } from '@/core/theme/store/themeStore';
+import { installMsxtExtensionWithFeedback } from './services/msxtIconService';
 import { t } from '@/core/l10n';
 import './ExtensionsPanel.css';
 
@@ -46,7 +46,7 @@ export function bootstrapExtensions() {
                   source: t('Extensions'),
                 });
               } else {
-                await useExtensionStore.getState().installLocalExtension(selectedPath);
+                await installMsxtExtensionWithFeedback(selectedPath);
               }
             }
           }
@@ -75,8 +75,8 @@ export function bootstrapExtensions() {
           order:1,
           icon: 'symbol-property',
           children: [
-            { id: 'enable-all', label: 'Enable All Extensions', onClick: () => console.log('Enabled all') },
-            { id: 'disable-all', label: 'Disable All Extensions', onClick: () => console.log('Disabled all') }
+            { id: 'enable-all', label: 'Enable All Extensions', onClick: () => useExtensionStore.getState().enableAll() },
+            { id: 'disable-all', label: 'Disable All Extensions', onClick: () => useExtensionStore.getState().disableAll() }
           ]
         },
         {
@@ -85,8 +85,7 @@ export function bootstrapExtensions() {
           label: 'Reload Linked Extensions', 
           order: 4,
           onClick: async () => {
-            useThemeStore.getState().sync(); 
-            console.log('Linked extensions and themes reloaded!');
+            await useExtensionStore.getState().reloadLinkedExtensions();
           } 
         }
       ],

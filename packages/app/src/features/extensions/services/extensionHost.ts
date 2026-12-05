@@ -1,15 +1,20 @@
 // src/features/extensions/services/extensionHost.ts
 
 import { createMSCodeAPI } from '@/core/extensionAPI/mscode';
-import { executeSandboxed } from '@/core/extensionAPI/sandbox/createSandbox';
+import {
+  cleanupSandboxDOM,
+  executeSandboxed,
+} from '@/core/extensionAPI/sandbox/createSandbox';
 import { loadManifestSafely } from './extensionLoader';
 import { fs } from '@/core/fileSystem';
 import { createOutputAPI } from '@/core/extensionAPI/modules/window/outputAPI';
 import { formatTime } from '@/core/l10n';
+import { isSafeModeActive } from '@/core/services/safeModeService';
 import {
   isBuiltinStoreDir,
   getBuiltinExtension,
 } from '../builtin/builtinExtensions';
+import type { Extension } from '../types';
 
 interface ActiveExtension {
   subscriptions: Array<{ dispose: () => void }>;
@@ -22,7 +27,6 @@ interface ActiveExtension {
 const activeMap = new Map<string, ActiveExtension>();
 
 // Lazy Loading Output Channel
-// To prevent Zustand from crashing during app initialization, the channel is created only when the first log is emitted.
 let hostOutputChannel: ReturnType<ReturnType<typeof createOutputAPI>['createOutputChannel']> | null = null;
 
 const getHostChannel = () => {
@@ -32,38 +36,87 @@ const getHostChannel = () => {
   return hostOutputChannel;
 };
 
-/**
- * Pipes execution metrics and tracking states directly into the development console 
- * and the application's native dedicated shared output panel channel workspace.
- */
 const logHost = (msg: string, isError = false) => {
   const time = formatTime(new Date());
   const formatted = `[${time}] ${msg}`;
-  
+
   if (isError) {
     console.error(formatted);
   } else {
     console.log(formatted);
   }
-  
+
   try {
     getHostChannel().appendLine(formatted);
-  } catch (e) {
-    // Fail silently if output channel layer is uninitialized during boots
+  } catch {
+    // Fail silently if output channel layer is uninitialized during boot
   }
 };
 
 /**
- * Service orchestrator handling lifecycle initialization, isolated runtime sandboxing, 
- * activation states, and disposal tracking routines for all system extensions.
+ * Returns `true` when an extension's declared `activates` rules qualify for eager startup boot.
+ * Extensions with empty/missing `activates`, `*`, `onStartup`, or `onStartupFinished` boot eagerly;
+ * all others (e.g. `onCommand:*`, `onLanguage:python`) defer until triggered on demand.
  */
+export function shouldActivateOnStartup(activates?: string[]): boolean {
+  if (!Array.isArray(activates) || activates.length === 0) {
+    return true;
+  }
+  return activates.some((rule) => {
+    const trimmed = typeof rule === 'string' ? rule.trim() : '';
+    return trimmed === '*' || trimmed === 'onStartupFinished' || trimmed === 'onStartup';
+  });
+}
+
+/**
+ * Evaluates whether an extension's `activates` list matches an incoming runtime activation event.
+ * Supports exact matches, `*` wildcard, prefix wildcards (e.g. `onCommand:prettier.*`, `onLanguage:*`),
+ * and `onLanguage:<lang>` ↔ bare `<lang>` equivalence.
+ */
+export function matchesActivationEvent(
+  activates: string[] | undefined,
+  event: string,
+): boolean {
+  if (!Array.isArray(activates) || activates.length === 0) return false;
+  const target = event.trim();
+  if (!target) return false;
+
+  const isLangEvent = target.startsWith('onLanguage:');
+  const bareLang = isLangEvent ? target.slice('onLanguage:'.length) : target;
+
+  return activates.some((rawRule) => {
+    const rule = typeof rawRule === 'string' ? rawRule.trim() : '';
+    if (!rule) return false;
+    if (rule === '*' || rule === target) return true;
+
+    // Prefix wildcard matching (e.g. `onLanguage:*`, `onCommand:prettier.*`)
+    if (rule.endsWith('*')) {
+      const prefix = rule.slice(0, -1);
+      if (target.startsWith(prefix)) return true;
+    }
+
+    // Bare language ID <-> onLanguage:<id> parity
+    if (isLangEvent && bareLang && rule === bareLang) {
+      return true;
+    }
+    if (!target.includes(':') && rule === `onLanguage:${target}`) {
+      return true;
+    }
+
+    return false;
+  });
+}
+
 export const ExtensionHost = {
-  
   /**
    * Activates an extension by loading its manifest, executing its main script inside a sandbox
    * (or directly for bundled built-in extensions), and registering its lifecycle hooks.
    */
   activateExtension: async (extId: string, storeDir: string): Promise<void> => {
+    if (isSafeModeActive()) {
+      logHost(`🛡️ Safe Mode active — skipped activation: ${extId}`);
+      return;
+    }
     if (activeMap.has(extId)) {
       logHost(`[Warning] Already active: ${extId}`);
       return;
@@ -108,11 +161,12 @@ export const ExtensionHost = {
 
       // Data-only extensions (like themes or snippets) don't have a main script
       if (!manifest.main && !manifest.source) {
-        activeMap.set(extId, { 
-          subscriptions: [], 
-          extensionId: extId, 
-          extensionPath: extensionPath, 
-          deactivate: undefined 
+        activeMap.set(extId, {
+          subscriptions: [],
+          extensionId: extId,
+          extensionPath,
+          manifest,
+          deactivate: undefined,
         });
         logHost(`Activated (Data-only): ${extId}`);
         return;
@@ -131,41 +185,46 @@ export const ExtensionHost = {
           throw mainErr;
         }
       }
-      
-      // css inject
-      try {
-        const cssPath = scriptPath.replace(/\.js$/, '.css');
-        const cssContent = await fs.readFile(cssPath);
-        
-        if (cssContent) {
-          const styleId = `ms-ext-css-${extId}`;
-          if (!document.getElementById(styleId)) {
-            const styleElement = document.createElement('style');
-            styleElement.id = styleId;
-            styleElement.textContent = cssContent;
-            document.head.appendChild(styleElement);
+
+      // Auto-inject companion CSS if present
+      if (typeof document !== 'undefined' && document.head?.appendChild) {
+        try {
+          const cssPath = scriptPath.replace(/\.js$/, '.css');
+          const cssContent = await fs.readFile(cssPath);
+
+          if (cssContent) {
+            const styleId = `ms-ext-css-${extId}`;
+            const existing = document.getElementById(styleId);
+            if (existing) {
+              existing.textContent = cssContent;
+            } else {
+              const styleElement = document.createElement('style');
+              styleElement.id = styleId;
+              styleElement.textContent = cssContent;
+              document.head.appendChild(styleElement);
+            }
             logHost(`🎨 Auto-injected CSS for: ${extId}`);
           }
+        } catch {
+          // Not all extensions have a companion CSS file
         }
-      } catch (cssErr) {
-        // Fail silently. Not all extensions have a CSS file.
       }
 
       const baseUrl = `${extensionPath}/`;
-      const mscodeAPI = createMSCodeAPI(extId);  
-      
+      const mscodeAPI = createMSCodeAPI(extId);
+
       const { activate, deactivate } = executeSandboxed(code, mscodeAPI, baseUrl, storeDir, extId);
-      
-      const context = { 
-        subscriptions: [], 
+
+      const context = {
+        subscriptions: [] as Array<{ dispose: () => void }>,
         extensionId: extId,
-        extensionPath: extensionPath,
+        extensionPath,
         extension: {
-            id: extId,
-            extensionPath: extensionPath,
-            isActive: true,
-            manifestJSON: manifest
-        }
+          id: extId,
+          extensionPath,
+          isActive: true,
+          manifestJSON: manifest,
+        },
       };
 
       activeMap.set(extId, { ...context, manifest, deactivate });
@@ -175,74 +234,118 @@ export const ExtensionHost = {
           await activate(context);
         } catch (activationError) {
           activeMap.delete(extId);
-          throw activationError; 
+          cleanupSandboxDOM(extId);
+          throw activationError;
         }
       }
       logHost(`✅ Activated: ${extId}`);
-
     } catch (err: any) {
-      logHost(`❌ Failed: ${extId} - ${err.message || err}`, true);
+      logHost(`❌ Failed: ${extId} - ${err?.message || err}`, true);
     }
   },
 
   /**
-   * Deactivates a running extension, triggering its deactivate hook and disposing of all active subscriptions.
-   * @param extId The unique identifier of the extension to deactivate.
+   * Deactivates a running extension, calling its deactivate hook, disposing all subscriptions,
+   * removing injected stylesheets, and removing its sandbox DOM container.
    */
   deactivateExtension: async (extId: string): Promise<void> => {
     const ext = activeMap.get(extId);
-    if (!ext) return;
+    if (!ext) {
+      cleanupSandboxDOM(extId);
+      return;
+    }
 
     try {
       if (ext.deactivate) {
         await ext.deactivate();
       }
-      
-      ext.subscriptions.forEach(s => { 
-        try { 
-          s.dispose(); 
+
+      ext.subscriptions.forEach((s) => {
+        try {
+          s.dispose();
         } catch {
-          // Guard against broken inner disposers throwing loops out of alignment
-        } 
+          // Guard against broken inner disposers
+        }
       });
-      
-      // Remove the injected styles when the extension is deactivated to prevent leaks.
-      const styleId = `ms-ext-css-${extId}`;
-      const styleElement = document.getElementById(styleId);
-      if (styleElement) {
-        styleElement.remove();
-        logHost(`🧹 Cleaned up CSS for: ${extId}`);
+
+      if (typeof document !== 'undefined') {
+        const styleId = `ms-ext-css-${extId}`;
+        const styleElement = document.getElementById(styleId);
+        if (styleElement && typeof styleElement.remove === 'function') {
+          styleElement.remove();
+          logHost(`🧹 Cleaned up CSS for: ${extId}`);
+        }
       }
 
+      cleanupSandboxDOM(extId);
       activeMap.delete(extId);
       logHost(`🛑 Deactivated: ${extId}`);
     } catch (err: any) {
-      logHost(`❌ Deactivation error: ${extId} - ${err.message || err}`, true);
+      cleanupSandboxDOM(extId);
+      activeMap.delete(extId);
+      logHost(`❌ Deactivation error: ${extId} - ${err?.message || err}`, true);
     }
   },
 
   /**
-   * Initializes and boots up all extensions marked as 'installed-enabled' in the system records.
-   * @param records A dictionary of extension states and installation paths.
+   * Boots startup-eligible enabled extensions (`*`, `onStartupFinished`, or empty `activates`)
+   * while deferring lazy extensions (`onCommand`, `onLanguage`, etc.) until woken on demand.
    */
-  initAllEnabledExtensions: async (records: Record<string, { state: string, installedFrom: string }>): Promise<void> => {
-    const toActivate = Object.entries(records).filter(([, r]) => r.state === 'installed-enabled');
+  initAllEnabledExtensions: async (
+    records: Record<string, { state: string; installedFrom: string }>,
+    allExtensions?: Extension[],
+  ): Promise<void> => {
+    if (isSafeModeActive()) {
+      logHost('🛡️ Safe Mode active — skipping Extension Host startup.');
+      return;
+    }
 
-    logHost(`Booting ${toActivate.length} extension(s)…`);
-    
-    await Promise.all(toActivate.map(([id, record]) => {
-      const storeDir = record.installedFrom?.replace('store/', '') || '';
-      return ExtensionHost.activateExtension(id, storeDir);
-    }));
-    
+    const extById = new Map((allExtensions || []).map((e) => [e.id, e]));
+    const enabledEntries = Object.entries(records).filter(
+      ([, r]) => r.state === 'installed-enabled' || r.state === 'installed-dev',
+    );
+
+    const eagerList: Array<[string, string]> = [];
+    const deferredList: Array<[string, string[]]> = [];
+
+    for (const [id, record] of enabledEntries) {
+      const storeDir = record.installedFrom?.replace(/^store\//, '') || '';
+      let activates = extById.get(id)?.activates;
+
+      if (activates === undefined && storeDir) {
+        try {
+          if (isBuiltinStoreDir(storeDir)) {
+            activates = getBuiltinExtension(storeDir)?.manifest?.activates;
+          } else {
+            const manifest = await loadManifestSafely(storeDir);
+            activates = manifest?.activates;
+          }
+        } catch {
+          activates = undefined;
+        }
+      }
+
+      if (shouldActivateOnStartup(activates)) {
+        eagerList.push([id, storeDir]);
+      } else {
+        deferredList.push([id, activates || []]);
+      }
+    }
+
+    logHost(
+      `Startup plan: ${eagerList.length} eager, ${deferredList.length} deferred (lazy).`,
+    );
+    for (const [id, events] of deferredList) {
+      logHost(`⏳ Deferred (lazy): ${id} [${events.join(', ')}]`);
+    }
+
+    await Promise.all(
+      eagerList.map(([id, storeDir]) => ExtensionHost.activateExtension(id, storeDir)),
+    );
+
     logHost('Startup complete.');
   },
 
-  /**
-   * Checks whether a specific extension is currently active in the runtime map.
-   * @param extId The unique identifier of the extension.
-   * @returns true if the extension is running, false otherwise.
-   */
   isActive: (extId: string): boolean => activeMap.has(extId),
   getExtensionManifest: (extId: string): any => activeMap.get(extId)?.manifest,
 };

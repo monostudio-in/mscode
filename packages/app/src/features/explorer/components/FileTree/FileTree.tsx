@@ -15,6 +15,7 @@ import { t, tn, useLocale } from '@/core/l10n';
 import { TreeNode }            from './components/TreeNode';
 import { InlineInput }         from './components/InlineInput';
 import { EmptyWorkspace }      from './components/EmptyWorkspace';
+import { resolveExplorerMetrics } from './constant/constants';
 import { useExplorerActions }  from '../../hooks/useExplorerActions';
 import {
   getParentDirPath,
@@ -135,6 +136,22 @@ function canDropIntoTarget(
   });
 }
 
+function findScrollableAncestor(node: HTMLElement | null): HTMLElement | null {
+  let cur = node?.parentElement ?? null;
+  while (cur) {
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      const style = window.getComputedStyle(cur);
+      const oy = style.overflowY;
+      const ox = style.overflowX;
+      if (oy === 'auto' || oy === 'scroll' || oy === 'overlay' || ox === 'auto' || ox === 'scroll') {
+        return cur;
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return node?.parentElement?.parentElement ?? node?.parentElement ?? null;
+}
+
 export const FileTree: React.FC = () => {
   useLocale();
   const [rootFiles, setRootFiles] = useState<FileStat[]>([]);
@@ -142,6 +159,8 @@ export const FileTree: React.FC = () => {
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const rootRef = useRef<HTMLDivElement>(null);
+  const restoringExplorerScrollRef = useRef(false);
+  const restoredScrollWsRef = useRef<string | null>(null);
 
   const activeTabId = useTabStore(s => s.activeTabId);
   const tabs = useTabStore(s => s.tabs);
@@ -150,11 +169,13 @@ export const FileTree: React.FC = () => {
   const showFolderIcon = settings['workbench.explorer.showFolderIcons'] ?? true;
   const showLastEdited = settings['workbench.explorer.showLastEdited'] ?? true;
   const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
+  const metrics = useMemo(() => resolveExplorerMetrics(settings), [settings]);
 
   const {
     inlineAction, setInlineAction,
     refreshId, setSelectedItem,
     workspacePath, workspaceName,
+    setExplorerScroll,
     selectionMode, exitSelectionMode,
     registerLoadedDir, loadedDirEntries,
     draggingPaths, dragOverPath, dragMode, touchDragPos,
@@ -223,6 +244,118 @@ export const FileTree: React.FC = () => {
       return () => ro.disconnect();
     }
   }, [workspacePath]);
+
+  // Persist Explorer scrollTop & scrollLeft across restarts (debounced + immediate lifecycle flush)
+  useEffect(() => {
+    if (!workspacePath) return;
+    const scrollEl = findScrollableAncestor(rootRef.current);
+    if (!scrollEl) return;
+
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const flushScroll = () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      if (restoringExplorerScrollRef.current) return;
+      setExplorerScroll(scrollEl.scrollTop, scrollEl.scrollLeft);
+    };
+
+    const onScroll = () => {
+      if (restoringExplorerScrollRef.current) return;
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(flushScroll, 120);
+    };
+
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') flushScroll();
+    };
+
+    scrollEl.addEventListener('scroll', onScroll, { passive: true });
+    document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('pagehide', flushScroll);
+
+    return () => {
+      scrollEl.removeEventListener('scroll', onScroll);
+      document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('pagehide', flushScroll);
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      if (!restoringExplorerScrollRef.current) {
+        setExplorerScroll(scrollEl.scrollTop, scrollEl.scrollLeft);
+      }
+    };
+  }, [workspacePath, setExplorerScroll]);
+
+  // Restore saved Explorer scroll position once root files & expanded subfolders finish laying out
+  useEffect(() => {
+    if (!workspacePath || rootFiles.length === 0) return;
+    if (restoredScrollWsRef.current === workspacePath) return;
+
+    const scrollEl = findScrollableAncestor(rootRef.current);
+    const rootEl = rootRef.current;
+    if (!scrollEl || !rootEl) return;
+
+    restoredScrollWsRef.current = workspacePath;
+    const { explorerScrollTop, explorerScrollLeft } = useExplorerStore.getState();
+    const targetTop = Math.max(0, Math.round(explorerScrollTop));
+    const targetLeft = Math.max(0, Math.round(explorerScrollLeft));
+    if (targetTop <= 0 && targetLeft <= 0) return;
+
+    let cancelled = false;
+    let rafId: number | null = null;
+    let ro: ResizeObserver | null = null;
+    let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+    restoringExplorerScrollRef.current = true;
+
+    const stopRestoring = () => {
+      if (cancelled) return;
+      cancelled = true;
+      restoringExplorerScrollRef.current = false;
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (deadlineTimer) {
+        clearTimeout(deadlineTimer);
+        deadlineTimer = null;
+      }
+      ro?.disconnect();
+      ro = null;
+      scrollEl.removeEventListener('touchstart', stopRestoring);
+      scrollEl.removeEventListener('wheel', stopRestoring);
+      scrollEl.removeEventListener('pointerdown', stopRestoring);
+    };
+
+    const applyTarget = () => {
+      if (cancelled) return;
+      scrollEl.scrollTop = targetTop;
+      scrollEl.scrollLeft = targetLeft;
+      const reachedTop = targetTop <= 0 || Math.abs(scrollEl.scrollTop - targetTop) <= 2;
+      const reachedLeft = targetLeft <= 0 || Math.abs(scrollEl.scrollLeft - targetLeft) <= 2;
+      if (reachedTop && reachedLeft) {
+        stopRestoring();
+      }
+    };
+
+    scrollEl.addEventListener('touchstart', stopRestoring, { passive: true });
+    scrollEl.addEventListener('wheel', stopRestoring, { passive: true });
+    scrollEl.addEventListener('pointerdown', stopRestoring, { passive: true });
+
+    rafId = requestAnimationFrame(applyTarget);
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        if (!cancelled) applyTarget();
+      });
+      ro.observe(rootEl);
+    }
+    deadlineTimer = setTimeout(stopRestoring, 900);
+
+    return () => stopRestoring();
+  }, [workspacePath, rootFiles.length]);
 
   useEffect(() => {
     if (activeTabId) setSelectedItem({ path: activeTabId, isDirectory: false });
@@ -352,8 +485,13 @@ export const FileTree: React.FC = () => {
         flexDirection: 'column',
         minHeight: '100%',
         width: workspacePath ? 'max-content' : 'auto', 
-        minWidth: '100%'
-      }}
+        minWidth: '100%',
+        '--ms-explorer-font-size': `${metrics.fontSize}px`,
+        '--ms-explorer-padding-y': `${metrics.rowPaddingY}px`,
+        '--ms-explorer-row-height': `${metrics.rowHeight}px`,
+        '--ms-explorer-indent-margin': `${metrics.indentMargin}px`,
+        '--ms-explorer-indent-pad': `${metrics.indentPadding}px`,
+      } as React.CSSProperties}
       onClick={() => setSelectedItem(null)}
       onContextMenu={e => {
         setSelectedItem(null);
@@ -392,7 +530,7 @@ export const FileTree: React.FC = () => {
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: '8px',
-                  fontSize: '14.3px',
+                  fontSize: `${metrics.fontSize}px`,
                   width: '100%',
                   minWidth: 0,
                   paddingRight: '8px',
@@ -401,7 +539,7 @@ export const FileTree: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: '0 1 auto' }}>
                   {showFolderIcon && (
                     <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                      <FileIcon name={displayWorkspaceName} isDir={true} isOpen={true} scale={1.4} />
+                      <FileIcon name={displayWorkspaceName} isDir={true} isOpen={true} scale={metrics.folderScale} />
                     </div>
                   )}
                   <span

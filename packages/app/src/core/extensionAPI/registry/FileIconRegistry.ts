@@ -112,8 +112,25 @@ function resolveAssetPath(rawPath: string, basePath?: string): string {
   ) {
     return rawPath;
   }
-  const clean = rawPath.replace(/^\.\//, '');
-  return basePath ? `${basePath.replace(/\/$/, '')}/${clean}` : `/${clean}`;
+
+  const combined = basePath
+    ? `${basePath.replace(/\/+$/, '')}/${rawPath.replace(/^\.\//, '')}`
+    : `/${rawPath.replace(/^\.\//, '')}`;
+
+  const schemeMatch = combined.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(.*)$/);
+  const prefix = schemeMatch ? schemeMatch[1] : combined.startsWith('/') ? '/' : '';
+  const body = schemeMatch ? schemeMatch[2] : combined.replace(/^\/+/, '');
+
+  const stack: string[] = [];
+  for (const part of body.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (stack.length > 0) stack.pop();
+    } else {
+      stack.push(part);
+    }
+  }
+  return `${prefix}${stack.join('/')}`;
 }
 
 class IconThemeRegistry {
@@ -482,7 +499,13 @@ class IconThemeRegistry {
 
 function isLightThemeActive(): boolean {
   if (typeof document === 'undefined') return false;
-  const dt = (document.documentElement.getAttribute('data-theme') || document.body?.getAttribute('data-theme') || '').toLowerCase();
+  const docEl = document.documentElement;
+  const bodyEl = document.body;
+  const dt = (
+    (typeof docEl?.getAttribute === 'function' ? docEl.getAttribute('data-theme') : '') ||
+    (typeof bodyEl?.getAttribute === 'function' ? bodyEl.getAttribute('data-theme') : '') ||
+    ''
+  ).toLowerCase();
   return dt.includes('light') || dt.includes('latte');
 }
 

@@ -179,7 +179,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       id: 'indent',
       alignment: 'right',
       priority: 80,
-      label: t('Spc: {0}', 4),
+      label: t('Spc: {0}', 2),
       tooltip: t('Select Indentation'),
       when: editorCondition,
     });
@@ -218,7 +218,7 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       if (!model) return;
 
       const pos = editor.getPosition?.() ?? { lineNumber: 1, column: 1 };
-      const opts = model.getOptions?.() ?? { tabSize: 4, insertSpaces: true };
+      const opts = model.getOptions?.() ?? { tabSize: 2, insertSpaces: true };
       const langId = editor.getLanguageId?.() || model.getLanguageId?.() || 'plaintext';
       const eol = model.getEOL?.() === '\r\n' ? 'CRLF' : 'LF';
 

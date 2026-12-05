@@ -7,7 +7,7 @@ export const editingProperties: IConfigurationSection['properties'] = {
   'editor.tabSize': {
     title: 'Tab Size',
     type: 'number',
-    defaultValue: 4,
+    defaultValue: 2,
     minimum: 1,
     maximum: 32,
     order: 1,

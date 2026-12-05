@@ -21,7 +21,7 @@ export const handleIndentClick = (editor: monaco.editor.IStandaloneCodeEditor): 
   const viewState = activeTabId ? useEditorViewStateStore.getState().viewStates[activeTabId] : null;
   const settings = useSettingsStore.getState().settings;
 
-  const defaultTabSize = settings['editor.tabSize'] ?? 4;
+  const defaultTabSize = settings['editor.tabSize'] ?? 2;
   const defaultInsertSpaces = settings['editor.insertSpaces'] ?? true;
 
   const currentOptions = model.getOptions?.() ?? { tabSize: defaultTabSize, insertSpaces: defaultInsertSpaces };

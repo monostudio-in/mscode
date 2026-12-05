@@ -27,6 +27,7 @@
 
 import { Filesystem, Encoding, Directory } from '@capacitor/filesystem';
 import type { IFileSystem, FileStat } from '@/core/fileSystem/IFileSystem';
+import { isBinaryFilePath } from '@/core/fileSystem/assetEncoding';
 
 /**
  * Android-specific implementation of the IFileSystem interface.
@@ -62,14 +63,28 @@ export class AndroidFileSystem implements IFileSystem {
    * * @example 'ms-storage://themes/dark.json' -> 'themes/dark.json'
    */
   private getInternalPath(path: string): string {
-    return path.replace('ms-storage://', '');
+    return path.replace(/^ms-storage:\/\/\/?/, '').replace(/\/+$/, '');
   }
 
-  /**
-   * Triggers a system-native document folder picker window overlay.
-   * Currently locked as a non-operational placeholder wrapper layer under the Android architecture.
-   * * @returns {Promise<{ success: boolean; name?: string }>} Bounded operational state flags.
-   */
+  private buildLocationOptions(path: string): { path: string; directory?: Directory } {
+    if (this.isInternal(path)) {
+      return {
+        path: this.getInternalPath(path),
+        directory: Directory.Data,
+      };
+    }
+    return { path: this.getFullPath(path) };
+  }
+
+  private joinChildPath(parentPath: string, childName: string): string {
+    if (this.isInternal(parentPath)) {
+      const cleanParent = this.getInternalPath(parentPath);
+      return cleanParent ? `ms-storage://${cleanParent}/${childName}` : `ms-storage://${childName}`;
+    }
+    const actualParent = this.getFullPath(parentPath).replace(/\/+$/, '');
+    return actualParent === '' ? `/${childName}` : `${actualParent}/${childName}`;
+  }
+
   /**
    * Opens the system Document Tree picker (SAF) so the user can grant access
    * to any storage volume (SD card, USB, Downloads, …).
@@ -114,15 +129,6 @@ export class AndroidFileSystem implements IFileSystem {
   /** List a SAF tree / document URI via DocumentFile (cross-app storage). */
   async listSafChildren(uri: string, childUri?: string): Promise<FileStat[]> {
     try {
-      // NOTE: never `return` a registerPlugin(...) proxy from an `async`
-      // function and then `await` the result — an async function's return
-      // value is passed through the Promise resolution algorithm, which
-      // checks for a callable `.then`. Capacitor's plugin proxy answers any
-      // property access (including `.then`) with a bridge-call stub, so it
-      // gets treated as a thenable and Android tries to invoke a native
-      // "then" method that doesn't exist → "SafStorage.then() is not
-      // implemented on android". Register + call it inline instead, the
-      // same way openFolder()/listSafTrees() already do it correctly.
       const { registerPlugin } = await import('@capacitor/core');
       const SafStorage = registerPlugin<{
         listChildren: (opts: { uri: string; childUri?: string }) => Promise<{
@@ -162,15 +168,12 @@ export class AndroidFileSystem implements IFileSystem {
   }
 
   /**
-   * Teards down operational active directory anchor coordinates and clears folder watch layers.
+   * Tears down operational active directory anchor coordinates and clears folder watch layers.
    */
   closeFolder(): void {}
 
   /**
-   * Retrieves structural folder listings from device directory boundaries.
-   * Automatically normalizes paths, updates status variables, and prioritizes directories alphabetically.
-   * * @param {string} path Destination storage coordinate targeted for index generation.
-   * @returns {Promise<FileStat[]>} Array containing sorted tracking states for files and subdirectories.
+   * Retrieves structural folder listings from device or internal app storage boundaries.
    */
   async readDir(path: string): Promise<FileStat[]> {
     // SAF content:// (Termux, SD tree without real path, nested SAF docs)
@@ -178,9 +181,9 @@ export class AndroidFileSystem implements IFileSystem {
       return this.listSafChildren(path);
     }
     try {
-      const actualPath = this.getFullPath(path);
-      const result = await Filesystem.readdir({ path: actualPath });
-      
+      const locationOpts = this.buildLocationOptions(path);
+      const result = await Filesystem.readdir(locationOpts);
+
       const normalizeEpochMs = (ts?: number): number | undefined => {
         if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return undefined;
         return ts < 1e12 ? ts * 1000 : ts;
@@ -191,7 +194,7 @@ export class AndroidFileSystem implements IFileSystem {
         const ctime = normalizeEpochMs(file.ctime) ?? mtime;
         return {
           name: file.name,
-          path: actualPath === '/' ? `/${file.name}` : `${actualPath}/${file.name}`,
+          path: this.joinChildPath(path, file.name),
           isDirectory: file.type === 'directory',
           size: typeof file.size === 'number' && file.size >= 0 ? file.size : undefined,
           mtime,
@@ -204,9 +207,9 @@ export class AndroidFileSystem implements IFileSystem {
         if (a.isDirectory === b.isDirectory) return a.name.localeCompare(b.name);
         return a.isDirectory ? -1 : 1;
       });
-    } catch (e) { 
-      console.error("ReadDir Error on path:", path, e);
-      return []; 
+    } catch (e) {
+      console.error('ReadDir Error on path:', path, e);
+      return [];
     }
   }
 
@@ -215,7 +218,9 @@ export class AndroidFileSystem implements IFileSystem {
    */
   async stat(path: string): Promise<FileStat | null> {
     if (!path) return null;
-    const clean = path.endsWith('/') && path.length > 1 ? path.slice(0, -1) : path;
+    const clean = path.endsWith('/') && path.length > 1 && !path.endsWith('://')
+      ? path.slice(0, -1)
+      : path;
     const name = clean.split('/').pop() || clean;
 
     if (clean.startsWith('content://')) {
@@ -236,13 +241,7 @@ export class AndroidFileSystem implements IFileSystem {
     }
 
     try {
-      const options: any = {
-        path: this.isInternal(clean) ? this.getInternalPath(clean) : this.getFullPath(clean),
-      };
-      if (this.isInternal(clean)) {
-        options.directory = Directory.Data;
-      }
-      const st = await Filesystem.stat(options);
+      const st = await Filesystem.stat(this.buildLocationOptions(clean));
       const normalizeEpochMs = (ts?: number): number | undefined => {
         if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return undefined;
         return ts < 1e12 ? ts * 1000 : ts;
@@ -261,36 +260,8 @@ export class AndroidFileSystem implements IFileSystem {
     }
   }
 
-  /**
-   * Reads target resource values out of device file nodes.
-   * Intercepts and parses protocol paths to route executions across app boxes vs shared drives.
-   * * @param {string} path Absolute destination track key or custom protocol reference map.
-   * @returns {Promise<string>} Standardized UTF-8 uncompressed code content string.
-   */
-  // async readFile(path: string): Promise<string> {
-  //   if (this.isInternal(path)) {
-  //     const result = await Filesystem.readFile({
-  //       path: this.getInternalPath(path),
-  //       directory: Directory.Data, 
-  //       encoding: Encoding.UTF8,
-  //     });
-  //     return result.data as string;
-  //   }
-
-  //   const result = await Filesystem.readFile({
-  //     path: this.getFullPath(path),
-  //     encoding: Encoding.UTF8,
-  //   });
-  //   return result.data as string;
-  // }
-  
   async readFile(path: string): Promise<string> {
-    // Binary: images, archives, and all media the VLC-style player can open.
-    // Missing audio/video here forces UTF-8 decode → non-Latin1 chars → atob crash.
-    const isBinary =
-      /\.(png|jpe?g|gif|webp|ico|bmp|svg|msxt|zip|gz|7z|rar|tar|bin|pdf|mp3|wav|ogg|opus|m4a|aac|flac|mp4|webm|ogv|mov|mkv|m4v|avi|wmv|3gp)$/i.test(
-        path,
-      );
+    const isBinary = isBinaryFilePath(path);
 
     // SAF content:// URIs (Termux, SD/USB document trees)
     if (path.startsWith('content://')) {
@@ -302,7 +273,6 @@ export class AndroidFileSystem implements IFileSystem {
         const res = await SafStorage.readFile({ uri: path, isBase64: isBinary });
         return res?.data ?? '';
       } catch (safErr) {
-        // Fallback to Capacitor Filesystem for read if SafStorage.readFile is unavailable
         try {
           const fallbackOpts: any = { path };
           if (!isBinary) fallbackOpts.encoding = Encoding.UTF8;
@@ -314,32 +284,20 @@ export class AndroidFileSystem implements IFileSystem {
       }
     }
 
-    const options: any = {
-      path: this.isInternal(path) ? this.getInternalPath(path) : this.getFullPath(path),
-    };
-
-    if (this.isInternal(path)) {
-      options.directory = Directory.Data;
-    }
-
-    // Only apply UTF-8 encoding if it's NOT a binary file
+    const options: any = this.buildLocationOptions(path);
     if (!isBinary) {
       options.encoding = Encoding.UTF8;
     }
 
     const result = await Filesystem.readFile(options);
-    return result.data as string;
+    return (result.data as string) ?? '';
   }
 
   async writeFile(path: string, content: string): Promise<void> {
-    // Same binary list as readFile (images, archives, audio, video)
-    const isBinary =
-      /\.(png|jpe?g|gif|webp|ico|bmp|svg|msxt|zip|gz|7z|rar|tar|bin|pdf|mp3|wav|ogg|opus|m4a|aac|flac|mp4|webm|ogv|mov|mkv|m4v|avi|wmv|3gp)$/i.test(
-        path,
-      );
+    const isBinary = isBinaryFilePath(path);
+    const safeContent = content ?? '';
 
-    // SAF content:// URIs (Termux, SD/USB document trees) — Capacitor Filesystem throws
-    // "'writeFile' not supported for content:// URIs", so route through native SafStoragePlugin.
+    // SAF content:// URIs (Termux, SD/USB document trees)
     if (path.startsWith('content://')) {
       const { registerPlugin } = await import('@capacitor/core');
       const SafStorage = registerPlugin<{
@@ -347,24 +305,19 @@ export class AndroidFileSystem implements IFileSystem {
       }>('SafStorage');
       await SafStorage.writeFile({
         uri: path,
-        data: content,
+        data: safeContent,
         isBase64: isBinary,
       });
       return;
     }
 
     const options: any = {
-      path: this.isInternal(path) ? this.getInternalPath(path) : this.getFullPath(path),
-      data: content,
-      recursive: true
+      ...this.buildLocationOptions(path),
+      data: safeContent,
+      recursive: true,
     };
 
-    if (this.isInternal(path)) {
-      options.directory = Directory.Data;
-    }
-
-    // UTF-8 If non Binary
-    // If Binary : save as base64
+    // UTF-8 for text files (including .svg, code, JSON, NLS); Base64 for binary assets
     if (!isBinary) {
       options.encoding = Encoding.UTF8;
     }
@@ -373,8 +326,7 @@ export class AndroidFileSystem implements IFileSystem {
   }
 
   /**
-   * Provisions a brand new directory path allocation on the system drive.
-   * * @param {string} path Target structural path sequence to compile.
+   * Provisions a directory path on external storage or private app storage (`ms-storage://`).
    */
   async mkdir(path: string): Promise<void> {
     if (path.startsWith('content://')) {
@@ -385,13 +337,14 @@ export class AndroidFileSystem implements IFileSystem {
       await SafStorage.createDirectory({ uri: path });
       return;
     }
-    await Filesystem.mkdir({ path: this.getFullPath(path), recursive: true });
+    await Filesystem.mkdir({
+      ...this.buildLocationOptions(path),
+      recursive: true,
+    });
   }
 
   /**
-   * Executes a recursive destruction sweep across file system coordinates.
-   * Safe-handles non-empty directory structures by manually clearing items ahead of pruning operational roots.
-   * * @param {string} path Target location variable node to destroy.
+   * Executes a recursive deletion on external storage or private app storage (`ms-storage://`).
    */
   async delete(path: string): Promise<void> {
     if (path.startsWith('content://')) {
@@ -402,27 +355,27 @@ export class AndroidFileSystem implements IFileSystem {
       await SafStorage.deleteDocument({ uri: path });
       return;
     }
-    const fullPath = this.getFullPath(path);
-    const stat = await Filesystem.stat({ path: fullPath });
-    
+
+    const locationOpts = this.buildLocationOptions(path);
+    const stat = await Filesystem.stat(locationOpts);
+
     if (stat.type === 'directory') {
       try {
-        const dir = await Filesystem.readdir({ path: fullPath });
+        const dir = await Filesystem.readdir(locationOpts);
         for (const file of dir.files) {
-          // Cascade down deletion loops recursively across inner scopes
-          await this.delete(path === '/' ? `/${file.name}` : `${path}/${file.name}`);
+          await this.delete(this.joinChildPath(path, file.name));
         }
-      } catch (e) { /* Absorb internal permission blocks gracefully */ }
-      await Filesystem.rmdir({ path: fullPath });
+      } catch {
+        /* Absorb listing errors and still attempt recursive rmdir below */
+      }
+      await Filesystem.rmdir({ ...locationOpts, recursive: true });
     } else {
-      await Filesystem.deleteFile({ path: fullPath });
+      await Filesystem.deleteFile(locationOpts);
     }
   }
 
   /**
-   * Reassigns system reference paths, modifying labels for files and workspace folders.
-   * * @param {string} oldPath Current valid file or directory coordinate path source link.
-   * @param {string} newPath Destination target modification track link mapping labels.
+   * Renames or moves files/directories on external storage or internal `ms-storage://` storage.
    */
   async rename(oldPath: string, newPath: string): Promise<void> {
     if (oldPath.startsWith('content://')) {
@@ -435,31 +388,43 @@ export class AndroidFileSystem implements IFileSystem {
       await SafStorage.renameDocument({ uri: oldPath, newName });
       return;
     }
-    await Filesystem.rename({
-      from: this.getFullPath(oldPath),
-      to: this.getFullPath(newPath),
-    });
+
+    const fromOpts = this.buildLocationOptions(oldPath);
+    const toOpts = this.buildLocationOptions(newPath);
+    const renameOpts: any = {
+      from: fromOpts.path,
+      to: toOpts.path,
+    };
+    if (fromOpts.directory) renameOpts.directory = fromOpts.directory;
+    if (toOpts.directory) renameOpts.toDirectory = toOpts.directory;
+    await Filesystem.rename(renameOpts);
   }
 
   /**
-   * Duplicates and clones deep file resources or sub-folder structures.
-   * Replicates inner item trees recursively if the source matches a folder structure type.
-   * * @param {string} fromPath Origin structural point where baseline configurations are tracked.
-   * @param {string} toPath Target destination point where clone footprints must populate.
+   * Recursively duplicates files or directories across external or internal `ms-storage://` storage.
    */
   async copy(fromPath: string, toPath: string): Promise<void> {
-    const from = this.getFullPath(fromPath);
-    const to = this.getFullPath(toPath);
-    const stat = await Filesystem.stat({ path: from });
-    
+    const fromOpts = this.buildLocationOptions(fromPath);
+    const toOpts = this.buildLocationOptions(toPath);
+    const stat = await Filesystem.stat(fromOpts);
+
     if (stat.type === 'directory') {
-      await Filesystem.mkdir({ path: to, recursive: true });
-      const dir = await Filesystem.readdir({ path: from });
+      await Filesystem.mkdir({ ...toOpts, recursive: true });
+      const dir = await Filesystem.readdir(fromOpts);
       for (const file of dir.files) {
-        await this.copy(`${fromPath}/${file.name}`, `${toPath}/${file.name}`);
+        await this.copy(
+          this.joinChildPath(fromPath, file.name),
+          this.joinChildPath(toPath, file.name),
+        );
       }
     } else {
-      await Filesystem.copy({ from, to });
+      const copyOpts: any = {
+        from: fromOpts.path,
+        to: toOpts.path,
+      };
+      if (fromOpts.directory) copyOpts.directory = fromOpts.directory;
+      if (toOpts.directory) copyOpts.toDirectory = toOpts.directory;
+      await Filesystem.copy(copyOpts);
     }
   }
 }

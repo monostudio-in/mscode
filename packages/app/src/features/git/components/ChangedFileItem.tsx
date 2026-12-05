@@ -1,12 +1,13 @@
 // src/features/git/components/ChangedFileItem.tsx
 // Styled like explorer FileTree leaf rows (ms-file-item + ROW_HEIGHT).
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Icon }       from '@/ui/components/Icon/IconRegistry';
 import { FileIcon }   from '@/ui/components/FileIcon/DefaultIconTheme';
 import { GIT_STATUS_META } from '../store/gitStore';
 import type { GitChangedFile } from '../store/gitStore';
-import { ROW_HEIGHT } from '@/features/explorer/components/FileTree/constant/constants';
+import { resolveExplorerMetrics } from '@/features/explorer/components/FileTree/constant/constants';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { t, useLocale } from '@/core/l10n';
 
 interface ChangedFileItemProps {
@@ -34,6 +35,10 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
 }) => {
   useLocale();
   const [hovered, setHovered] = useState(false);
+  const [isTouchActive, setIsTouchActive] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const settings = useSettingsStore(s => s.settings);
+  const metrics = resolveExplorerMetrics(settings);
   const meta = GIT_STATUS_META[file.status];
 
   // Nested under Collapsible guide-line — only flat (depth 0) shows path hint
@@ -43,18 +48,42 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
 
   return (
     <div
-      className="ms-file-item"
+      className={`ms-file-item${isTouchActive ? ' ms-touch-active' : ''}`}
       onClick={() => onClick?.(file)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      onTouchStart={(e) => {
+        if (e.touches.length === 1) {
+          const pt = e.touches[0]!;
+          touchStartRef.current = { x: pt.clientX, y: pt.clientY };
+          setIsTouchActive(true);
+        }
+      }}
+      onTouchMove={(e) => {
+        if (touchStartRef.current && e.touches.length === 1) {
+          const pt = e.touches[0]!;
+          if (Math.hypot(pt.clientX - touchStartRef.current.x, pt.clientY - touchStartRef.current.y) > 8) {
+            touchStartRef.current = null;
+            setIsTouchActive(false);
+          }
+        }
+      }}
+      onTouchEnd={() => {
+        touchStartRef.current = null;
+        setIsTouchActive(false);
+      }}
+      onTouchCancel={() => {
+        touchStartRef.current = null;
+        setIsTouchActive(false);
+      }}
       style={{
-        height:      `${ROW_HEIGHT}px`,
+        minHeight:   `${metrics.rowHeight}px`,
         display:     'flex',
         alignItems:  'center',
         gap:         '6px',
-        padding:     '5px 8px 5px 4px',
+        padding:     `${metrics.rowPaddingY}px 8px ${metrics.rowPaddingY}px 4px`,
         cursor:      'pointer',
-        backgroundColor: hovered ? 'var(--ms-menu-hover-bg)' : 'transparent',
+        backgroundColor: isTouchActive ? undefined : hovered ? 'var(--ms-menu-hover-bg)' : undefined,
         userSelect:  'none',
         width:       '100%',
         boxSizing:   'border-box',
@@ -62,13 +91,13 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
     >
       {showFileIcon && (
         <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-          <FileIcon name={file.name} isDir={!!file.isDirectory} scale={file.isDirectory ? 1.4 : 1} />
+          <FileIcon name={file.name} isDir={!!file.isDirectory} scale={file.isDirectory ? metrics.folderScale : 1} />
         </div>
       )}
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, lineHeight: 1.15 }}>
         <span style={{
-          fontSize:       '14.3px',
+          fontSize:       `${metrics.fontSize}px`,
           whiteSpace:     'nowrap',
           overflow:       'hidden',
           textOverflow:   'ellipsis',

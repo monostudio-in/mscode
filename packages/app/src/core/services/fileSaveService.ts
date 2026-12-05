@@ -31,6 +31,7 @@ import {
   useExternalConflictStore,
 } from '@/core/services/externalFileSyncService';
 import {
+  computeContentFingerprint,
   migrateCleanContentFingerprint,
   setCleanContentFingerprint,
 } from '@/core/utils/contentFingerprint';
@@ -65,6 +66,17 @@ async function handlePostSaveSideEffects(
 }
 
 const savingTabLocks = new Set<string>();
+
+async function cleanupBackupForFile(
+  workspacePath: string | null,
+  filePath: string,
+): Promise<void> {
+  const tabWs = useTabStore.getState().currentWorkspacePath;
+  await deleteFileBackup(workspacePath, filePath).catch(() => {});
+  if (tabWs !== workspacePath) {
+    await deleteFileBackup(tabWs, filePath).catch(() => {});
+  }
+}
 
 export function isUntitledPath(filePath?: string | null): boolean {
   if (!filePath) return true;
@@ -179,6 +191,7 @@ export async function saveTabById(
       useEditorViewStateStore.getState().migrateViewState(tabId, newPath, {
         content,
         isDirty: false,
+        baseContentFingerprint: computeContentFingerprint(content),
       });
       migrateCleanContentFingerprint(tabId, newPath);
       setCleanContentFingerprint(newPath, content);
@@ -190,7 +203,8 @@ export async function saveTabById(
         content,
       );
 
-      await deleteFileBackup(workspacePath, tab.filePath);
+      await cleanupBackupForFile(workspacePath, tab.filePath);
+      await useEditorViewStateStore.getState().saveToStorage();
       void handlePostSaveSideEffects(newPath, workspacePath);
       msEvents.emit('onDidSaveTextDocument', { filePath: newPath, isAutoSave: false });
       try {
@@ -277,12 +291,14 @@ export async function saveTabById(
       useEditorViewStateStore.getState().updateViewState(tabId, {
         content: latestContent,
         isDirty: false,
+        baseContentFingerprint: computeContentFingerprint(latestContent),
       });
       setCleanContentFingerprint(tabId, latestContent);
       recordFileEdited(tab.filePath, workspacePath);
       setTabDirty(tabId, false);
       markMonoEditorSaved(monoEditor, tabId, latestContent);
-      await deleteFileBackup(workspacePath, tab.filePath);
+      await cleanupBackupForFile(workspacePath, tab.filePath);
+      await useEditorViewStateStore.getState().saveToStorage();
       void handlePostSaveSideEffects(tab.filePath, workspacePath);
       msEvents.emit('onDidSaveTextDocument', {
         filePath: tab.filePath,
@@ -319,11 +335,13 @@ export async function saveTabById(
       useEditorViewStateStore.getState().updateViewState(tabId, {
         content: contentToWrite,
         isDirty: false,
+        baseContentFingerprint: computeContentFingerprint(contentToWrite),
       });
       setCleanContentFingerprint(tabId, contentToWrite);
       recordFileEdited(tab.filePath, workspacePath);
       setTabDirty(tabId, false);
-      await deleteFileBackup(workspacePath, tab.filePath);
+      await cleanupBackupForFile(workspacePath, tab.filePath);
+      await useEditorViewStateStore.getState().saveToStorage();
       void handlePostSaveSideEffects(tab.filePath, workspacePath);
       msEvents.emit('onDidSaveTextDocument', {
         filePath: tab.filePath,

@@ -76,7 +76,7 @@ export function useEditorLifecycle({
       const viewState = useEditorViewStateStore.getState().viewStates[filePath];
       
       model.updateOptions({ 
-        tabSize: viewState?.tabSize ?? settings['editor.tabSize'] ?? 4, 
+        tabSize: viewState?.tabSize ?? settings['editor.tabSize'] ?? 2, 
         insertSpaces: viewState?.insertSpaces ?? settings['editor.insertSpaces'] ?? true 
       });
 

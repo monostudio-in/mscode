@@ -19,7 +19,7 @@ export function getSettingOptionSvg(
 
   switch (settingId) {
     case 'editor.indentSize': {
-      const cols = val === 'tabSize' ? 4 : Math.max(1, Math.min(8, Number(val) || 4));
+      const cols = val === 'tabSize' ? 2 : Math.max(1, Math.min(8, Number(val) || 2));
       const indentPx = cols * 6;
       return (
         <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">

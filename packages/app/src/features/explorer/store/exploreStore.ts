@@ -11,6 +11,77 @@ export type InlineAction = {
   initialValue: string;
 };
 
+const EXPLORER_SCROLL_SNAPSHOT_KEY = 'ms-explorer-scroll-snapshot';
+const MAX_EXPLORER_SCROLL_WORKSPACES = 12;
+
+interface ExplorerScrollSnapshotEntry {
+  scrollTop: number;
+  scrollLeft: number;
+  savedAt: number;
+}
+
+function explorerScrollWsKey(workspacePath: string | null): string {
+  return workspacePath || '__default_workspace__';
+}
+
+function readExplorerScrollSnapshot(workspacePath: string | null): ExplorerScrollSnapshotEntry | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(EXPLORER_SCROLL_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, ExplorerScrollSnapshotEntry>;
+    const entry = map?.[explorerScrollWsKey(workspacePath)];
+    if (entry && typeof entry.scrollTop === 'number' && Number.isFinite(entry.scrollTop)) {
+      return {
+        scrollTop: Math.max(0, Math.round(entry.scrollTop)),
+        scrollLeft: typeof entry.scrollLeft === 'number' && Number.isFinite(entry.scrollLeft)
+          ? Math.max(0, Math.round(entry.scrollLeft))
+          : 0,
+        savedAt: typeof entry.savedAt === 'number' ? entry.savedAt : 0,
+      };
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function writeExplorerScrollSnapshot(
+  workspacePath: string | null,
+  scrollTop: number,
+  scrollLeft: number,
+  savedAt: number,
+): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    let map: Record<string, ExplorerScrollSnapshotEntry> = {};
+    try {
+      const raw = localStorage.getItem(EXPLORER_SCROLL_SNAPSHOT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          map = parsed;
+        }
+      }
+    } catch {
+      map = {};
+    }
+    map[explorerScrollWsKey(workspacePath)] = { scrollTop, scrollLeft, savedAt };
+    const keys = Object.keys(map);
+    if (keys.length > MAX_EXPLORER_SCROLL_WORKSPACES) {
+      keys
+        .sort((a, b) => (map[b]?.savedAt ?? 0) - (map[a]?.savedAt ?? 0))
+        .slice(MAX_EXPLORER_SCROLL_WORKSPACES)
+        .forEach((k) => delete map[k]);
+    }
+    localStorage.setItem(EXPLORER_SCROLL_SNAPSHOT_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
+}
+
+let explorerScrollFsTimer: ReturnType<typeof setTimeout> | null = null;
+
 interface ExplorerState {
   selectedItem: { path: string; isDirectory: boolean } | null;
   inlineAction: InlineAction | null;
@@ -18,6 +89,8 @@ interface ExplorerState {
   workspaceName: string | null;
   workspacePath: string | null;
   expandedFolders: string[];
+  explorerScrollTop: number;
+  explorerScrollLeft: number;
 
   // ── Multi-Selection State ──
   selectionMode: boolean;
@@ -39,6 +112,7 @@ interface ExplorerState {
   setWorkspace: (name: string | null, path: string | null) => void;
   toggleFolder: (path: string, isOpen: boolean) => void;
   collapseAllFolders: () => void;
+  setExplorerScroll: (scrollTop: number, scrollLeft?: number) => void;
   initWorkspace: () => Promise<void>;
 
   // ── Multi-Selection Actions ──
@@ -75,6 +149,8 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   workspaceName: null,
   workspacePath: null,
   expandedFolders: [],
+  explorerScrollTop: 0,
+  explorerScrollLeft: 0,
 
   selectionMode: false,
   selectedPaths: [],
@@ -218,22 +294,62 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
     });
   },
 
+  setExplorerScroll: (scrollTop, scrollLeft = 0) => {
+    const safeTop = Math.max(0, Math.round(Number.isFinite(scrollTop) ? scrollTop : 0));
+    const safeLeft = Math.max(0, Math.round(Number.isFinite(scrollLeft) ? scrollLeft : 0));
+    const { workspacePath } = get();
+    const now = Date.now();
+    set({ explorerScrollTop: safeTop, explorerScrollLeft: safeLeft });
+    writeExplorerScrollSnapshot(workspacePath, safeTop, safeLeft, now);
+
+    if (explorerScrollFsTimer) clearTimeout(explorerScrollFsTimer);
+    explorerScrollFsTimer = setTimeout(async () => {
+      explorerScrollFsTimer = null;
+      const { workspaceName, workspacePath: curPath, expandedFolders, explorerScrollTop, explorerScrollLeft } = get();
+      if (!curPath) return;
+      const currentGlobalState = (await loadGlobalState()) || {};
+      await saveGlobalState({
+        ...currentGlobalState,
+        lastWorkspace: {
+          ...(currentGlobalState.lastWorkspace || {}),
+          name: workspaceName,
+          path: curPath,
+          expandedFolders,
+          scrollTop: explorerScrollTop,
+          scrollLeft: explorerScrollLeft,
+          scrollSavedAt: Date.now(),
+        },
+      });
+    }, 500);
+  },
+
   initWorkspace: async () => {
     const config = await loadGlobalState();
     if (config && config.lastWorkspace) {
-      set({ 
-        workspaceName: config.lastWorkspace.name, 
-        workspacePath: config.lastWorkspace.path,
-        expandedFolders: config.lastWorkspace.expandedFolders || []
+      const wsPath = config.lastWorkspace.path ?? null;
+      const lsScroll = readExplorerScrollSnapshot(wsPath);
+      const fsSavedAt = typeof config.lastWorkspace.scrollSavedAt === 'number' ? config.lastWorkspace.scrollSavedAt : 0;
+      const fsTop = typeof config.lastWorkspace.scrollTop === 'number' ? Math.max(0, Math.round(config.lastWorkspace.scrollTop)) : 0;
+      const fsLeft = typeof config.lastWorkspace.scrollLeft === 'number' ? Math.max(0, Math.round(config.lastWorkspace.scrollLeft)) : 0;
+      const useLs = Boolean(lsScroll && lsScroll.savedAt >= fsSavedAt);
+      set({
+        workspaceName: config.lastWorkspace.name,
+        workspacePath: wsPath,
+        expandedFolders: config.lastWorkspace.expandedFolders || [],
+        explorerScrollTop: useLs ? lsScroll!.scrollTop : fsTop,
+        explorerScrollLeft: useLs ? lsScroll!.scrollLeft : fsLeft,
       });
     }
   },
 
   setWorkspace: async (name, path) => {
+    const lsScroll = readExplorerScrollSnapshot(path);
     set({
       workspaceName: name,
       workspacePath: path,
       expandedFolders: path ? [path] : [],
+      explorerScrollTop: lsScroll?.scrollTop ?? 0,
+      explorerScrollLeft: lsScroll?.scrollLeft ?? 0,
       selectionMode: false,
       selectedPaths: [],
       loadedDirEntries: {},
@@ -246,7 +362,16 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
     const currentGlobalState = await loadGlobalState() || {};
     await saveGlobalState({
       ...currentGlobalState,
-      lastWorkspace: name && path ? { name, path, expandedFolders: [path] } : null
+      lastWorkspace: name && path
+        ? {
+            name,
+            path,
+            expandedFolders: [path],
+            scrollTop: lsScroll?.scrollTop ?? 0,
+            scrollLeft: lsScroll?.scrollLeft ?? 0,
+            scrollSavedAt: Date.now(),
+          }
+        : null,
     });
     
     if (name && path) {

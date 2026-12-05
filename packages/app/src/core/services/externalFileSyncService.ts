@@ -18,7 +18,10 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { getFileMetadata } from '@/core/services/fileMetadataService';
 import { markMonoEditorSaved } from '@/features/editor/hooks/useMonoEditorBridge';
 import { deleteFileBackup } from '@/core/services/storageService';
-import { setCleanContentFingerprint } from '@/core/utils/contentFingerprint';
+import {
+  computeContentFingerprint,
+  setCleanContentFingerprint,
+} from '@/core/utils/contentFingerprint';
 
 export type ExternalChangeDiffBase = 'editor' | 'disk' | 'timestamp';
 
@@ -319,6 +322,7 @@ export async function reloadTabFromDisk(
       useEditorViewStateStore.getState().updateViewState(tabId, {
         content: diskContent,
         isDirty: false,
+        baseContentFingerprint: computeContentFingerprint(diskContent),
       });
 
       useExternalConflictStore.getState().clearConflict(tabId);
@@ -326,7 +330,12 @@ export async function reloadTabFromDisk(
       useNotificationStore.getState().removeNotification(conflictNotificationId(tabId));
 
       const workspacePath = useExplorerStore.getState().workspacePath;
+      const tabWorkspacePath = useTabStore.getState().currentWorkspacePath;
       await deleteFileBackup(workspacePath, filePath).catch(() => {});
+      if (tabWorkspacePath !== workspacePath) {
+        await deleteFileBackup(tabWorkspacePath, filePath).catch(() => {});
+      }
+      await useEditorViewStateStore.getState().saveToStorage();
 
       return true;
     } finally {

@@ -1022,7 +1022,7 @@ export function useAppPaletteProviders() {
           useSidebarStore.setState({ activePanel: panel, state: 'expanded', lastActiveState: 'expanded' });
         };
         const views: QuickPickItem[] = [
-          { id: 'view-files', label: t('Explorer'), description: t('Primary Side Bar'), leftIcon: 'files', onSelect: () => openSidebar('files') },
+          { id: 'view-files', label: t('Explorer'), description: t('Primary Side Bar'), leftIcon: 'files', onSelect: () => openSidebar('explorer') },
           { id: 'view-search', label: t('Search'), description: t('Primary Side Bar'), leftIcon: 'search', onSelect: () => openSidebar('search') },
           { id: 'view-git', label: t('Source Control'), description: t('Primary Side Bar'), leftIcon: 'source-control', onSelect: () => openSidebar('git') },
           { id: 'view-extensions', label: t('Extensions'), description: t('Primary Side Bar'), leftIcon: 'extensions', onSelect: () => openSidebar('extensions') },

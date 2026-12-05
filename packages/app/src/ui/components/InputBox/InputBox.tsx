@@ -23,6 +23,12 @@ export interface InputBoxProps {
    */
   type?: string;
 
+  /** Automatically focuses the input on mount. */
+  autoFocus?: boolean;
+
+  /** Keyboard handler forwarded to the underlying input element. */
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+
   /** * Disables the input field, preventing user interaction and applying a dimmed visual state.
    * @default false
    */
@@ -82,6 +88,8 @@ export const InputBox: React.FC<InputBoxProps> = ({
   onChange, 
   placeholder, 
   type = 'text',
+  autoFocus,
+  onKeyDown,
   disabled = false,
   className = '',
   leftOutsideIcon, 
@@ -123,6 +131,8 @@ export const InputBox: React.FC<InputBoxProps> = ({
           type={type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onKeyDown={onKeyDown}
+          autoFocus={autoFocus}
           placeholder={placeholder}
           disabled={disabled}
           style={{ paddingLeft: leftInsideIcon ? '4px' : '6px' }}

@@ -27,6 +27,7 @@
   display: flex;
   flex: 1;
   align-items: stretch;
+  gap: var(--ms-tab-gap, 0px);
   height: 100%;
   padding: 4px 10px 0 10px;
   box-sizing: border-box;
@@ -151,6 +152,22 @@
 .tab-container .tab.active::after {
   right: -10px;
   background: radial-gradient(circle at 100% 0, transparent 10px, var(--ms-tab-active-bg) 10.3px);
+}
+
+/* When tabGap > 0, render clean standalone spaced tabs without overlap scoops or dividers */
+.tab-container[data-has-gap="true"] .tab {
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.tab-container[data-has-gap="true"] .tab.active {
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+}
+.tab-container[data-has-gap="true"] .tab::before,
+.tab-container[data-has-gap="true"] .tab::after {
+  content: none !important;
 }
 
 @keyframes ms-tab-switch-pop {
@@ -513,7 +530,7 @@
 
 /* ── Tab drag-to-reorder ─────────────────────────────────── */
 .tab-container.is-reordering {
-  overflow-x: hidden;
+  overscroll-behavior-x: contain;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;

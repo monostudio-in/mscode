@@ -282,7 +282,7 @@ export function bootstrapExplorer() {
     const removedViews = prevState.views.filter(pv => !state.views.some(v => v.viewId === pv.viewId));
 
     addedViews.forEach(view => {
-      sidebarRegistry.addSection('files', {
+      sidebarRegistry.addSection('explorer', {
         id: view.viewId,
         title: view.title,
         content: () => <GenericTreeView provider={view.provider} />,
@@ -292,7 +292,7 @@ export function bootstrapExplorer() {
     });
 
     removedViews.forEach(view => {
-      sidebarRegistry.removeSection('files', view.viewId);
+      sidebarRegistry.removeSection('explorer', view.viewId);
     });
   });
 }

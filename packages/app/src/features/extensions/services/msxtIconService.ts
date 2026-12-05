@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Filesystem } from '@capacitor/filesystem';
 import JSZip from 'jszip';
 import { fs } from '@/core/fileSystem';
+import { getMimeTypeForPath, toIconDataUri } from '@/core/fileSystem/assetEncoding';
 import { getLocale, t } from '@/core/l10n';
 import { parseJSONC } from '@/utils/jsoncUtils';
 import { useExtensionStore } from '../store/extensionStore';
@@ -68,13 +69,7 @@ function findZipEntry(zip: JSZip, targetPath: string): JSZip.JSZipObject | null 
 }
 
 function guessIconMime(path: string): string {
-  const clean = path.split('?')[0].split('#')[0].toLowerCase();
-  if (clean.endsWith('.svg')) return 'image/svg+xml';
-  if (clean.endsWith('.webp')) return 'image/webp';
-  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
-  if (clean.endsWith('.gif')) return 'image/gif';
-  if (clean.endsWith('.ico')) return 'image/x-icon';
-  return 'image/png';
+  return getMimeTypeForPath(path);
 }
 
 function resolveManifestIconField(rawIcon: unknown): string | null {
@@ -205,14 +200,11 @@ export async function loadMsxtIcon(filePath: string): Promise<string | null> {
       }
 
       const mime = guessIconMime(cleanRel);
-      let dataUri: string;
-      if (mime === 'image/svg+xml') {
-        const svgText = await iconEntry.async('string');
-        dataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText.trim())}`;
-      } else {
-        const b64 = await iconEntry.async('base64');
-        dataUri = `data:${mime};base64,${b64}`;
-      }
+      const rawContent =
+        mime === 'image/svg+xml'
+          ? await iconEntry.async('string')
+          : await iconEntry.async('base64');
+      const dataUri = toIconDataUri(cleanRel, rawContent);
 
       setBoundedCache(filePath, dataUri);
       return dataUri;
