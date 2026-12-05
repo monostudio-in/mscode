@@ -89,12 +89,12 @@ export const mscodeDarkTheme: ThemeDefinition = {
     'ms-statusbar-bg':   '#252526',
     'ms-statusbar-text': '#cccccc',
 
-    // In-app status bar
-    'ms-statusbar-bar-bg':        '#007acc',
-    'ms-statusbar-bar-fg':        '#ffffff',
-    'ms-statusbar-item-hover-bg': 'rgba(255, 255, 255, 0.16)',
-    'ms-statusbar-error-fg':      '#ff9d8f',
-    'ms-statusbar-warning-fg':    '#f5d87a',
+    // In-app status bar (matches dark chrome surface instead of blue accent)
+    'ms-statusbar-bar-bg':        '#252526',
+    'ms-statusbar-bar-fg':        '#cccccc',
+    'ms-statusbar-item-hover-bg': 'rgba(255, 255, 255, 0.12)',
+    'ms-statusbar-error-fg':      '#f48771',
+    'ms-statusbar-warning-fg':    '#cca700',
     'ms-statusbar-lsp-brace-fg':  '#ffd866',
   },
 

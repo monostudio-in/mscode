@@ -79,6 +79,7 @@ interface SideGroupProps {
   overflowMode: 'scroll' | 'more';
   edge: StatusBarPosition;
   isVertical: boolean;
+  isSole?: boolean;
 }
 
 const SideGroup: React.FC<SideGroupProps> = ({
@@ -87,23 +88,35 @@ const SideGroup: React.FC<SideGroupProps> = ({
   overflowMode,
   edge,
   isVertical,
+  isSole = false,
 }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef<HTMLDivElement>(null);
   const openMenu = useMenuStore((s) => s.openMenu);
+
+  const { regularItems, pinnedItems } = useMemo(() => {
+    const regular: StatusBarItem[] = [];
+    const pinned: StatusBarItem[] = [];
+    for (const item of items) {
+      if (item.pinned) pinned.push(item);
+      else regular.push(item);
+    }
+    return { regularItems: regular, pinnedItems: pinned };
+  }, [items]);
 
   const [split, setSplit] = useState<{
     visibleIndices: number[];
     overflowIndices: number[];
   }>(() => ({
-    visibleIndices: items.map((_, i) => i),
+    visibleIndices: regularItems.map((_, i) => i),
     overflowIndices: [],
   }));
 
   const recalcOverflow = useCallback(() => {
-    if (overflowMode !== 'more' || items.length === 0) {
+    if (overflowMode !== 'more' || regularItems.length === 0) {
       setSplit((prev) => {
-        const allVisible = items.map((_, i) => i);
+        const allVisible = regularItems.map((_, i) => i);
         if (
           prev.overflowIndices.length === 0 &&
           prev.visibleIndices.length === allVisible.length
@@ -119,8 +132,25 @@ const SideGroup: React.FC<SideGroupProps> = ({
     const mirror = measureRef.current;
     if (!wrapper || !mirror) return;
 
-    const available = isVertical ? wrapper.clientHeight : wrapper.clientWidth;
-    if (available <= 0) return;
+    // For align-left (flex: 0 1 auto; max-width: 48%), compute budget from the parent bar
+    // rather than wrapper.clientWidth to avoid a shrink-feedback loop after hiding items.
+    let available = isVertical ? wrapper.clientHeight : wrapper.clientWidth;
+    if (align === 'left' && !isSole && wrapper.parentElement) {
+      const parentSize = isVertical
+        ? wrapper.parentElement.clientHeight - 8
+        : wrapper.parentElement.clientWidth - 8;
+      if (parentSize > 0) {
+        available = Math.floor(parentSize * 0.48);
+      }
+    }
+
+    const pinnedEl = pinnedRef.current;
+    const pinnedSize = pinnedEl
+      ? (isVertical ? pinnedEl.getBoundingClientRect().height : pinnedEl.getBoundingClientRect().width)
+      : 0;
+    const regularAvailable = Math.max(0, available - pinnedSize);
+
+    if (regularAvailable <= 0) return;
 
     const children = Array.from(mirror.children) as HTMLElement[];
     const sizes = children.map((el) => {
@@ -128,8 +158,7 @@ const SideGroup: React.FC<SideGroupProps> = ({
       return isVertical ? rect.height : rect.width;
     });
 
-    const pinnedFlags = items.map((item) => Boolean(item.pinned));
-    const next = computeOverflowSplit(sizes, available, MORE_BTN_FOOTPRINT_PX, pinnedFlags, 0);
+    const next = computeOverflowSplit(sizes, regularAvailable, MORE_BTN_FOOTPRINT_PX, undefined, 0);
 
     setSplit((prev) => {
       if (
@@ -142,7 +171,7 @@ const SideGroup: React.FC<SideGroupProps> = ({
       }
       return next;
     });
-  }, [items, overflowMode, isVertical]);
+  }, [regularItems, overflowMode, isVertical, align, isSole]);
 
   useLayoutEffect(() => {
     recalcOverflow();
@@ -162,22 +191,22 @@ const SideGroup: React.FC<SideGroupProps> = ({
   }, [overflowMode, recalcOverflow]);
 
   const visibleItems = useMemo(() => {
-    if (overflowMode !== 'more') return items;
+    if (overflowMode !== 'more') return regularItems;
     return split.visibleIndices
-      .map((i) => items[i])
+      .map((i) => regularItems[i])
       .filter((it): it is StatusBarItem => Boolean(it));
-  }, [items, overflowMode, split.visibleIndices]);
+  }, [regularItems, overflowMode, split.visibleIndices]);
 
   const overflowItems = useMemo(() => {
     if (overflowMode !== 'more') return [];
     return split.overflowIndices
-      .map((i) => items[i])
+      .map((i) => regularItems[i])
       .filter((it): it is StatusBarItem => Boolean(it));
-  }, [items, overflowMode, split.overflowIndices]);
+  }, [regularItems, overflowMode, split.overflowIndices]);
 
   const handleOpenMoreMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    const targetItems = overflowItems.length > 0 ? overflowItems : items;
+    const targetItems = overflowItems.length > 0 ? overflowItems : regularItems;
     const menuItems: MenuItem[] = targetItems.map((item) => ({
       id: `sb-overflow-${item.id}`,
       label: item.label || item.tooltip || item.id,
@@ -229,6 +258,19 @@ const SideGroup: React.FC<SideGroupProps> = ({
       </button>
     ) : null;
 
+  const pinnedGroup =
+    pinnedItems.length > 0 ? (
+      <div
+        ref={pinnedRef}
+        className={`ms-statusbar-pinned-group${isVertical ? ' is-vertical' : ''}`}
+        data-pinned-group={align}
+      >
+        {pinnedItems.map((item) => (
+          <StatusBarButton key={item.id} item={item} isVertical={isVertical} />
+        ))}
+      </div>
+    ) : null;
+
   return (
     <div
       ref={wrapperRef}
@@ -237,7 +279,10 @@ const SideGroup: React.FC<SideGroupProps> = ({
         `align-${align}`,
         `mode-${overflowMode}`,
         isVertical ? 'is-vertical' : 'is-horizontal',
-      ].join(' ')}
+        isSole ? 'is-sole' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
     >
       {/* Hidden mirror for exact natural item sizing even while items are hidden */}
       {overflowMode === 'more' && (
@@ -246,7 +291,7 @@ const SideGroup: React.FC<SideGroupProps> = ({
           aria-hidden="true"
           className={`ms-statusbar-measure-strip${isVertical ? ' is-vertical' : ''}`}
         >
-          {items.map((item) => (
+          {regularItems.map((item) => (
             <div
               key={item.id}
               className={`ms-statusbar-item${isVertical ? ' ms-statusbar-item--vertical' : ''} ${item.className || ''}`}
@@ -258,15 +303,19 @@ const SideGroup: React.FC<SideGroupProps> = ({
         </div>
       )}
 
+      {align === 'left' && pinnedGroup}
       {align === 'right' && moreButton}
 
-      <div className={`ms-statusbar-group${isVertical ? ' is-vertical' : ''}`}>
-        {visibleItems.map((item) => (
-          <StatusBarButton key={item.id} item={item} isVertical={isVertical} />
-        ))}
-      </div>
+      {regularItems.length > 0 && (
+        <div className={`ms-statusbar-group${isVertical ? ' is-vertical' : ''}`}>
+          {visibleItems.map((item) => (
+            <StatusBarButton key={item.id} item={item} isVertical={isVertical} />
+          ))}
+        </div>
+      )}
 
       {align !== 'right' && moreButton}
+      {align !== 'left' && pinnedGroup}
     </div>
   );
 };
@@ -351,6 +400,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     ...(fgMode === 'custom' && customFg ? { color: customFg } : {}),
   };
 
+  const hasLeft = partitioned.primaryLeft.length > 0;
+  const hasRight = partitioned.primaryRight.length > 0;
+
   return (
     <div
       className={[
@@ -373,23 +425,30 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           overflowMode={overflowMode}
           edge={position}
           isVertical={isVertical}
+          isSole={true}
         />
       ) : (
         <>
-          <SideGroup
-            items={partitioned.primaryLeft}
-            align="left"
-            overflowMode={overflowMode}
-            edge={position}
-            isVertical={isVertical}
-          />
-          <SideGroup
-            items={partitioned.primaryRight}
-            align="right"
-            overflowMode={overflowMode}
-            edge={position}
-            isVertical={isVertical}
-          />
+          {hasLeft && (
+            <SideGroup
+              items={partitioned.primaryLeft}
+              align="left"
+              overflowMode={overflowMode}
+              edge={position}
+              isVertical={isVertical}
+              isSole={!hasRight}
+            />
+          )}
+          {hasRight && (
+            <SideGroup
+              items={partitioned.primaryRight}
+              align="right"
+              overflowMode={overflowMode}
+              edge={position}
+              isVertical={isVertical}
+              isSole={!hasLeft}
+            />
+          )}
         </>
       )}
     </div>

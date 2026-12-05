@@ -771,6 +771,37 @@ describe('Context Menu Default, Fold Persistence, Status Bar Overhaul, Status Hu
     }
     expect(getExplorerSuggestionCacheSize()).toBeLessThanOrEqual(20);
   });
+
+  it('keeps notification bell fixed at far right, sizes left side to content, and uses dark/light non-blue status bar theme colors', async () => {
+    const { partitionStatusBarItems } = await import('@/features/statusbar/utils/statusBarLayout');
+    const { mscodeDarkTheme } = await import('@/core/theme/themes/mscode-dark');
+    const { mscodeLightTheme } = await import('@/core/theme/themes/mscode-light');
+
+    const items = [
+      { id: 'notif-bell', alignment: 'right' as const, priority: 1000, pinned: true, icon: 'bell' },
+      { id: 'cursor-pos', alignment: 'right' as const, priority: 100, label: 'Ln 1, Col 1' },
+      { id: 'indent', alignment: 'right' as const, priority: 80, label: 'Spc: 2' },
+      { id: 'problems-error', alignment: 'left' as const, priority: 10000, label: '0' },
+    ];
+
+    const res = partitionStatusBarItems(items, 'noSplit');
+    expect(res.primaryRight.map((i) => i.id)).toEqual(['cursor-pos', 'indent', 'notif-bell']);
+
+    const sbCss = readFileSync(
+      resolve(import.meta.dir, '../src/features/statusbar/StatusBar.css'),
+      'utf8',
+    );
+    expect(sbCss).toContain('--ms-status-bar-bg');
+    expect(sbCss).toContain('--ms-statusbar-bar-bg');
+    expect(sbCss).toContain('--ms-statusbar-bg');
+    expect(sbCss).toContain('.ms-statusbar-side-wrapper.align-left.is-horizontal {\n  flex: 0 1 auto;');
+    expect(sbCss).toContain('.ms-statusbar-pinned-group');
+
+    expect(mscodeDarkTheme.uiColors['ms-statusbar-bar-bg']).toBe('#252526');
+    expect(mscodeDarkTheme.uiColors['ms-statusbar-bar-fg']).toBe('#cccccc');
+    expect(mscodeLightTheme.uiColors['ms-statusbar-bar-bg']).toBe('#f3f3f3');
+    expect(mscodeLightTheme.uiColors['ms-statusbar-bar-fg']).toBe('#333333');
+  });
 });
 
 

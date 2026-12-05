@@ -93,13 +93,13 @@ export const mscodeLightTheme: ThemeDefinition = {
     // Product icons on light surfaces (activity bar / status bar reset this locally)
     'ms-product-icon-fg': '#3b3b3b',
 
-    // In-app status bar
-    'ms-statusbar-bar-bg':        '#007acc',
-    'ms-statusbar-bar-fg':        '#ffffff',
-    'ms-statusbar-item-hover-bg': 'rgba(255, 255, 255, 0.16)',
-    'ms-statusbar-error-fg':      '#ffc9c0',
-    'ms-statusbar-warning-fg':    '#ffeaa7',
-    'ms-statusbar-lsp-brace-fg':  '#ffeaa7',
+    // In-app status bar (matches light chrome surface instead of blue accent)
+    'ms-statusbar-bar-bg':        '#f3f3f3',
+    'ms-statusbar-bar-fg':        '#333333',
+    'ms-statusbar-item-hover-bg': 'rgba(0, 0, 0, 0.08)',
+    'ms-statusbar-error-fg':      '#c72e0f',
+    'ms-statusbar-warning-fg':    '#9c6500',
+    'ms-statusbar-lsp-brace-fg':  '#b36b00',
   },
 
   // ══════════════════════════════════════════════════════════════════════════

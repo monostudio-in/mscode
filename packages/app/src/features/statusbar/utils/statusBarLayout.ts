@@ -144,9 +144,23 @@ export function partitionStatusBarItems(
   const byPriorityDesc = (a: StatusBarItem, b: StatusBarItem) =>
     (b.priority ?? 0) - (a.priority ?? 0);
 
+  const byRightOrder = (a: StatusBarItem, b: StatusBarItem) => {
+    const aPinned = a.pinned ? 1 : 0;
+    const bPinned = b.pinned ? 1 : 0;
+    if (aPinned !== bPinned) return aPinned - bPinned;
+    return byPriorityDesc(a, b);
+  };
+
+  const byLeftOrder = (a: StatusBarItem, b: StatusBarItem) => {
+    const aPinned = a.pinned ? 1 : 0;
+    const bPinned = b.pinned ? 1 : 0;
+    if (aPinned !== bPinned) return bPinned - aPinned;
+    return byPriorityDesc(a, b);
+  };
+
   if (splitMode === 'noSplit') {
-    const primaryLeft = visibleItems.filter((i) => i.alignment === 'left').sort(byPriorityDesc);
-    const primaryRight = visibleItems.filter((i) => i.alignment === 'right').sort(byPriorityDesc);
+    const primaryLeft = visibleItems.filter((i) => i.alignment === 'left').sort(byLeftOrder);
+    const primaryRight = visibleItems.filter((i) => i.alignment === 'right').sort(byRightOrder);
     return { primaryLeft, primaryRight, splitItems: [] };
   }
 
@@ -156,11 +170,11 @@ export function partitionStatusBarItems(
 
   const primaryLeft = visibleItems
     .filter((i) => i.alignment === 'left' && !BASIC_SPLIT_ITEM_IDS.has(i.id))
-    .sort(byPriorityDesc);
+    .sort(byLeftOrder);
 
   const primaryRight = visibleItems
     .filter((i) => i.alignment === 'right' && !BASIC_SPLIT_ITEM_IDS.has(i.id))
-    .sort(byPriorityDesc);
+    .sort(byRightOrder);
 
   return { primaryLeft, primaryRight, splitItems };
 }

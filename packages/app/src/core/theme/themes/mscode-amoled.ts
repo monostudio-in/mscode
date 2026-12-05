@@ -97,12 +97,12 @@ export const mscodeAmoledTheme: ThemeDefinition = {
     'ms-statusbar-bg':   '#0a0a0a',
     'ms-statusbar-text': '#d4d4d4',
 
-    // In-app status bar
-    'ms-statusbar-bar-bg':        '#007acc',
-    'ms-statusbar-bar-fg':        '#ffffff',
-    'ms-statusbar-item-hover-bg': 'rgba(255, 255, 255, 0.16)',
-    'ms-statusbar-error-fg':      '#ff9d8f',
-    'ms-statusbar-warning-fg':    '#f5d87a',
+    // In-app status bar (matches AMOLED dark chrome surface instead of blue accent)
+    'ms-statusbar-bar-bg':        '#0a0a0a',
+    'ms-statusbar-bar-fg':        '#d4d4d4',
+    'ms-statusbar-item-hover-bg': 'rgba(255, 255, 255, 0.12)',
+    'ms-statusbar-error-fg':      '#f48771',
+    'ms-statusbar-warning-fg':    '#cca700',
     'ms-statusbar-lsp-brace-fg':  '#ffd866',
   },
 
