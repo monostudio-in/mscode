@@ -19,11 +19,6 @@
   z-index: 10;
 }
 
-.ms-search-file-header:hover,
-.ms-search-match-row:hover {
-  background: var(--ms-activity-hover);
-}
-
 .ms-search-path-faded {
   font-size: 11px;
   color: var(--ms-text-faded);
@@ -36,79 +31,63 @@
 
 .ms-search-badge {
   background: var(--ms-accent);
-  color: rgb(255, 255, 255);
+  color: #ffffff;
   border-radius: 10px;
   font-size: 10px;
-  padding: 0px 5px;
-  margin-left: 8px;
+  padding: 0px 6px;
+  margin-left: 6px;
   font-weight: 600;
   height: 16px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: auto;
+  flex-shrink: 0;
 }
 
-/* Contextual interaction controls visible during section item states */
+/* Always-visible action controls with Explorer-matched spacing */
 .ms-search-actions {
   display: flex;
+  align-items: center;
   margin-left: auto;
-  gap: 4px;
-  opacity: 0;
-  transition: opacity 0.1s ease;
+  gap: 6px;
+  opacity: 0.92;
+  flex-shrink: 0;
 }
 
-/* Fix structural clipping boundaries by anchoring header nodes during list scroll sweeps */
+/* Anchor sticky result file headers without hover highlights */
 .ms-search-results-container .ms-collapsible-header {
   position: sticky;
   top: 0;
   z-index: 10;
-  background-color: var(--ms-bg-side); 
+  background-color: var(--ms-bg-side);
   padding-top: 4px;
   padding-bottom: 4px;
 }
 
-.ms-search-results-container .ms-collapsible-header:hover {
-  background-color: var(--ms-activity-hover);
-}
-
-/* Toggle context toolbar visibilities inside focused result line rows */
-.ms-search-results-container .ms-collapsible-header:hover .ms-search-actions,
-.ms-search-results-container .ms-collapsible-header:active .ms-search-actions,
-.ms-search-match-row:hover .ms-search-actions,
-.ms-search-match-row:active .ms-search-actions {
-  opacity: 1;
-}
-
-/* Suppress background count tags to preserve inline padding layout boundaries during modifications */
-.ms-search-results-container .ms-collapsible-header:hover .ms-search-badge,
-.ms-search-results-container .ms-collapsible-header:active .ms-search-badge {
-  display: none !important;
-}
-
 .ms-search-action-btn {
-  padding: 2px;
-  border-radius: 4px;
-  opacity: 0.7;
-}
-
-.ms-search-action-btn:hover {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 3px;
+  border-radius: 3px;
+  color: var(--ms-text-faded);
+  cursor: pointer;
 }
 
 .ms-search-match-row {
   display: flex;
   align-items: center;
-  padding: 2px 10px 2px 2px;
+  gap: 6px;
+  padding: 4px 10px 4px 4px;
   cursor: pointer;
   font-size: 12px;
   color: var(--ms-text-faded);
   white-space: pre;
+  border-radius: 4px;
 }
 
 .ms-search-match-highlight {
-  background: rgba(255, 255, 0, 0.2);
+  background: color-mix(in srgb, var(--ms-accent, #007acc) 26%, transparent);
   color: var(--ms-text-main);
   border-radius: 2px;
 }

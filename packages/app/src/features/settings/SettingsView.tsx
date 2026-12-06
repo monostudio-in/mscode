@@ -47,6 +47,7 @@ function getCategoryIconName(category: string): string {
   if (lower.includes('lsp') || lower.includes('language')) return 'code';
   if (lower.includes('git')) return 'git-branch';
   if (lower.includes('analytic') || lower.includes('storage')) return 'graph';
+  if (lower.includes('browser')) return 'globe';
   if (lower.includes('ext')) return 'extensions';
   return 'settings';
 }

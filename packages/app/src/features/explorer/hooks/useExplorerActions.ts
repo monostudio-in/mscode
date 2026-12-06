@@ -29,6 +29,8 @@ import {
 } from '../utils/explorerOperations';
 import { copyTextToClipboard, toRelativePath } from '../utils/explorerTreeCopy';
 import { t, tn } from '@/core/l10n';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { matchesHtmlPreviewExtension } from '@/features/browser/utils/urlUtils';
 
 export function useExplorerActions() {
   const { addTab } = useTabStore();
@@ -331,6 +333,19 @@ export function useExplorerActions() {
     }
 
     const isMsxt = Boolean(clickedFile && !clickedFile.isDirectory && isMsxtFile(clickedFile.name));
+    const appSettings = useSettingsStore.getState().settings;
+    const browserExplorerEnabled =
+      appSettings['browser.enabled'] !== false &&
+      appSettings['browser.preview.explorerMenuItem'] !== false;
+    const canPreviewInMonoBrowser = Boolean(
+      browserExplorerEnabled &&
+      clickedFile &&
+      !clickedFile.isDirectory &&
+      matchesHtmlPreviewExtension(
+        clickedFile.name,
+        appSettings['browser.preview.htmlExtensions'] as string[] | undefined,
+      ),
+    );
 
     openMenu('sidebar/files/tree', x, y, [
       {
@@ -346,10 +361,20 @@ export function useExplorerActions() {
         ] : []
       },
       {
-        options: hasCustomPreviewer && clickedFile ? [
-          { id: 'open-preview', label: t('Open in {0}', previewerName), icon: 'open-preview', onClick: () => handleFileClick(clickedFile) },
-          { id: 'open-text', label: 'Open as Text', icon: 'file-text', onClick: () => handleOpenAsText(clickedFile) }
-        ] : []
+        options: [
+          ...(canPreviewInMonoBrowser && clickedFile ? [{
+            id: 'preview-in-mono-browser',
+            label: t('Preview in Mono Browser'),
+            icon: 'globe',
+            onClick: () => {
+              void commands.executeCommand('mscode.browser.openFile', clickedFile.path);
+            },
+          }] : []),
+          ...(hasCustomPreviewer && clickedFile ? [
+            { id: 'open-preview', label: t('Open in {0}', previewerName), icon: 'open-preview', onClick: () => handleFileClick(clickedFile) },
+            { id: 'open-text', label: 'Open as Text', icon: 'file-text', onClick: () => handleOpenAsText(clickedFile) }
+          ] : []),
+        ]
       },
       {
         options: clickedFile && !isRoot ? [

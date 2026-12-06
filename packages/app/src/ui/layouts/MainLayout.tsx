@@ -46,6 +46,7 @@ import { notifyThemeChanged } from '@/core/native/statusBarSync';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { PanelErrorBoundary } from '@/ui/components/ErrorBoundary/ErrorBoundary';
 import { triggerRestartNormally, useSafeModeStore } from '@/core/services/safeModeService';
+import { BrowserOverlay } from '@/features/browser/components/BrowserOverlay';
 
 export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { tabs, activeTabId, addTab, recentTabIds } = useTabStore();
@@ -468,6 +469,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
           style={{ position: 'fixed', top: position.y, left: position.x, zIndex: 999999 }}
         />
       )}
+      <BrowserOverlay />
       <CommandPalette />
     </div>
   );

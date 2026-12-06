@@ -12,9 +12,34 @@
   background-color: var(--ms-text-faded);
 }
 
-/* ── File item hover action icons ─────────────────────────────────── */
-.git-file-action:hover {
-  background-color: var(--ms-menu-hover-bg);
+/* ── Staged Changes / Changes collapsible subsection headers ───────── */
+.ms-collapsible-header.ms-git-subsection-header {
+  min-height: 30px;
+  padding: 5px 0;
+  font-size: 12px;
+  background-color: var(--ms-sidebar-section-header-bg, var(--ms-bg-side));
+  color: var(--ms-text-main);
+}
+
+.git-subsection-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.git-subsection-action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 3px;
+  cursor: pointer;
+  color: var(--ms-text-faded);
+  border-radius: 3px;
+}
+
+/* ── File item action icons ───────────────────────────────────────── */
+.git-file-action:active {
+  background-color: var(--ms-icon-hover-bg);
   color: var(--ms-text-bright) !important;
 }
 

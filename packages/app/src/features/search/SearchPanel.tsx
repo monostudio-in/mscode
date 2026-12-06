@@ -143,24 +143,22 @@ export const SearchPanel: React.FC = () => {
             onToggle={() => toggleFileExpanded(file.filePath)}
             showGuideLine={true}
             title={
-              <div style={{ display: 'flex', alignItems: 'center', width: '100%', paddingLeft: '5px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', width: '100%', paddingLeft: '5px', minWidth: 0 }}>
                 <FileIcon name={file.fileName} isDir={false} />
-                <span style={{ fontSize: '13px', marginLeft: '6px' }}>{file.fileName}</span>
+                <span style={{ fontSize: '13px', marginLeft: '6px', flexShrink: 0 }}>{file.fileName}</span>
                 <span className="ms-search-path-faded" style={{ marginLeft: '8px' }}>{file.dirPath}</span>
-                <div className="ms-search-badge" style={{ marginLeft: 'auto', marginRight: '5px' }}>
-                  {file.matches.length}
-                </div>
               </div>
             }
             rightActions={
               <div className="ms-search-actions" onClick={(e) => e.stopPropagation()}>
+                <div className="ms-search-badge">{file.matches.length}</div>
                 {isReplaceOpen && (
-                  <div className="ms-search-action-btn" title={t('Replace All')} onClick={() => executeReplace(file.filePath)}>
-                    <Icon name="replace-all" size={14} />
+                  <div className="ms-search-action-btn ms-sidebar-action-btn" title={t('Replace All')} onClick={() => executeReplace(file.filePath)}>
+                    <Icon name="replace-all" size={16} />
                   </div>
                 )}
-                <div className="ms-search-action-btn" title={t('Dismiss')} onClick={() => dismissResult(file.filePath)}>
-                  <Icon name="close" size={14} />
+                <div className="ms-search-action-btn ms-sidebar-action-btn" title={t('Dismiss')} onClick={() => dismissResult(file.filePath)}>
+                  <Icon name="close" size={16} />
                 </div>
               </div>
             }
@@ -169,7 +167,7 @@ export const SearchPanel: React.FC = () => {
             {file.matches.map((match) => (
               <div 
                 key={match.id} 
-                className="ms-search-match-row" 
+                className="ms-search-match-row ms-touch-item" 
                 onClick={() => addTab({ id: file.filePath, type: 'code', title: file.fileName, filePath: file.filePath })}
               >
                 <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
@@ -181,12 +179,12 @@ export const SearchPanel: React.FC = () => {
                 </div>
                 <div className="ms-search-actions" onClick={(e) => e.stopPropagation()}>
                   {isReplaceOpen && (
-                    <div className="ms-search-action-btn" title={t('Replace')} onClick={() => executeReplace(file.filePath, match.id)}>
-                      <Icon name="replace" size={14} />
+                    <div className="ms-search-action-btn ms-sidebar-action-btn" title={t('Replace')} onClick={() => executeReplace(file.filePath, match.id)}>
+                      <Icon name="replace" size={15} />
                     </div>
                   )}
-                  <div className="ms-search-action-btn" title={t('Dismiss')} onClick={() => dismissResult(file.filePath, match.id)}>
-                    <Icon name="close" size={14} />
+                  <div className="ms-search-action-btn ms-sidebar-action-btn" title={t('Dismiss')} onClick={() => dismissResult(file.filePath, match.id)}>
+                    <Icon name="close" size={15} />
                   </div>
                 </div>
               </div>

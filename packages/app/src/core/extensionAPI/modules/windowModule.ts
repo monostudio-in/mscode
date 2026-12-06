@@ -13,6 +13,7 @@ import { createTabAPI }          from './window/tabAPI';
 import { fileDecorationsAPI }  from './window/fileDecorationsAPI';
 import { createSidebarAPI }      from './window/sidebarAPI';
 import { createPreviewerAPI }    from './window/previewerAPI';
+import { createBrowserAPI }      from './window/browserAPI';
 
 import { useTreeViewRegistry } from '../registry/treeViewRegistry';
 import type { TreeDataProvider } from '../registry/treeViewRegistry';
@@ -32,6 +33,7 @@ export const createWindowModule = (extId: string) => {
     createTabAPI(extId),
     createSidebarAPI(extId),
     createPreviewerAPI(extId),
+    createBrowserAPI(extId),
   
     {
       fileDecorations: fileDecorationsAPI,

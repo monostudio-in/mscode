@@ -411,12 +411,13 @@ const StagedSection: React.FC = () => {
 
   return (
     <Collapsible
+      headerClassName="ms-git-subsection-header"
       title={
-        <span style={{ fontSize: '11px', fontWeight: 600 }}>
+        <span style={{ fontSize: '12px', fontWeight: 600 }}>
           {t('Staged Changes')}&nbsp;
           <span style={{
             background: 'var(--ms-bg-surface, var(--ms-icon-hover-bg))', borderRadius: '10px',
-            padding: '0 5px', fontSize: '10px', color: 'var(--ms-text-faded)',
+            padding: '0 6px', fontSize: '10px', color: 'var(--ms-text-faded)',
           }}>
             {stagedFiles.length}
           </span>
@@ -427,13 +428,15 @@ const StagedSection: React.FC = () => {
       showGuideLine={true}
       onHeaderContextMenu={e => openCollapseContextMenu(e, { kind: 'section', section: 'staged' })}
       rightActions={
-        <span
-          onClick={e => { e.stopPropagation(); unstageAll(); }}
-          title={t('Unstage All')}
-          style={{ display: 'flex', alignItems: 'center', padding: '2px', cursor: 'pointer', color: 'var(--ms-text-faded)' }}
-        >
-          <Icon name="remove" size={13} />
-        </span>
+        <div className="git-subsection-actions">
+          <span
+            className="git-subsection-action-btn ms-sidebar-action-btn"
+            onClick={e => { e.stopPropagation(); unstageAll(); }}
+            title={t('Unstage All')}
+          >
+            <Icon name="remove" size={16} />
+          </span>
+        </div>
       }
     >
       <ChangeTreeList
@@ -483,12 +486,13 @@ const UnstagedSection: React.FC = () => {
 
   return (
     <Collapsible
+      headerClassName="ms-git-subsection-header"
       title={
-        <span style={{ fontSize: '11px', fontWeight: 600 }}>
+        <span style={{ fontSize: '12px', fontWeight: 600 }}>
           {t('Changes')}&nbsp;
           <span style={{
             background: 'var(--ms-bg-surface, var(--ms-icon-hover-bg))', borderRadius: '10px',
-            padding: '0 5px', fontSize: '10px', color: 'var(--ms-text-faded)',
+            padding: '0 6px', fontSize: '10px', color: 'var(--ms-text-faded)',
           }}>
             {unstagedFiles.length}
           </span>
@@ -499,20 +503,20 @@ const UnstagedSection: React.FC = () => {
       showGuideLine={true}
       onHeaderContextMenu={e => openCollapseContextMenu(e, { kind: 'section', section: 'unstaged' })}
       rightActions={
-        <div style={{ display: 'flex', gap: '2px' }}>
+        <div className="git-subsection-actions">
           <span
+            className="git-subsection-action-btn ms-sidebar-action-btn"
             onClick={e => { e.stopPropagation(); handleDiscardAll(); }}
             title={t('Discard All')}
-            style={{ display: 'flex', alignItems: 'center', padding: '2px', cursor: 'pointer', color: 'var(--ms-text-faded)' }}
           >
-            <Icon name="discard" size={13} />
+            <Icon name="discard" size={16} />
           </span>
           <span
+            className="git-subsection-action-btn ms-sidebar-action-btn"
             onClick={e => { e.stopPropagation(); stageAll(); }}
             title={t('Stage All')}
-            style={{ display: 'flex', alignItems: 'center', padding: '2px', cursor: 'pointer', color: 'var(--ms-text-faded)' }}
           >
-            <Icon name="add" size={13} />
+            <Icon name="add" size={16} />
           </span>
         </div>
       }

@@ -14,6 +14,7 @@ import type {
   CursorSurroundingLinesStyleMode,
   DiagnosticUnderlineStyle,
   FoldingStrategy,
+  LineHighlightStyleMode,
   MonoEditorOptions,
   MonoLineNumbers,
   MultiCursorModifierMode,
@@ -116,6 +117,10 @@ export function buildMonoEditorOptions(
   const renderLineHighlight: RenderLineHighlightMode = (
     ['none', 'gutter', 'line', 'all'].includes(rawLhMode) ? rawLhMode : 'line'
   ) as RenderLineHighlightMode;
+
+  const rawLhStyle = String(settings['editor.lineHighlightStyle'] ?? 'background');
+  const lineHighlightStyle: LineHighlightStyleMode =
+    rawLhStyle === 'border' ? 'border' : 'background';
 
   const rawCursorStyle = String(settings['editor.cursorStyle'] ?? 'line');
   const cursorStyle: CursorStyleMode = (
@@ -463,6 +468,7 @@ export function buildMonoEditorOptions(
     showUnused: bool(settings['editor.showUnused'], true),
     rulers: parseRulers(settings['editor.rulers']),
     renderLineHighlight,
+    lineHighlightStyle,
     wordWrap,
     wordWrapColumn,
     wrappingIndent,

@@ -65,7 +65,8 @@
 .ms-collapsible-actions {
   display: flex;
   align-items: center;
-  opacity: 0.85;
+  gap: 6px;
+  opacity: 0.92;
   padding-right: 8px;
   margin-left: 6px;
   flex-shrink: 0;
@@ -76,12 +77,7 @@
   padding-right: 10px;
 }
 
-.ms-collapsible-header:hover .ms-collapsible-actions {
-  opacity: 1;
-}
-
-.ms-collapsible-header.ms-sidebar-section-header .ms-collapsible-actions,
-.ms-collapsible-header.ms-sidebar-section-header:hover .ms-collapsible-actions {
+.ms-collapsible-header.ms-sidebar-section-header .ms-collapsible-actions {
   opacity: 0.92;
 }
 

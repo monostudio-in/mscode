@@ -12,6 +12,8 @@ export interface MonoEditorTheme {
   caret: string;
   selection: string;
   lineHighlight: string;
+  /** Optional outline border color when active line highlight style is set to 'border'. */
+  lineHighlightBorder?: string;
   /** Syntax token colors (VS Code style). Missing keys fall back to DEFAULT_TOKEN_COLORS. */
   tokenColors?: MonoTokenTheme;
   /** Up to 5 theme-harmonic colors for Rainbow Bracket Pair Colorization. */

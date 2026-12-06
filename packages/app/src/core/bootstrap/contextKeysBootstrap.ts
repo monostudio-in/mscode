@@ -12,7 +12,7 @@ const getLangIdFromExt = (ext: string): string => {
   const map: Record<string, string> = {
     'json': 'json', 'js': 'javascript', 'ts': 'typescript',
     'jsx': 'javascriptreact', 'tsx': 'typescriptreact',
-    'py': 'python', 'html': 'html', 'css': 'css', 'md': 'markdown',
+    'py': 'python', 'html': 'html', 'htm': 'html', 'xhtml': 'html', 'svg': 'xml', 'php': 'php', 'sql': 'sql', 'css': 'css', 'md': 'markdown',
     'cpp': 'cpp', 'c': 'c', 'cs': 'csharp', 'java': 'java', 'go': 'go'
   };
   return map[ext.replace('.', '')] || '';
@@ -33,6 +33,10 @@ export const GlobalContexts = {
   HasFilePath:     contextKeyService.createKey<boolean>('hasFilePath', false),
   EditorTextFocus: contextKeyService.createKey<boolean>('editorTextFocus', false),
   TerminalFocus:   contextKeyService.createKey<boolean>('terminalFocus', false),
+  BrowserFocus:    contextKeyService.createKey<boolean>('browserFocus', false),
+  BrowserTabCount: contextKeyService.createKey<number>('browserTabCount', 0),
+  BrowserDevtoolsOpen: contextKeyService.createKey<boolean>('browserDevtoolsOpen', false),
+  BrowserOverlayActive: contextKeyService.createKey<boolean>('browserOverlayActive', false),
   
   // ── File Type & Language States ──
   ActiveTabExt:    contextKeyService.createKey<string>('activeTabExt', ''),       // e.g., '.json', '.ts'
@@ -63,6 +67,7 @@ export function registerGlobalContexts(): () => void {
     GlobalContexts.HasFilePath.set(!!activeTab?.filePath);
     GlobalContexts.EditorTextFocus.set(activeTab?.type === 'code');
     GlobalContexts.TerminalFocus.set(activeTab?.type === 'termis');
+    GlobalContexts.BrowserFocus.set(activeTab?.type === 'browser');
 
     // Extract Extension & Language ID for Conditional Rendering
     let ext = '';

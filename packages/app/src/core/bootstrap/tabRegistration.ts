@@ -11,6 +11,7 @@ import { CodeEditor } from '@/features/editor';
 import { DiffEditor } from '@/features/editor/components/DiffEditor/DiffEditor';
 import { ExtensionDetailPage } from '@/features/extensions/detail/ExtensionDetailPage';
 import { GitGraphView } from '@/features/git/components/GitGraphView';
+import { BrowserView } from '@/features/browser/components/BrowserView';
 
 export function bootstrapTab() {
   
@@ -26,6 +27,7 @@ export function bootstrapTab() {
   tabRegistry.registerTab('settings', SettingsView);
   tabRegistry.registerTab('keybindings', KeybindingsView);
   tabRegistry.registerTab('termis', TermisPanel);
+  tabRegistry.registerTab('browser', BrowserView);
   
   // 4. Extension Management
   tabRegistry.registerTab('extension', ExtensionDetailPage);

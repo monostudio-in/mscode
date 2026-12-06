@@ -82,7 +82,7 @@ let tabScrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
  */
 export interface Tab {
   id: string;
-  type: 'code' | 'extension' | 'page' | 'settings' | 'image' | 'welcome' | 'termis' | 'keybindings' | 'diff' | 'custom' | string;
+  type: 'code' | 'extension' | 'page' | 'settings' | 'image' | 'welcome' | 'termis' | 'keybindings' | 'diff' | 'browser' | 'custom' | string;
   title: string;
   filePath?: string;
   icon?: string;

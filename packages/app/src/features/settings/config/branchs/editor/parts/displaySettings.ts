@@ -266,6 +266,22 @@ export const displayProperties: IConfigurationSection['properties'] = {
     ],
   },
 
+  'editor.lineHighlightStyle': {
+    title: 'Active Line Highlight Style',
+    type: 'select',
+    subCategory: 'Highlighting',
+    defaultValue: 'background',
+    order: 31.5,
+    tags: ['display', 'highlight', 'activeLine', 'border', 'mono'],
+    description: 'Controls whether the active line highlight uses a background fill or a border outline only.',
+    enum: ['background', 'border'],
+    enumItemLabels: ['Background Fill (Current)', 'Border Only'],
+    enumDescriptions: [
+      'Highlight the active line with a filled background tint.',
+      'Highlight the active line with top and bottom border outlines only.',
+    ],
+  },
+
   'editor.renderLineHighlightOnlyWhenFocus': {
     title: 'Render Line Highlight Only When Focused',
     type: 'boolean',

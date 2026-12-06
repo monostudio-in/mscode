@@ -92,6 +92,7 @@ export type {
   MonoMobileQuickKeysOptions,
   MultiCursorModifierMode,
   MultiCursorPasteMode,
+  LineHighlightStyleMode,
   RenderLineHighlightMode,
   RenderWhitespaceMode,
 } from './api/types';

@@ -10,6 +10,7 @@ import type {
   BracketPairGuidesMode,
   CursorStyleMode,
   DiagnosticUnderlineStyle,
+  LineHighlightStyleMode,
   MonoErrorLensOptions,
   MonoLineNumbers,
   RenderLineHighlightMode,
@@ -158,6 +159,7 @@ export interface PaintOptions {
   renderWhitespace?: RenderWhitespaceMode;
   rulers?: readonly number[];
   renderLineHighlight?: RenderLineHighlightMode;
+  lineHighlightStyle?: LineHighlightStyleMode;
   cursorStyle?: CursorStyleMode;
   cursorWidth?: number;
   cursorOpacity?: number;

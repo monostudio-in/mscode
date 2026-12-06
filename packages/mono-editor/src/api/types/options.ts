@@ -11,6 +11,7 @@ export type {
   MonoMobileQuickKeysOptions,
   MultiCursorModifierMode,
   MultiCursorPasteMode,
+  LineHighlightStyleMode,
   OverlayScrollbarOptions,
   RenderLineHighlightMode,
   RenderWhitespaceMode,

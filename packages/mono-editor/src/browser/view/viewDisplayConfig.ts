@@ -5,6 +5,7 @@ import type {
   CursorStyleMode,
   CursorSurroundingLinesStyleMode,
   DiagnosticUnderlineStyle,
+  LineHighlightStyleMode,
   MonoErrorLensOptions,
   MonoLineNumbers,
   RenderLineHighlightMode,
@@ -19,6 +20,7 @@ export interface ViewDisplayPatch {
   renderControlCharacters?: boolean;
   rulers?: readonly number[];
   renderLineHighlight?: RenderLineHighlightMode;
+  lineHighlightStyle?: LineHighlightStyleMode;
   cursorStyle?: CursorStyleMode;
   cursorWidth?: number;
   cursorBlinking?: CursorBlinkingMode;
@@ -40,6 +42,7 @@ export interface ViewDisplayState {
   renderControlCharacters: boolean;
   rulers: readonly number[];
   renderLineHighlight: RenderLineHighlightMode;
+  lineHighlightStyle: LineHighlightStyleMode;
   cursorStyle: CursorStyleMode;
   cursorWidth: number;
   cursorSurroundingLines: number;
@@ -62,6 +65,7 @@ export function createDefaultViewDisplayState(): ViewDisplayState {
     renderControlCharacters: true,
     rulers: [],
     renderLineHighlight: 'line',
+    lineHighlightStyle: 'background',
     cursorStyle: 'line',
     cursorWidth: 2,
     cursorSurroundingLines: 0,

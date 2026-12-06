@@ -14,6 +14,7 @@ import { registerTermisActions } from './termisActions';
 import { registerSnippetsActions } from './snippetsActions';
 import { registerDevToolsActions } from './devToolsActions';
 import { registerTaskActions } from './taskActions';
+import { registerBrowserActions } from './browserActions';
 
 export function bootstrapAction(): void {
   registerAppExitActions();
@@ -27,6 +28,7 @@ export function bootstrapAction(): void {
   registerSnippetsActions();
   registerDevToolsActions();
   registerTaskActions();
+  registerBrowserActions();
 }
 
 export { getActiveMonoEditor, triggerOnActiveEditor } from './getActiveMonoEditor';

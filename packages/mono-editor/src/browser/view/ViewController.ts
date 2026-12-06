@@ -163,6 +163,7 @@ export class ViewController {
     if (patch.renderControlCharacters !== undefined) d.renderControlCharacters = patch.renderControlCharacters;
     if (patch.rulers !== undefined) d.rulers = [...patch.rulers];
     if (patch.renderLineHighlight !== undefined) d.renderLineHighlight = patch.renderLineHighlight;
+    if (patch.lineHighlightStyle !== undefined) d.lineHighlightStyle = patch.lineHighlightStyle;
     if (patch.cursorStyle !== undefined) d.cursorStyle = patch.cursorStyle;
     if (patch.cursorWidth !== undefined) d.cursorWidth = Math.max(1, Math.min(10, Math.round(patch.cursorWidth)));
     if (patch.cursorBlinking !== undefined) this.cursorAnim.setBlinkingMode(patch.cursorBlinking);
@@ -508,7 +509,7 @@ export class ViewController {
       showLineNumbers: this.showLineNumbers(), lineNumbersMode: d.lineNumbersMode,
       glyphMargin: d.glyphMargin, renderWhitespace: d.renderWhitespace,
       renderControlCharacters: d.renderControlCharacters,
-      rulers: d.rulers, renderLineHighlight: d.renderLineHighlight,
+      rulers: d.rulers, renderLineHighlight: d.renderLineHighlight, lineHighlightStyle: d.lineHighlightStyle,
       cursorStyle: d.cursorStyle, cursorWidth: d.cursorWidth,
       cursorOpacity: cursor.opacity, cursorScaleY: cursor.scaleY, cursorAnimPos: cursor.animPos,
       diagnosticUnderlineStyle: d.diagnosticUnderlineStyle, errorLens: d.errorLens, showUnused: d.showUnused,

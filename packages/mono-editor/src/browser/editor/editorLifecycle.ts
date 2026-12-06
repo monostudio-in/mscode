@@ -10,6 +10,7 @@ import {
   type DiagnosticUnderlineStyle,
   type FoldingStrategy,
   type IndentSizeMode,
+  type LineHighlightStyleMode,
   type MonoEditorOptions,
   type MonoErrorLensOptions,
   type MonoLineNumbers,
@@ -78,6 +79,7 @@ export interface EditorOptionState {
   renderControlCharacters: boolean;
   rulers: number[];
   renderLineHighlight: RenderLineHighlightMode;
+  lineHighlightStyle: LineHighlightStyleMode;
   cursorStyle: CursorStyleMode;
   cursorWidth: number;
   cursorBlinking: CursorBlinkingMode;
@@ -236,6 +238,10 @@ export function applyEditorOptionsPatch(
   if (options.renderLineHighlight != null) {
     state.renderLineHighlight = options.renderLineHighlight;
     deps.view.setDisplayOptions({ renderLineHighlight: options.renderLineHighlight });
+  }
+  if (options.lineHighlightStyle != null) {
+    state.lineHighlightStyle = options.lineHighlightStyle;
+    deps.view.setDisplayOptions({ lineHighlightStyle: options.lineHighlightStyle });
   }
   if (options.cursorStyle != null) {
     state.cursorStyle = options.cursorStyle;

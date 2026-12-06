@@ -20,6 +20,7 @@ export const backgroundPass: RenderPass = {
       folding,
       foldingHighlight = true,
       renderLineHighlight = 'line',
+      lineHighlightStyle = 'background',
     } = f.opts;
     const { lineHeight, gutterWidth, charWidth } = metrics;
 
@@ -37,6 +38,9 @@ export const backgroundPass: RenderPass = {
     ctx.clip();
 
     const highlightLine = renderLineHighlight === 'line' || renderLineHighlight === 'all';
+    const lineHighlightBorder =
+      theme.lineHighlightBorder ??
+      (f.dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.14)');
     const foldTint =
       theme.foldBackground ?? (f.dark ? 'rgba(56, 139, 253, 0.11)' : 'rgba(59, 130, 246, 0.09)');
 
@@ -52,8 +56,21 @@ export const backgroundPass: RenderPass = {
       }
 
       if (highlightLine && f.orderedSelections.some((os) => os.caretLine === line)) {
-        ctx.fillStyle = theme.lineHighlight;
-        ctx.fillRect(f.contentLeft, y, cssWidth - f.contentLeft, lineHeight);
+        if (lineHighlightStyle === 'border') {
+          ctx.strokeStyle = lineHighlightBorder;
+          ctx.lineWidth = 1;
+          const topY = Math.floor(y) + 0.5;
+          const botY = Math.floor(y + lineHeight) - 0.5;
+          ctx.beginPath();
+          ctx.moveTo(f.contentLeft, topY);
+          ctx.lineTo(cssWidth, topY);
+          ctx.moveTo(f.contentLeft, botY);
+          ctx.lineTo(cssWidth, botY);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = theme.lineHighlight;
+          ctx.fillRect(f.contentLeft, y, cssWidth - f.contentLeft, lineHeight);
+        }
       }
 
       if (indentGuides && indentGuides.show && seg.isFirstSegment) {

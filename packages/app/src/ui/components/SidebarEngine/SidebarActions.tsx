@@ -200,7 +200,7 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
   };
 
   const resolved = computeResolved();
-  const actionIconGap: string = iconGap ?? (maxOverflow > 4 ? '4px' : '6px');
+  const actionIconGap: string = iconGap ?? '6px';
 
   if (!resolved.length) return null;
 

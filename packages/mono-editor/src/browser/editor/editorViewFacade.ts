@@ -283,6 +283,7 @@ export function getResolvedEditorOptions(opts: EditorOptionState): Readonly<Mono
     renderControlCharacters: opts.renderControlCharacters,
     rulers: [...opts.rulers],
     renderLineHighlight: opts.renderLineHighlight,
+    lineHighlightStyle: opts.lineHighlightStyle,
     cursorStyle: opts.cursorStyle,
     cursorWidth: opts.cursorWidth,
     cursorBlinking: opts.cursorBlinking,

@@ -75,6 +75,38 @@ export const registerCoreMenus = (forceRefresh = false): void => {
   
   
   // ── §1  Editor Title Bar ────────────────────────────────────────────────────
+
+  registerMenuItem('editor/title', {
+    id:    'run-preview',
+    label: t('Preview in Mono Browser'),
+    icon:  'play',
+    order: 5,
+    when:  "(activeTabExt == '.html' || activeTabExt == '.htm' || activeTabExt == '.xhtml' || activeTabExt == '.svg') && config.browser.preview.runButton.visible != false",
+    onClick: () => commands.executeCommand('mscode.browser.previewActiveFile'),
+    children: [
+      {
+        id: 'run-preview-tab',
+        label: t('Preview in Mono Browser'),
+        icon: 'globe',
+        order: 1,
+        onClick: () => commands.executeCommand('mscode.browser.previewActiveFile', 'tab'),
+      },
+      {
+        id: 'run-preview-overlay',
+        label: t('Preview as overlay'),
+        icon: 'layers',
+        order: 2,
+        onClick: () => commands.executeCommand('mscode.browser.previewActiveFile', 'overlay'),
+      },
+      {
+        id: 'run-open-browser',
+        label: t('Open Mono Browser'),
+        icon: 'globe',
+        order: 3,
+        onClick: () => commands.executeCommand('mscode.browser.open'),
+      },
+    ],
+  });
   
   registerMenuItem('editor/title',{
     id:      'refresh-window',

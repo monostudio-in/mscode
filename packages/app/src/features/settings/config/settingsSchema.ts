@@ -5,6 +5,7 @@ import { terminalSection } from './branchs/terminal/terminalSettings';
 import { lspSection } from './branchs/lsp/lspSettings'; 
 import { gitSection } from './branchs/git/gitSettings';
 import { analyticsSection } from './branchs/analytics/analyticsSettings';
+import { browserSection } from './branchs/browser/browserSettings';
  
 export type { SettingDefinition, SettingType, SettingOption } from '@/core/extensionAPI/registry/configurationRegistry';
 
@@ -14,6 +15,7 @@ configRegistry.registerConfiguration(terminalSection);
 configRegistry.registerConfiguration(lspSection); 
 configRegistry.registerConfiguration(gitSection);
 configRegistry.registerConfiguration(analyticsSection);
+configRegistry.registerConfiguration(browserSection);
 
 /**
  * Cached map layout representing total registered configuration properties compiled down across namespaces.

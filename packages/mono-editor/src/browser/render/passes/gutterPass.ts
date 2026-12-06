@@ -42,6 +42,7 @@ export const gutterPass: RenderPass = {
       lineNumbersMode = showLineNumbers ? 'on' : 'off',
       glyphMargin = false,
       renderLineHighlight = 'line',
+      lineHighlightStyle = 'background',
       decorations = [],
       folding,
       showFoldingControls = 'mouseover',
@@ -96,8 +97,23 @@ export const gutterPass: RenderPass = {
         const isActiveLine = orderedSelections.some((os) => os.caretLine === line);
 
         if (highlightGutter && isActiveLine) {
-          ctx.fillStyle = theme.lineHighlight;
-          ctx.fillRect(0, y, gutterWidth, lineHeight);
+          if (lineHighlightStyle === 'border') {
+            ctx.strokeStyle =
+              theme.lineHighlightBorder ??
+              (frame.dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.14)');
+            ctx.lineWidth = 1;
+            const topY = Math.floor(y) + 0.5;
+            const botY = Math.floor(y + lineHeight) - 0.5;
+            ctx.beginPath();
+            ctx.moveTo(0, topY);
+            ctx.lineTo(gutterWidth, topY);
+            ctx.moveTo(0, botY);
+            ctx.lineTo(gutterWidth, botY);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = theme.lineHighlight;
+            ctx.fillRect(0, y, gutterWidth, lineHeight);
+          }
         }
 
         // Glyph margin column (breakpoints, bookmarks, custom icons)

@@ -1,0 +1,279 @@
+import { describe, expect, test, beforeEach, mock } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+mock.module('virtual:optional-builtin-extensions', () => ({
+  OPTIONAL_TS_BUILTIN: null,
+  OPTIONAL_HTML_CSS_BUILTIN: null,
+}));
+mock.module('virtual:ts-lsp-libs', () => ({
+  TS_LSP_LIBS: {},
+  default: {},
+}));
+
+import {
+  normalizeBrowserInput,
+  matchesHtmlPreviewExtension,
+  getSecurityBadgeState,
+  getServerRootUrl,
+} from '@/features/browser/utils/urlUtils';
+import {
+  buildVirtualPreviewHtml,
+  registerFileServerProvider,
+  resolveLocalFilePreview,
+} from '@/features/browser/services/localFileResolver';
+import { useBrowserStore } from '@/features/browser/store/browserStore';
+import { createBrowserAPI } from '@/core/extensionAPI/modules/window/browserAPI';
+import { settingsRegistry, getDefaultSettings } from '@/features/settings/config/settingsSchema';
+
+import {
+  buildPhpBuiltInServerCommand,
+  buildPhpInitializationOptions,
+  buildPhpLspServerConfig,
+  normalizePhpSettings,
+} from '../../external/php/src/serverConfig';
+import {
+  buildMariaDbStartCommand,
+  generateUserSpaceApacheConfig,
+} from '../../external/lamp/src/apacheConfig';
+import {
+  detectDestructiveSql,
+  exportResultAsCsv,
+  exportResultAsJson,
+  exportResultAsSqlInserts,
+  parseTsvSqlOutput,
+} from '../../external/lamp/src/sqlService';
+
+const REPO_ROOT = join(import.meta.dir, '../../..');
+
+describe('Editor Active Line Highlight Style setting', () => {
+  test('registers editor.lineHighlightStyle with background and border modes and no forbidden editor names', () => {
+    const def = settingsRegistry.find((s) => s.id === 'editor.lineHighlightStyle');
+    expect(def).toBeDefined();
+    expect(def!.defaultValue).toBe('background');
+    expect(def!.enum).toEqual(['background', 'border']);
+
+    const text = `${def!.title} ${def!.description || ''} ${def!.markdownDescription || ''} ${(def!.enumItemLabels || []).join(' ')}`.toLowerCase();
+    expect(text).not.toContain('vscode');
+    expect(text).not.toContain('vs code');
+  });
+});
+
+describe('Mono Browser URL normalizer & matchers', () => {
+  test('auto-prefixes http for localhost/IP/port and https for domains', () => {
+    expect(normalizeBrowserInput('localhost:3000')).toBe('http://localhost:3000');
+    expect(normalizeBrowserInput('127.0.0.1:8080/index.php')).toBe('http://127.0.0.1:8080/index.php');
+    expect(normalizeBrowserInput('example.com/docs')).toBe('https://example.com/docs');
+    expect(normalizeBrowserInput('mono://newtab')).toBe('mono://newtab');
+    expect(normalizeBrowserInput('php pdo tutorial', { searchEngine: 'duckduckgo' })).toBe(
+      'https://duckduckgo.com/?q=php%20pdo%20tutorial',
+    );
+  });
+
+  test('detects security badge state and server root', () => {
+    expect(getSecurityBadgeState('http://127.0.0.1:8080/app')).toBe('local');
+    expect(getSecurityBadgeState('https://php.net')).toBe('secure');
+    expect(getSecurityBadgeState('http://example.com')).toBe('insecure');
+    expect(getSecurityBadgeState('mono://newtab')).toBe('internal');
+    expect(getServerRootUrl('http://127.0.0.1:8080/blog/post.php?id=1')).toBe('http://127.0.0.1:8080/');
+  });
+
+  test('matches previewable HTML/SVG extensions', () => {
+    expect(matchesHtmlPreviewExtension('/project/index.html')).toBe(true);
+    expect(matchesHtmlPreviewExtension('/project/logo.svg')).toBe(true);
+    expect(matchesHtmlPreviewExtension('/project/app.ts')).toBe(false);
+  });
+});
+
+describe('Mono Browser store, file resolver, settings & window.browser API', () => {
+  beforeEach(() => {
+    useBrowserStore.setState({
+      tabs: [],
+      activeTabId: null,
+      bookmarks: [],
+      globalHistory: [],
+      siteZooms: {},
+      overlay: { open: false, opacity: 0.9, x: 16, y: 56, width: 390, height: 560, clickThrough: false },
+      devtoolsOpen: false,
+    });
+  });
+
+  test('manages tabs, history back/forward, bookmarks, zoom clamping, and overlay opacity', () => {
+    const store = useBrowserStore.getState();
+    const tab = store.newTab({ url: 'http://127.0.0.1:8080/' });
+    expect(useBrowserStore.getState().tabs.length).toBe(1);
+
+    useBrowserStore.getState().navigate(tab.id, 'http://127.0.0.1:8080/about');
+    let cur = useBrowserStore.getState().tabs[0];
+    expect(cur.canGoBack).toBe(true);
+    expect(cur.canGoForward).toBe(false);
+
+    useBrowserStore.getState().goBack(tab.id);
+    cur = useBrowserStore.getState().tabs[0];
+    expect(cur.url).toBe('http://127.0.0.1:8080/');
+    expect(cur.canGoForward).toBe(true);
+
+    useBrowserStore.getState().goForward(tab.id);
+    expect(useBrowserStore.getState().tabs[0].url).toBe('http://127.0.0.1:8080/about');
+
+    const added = useBrowserStore.getState().toggleBookmark('http://127.0.0.1:8080/', 'Local');
+    expect(added).toBe(true);
+    expect(useBrowserStore.getState().isBookmarked('http://127.0.0.1:8080/')).toBe(true);
+
+    useBrowserStore.getState().setZoom(tab.id, 999);
+    expect(useBrowserStore.getState().tabs[0].zoom).toBe(500);
+
+    useBrowserStore.getState().setOverlay({ open: true, opacity: 0.02 });
+    expect(useBrowserStore.getState().overlay.opacity).toBe(0.1);
+  });
+
+  test('inlines local CSS & JS assets into virtual HTML preview with bridge script', async () => {
+    const files: Record<string, string> = {
+      '/ws/index.html': '<!doctype html><html><head><link rel="stylesheet" href="./style.css"></head><body><h1>Hi</h1><script src="./app.js"></script></body></html>',
+      '/ws/style.css': 'body { color: red; }',
+      '/ws/app.js': 'console.log("ready");',
+    };
+    const html = await buildVirtualPreviewHtml(
+      files['/ws/index.html'],
+      '/ws/index.html',
+      'nonce_test',
+      'tab_1',
+      async (p) => files[p] ?? '',
+    );
+    expect(html).toContain('body { color: red; }');
+    expect(html).toContain('console.log("ready");');
+    expect(html).toContain('data-mono-bridge="1"');
+    expect(html).toContain('"nonce_test"');
+  });
+
+  test('prefers registered FileServerProvider in auto mode', async () => {
+    const unregister = registerFileServerProvider({
+      id: 'test.apache',
+      extensionId: 'test',
+      priority: 80,
+      resolveUrl: (fp, ws) => (ws && fp.startsWith(ws) ? `http://127.0.0.1:8080/${fp.slice(ws.length + 1)}` : null),
+    });
+    try {
+      const resolved = await resolveLocalFilePreview('/ws/index.html', {
+        mode: 'auto',
+        workspacePath: '/ws',
+        nonce: 'n1',
+        tabId: 't1',
+      });
+      expect(resolved.mode).toBe('liveServer');
+      expect(resolved.url).toBe('http://127.0.0.1:8080/index.html');
+    } finally {
+      unregister();
+    }
+  });
+
+  test('registers Browser settings defaults and exposes window.browser API without breaking previewerAPI', async () => {
+    const defaults = getDefaultSettings();
+    expect(defaults['browser.enabled']).toBe(true);
+    expect(defaults['browser.preview.fileServing']).toBe('auto');
+    expect(defaults['browser.overlay.opacity']).toBe(0.9);
+    expect(defaults['browser.zoom.default']).toBe(100);
+
+    const winModSrc = readFileSync(
+      join(REPO_ROOT, 'packages/app/src/core/extensionAPI/modules/windowModule.ts'),
+      'utf8',
+    );
+    expect(winModSrc).toContain('createPreviewerAPI(extId)');
+    expect(winModSrc).toContain('createBrowserAPI(extId)');
+
+    const api = createBrowserAPI('test.ext').browser;
+    const handle = await api.open({ url: 'http://127.0.0.1:5500/', id: 'ext-tab-1' });
+    expect(handle.id).toBe('ext-tab-1');
+    expect(handle.url).toBe('http://127.0.0.1:5500/');
+    handle.navigate('http://127.0.0.1:5500/page');
+    expect(handle.url).toBe('http://127.0.0.1:5500/page');
+    handle.close();
+    expect(api.get('ext-tab-1')).toBeUndefined();
+  });
+});
+
+describe('PHP Language Server plugin (mscode-php)', () => {
+  test('validates manifest.json and LSP server configs for intelephense, phpactor, custom', () => {
+    const manifest = JSON.parse(
+      readFileSync(join(REPO_ROOT, 'packages/external/php/manifest.json'), 'utf8'),
+    );
+    expect(manifest.id).toBe('cranonic.mscode-php');
+    expect(manifest.activates).toContain('onLanguage:php');
+    expect(manifest.contributes.configuration['php.server'].enum).toEqual([
+      'intelephense',
+      'phpactor',
+      'custom',
+    ]);
+
+    const intelCfg = buildPhpLspServerConfig(normalizePhpSettings({ 'php.server': 'intelephense' }));
+    expect(intelCfg.serverCmd).toBe('intelephense --stdio');
+    expect(intelCfg.postInstall).toContain('npm install -g intelephense');
+
+    const actorCfg = buildPhpLspServerConfig(normalizePhpSettings({ 'php.server': 'phpactor' }));
+    expect(actorCfg.serverCmd).toContain('phpactor.phar language-server');
+
+    const customCfg = buildPhpLspServerConfig(
+      normalizePhpSettings({ 'php.server': 'custom', 'php.customServer.command': '/usr/bin/my-php-ls' }),
+    );
+    expect(customCfg.serverCmd).toContain('/usr/bin/my-php-ls');
+
+    const initOpts = buildPhpInitializationOptions(
+      normalizePhpSettings({ 'php.version': '8.3', 'php.completion.insertUseDeclaration': true }),
+    );
+    expect((initOpts.environment as any).phpVersion).toBe('8.3');
+    expect(buildPhpBuiltInServerCommand('php', '/workspace', 8000)).toContain('-S 127.0.0.1:8000');
+  });
+});
+
+describe('SQL & Apache Server plugin (mscode-lamp)', () => {
+  test('validates manifest, generates user-space Apache config and low-memory MariaDB start command', () => {
+    const manifest = JSON.parse(
+      readFileSync(join(REPO_ROOT, 'packages/external/lamp/manifest.json'), 'utf8'),
+    );
+    expect(manifest.id).toBe('cranonic.mscode-lamp');
+    expect(manifest.contributes.configuration['lamp.apache.port'].default).toBe(8080);
+
+    const conf = generateUserSpaceApacheConfig({
+      port: 8080,
+      documentRoot: '/workspace/public',
+      phpIniOverrides: { display_errors: 'On' },
+    });
+    expect(conf).toContain('Listen 127.0.0.1:8080');
+    expect(conf).toContain('DocumentRoot "/workspace/public"');
+    expect(conf).toContain('AllowOverride All');
+    expect(conf).toContain('RewriteEngine On');
+
+    const mariaCmd = buildMariaDbStartCommand({
+      port: 3306,
+      dataDir: '$HOME/.mscode/lamp/mysql',
+      bindAddress: '127.0.0.1',
+      lowMemoryProfile: true,
+    });
+    expect(mariaCmd).toContain('--innodb-buffer-pool-size=32M');
+    expect(mariaCmd).toContain('--performance-schema=OFF');
+  });
+
+  test('detects destructive SQL, parses TSV rows, and exports CSV/JSON/INSERT', () => {
+    expect(detectDestructiveSql('SELECT * FROM users;').destructive).toBe(false);
+    expect(detectDestructiveSql('DELETE FROM users WHERE id = 1;').destructive).toBe(false);
+    expect(detectDestructiveSql('DELETE FROM users;').destructive).toBe(true);
+    expect(detectDestructiveSql('DROP TABLE users;').destructive).toBe(true);
+    expect(detectDestructiveSql('UPDATE users SET active = 0;').destructive).toBe(true);
+
+    const parsed = parseTsvSqlOutput('id\tname\n1\tAlice\n2\tBob, Jr.');
+    expect(parsed.columns).toEqual(['id', 'name']);
+    expect(parsed.rows).toEqual([
+      ['1', 'Alice'],
+      ['2', 'Bob, Jr.'],
+    ]);
+
+    expect(exportResultAsCsv(parsed.columns, parsed.rows)).toBe('id,name\n1,Alice\n2,"Bob, Jr."');
+    expect(JSON.parse(exportResultAsJson(parsed.columns, parsed.rows))).toEqual([
+      { id: '1', name: 'Alice' },
+      { id: '2', name: 'Bob, Jr.' },
+    ]);
+    expect(exportResultAsSqlInserts('users', parsed.columns, parsed.rows)).toContain(
+      "INSERT INTO `users` (`id`, `name`) VALUES (1, 'Alice');",
+    );
+  });
+});

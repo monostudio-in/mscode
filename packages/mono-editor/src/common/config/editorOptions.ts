@@ -59,6 +59,7 @@ export type MonoLineNumbers =
 
 export type RenderWhitespaceMode = 'none' | 'boundary' | 'selection' | 'trailing' | 'all';
 export type RenderLineHighlightMode = 'none' | 'gutter' | 'line' | 'all';
+export type LineHighlightStyleMode = 'background' | 'border';
 export type CursorStyleMode =
   | 'line'
   | 'block'
@@ -328,6 +329,7 @@ export interface MonoEditorOptions {
   renderControlCharacters?: boolean;
   rulers?: readonly number[];
   renderLineHighlight?: RenderLineHighlightMode;
+  lineHighlightStyle?: LineHighlightStyleMode;
   cursorStyle?: CursorStyleMode;
   cursorWidth?: number;
   cursorBlinking?: CursorBlinkingMode;
