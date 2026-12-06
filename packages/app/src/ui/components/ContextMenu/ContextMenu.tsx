@@ -431,7 +431,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           return (
             <div 
               key={item.id} 
-              className={`ms-context-menu-item ${item.disabled ? 'disabled' : ''} ${activeSubId === item.id ? 'active-sub' : ''}`} 
+              className={`ms-context-menu-item ms-touch-item ${item.disabled ? 'disabled' : ''} ${activeSubId === item.id ? 'active-sub' : ''}`} 
               style={{ position: 'relative' }} 
               onMouseEnter={(e) => {
                 if (hasChildren) {

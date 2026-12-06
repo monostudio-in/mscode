@@ -109,11 +109,6 @@
   color: var(--ms-text-main);
 }
 
-.ms-ext-filter-item:hover {
-  background: var(--ms-menu-hover-bg);
-  color: var(--ms-text-bright);
-}
-
 .ms-ext-filter-item.active {
   color: var(--ms-accent);
 }
@@ -221,11 +216,6 @@
   padding: 8px 12px;
   cursor: pointer;
   border-bottom: 1px solid var(--ms-separator);
-  transition: background 0.1s;
-}
-
-.ms-ext-card:hover {
-  background: var(--ms-menu-hover-bg);
 }
 
 .ms-ext-card--disabled {

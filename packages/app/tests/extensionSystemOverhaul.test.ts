@@ -20,8 +20,20 @@ import {
 import {
   shouldActivateOnStartup,
   matchesActivationEvent,
+  detectLanguageIdFromFilePath,
 } from '@/features/extensions/services/extensionHost';
-import { cleanupSandboxDOM, executeSandboxed, getSandboxDomId } from '@/core/extensionAPI/sandbox/createSandbox';
+import {
+  normalizeExtensionStoreDir,
+  resolveExtensionStoragePath,
+} from '@/features/extensions/services/extensionLoader';
+import {
+  cleanupSandboxDOM,
+  executeSandboxed,
+  getSandboxDomId,
+  transpileEsmForSandbox,
+} from '@/core/extensionAPI/sandbox/createSandbox';
+import { useTabStore } from '@/store/tabStore';
+import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { themeService } from '@/core/theme/service/themeService';
 import { iconThemeService } from '@/core/theme/service/iconThemeService';
 import { productIconThemeService } from '@/core/theme/service/productIconThemeService';
@@ -702,3 +714,148 @@ describe('7. Prettier End-to-End Packaging, Extraction, Icon & Sandbox Activatio
     exportsObj.deactivate?.();
   });
 });
+
+describe('8. Existing Plugin Backwards Compatibility (Code Runner, Live Server, Python, HTML)', () => {
+  test('normalizes legacy store/ and ms-storage:// extension paths cleanly', () => {
+    expect(normalizeExtensionStoreDir('store/extensions/mono-live-server')).toBe(
+      'extensions/mono-live-server',
+    );
+    expect(normalizeExtensionStoreDir('ms-storage://store/extensions/code-runner/')).toBe(
+      'extensions/code-runner',
+    );
+    expect(normalizeExtensionStoreDir('/storage/emulated/0/dev-ext/')).toBe(
+      '/storage/emulated/0/dev-ext',
+    );
+    expect(normalizeExtensionStoreDir('builtin://ts')).toBe('builtin://ts');
+    expect(resolveExtensionStoragePath('store/extensions/mono-live-server', './dist/main.js')).toBe(
+      'ms-storage://extensions/mono-live-server/dist/main.js',
+    );
+  });
+
+  test('matches activation events for coderunner_mscode, python-mscode, html-mscode, and liveserver-mscode', () => {
+    // 1. coderunner_mscode: language-scoped activates + implicit contributes.commands
+    const codeRunnerActivates = [
+      'onLanguage:python',
+      'onLanguage:javascript',
+      'onLanguage:c',
+      'onLanguage:cpp',
+      'onLanguage:java',
+      'onLanguage:go',
+      'onLanguage:rust',
+      'onLanguage:ruby',
+      'onLanguage:php',
+    ];
+    const codeRunnerContributes = {
+      commands: [{ id: 'coderunner.run', title: 'Run Code' }],
+    };
+    expect(matchesActivationEvent(codeRunnerActivates, 'onLanguage:python', codeRunnerContributes)).toBe(true);
+    expect(matchesActivationEvent(codeRunnerActivates, 'py', codeRunnerContributes)).toBe(true);
+    expect(matchesActivationEvent(codeRunnerActivates, 'onLanguage:rs', codeRunnerContributes)).toBe(true);
+    expect(matchesActivationEvent(codeRunnerActivates, 'onCommand:coderunner.run', codeRunnerContributes)).toBe(true);
+    expect(matchesActivationEvent(codeRunnerActivates, 'onCommand:other.cmd', codeRunnerContributes)).toBe(false);
+
+    // 2. python-mscode: bare language aliases ["python", "py"]
+    expect(matchesActivationEvent(['python', 'py'], 'onLanguage:python')).toBe(true);
+    expect(matchesActivationEvent(['python', 'py'], 'python')).toBe(true);
+    expect(matchesActivationEvent(['python', 'py'], 'onLanguage:py')).toBe(true);
+
+    // 3. html-mscode: ["html", "css", "scss", "less"]
+    expect(matchesActivationEvent(['html', 'css', 'scss', 'less'], 'onLanguage:html')).toBe(true);
+    expect(matchesActivationEvent(['html', 'css', 'scss', 'less'], 'onLanguage:htm')).toBe(true);
+    expect(matchesActivationEvent(['html', 'css', 'scss', 'less'], 'onLanguage:css')).toBe(true);
+
+    // 4. liveserver-mscode: ["*"] boots eagerly
+    expect(shouldActivateOnStartup(['*'])).toBe(true);
+
+    // File path -> language ID detection
+    expect(detectLanguageIdFromFilePath('/proj/main.py')).toBe('python');
+    expect(detectLanguageIdFromFilePath('/proj/index.html')).toBe('html');
+    expect(detectLanguageIdFromFilePath('/proj/app.cpp')).toBe('cpp');
+    expect(detectLanguageIdFromFilePath('/proj/lib.rs')).toBe('rust');
+  });
+
+  test('executeSandboxed supports ESM bundles, esbuild --format=esm exports, default exports, and isolated global writes', async () => {
+    const mockCommands: string[] = [];
+    const mockApi = {
+      commands: {
+        registerCommand: (id: string) => {
+          mockCommands.push(id);
+          return { dispose: () => {} };
+        },
+      },
+    };
+
+    // Unbundled ESM (python-mscode / coderunner_mscode style)
+    const esmRaw = `
+      import { commands } from '@mscode/api';
+      export function activate(ctx) {
+        globalThis.__extPrivateState = 'ok';
+        commands.registerCommand('test.esmRaw');
+      }
+      export function deactivate() {}
+    `;
+    expect(transpileEsmForSandbox(esmRaw)).toContain("require('@mscode/api')");
+    const rawRes = executeSandboxed(esmRaw, mockApi, 'ms-storage://extensions/esm-raw/', 'extensions/esm-raw', 'esm-raw');
+    expect(typeof rawRes.activate).toBe('function');
+    expect(typeof rawRes.deactivate).toBe('function');
+    await rawRes.activate?.({});
+    expect(mockCommands).toContain('test.esmRaw');
+    // Isolated sandboxGlobals must not pollute real globalThis
+    expect((globalThis as any).__extPrivateState).toBeUndefined();
+
+    // esbuild --format=esm output (html-mscode style)
+    const esbuildEsm = `
+      import mscodeApi from '@mscode/api';
+      var activated = false;
+      function activate() {
+        window.__cached = 42;
+        if (window.__cached === 42) {
+          activated = true;
+          mscodeApi.commands.registerCommand('test.esbuildEsm');
+        }
+      }
+      function deactivate() { activated = false; }
+      export {
+        activate,
+        deactivate
+      };
+    `;
+    const esbRes = executeSandboxed(esbuildEsm, mockApi, 'ms-storage://extensions/html-esm/', 'extensions/html-esm', 'html-esm');
+    expect(typeof esbRes.activate).toBe('function');
+    await esbRes.activate?.({});
+    expect(mockCommands).toContain('test.esbuildEsm');
+
+    // Default object export fallback
+    const defaultObjCode = `export default { activate() { mscode.commands.registerCommand('test.defaultObj'); } };`;
+    const defRes = executeSandboxed(defaultObjCode, mockApi, 'ms-storage://extensions/def-ext/', 'extensions/def-ext', 'def-ext');
+    expect(typeof defRes.activate).toBe('function');
+    await defRes.activate?.({});
+    expect(mockCommands).toContain('test.defaultObj');
+  });
+
+  test('tabStore emits onDidChangeActiveTab on addTab and closeTab so Live Server reacts immediately', () => {
+    const seen: Array<string | undefined> = [];
+    const unsub = msEvents.on('onDidChangeActiveTab', (tab: any) => {
+      seen.push(tab?.id);
+    });
+
+    try {
+      useTabStore.getState().clearTabs();
+      useTabStore.getState().addTab({
+        id: '/proj/index.html',
+        type: 'code',
+        title: 'index.html',
+        filePath: '/proj/index.html',
+      });
+      expect(seen).toContain('/proj/index.html');
+
+      useTabStore.getState().closeTab('/proj/index.html');
+      expect(seen[seen.length - 1]).toBeUndefined();
+    } finally {
+      if (typeof unsub === 'function') unsub();
+      else (unsub as any)?.dispose?.();
+      useTabStore.getState().clearTabs();
+    }
+  });
+});
+

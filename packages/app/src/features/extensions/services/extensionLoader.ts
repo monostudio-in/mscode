@@ -15,16 +15,55 @@ import {
   setRawExtensionManifest,
 } from './extensionNls';
 
-export const loadExtensionJsonSafely = async (storeDir: string, fileName: string) => {
-  if (isBuiltinStoreDir(storeDir)) {
-    const data = loadBuiltinJson(storeDir, fileName);
-    if (data !== undefined) return data;
-    throw new Error(`Built-in asset not found: ${fileName} in ${storeDir}`);
+/**
+ * Normalizes an extension `storeDir` / `installedFrom` path across legacy and modern formats:
+ * - Preserves `builtin://...`, absolute filesystem paths (`/...`), and `file://...` URIs.
+ * - Strips redundant `ms-storage://` schemes and legacy `store/` prefixes (e.g. `store/extensions/foo` -> `extensions/foo`).
+ */
+export function normalizeExtensionStoreDir(storeDir: string | undefined | null): string {
+  if (!storeDir) return '';
+  const trimmed = storeDir.trim();
+  if (!trimmed) return '';
+
+  if (isBuiltinStoreDir(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('file://')) {
+    return trimmed.replace(/\/+$/, '') || trimmed;
   }
 
-  const targetPath = (storeDir.startsWith('/') || storeDir.startsWith('file://'))
-    ? `${storeDir}/${fileName}`
-    : `ms-storage://${storeDir}/${fileName}`;
+  let clean = trimmed.replace(/^ms-storage:\/\/\/?/, '');
+  while (clean.startsWith('store/')) {
+    clean = clean.slice('store/'.length);
+  }
+  return clean.replace(/^\/+/, '').replace(/\/+$/, '');
+}
+
+/**
+ * Resolves a storage path for an extension directory or a relative file inside it.
+ */
+export function resolveExtensionStoragePath(storeDir: string, relativePath?: string): string {
+  const normalized = normalizeExtensionStoreDir(storeDir);
+  const cleanRel = relativePath ? relativePath.replace(/^\.\//, '').replace(/^\/+/, '') : '';
+
+  if (isBuiltinStoreDir(normalized)) {
+    return cleanRel ? `${normalized}/${cleanRel}` : normalized;
+  }
+
+  const base =
+    normalized.startsWith('/') || normalized.startsWith('file://')
+      ? normalized
+      : `ms-storage://${normalized}`;
+
+  return cleanRel ? `${base}/${cleanRel}` : base;
+}
+
+export const loadExtensionJsonSafely = async (storeDir: string, fileName: string) => {
+  const normalizedDir = normalizeExtensionStoreDir(storeDir);
+  if (isBuiltinStoreDir(normalizedDir)) {
+    const data = loadBuiltinJson(normalizedDir, fileName);
+    if (data !== undefined) return data;
+    throw new Error(`Built-in asset not found: ${fileName} in ${normalizedDir}`);
+  }
+
+  const targetPath = resolveExtensionStoragePath(normalizedDir, fileName);
 
   try {
     const fileContent = await fs.readFile(targetPath);
@@ -35,7 +74,7 @@ export const loadExtensionJsonSafely = async (storeDir: string, fileName: string
 
     return parseJSONC(fileContent);
   } catch (error: any) {
-    console.error(`❌ [ExtensionLoader] Failed to load '${fileName}' from '${storeDir}'`);
+    console.error(`❌ [ExtensionLoader] Failed to load '${fileName}' from '${normalizedDir}'`);
     throw error;
   }
 };
@@ -47,15 +86,14 @@ export const tryLoadExtensionJson = async (
   storeDir: string,
   fileName: string,
 ): Promise<Record<string, unknown> | null> => {
+  const normalizedDir = normalizeExtensionStoreDir(storeDir);
   const cleanName = fileName.replace(/^\.\//, '').replace(/^\/+/, '');
-  if (isBuiltinStoreDir(storeDir)) {
-    const data = loadBuiltinJson(storeDir, cleanName);
+  if (isBuiltinStoreDir(normalizedDir)) {
+    const data = loadBuiltinJson(normalizedDir, cleanName);
     return data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
   }
 
-  const targetPath = (storeDir.startsWith('/') || storeDir.startsWith('file://'))
-    ? `${storeDir}/${cleanName}`
-    : `ms-storage://${storeDir}/${cleanName}`;
+  const targetPath = resolveExtensionStoragePath(normalizedDir, cleanName);
 
   try {
     const fileContent = await fs.readFile(targetPath);
@@ -78,14 +116,13 @@ export const loadExtensionIconSafely = async (storeDir: string, iconPath: string
     return iconPath;
   }
 
-  if (isBuiltinStoreDir(storeDir)) {
-    return loadBuiltinIcon(storeDir) || iconPath;
+  const normalizedDir = normalizeExtensionStoreDir(storeDir);
+  if (isBuiltinStoreDir(normalizedDir)) {
+    return loadBuiltinIcon(normalizedDir) || iconPath;
   }
 
   const cleanIconPath = iconPath.replace(/^\.\//, '').replace(/^\/+/, '');
-  const targetPath = (storeDir.startsWith('/') || storeDir.startsWith('file://'))
-    ? `${storeDir}/${cleanIconPath}`
-    : `ms-storage://${storeDir.replace(/^ms-storage:\/\/\/?/, '')}/${cleanIconPath}`;
+  const targetPath = resolveExtensionStoragePath(normalizedDir, cleanIconPath);
 
   try {
     const fileData = await fs.readFile(targetPath);

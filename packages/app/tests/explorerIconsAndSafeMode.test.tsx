@@ -149,7 +149,7 @@ describe('Explorer & Git Folder Icons, Sizing & Padding', () => {
     expect(fileHtml).toContain('font-size:135%');
   });
 
-  it('uses 8px default vertical padding, 14.3px font size, Android touch-active styling, and ROW_HEIGHT=38 in FileTree styles', () => {
+  it('uses 8px default vertical padding, 14.3px font size, centralized Android touch-active styling, and ROW_HEIGHT=38 in FileTree styles', () => {
     expect(ROW_HEIGHT).toBe(38);
     const cssPath = resolve(
       import.meta.dir,
@@ -158,7 +158,11 @@ describe('Explorer & Git Folder Icons, Sizing & Padding', () => {
     const css = readFileSync(cssPath, 'utf8');
     expect(css).toContain('padding: var(--ms-explorer-padding-y, 8px) 0;');
     expect(css).toContain('font-size: var(--ms-explorer-font-size, 14.3px);');
-    expect(css).toContain('.ms-file-item.ms-touch-active');
+    expect(css).not.toContain('.ms-file-item:hover');
+
+    const touchCssPath = resolve(import.meta.dir, '../src/core/theme/touchEffects.css');
+    const touchCss = readFileSync(touchCssPath, 'utf8');
+    expect(touchCss).toContain('.ms-touch-item.ms-touch-active');
   });
 
   it('defaults Git SCM change folders to collapsed and toggles expansion cleanly', () => {
@@ -527,17 +531,56 @@ describe('Save/Reload ViewState Sanitization, Explorer Active Effect & UI Sessio
     expect(useExplorerStore.getState().explorerScrollLeft).toBe(18);
   });
 
-  it('matches Explorer active/touch feedback to the Settings list scale + subtle neutral tint', () => {
-    const cssPath = resolve(
-      import.meta.dir,
-      '../src/features/explorer/components/FileTree/FileTree.css',
+  it('centralizes Android touch feedback in touchEffects.css with 4 selectable modes and zero hover across all 6 lists', async () => {
+    const touchCss = readFileSync(
+      resolve(import.meta.dir, '../src/core/theme/touchEffects.css'),
+      'utf8',
     );
-    const css = readFileSync(cssPath, 'utf8');
-    expect(css).toContain('transform: scale(0.985);');
-    expect(css).toContain(
-      'background-color: color-mix(in srgb, var(--ms-text-main, #ffffff) 8%, var(--ms-bg-side, transparent)) !important;',
+    expect(touchCss).toContain('transform: scale(var(--ms-touch-scale, 0.985));');
+    expect(touchCss).toContain("data-touch-effect='android'");
+    expect(touchCss).toContain("data-touch-effect='ripple'");
+    expect(touchCss).toContain("data-touch-effect='highlight'");
+    expect(touchCss).toContain("data-touch-effect='bounce'");
+
+    const { workbenchSection } = await import(
+      '@/features/settings/config/branchs/workbench/workbenchSettings'
     );
-    expect(css).not.toContain('box-shadow: inset 3px 0 0 var(--ms-accent);');
+    const touchSetting = workbenchSection.properties['workbench.list.touchEffect'];
+    expect(touchSetting?.defaultValue).toBe('android');
+    expect(touchSetting?.options?.map((o: any) => o.value)).toEqual([
+      'android',
+      'ripple',
+      'highlight',
+      'bounce',
+    ]);
+
+    // Verify zero sticky :hover rules on list rows across all 6 list surfaces
+    const noHoverChecks: Array<[string, string]> = [
+      ['../src/features/settings/components/SettingItem.css', '.ms-settings-item:hover'],
+      ['../src/ui/components/ContextMenu/ContextMenu.css', '.ms-context-menu-item:hover'],
+      ['../src/features/explorer/components/FileTree/FileTree.css', '.ms-file-item:hover'],
+      ['../src/features/extensions/ExtensionsPanel.css', '.ms-ext-card:hover'],
+      ['../src/ui/components/FilePicker/FilePicker.css', '.ms-filepicker-item:hover'],
+      ['../src/ui/components/Notification/Notification.css', '.ms-notif-header:hover'],
+    ];
+    for (const [relPath, forbiddenHover] of noHoverChecks) {
+      const css = readFileSync(resolve(import.meta.dir, relPath), 'utf8');
+      expect(css).not.toContain(forbiddenHover);
+    }
+
+    // Verify all 6 list components reuse the centralized `.ms-touch-item` class
+    const touchClassChecks = [
+      '../src/features/settings/components/SettingItem.tsx',
+      '../src/ui/components/ContextMenu/ContextMenu.tsx',
+      '../src/features/explorer/components/FileTree/components/TreeNode.tsx',
+      '../src/features/extensions/components/ExtensionCard.tsx',
+      '../src/ui/components/FilePicker/FilePickerList.tsx',
+      '../src/ui/components/Notification/NotificationUI.tsx',
+    ];
+    for (const relPath of touchClassChecks) {
+      const tsx = readFileSync(resolve(import.meta.dir, relPath), 'utf8');
+      expect(tsx).toContain('ms-touch-item');
+    }
   });
 });
 

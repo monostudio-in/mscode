@@ -670,6 +670,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     <div
       className={[
         'ms-file-item',
+        'ms-touch-item',
         isTouchActive ? 'ms-touch-active' : '',
         isMultiSelected ? 'ms-tree-item--selected' : '',
       ].filter(Boolean).join(' ')}

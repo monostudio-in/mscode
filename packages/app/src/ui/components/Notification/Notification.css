@@ -199,9 +199,6 @@
   padding: 8px 10px;
   cursor: pointer;
 }
-.ms-notif-header:hover {
-  background-color: rgba(255, 255, 255, 0.05);
-}
 
 .ms-notif-icon {
   margin-right: 8px;

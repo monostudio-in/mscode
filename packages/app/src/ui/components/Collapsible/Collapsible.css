@@ -21,28 +21,12 @@
   text-align: start;
   background-color: var(--ms-bg-side);
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
-  transform-origin: center left;
-}
-
-.ms-collapsible-header:not(.not-collapsible):active {
-  transform: scale(0.985);
 }
 
 .ms-collapsible-header.ms-sidebar-section-header {
   min-height: 24px;
   padding: 1px 0;
   font-size: 12px;
-  background-color: var(--ms-sidebar-section-header-bg, var(--ms-bg-side));
-  color: var(--ms-text-main);
-}
-
-.ms-collapsible-header:hover {
-  background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
-  color: var(--ms-text-activity);
-}
-
-.ms-collapsible-header.ms-sidebar-section-header:hover {
   background-color: var(--ms-sidebar-section-header-bg, var(--ms-bg-side));
   color: var(--ms-text-main);
 }
@@ -147,13 +131,7 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
 }
 
-.ms-collapsible-header.is-sticky:hover {
-  background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
-  color: var(--ms-text-activity);
-}
-
-.ms-collapsible-header.ms-sidebar-section-header.is-sticky,
-.ms-collapsible-header.ms-sidebar-section-header.is-sticky:hover {
+.ms-collapsible-header.ms-sidebar-section-header.is-sticky {
   background-color: var(--ms-sidebar-section-header-bg, var(--ms-bg-side));
   color: var(--ms-text-main);
 }

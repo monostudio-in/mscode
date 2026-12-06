@@ -5,7 +5,13 @@ import type { Extension, ExtensionRecord } from '../types';
 
 import { formatTime, refreshCurrentLocaleBundles } from '@/core/l10n';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
-import { loadExtensionJsonSafely, loadManifestSafely, tryLoadExtensionJson } from './extensionLoader';
+import {
+  loadExtensionJsonSafely,
+  loadManifestSafely,
+  normalizeExtensionStoreDir,
+  resolveExtensionStoragePath,
+  tryLoadExtensionJson,
+} from './extensionLoader';
 import {
   clearSyncedLocalizationPacks,
   getCachedManifestNlsChain,
@@ -143,7 +149,7 @@ export const syncExtensionConfigurations = async (
     }
 
     try {
-      const actualStoreDir = record.installedFrom || ext.storeDir;
+      const actualStoreDir = normalizeExtensionStoreDir(record.installedFrom || ext.storeDir);
       logSync(`   storeDir resolved: '${actualStoreDir}'`);
 
       const manifestData = await loadManifestSafely(actualStoreDir);
@@ -237,11 +243,7 @@ export const syncExtensionConfigurations = async (
 
             const lastSlashIndex = cleanPath.lastIndexOf('/');
             const relativeDir = lastSlashIndex !== -1 ? cleanPath.substring(0, lastSlashIndex) : '';
-            const prefix = (actualStoreDir.startsWith('/') || actualStoreDir.startsWith('file://')) ? '' : 'ms-storage://';
-
-            const basePath = relativeDir
-              ? `${prefix}${actualStoreDir}/${relativeDir}`
-              : `${prefix}${actualStoreDir}`;
+            const basePath = resolveExtensionStoragePath(actualStoreDir, relativeDir);
 
             themeData.basePath = basePath;
             const iconThemeId = iconMeta.id || `${ext.id}-${iconMeta.label}`;
@@ -277,13 +279,8 @@ export const syncExtensionConfigurations = async (
         logSync(`   Found ${productIconThemeItems.length} product icon theme(s).`);
         for (const prodMeta of productIconThemeItems) {
           try {
-            const prefix =
-              actualStoreDir.startsWith('/') || actualStoreDir.startsWith('file://')
-                ? ''
-                : 'ms-storage://';
-
             let themeData: any;
-            let basePath = `${prefix}${actualStoreDir}`;
+            let basePath = resolveExtensionStoragePath(actualStoreDir);
 
             if (typeof prodMeta.path === 'string' && prodMeta.path.trim()) {
               const cleanPath = prodMeta.path.replace(/^\.\//, '');
@@ -291,9 +288,7 @@ export const syncExtensionConfigurations = async (
 
               const lastSlashIndex = cleanPath.lastIndexOf('/');
               const relativeDir = lastSlashIndex !== -1 ? cleanPath.substring(0, lastSlashIndex) : '';
-              basePath = relativeDir
-                ? `${prefix}${actualStoreDir}/${relativeDir}`
-                : `${prefix}${actualStoreDir}`;
+              basePath = resolveExtensionStoragePath(actualStoreDir, relativeDir);
             } else {
               themeData = prodMeta;
             }

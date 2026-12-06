@@ -1,7 +1,11 @@
 // src/features/extensions/api/extensionApi.ts
 
 import type { Extension, ExtensionDetail, ExtensionContributions } from '../types';
-import { loadExtensionJsonSafely , loadManifestSafely } from '../services/extensionLoader'; 
+import {
+  loadExtensionJsonSafely,
+  loadManifestSafely,
+  resolveExtensionStoragePath,
+} from '../services/extensionLoader';
 import { useExtensionStore } from '../store/extensionStore'; 
 import { fs } from '@/core/fileSystem';
 import { supabase } from '@/core/server/supabaseClient';
@@ -98,10 +102,7 @@ async function loadTextSafely(storeDir: string, filePath: string | undefined, fa
     return loadBuiltinText(storeDir, filePath) ?? fallbackText;
   }
   try {
-    const targetPath = (storeDir.startsWith('/') || storeDir.startsWith('file://'))
-      ? `${storeDir}/${filePath}`
-      : `ms-storage://${storeDir}/${filePath}`;
-
+    const targetPath = resolveExtensionStoragePath(storeDir, filePath);
     return await fs.readFile(targetPath);
   } catch {
     return fallbackText;

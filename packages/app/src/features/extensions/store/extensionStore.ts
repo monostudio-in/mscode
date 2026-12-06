@@ -7,19 +7,24 @@ import { fetchExtensionRegistry } from '../api/extensionApi';
 import { syncExtensionConfigurations } from '../services/extensionConfigSync';
 import {
   ExtensionHost,
+  detectLanguageIdFromFilePath,
   matchesActivationEvent,
   shouldActivateOnStartup,
 } from '../services/extensionHost';
 import {
   installExtensionFromLocal,
-  installExtensionFromCloud,
+  installExtensionFromCloudWithManifest,
 } from '../services/extensionInstaller';
 import {
   BUILTIN_EXTENSIONS,
   isBuiltinStoreDir,
   toBuiltinExtensionModel,
 } from '../builtin/builtinExtensions';
-import { loadManifestSafely } from '../services/extensionLoader';
+import {
+  loadManifestSafely,
+  normalizeExtensionStoreDir,
+  resolveExtensionStoragePath,
+} from '../services/extensionLoader';
 import {
   clearExtensionNlsState,
   reResolveExtensionsForLocale,
@@ -29,6 +34,7 @@ import { fs } from '@/core/fileSystem';
 import { supabase } from '@/core/server/supabaseClient';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useThemeStore } from '@/core/theme/store/themeStore';
+import { useTabStore, type Tab } from '@/store/tabStore';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { isSafeModeActive } from '@/core/services/safeModeService';
 
@@ -75,6 +81,8 @@ interface ExtensionStoreState {
   linkLocalExtension: (folderPath: string) => Promise<void>;
   setFilter: (partial: Partial<ExtensionFilter>) => void;
   wakeUpByEvent: (activationEvent: string) => Promise<void>;
+  wakeUpForLanguage: (langId: string) => Promise<void>;
+  wakeUpForOpenTabs: () => Promise<void>;
   refreshLocalizedManifests: () => Promise<void>;
 }
 
@@ -160,12 +168,17 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               recordsChanged = true;
               continue;
             }
+            const normalizedDir = normalizeExtensionStoreDir(record.installedFrom);
+            if (normalizedDir && normalizedDir !== record.installedFrom) {
+              persistedRecords[id] = { ...record, installedFrom: normalizedDir };
+              recordsChanged = true;
+            }
             try {
-              const manifest = (await loadManifestSafely(record.installedFrom)) as ExtensionManifest;
+              const manifest = (await loadManifestSafely(normalizedDir)) as ExtensionManifest;
               localExtensions.push({
                 ...manifest,
                 id,
-                storeDir: record.installedFrom,
+                storeDir: normalizedDir,
                 downloads: 0,
                 rating: 0,
                 isBuiltIn: false,
@@ -209,13 +222,24 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               const idx = mergedExts.findIndex((e) => e.id === remoteExt.id);
 
               if (idx >= 0) {
+                const existingExt = mergedExts[idx];
+                const record = persistedRecords[remoteExt.id];
                 mergedExts[idx] = {
-                  ...mergedExts[idx],
+                  ...existingExt,
                   ...remoteExt,
-                  storeDir: mergedExts[idx].storeDir || remoteExt.id,
+                  // Preserve locally extracted manifest fields (activates/main/contributes) when already installed
+                  activates:
+                    record && Array.isArray(existingExt.activates) && existingExt.activates.length > 0
+                      ? existingExt.activates
+                      : remoteExt.activates,
+                  main: (record && existingExt.main) || remoteExt.main,
+                  contributes:
+                    record && existingExt.contributes && Object.keys(existingExt.contributes).length > 0
+                      ? existingExt.contributes
+                      : remoteExt.contributes,
+                  storeDir: normalizeExtensionStoreDir(existingExt.storeDir || remoteExt.storeDir || remoteExt.id),
                 };
 
-                const record = persistedRecords[remoteExt.id];
                 if (forceRefresh && record && isNewerVersion(record.version, remoteExt.version)) {
                   updates[remoteExt.id] = remoteExt.version;
                   useNotificationStore.getState().addNotification({
@@ -245,7 +269,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                   state: 'installed-enabled',
                   installedAt: Date.now(),
                   version: ext.version,
-                  installedFrom: `store/${ext.storeDir}`,
+                  installedFrom: normalizeExtensionStoreDir(ext.storeDir),
                 };
               }
             }
@@ -280,11 +304,12 @@ export const useExtensionStore = create<ExtensionStoreState>()(
 
               if (!remoteExt) {
                 try {
-                  const manifest = (await loadManifestSafely(record.installedFrom)) as ExtensionManifest;
+                  const normalizedDir = normalizeExtensionStoreDir(record.installedFrom);
+                  const manifest = (await loadManifestSafely(normalizedDir)) as ExtensionManifest;
                   mergedExts.push({
                     ...manifest,
                     id,
-                    storeDir: record.installedFrom,
+                    storeDir: normalizedDir,
                     downloads: 0,
                     rating: 0,
                     isBuiltIn: false,
@@ -319,7 +344,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                   state: 'installed-enabled',
                   installedAt: Date.now(),
                   version: ext.version,
-                  installedFrom: `store/${ext.storeDir}`,
+                  installedFrom: normalizeExtensionStoreDir(ext.storeDir),
                 };
               }
             }
@@ -334,6 +359,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             });
             if (!isSafeModeActive()) {
               await ExtensionHost.initAllEnabledExtensions(finalRecords, mergedExts);
+              await get().wakeUpForOpenTabs();
             }
           } catch {
             set({ isLoading: false, error: t('Failed to load extensions.') });
@@ -346,8 +372,19 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             const ext = get().allExtensions.find((e) => e.id === id);
             if (!ext) throw new Error(t('Extension not found.'));
 
-            const storeDir = await installExtensionFromCloud(ext);
-            const updatedExt = { ...ext, storeDir };
+            const { storeDir, manifest: archiveManifest } =
+              await installExtensionFromCloudWithManifest(ext);
+            const updatedExt: Extension = {
+              ...ext,
+              ...archiveManifest,
+              id: ext.id,
+              storeDir,
+              fileUrl: ext.fileUrl,
+              downloads: ext.downloads,
+              rating: ext.rating,
+              isVerified: ext.isVerified,
+              zipSize: ext.zipSize,
+            };
 
             const nextExts = get().allExtensions.map((e) => (e.id === id ? updatedExt : e));
             const nextRecords: Record<string, ExtensionRecord> = {
@@ -355,15 +392,19 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               [id]: {
                 state: 'installed-enabled',
                 installedAt: Date.now(),
-                version: ext.version,
+                version: updatedExt.version || ext.version,
                 installedFrom: storeDir,
               },
             };
 
             await syncConfigs(nextExts, nextRecords);
             set({ allExtensions: nextExts, records: nextRecords, isLoading: false });
-            if (!isSafeModeActive() && shouldActivateOnStartup(updatedExt.activates)) {
-              await ExtensionHost.activateExtension(id, storeDir);
+            if (!isSafeModeActive()) {
+              if (shouldActivateOnStartup(updatedExt.activates)) {
+                await ExtensionHost.activateExtension(id, storeDir);
+              } else {
+                await get().wakeUpForOpenTabs();
+              }
             }
 
             (async () => {
@@ -391,12 +432,10 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           clearExtensionNlsState(id);
 
           // Never delete the user's source directory when unlinking a local dev extension
-          const storeDir = record?.installedFrom || ext.storeDir;
+          const storeDir = normalizeExtensionStoreDir(record?.installedFrom || ext.storeDir);
           if (storeDir && !isLinkedDevRecord(record) && !isBuiltinStoreDir(storeDir)) {
             try {
-              const target = storeDir.startsWith('ms-storage://')
-                ? storeDir
-                : `ms-storage://${storeDir}`;
+              const target = resolveExtensionStoragePath(storeDir);
               await fs.delete(target);
             } catch (err) {
               console.error(`[ExtensionStore] Delete failed for ${id}:`, err);
@@ -421,27 +460,43 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             await ExtensionHost.deactivateExtension(id);
             clearExtensionNlsState(id);
 
-            const newStoreDir = await installExtensionFromCloud(ext);
+            const { storeDir: newStoreDir, manifest: archiveManifest } =
+              await installExtensionFromCloudWithManifest(ext);
 
+            const normalizedOldDir = normalizeExtensionStoreDir(oldRecord.installedFrom);
             // Only delete old directory if it differs from the newly committed directory
             if (
-              oldRecord.installedFrom &&
-              oldRecord.installedFrom !== newStoreDir &&
+              normalizedOldDir &&
+              normalizedOldDir !== newStoreDir &&
               !isLinkedDevRecord(oldRecord) &&
-              !isBuiltinStoreDir(oldRecord.installedFrom)
+              !isBuiltinStoreDir(normalizedOldDir)
             ) {
               try {
-                await fs.delete(`ms-storage://${oldRecord.installedFrom}`);
+                await fs.delete(resolveExtensionStoragePath(normalizedOldDir));
               } catch {
                 console.warn(`[ExtensionStore] Old directory cleanup failed for ${id}`);
               }
             }
 
-            const updatedExt = { ...ext, storeDir: newStoreDir };
+            const updatedExt: Extension = {
+              ...ext,
+              ...archiveManifest,
+              id: ext.id,
+              storeDir: newStoreDir,
+              fileUrl: ext.fileUrl,
+              downloads: ext.downloads,
+              rating: ext.rating,
+              isVerified: ext.isVerified,
+              zipSize: ext.zipSize,
+            };
             const nextExts = get().allExtensions.map((e) => (e.id === id ? updatedExt : e));
             const nextRecords: Record<string, ExtensionRecord> = {
               ...get().records,
-              [id]: { ...oldRecord, version: ext.version, installedFrom: newStoreDir },
+              [id]: {
+                ...oldRecord,
+                version: updatedExt.version || ext.version,
+                installedFrom: newStoreDir,
+              },
             };
             const nextUpdates = { ...get().updatesAvailable };
             delete nextUpdates[id];
@@ -454,12 +509,12 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               isLoading: false,
             });
 
-            if (
-              !isSafeModeActive() &&
-              isEnabledRecord(nextRecords[id]) &&
-              shouldActivateOnStartup(updatedExt.activates)
-            ) {
-              await ExtensionHost.activateExtension(id, newStoreDir);
+            if (!isSafeModeActive() && isEnabledRecord(nextRecords[id])) {
+              if (shouldActivateOnStartup(updatedExt.activates)) {
+                await ExtensionHost.activateExtension(id, newStoreDir);
+              } else {
+                await get().wakeUpForOpenTabs();
+              }
             }
 
             useNotificationStore.getState().addNotification({
@@ -484,14 +539,19 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               ? 'installed-dev'
               : 'installed-enabled';
 
+          const normalizedDir = normalizeExtensionStoreDir(existingRecord.installedFrom || ext.storeDir);
           const nextRecords: Record<string, ExtensionRecord> = {
             ...get().records,
-            [id]: { ...existingRecord, state: nextState },
+            [id]: { ...existingRecord, installedFrom: normalizedDir, state: nextState },
           };
           await syncConfigs(get().allExtensions, nextRecords);
           set({ records: nextRecords });
-          if (!isSafeModeActive() && shouldActivateOnStartup(ext.activates)) {
-            await ExtensionHost.activateExtension(id, existingRecord.installedFrom || ext.storeDir);
+          if (!isSafeModeActive()) {
+            if (shouldActivateOnStartup(ext.activates)) {
+              await ExtensionHost.activateExtension(id, normalizedDir);
+            } else {
+              await get().wakeUpForOpenTabs();
+            }
           }
         },
 
@@ -542,8 +602,11 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             await Promise.all(
               toEnable
                 .filter(({ ext }) => shouldActivateOnStartup(ext.activates))
-                .map(({ ext, storeDir }) => ExtensionHost.activateExtension(ext.id, storeDir)),
+                .map(({ ext, storeDir }) =>
+                  ExtensionHost.activateExtension(ext.id, normalizeExtensionStoreDir(storeDir)),
+                ),
             );
+            await get().wakeUpForOpenTabs();
           }
 
           useNotificationStore.getState().addNotification({
@@ -668,6 +731,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                 .filter((item) => shouldActivateOnStartup(item.activates))
                 .map((item) => ExtensionHost.activateExtension(item.id, item.storeDir)),
             );
+            await get().wakeUpForOpenTabs();
           }
 
           useNotificationStore.getState().addNotification({
@@ -706,8 +770,12 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             await ExtensionHost.deactivateExtension(completeManifest.id);
             await syncConfigs(nextExts, nextRecords);
             set({ allExtensions: nextExts, records: nextRecords, isLoading: false });
-            if (!isSafeModeActive() && shouldActivateOnStartup(completeManifest.activates)) {
-              await ExtensionHost.activateExtension(completeManifest.id, storeDir);
+            if (!isSafeModeActive()) {
+              if (shouldActivateOnStartup(completeManifest.activates)) {
+                await ExtensionHost.activateExtension(completeManifest.id, storeDir);
+              } else {
+                await get().wakeUpForOpenTabs();
+              }
             }
           } catch (error: any) {
             set({ isLoading: false, error: t('Installation failed: {0}', error.message) });
@@ -752,8 +820,12 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             await syncConfigs(nextExts, nextRecords);
             set({ allExtensions: nextExts, records: nextRecords, isLoading: false });
 
-            if (!isSafeModeActive() && shouldActivateOnStartup(completeManifest.activates)) {
-              await ExtensionHost.activateExtension(completeManifest.id, folderPath);
+            if (!isSafeModeActive()) {
+              if (shouldActivateOnStartup(completeManifest.activates)) {
+                await ExtensionHost.activateExtension(completeManifest.id, folderPath);
+              } else {
+                await get().wakeUpForOpenTabs();
+              }
             }
 
             useNotificationStore.getState().addNotification({
@@ -782,7 +854,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           const matching = allExtensions.filter((ext) => {
             const rec = records[ext.id];
             if (!isEnabledRecord(rec)) return false;
-            return matchesActivationEvent(ext.activates, activationEvent);
+            return matchesActivationEvent(ext.activates, activationEvent, ext.contributes);
           });
 
           if (matching.length === 0) return;
@@ -790,9 +862,30 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           await Promise.all(
             matching.map((ext) => {
               const rec = records[ext.id];
-              return ExtensionHost.activateExtension(ext.id, rec.installedFrom || ext.storeDir);
+              return ExtensionHost.activateExtension(
+                ext.id,
+                normalizeExtensionStoreDir(rec.installedFrom || ext.storeDir),
+              );
             }),
           );
+        },
+
+        wakeUpForLanguage: async (langId) => {
+          const clean = langId?.trim();
+          if (!clean || clean === 'plaintext') return;
+          await get().wakeUpByEvent(`onLanguage:${clean}`);
+        },
+
+        wakeUpForOpenTabs: async () => {
+          if (isSafeModeActive()) return;
+          const { tabs } = useTabStore.getState();
+          const langs = new Set<string>();
+          for (const tab of tabs) {
+            const detected = detectLanguageIdFromFilePath(tab.filePath || tab.title);
+            if (detected) langs.add(detected);
+          }
+          if (langs.size === 0) return;
+          await Promise.all(Array.from(langs).map((lang) => get().wakeUpForLanguage(lang)));
         },
 
         refreshLocalizedManifests: async () => {
@@ -819,6 +912,18 @@ useExtensionStore.subscribe((state, prevState) => {
     msEvents.emit('onDidChangeExtensions');
   }
 });
+
+// Automatically wake deferred language-scoped extensions (e.g. coderunner_mscode,
+// python-mscode, html-mscode) whenever any code tab is opened or becomes active.
+const wakeForTab = (tab?: Tab) => {
+  if (!tab) return;
+  const langId = detectLanguageIdFromFilePath(tab.filePath || tab.title);
+  if (!langId) return;
+  void useExtensionStore.getState().wakeUpForLanguage(langId);
+};
+
+msEvents.on('onDidOpenTab', wakeForTab);
+msEvents.on('onDidChangeActiveTab', wakeForTab);
 
 onDidChangeLocale(() => {
   void useExtensionStore.getState().refreshLocalizedManifests();

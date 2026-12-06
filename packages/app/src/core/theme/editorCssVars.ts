@@ -12,6 +12,7 @@
 //   --ms-product-icon-weight
 
 import { ensureBuiltinFontLoaded } from './builtinFonts';
+import { applyTouchEffectSetting } from './touchEffects';
 
 /** Canonical CSS custom-property names for editor & app typography */
 export const EDITOR_CSS_VARS = {
@@ -127,6 +128,9 @@ export function applyEditorCssVars(settings: Record<string, unknown> | null | un
   root.style.setProperty('--ms-menu-border-radius', `${menuRadius}px`);
   root.style.setProperty('--ms-menu-enter-ms', String(menuEnterMs));
   root.style.setProperty('--ms-menu-exit-ms', String(menuExitMs));
+
+  // Centralized Android touch feedback variant for all workbench lists
+  applyTouchEffectSetting(s['workbench.list.touchEffect']);
 }
 
 /**

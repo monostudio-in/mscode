@@ -478,18 +478,29 @@ export function useLspSync(editorInstance: any, tabId: string) {
       settings[`${baseLang}.enable`] ??
       true;
 
-    // Wake HTML/CSS extension; if only html is registered, clone its config for css/scss/less
-    if (WEB_FAMILY.has(langId)) {
+    // Wake any deferred language extension (e.g. python-mscode, html-mscode, coderunner_mscode)
+    // and re-check LSP config once activation completes so lazy LSP servers never miss startup.
+    let cancelled = false;
+    let dynamicConfig = getDynamicConfig(langId);
+    if (!dynamicConfig) {
       void (async () => {
         try {
           const { useExtensionStore } = await import('@/features/extensions/store/extensionStore');
-          await useExtensionStore.getState().wakeUpByEvent(langId);
-          // Also try html in case the installed extension only activates on html
-          if (langId !== 'html') await useExtensionStore.getState().wakeUpByEvent('html');
+          await useExtensionStore.getState().wakeUpByEvent(`onLanguage:${langId}`);
+          if (WEB_FAMILY.has(langId) && langId !== 'html') {
+            await useExtensionStore.getState().wakeUpByEvent('onLanguage:html');
+          }
+          if (!cancelled) {
+            const loaded =
+              getDynamicConfig(langId) ||
+              (WEB_FAMILY.has(langId) && langId !== 'html' ? getDynamicConfig('html') : undefined);
+            if (loaded) {
+              setLifecycleTick((t) => t + 1);
+            }
+          }
         } catch (_) {}
       })();
     }
-    let dynamicConfig = getDynamicConfig(langId);
     // Fallback: installed HTML extension registered only html — clone for css family
     // Force web-worker so CSS uses the same HTML/CSS worker (full property completion)
     if (!dynamicConfig && WEB_FAMILY.has(langId) && langId !== 'html') {
@@ -595,7 +606,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
           lastNotifiedLang = null;
         }
       }
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
     // ══════════════════════════════════════════════════════════════════════
@@ -627,7 +640,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
         color: undefined,
         tooltip: 'Language Server Disabled',
       });
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
     const desiredMode = resolveServerMode(dynamicConfig, settings);
@@ -757,7 +772,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
       } else {
         activeLspService.waitUntilReady().then(syncTab).catch(() => {});
       }
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
     // Different language family or dead connection → tear down previous server
@@ -1092,6 +1109,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
     boot();
 
     return () => {
+      cancelled = true;
       (bootingRef as any)._gen = ((bootingRef as any)._gen | 0) + 1;
       bootingRef.current = false;
     };

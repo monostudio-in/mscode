@@ -894,7 +894,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
       <div
         ref={rootRef}
         id={`setting-${setting.id}`}
-        className={`ms-settings-item${highlighted ? ' ms-settings-item--flash' : ''}${statusClass}`}
+        className={`ms-settings-item ms-touch-item${highlighted ? ' ms-settings-item--flash' : ''}${statusClass}`}
         onContextMenu={onContextMenu}
         onTouchStart={onTouchStart}
         onTouchEnd={clearLongPress}

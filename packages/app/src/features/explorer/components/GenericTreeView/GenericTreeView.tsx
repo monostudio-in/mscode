@@ -94,7 +94,7 @@ const GenericNode: React.FC<{
   if (item.collapsibleState === 'none') {
     return (
       <div
-        className="ms-file-item"
+        className="ms-file-item ms-touch-item"
         onClick={handleClick}
         style={{
           height:       `${ROW_HEIGHT}px`,

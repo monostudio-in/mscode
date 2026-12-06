@@ -292,7 +292,7 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
       style={style}
     >
       <div 
-        className={`ms-collapsible-header ${makeSticky ? 'is-sticky' : ''} ${!isCollapsible ? 'not-collapsible' : ''} ${isTouchActive ? 'ms-touch-active' : ''} ${headerClassName}`} 
+        className={`ms-collapsible-header ${isCollapsible && !headerClassName.includes('ms-sidebar-section-header') ? 'ms-touch-item' : ''} ${makeSticky ? 'is-sticky' : ''} ${!isCollapsible ? 'not-collapsible' : ''} ${isTouchActive ? 'ms-touch-active' : ''} ${headerClassName}`} 
         draggable={headerDraggable}
         {...headerDataAttrs}
         onMouseDown={(e) => {

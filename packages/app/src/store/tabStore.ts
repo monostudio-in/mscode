@@ -168,6 +168,7 @@ export const useTabStore = create<TabState>((set, get) => ({
     
     syncActiveTabTypeContext(processedTab);
     msEvents.emit('onDidOpenTab', processedTab);
+    msEvents.emit('onDidChangeActiveTab', processedTab);
     queueMicrotask(() => {
       msEvents.emit('onDidChangeActiveTextEditor', getActiveTextEditorSnapshot());
     });
@@ -185,9 +186,16 @@ export const useTabStore = create<TabState>((set, get) => ({
       newActive = newRecentIds.length > 0 ? newRecentIds[0] : null; 
     }
     
+    const nextActiveTab = newTabs.find(t => t.id === newActive);
     set({ tabs: newTabs, activeTabId: newActive, recentTabIds: newRecentIds });
-    syncActiveTabTypeContext(newTabs.find(t => t.id === newActive));
+    syncActiveTabTypeContext(nextActiveTab);
     msEvents.emit('onDidCloseTab', id);
+    if (activeTabId === id) {
+      msEvents.emit('onDidChangeActiveTab', nextActiveTab);
+      queueMicrotask(() => {
+        msEvents.emit('onDidChangeActiveTextEditor', getActiveTextEditorSnapshot());
+      });
+    }
     saveTabsToStorage();
 
     // Drop editor buffer cache & conflict baseline so closing without saving
@@ -318,7 +326,9 @@ export const useTabStore = create<TabState>((set, get) => ({
           recentTabIds: safeRecent,
           tabBarScrollLeft: resolvedScrollLeft,
         });
-        syncActiveTabTypeContext(safeTabs.find(t => t.id === safeActive));
+        const restoredActiveTab = safeTabs.find(t => t.id === safeActive);
+        syncActiveTabTypeContext(restoredActiveTab);
+        msEvents.emit('onDidChangeActiveTab', restoredActiveTab);
         return;
       }
     } catch (e) {
@@ -332,6 +342,7 @@ export const useTabStore = create<TabState>((set, get) => ({
       tabBarScrollLeft: lsScroll ? Math.max(0, Math.round(lsScroll.scrollLeft)) : 0,
     });
     syncActiveTabTypeContext(undefined);
+    msEvents.emit('onDidChangeActiveTab', undefined);
   },
 
   saveTabsToStorage: async () => {

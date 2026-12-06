@@ -274,9 +274,11 @@ export const installExtensionFromLocal = async (
 
 /**
  * Downloads, validates, and atomically installs a remote cloud `.msxt` package,
- * including immediate NLS and runtime l10n bundle preloading.
+ * returning both the committed `storeDir` and the localized manifest extracted from the archive.
  */
-export const installExtensionFromCloud = async (extension: Extension): Promise<string> => {
+export const installExtensionFromCloudWithManifest = async (
+  extension: Extension,
+): Promise<{ storeDir: string; manifest: ExtensionManifest }> => {
   try {
     if (!extension.fileUrl) {
       throw new Error(t('Download URL is missing for this extension.'));
@@ -289,13 +291,22 @@ export const installExtensionFromCloud = async (extension: Extension): Promise<s
 
     const blob = await response.blob();
     const zip = await JSZip.loadAsync(blob);
-    const { storeDir } = await extractAndCommitMsxtArchive(zip, {
+    const { storeDir, localizedManifest } = await extractAndCommitMsxtArchive(zip, {
       forceExtensionId: extension.id,
     });
 
-    return storeDir;
+    return { storeDir, manifest: localizedManifest };
   } catch (error: any) {
     console.error('Cloud Installation Error:', error);
     throw new Error(t('Failed to install from cloud: {0}', error?.message || String(error)));
   }
+};
+
+/**
+ * Downloads, validates, and atomically installs a remote cloud `.msxt` package,
+ * including immediate NLS and runtime l10n bundle preloading.
+ */
+export const installExtensionFromCloud = async (extension: Extension): Promise<string> => {
+  const { storeDir } = await installExtensionFromCloudWithManifest(extension);
+  return storeDir;
 };

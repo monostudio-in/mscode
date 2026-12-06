@@ -1,6 +1,7 @@
 // src/features/settings/config/branchs/workbench/workbenchSettings.ts
 import type { IConfigurationSection } from '@/core/extensionAPI/registry/configurationRegistry';
 import { getAvailableLocaleOptions } from '@/core/l10n';
+import { TOUCH_EFFECT_OPTIONS } from '@/core/theme/touchEffects';
 
 export const workbenchSection: IConfigurationSection = {
   id: 'workbench',
@@ -125,6 +126,22 @@ export const workbenchSection: IConfigurationSection = {
           description: 'Browse settings category by category with a dedicated secondary menu.'
         }
       ]
+    },
+
+    'workbench.list.touchEffect': {
+      title: 'List & Menu Touch Effect',
+      subCategory: 'Appearance',
+      type: 'select',
+      defaultValue: 'android',
+      order: 21,
+      tags: ['touch', 'android', 'effect', 'ripple', 'bounce', 'highlight', 'list', 'contextMenu', 'explorer', 'settings', 'notifications'],
+      markdownDescription:
+        'Selects the shared Android touch-press feedback effect reused across Settings, Context Menus, Explorer, Extensions, File Picker, and Notifications.',
+      options: TOUCH_EFFECT_OPTIONS.map((opt) => ({
+        value: opt.value,
+        label: opt.label,
+        description: opt.description,
+      })),
     },
 
     // --- Interaction & Haptics ---

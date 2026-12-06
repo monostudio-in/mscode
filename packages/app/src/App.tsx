@@ -100,12 +100,12 @@ const App = () => {
     let backButtonListener: PluginListenerHandle | null = null;
     let disposeGlobalContexts: (() => void) | null = null;
     
-    // xtension Lazy-Loader Listener
+    // Extension Lazy-Loader Listener (registered early so startup command/language signals are never dropped)
     const handleExtensionActivation = async (e: any) => {
       const activationEvent = e.detail; // e.g., 'onCommand:coderunner.run'
-      // wake up extension whenever got signal 
       await useExtensionStore.getState().wakeUpByEvent(activationEvent);
     };
+    window.addEventListener('ms-trigger-activation', handleExtensionActivation);
 
     const initializeApp = async () => {
       try {
@@ -223,6 +223,9 @@ const App = () => {
         } else {
           await initViewStates(workspacePath);
           await initTabs(workspacePath);
+          // Wake deferred language-scoped extensions (e.g. python-mscode, coderunner_mscode, html-mscode)
+          // for any code tabs restored from the previous session.
+          void useExtensionStore.getState().wakeUpForOpenTabs();
         }
 
         // 4. Registration
@@ -255,10 +258,6 @@ const App = () => {
         // 7. Event Interceptors: Mount subsystem layout keyboard shortcut managers
         keybindingManager.initialize();
         userKeybindingStore.initialize();
-
-        // ≡≡≡ lazy load extensions ≡≡≡
-        window.addEventListener('ms-trigger-activation', handleExtensionActivation);
-        // ≡≡≡ lazy load extensions ≡≡≡
 
         // Live Safe Mode trigger when app is already running and Android shortcut fires onNewIntent
         const handleEnterSafeMode = () => {

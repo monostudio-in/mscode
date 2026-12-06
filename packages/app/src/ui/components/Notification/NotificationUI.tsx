@@ -250,7 +250,7 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
       onPointerCancel={onPointerUp}
       style={{ touchAction: 'pan-y' }}
     >
-      <div className="ms-notif-header" onClick={() => hasDetails && toggleCollapse(notif.id)}>
+      <div className="ms-notif-header ms-touch-item" onClick={() => hasDetails && toggleCollapse(notif.id)}>
         <div className="ms-notif-icon">
           <NotificationGlyph notif={notif} size={16} surface="card" />
         </div>

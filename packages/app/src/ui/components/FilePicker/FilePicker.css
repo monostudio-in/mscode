@@ -97,7 +97,7 @@
   padding: 1px 0;
 }
 
-/* ── File / Folder Row (Zero sticky hover; crisp Android press scale) ── */
+/* ── File / Folder Row (Zero sticky hover; shared centralized Android touch effect) ── */
 .ms-filepicker-item {
   display: flex;
   align-items: center;
@@ -111,17 +111,11 @@
   -webkit-tap-highlight-color: transparent;
   touch-action: pan-y;
   position: relative;
-  transition: transform 110ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms ease;
 }
 
 .ms-filepicker-item--new {
   height: 54px;
   margin-bottom: 4px;
-}
-
-.ms-filepicker-item:active:not(.disabled) {
-  transform: scale(0.985);
-  background: color-mix(in srgb, var(--ms-accent) 12%, transparent);
 }
 
 .ms-filepicker-item.selected {
@@ -433,11 +427,4 @@
   margin-top: 4px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ms-filepicker-item {
-    transition: none;
-  }
-  .ms-filepicker-item:active:not(.disabled) {
-    transform: none;
-  }
-}
+/* Reduced-motion touch handling is managed centrally by touchEffects.css */

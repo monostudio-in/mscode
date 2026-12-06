@@ -14,12 +14,6 @@
   -webkit-tap-highlight-color: transparent;
   box-sizing: border-box;
   position: relative;
-  transform-origin: center;
-  transition: background-color 0.14s ease, transform 0.12s ease;
-}
-
-.ms-file-item:hover {
-  background-color: var(--ms-menu-hover-bg);
 }
 
 /* Explorer & Git folder collapsible headers: 8px 0 default padding (never affects sidebar section headers) */
@@ -29,20 +23,13 @@
   min-height: var(--ms-explorer-row-height, 38px);
   font-size: var(--ms-explorer-font-size, 14.3px);
   box-sizing: border-box;
-  transform-origin: center;
-  transition: background-color 0.14s ease, transform 0.12s ease;
 }
 
-/* Settings-list style subtle Android active touch / long-press feedback */
-.ms-file-item:active,
-.ms-file-item.ms-touch-active,
-.ms-file-tree-root .ms-collapsible-header:not(.not-collapsible):active,
-.ms-file-tree-root .ms-collapsible-header.ms-touch-active,
-.ms-collapsible-header.ms-git-folder-header:active,
-.ms-collapsible-header.ms-git-folder-header.ms-touch-active {
-  transform: scale(0.985);
-  background-color: color-mix(in srgb, var(--ms-text-main, #ffffff) 8%, var(--ms-bg-side, transparent)) !important;
-  box-shadow: none;
+/* Ensure zero sticky hover highlight on Explorer rows and folders; active feedback comes from touchEffects.css (.ms-touch-item) */
+.ms-file-tree-root .ms-collapsible-header:not(.ms-sidebar-section-header):hover,
+.ms-collapsible-header.ms-git-folder-header:hover {
+  background-color: var(--ms-bg-side);
+  color: var(--ms-text-main);
 }
 
 /* Inline Input Style */

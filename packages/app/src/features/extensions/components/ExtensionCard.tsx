@@ -28,7 +28,7 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
   const isDisabled = state === 'installed-disabled';
 
   return (
-    <div className={`ms-ext-card ${isDisabled ? 'ms-ext-card--disabled' : ''}`}
+    <div className={`ms-ext-card ms-touch-item ${isDisabled ? 'ms-ext-card--disabled' : ''}`}
       onClick={() => onOpenDetail(ext.id)}
     >
       {/* Smart Icon */}

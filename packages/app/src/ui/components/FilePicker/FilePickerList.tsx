@@ -208,6 +208,7 @@ const FilePickerRow = React.memo<RowProps>(
           onTouchCancel={onRowTouchEnd}
           className={[
             'ms-filepicker-item',
+            'ms-touch-item',
             isSelected ? 'selected' : '',
             isLastReturned && !isSelected ? 'last-visited' : '',
             isDisabled ? 'disabled' : '',

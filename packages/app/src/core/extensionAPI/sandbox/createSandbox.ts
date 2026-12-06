@@ -1,13 +1,16 @@
 // src/core/extensionAPI/sandbox/createSandbox.ts
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
+import * as ReactDOMClient from 'react-dom/client';
 import * as ReactJsxRuntime from 'react/jsx-runtime';
+import * as ReactJsxDevRuntime from 'react/jsx-dev-runtime';
 import { fs } from '@/core/fileSystem';
 import {
   base64ToUint8Array,
   getMimeTypeForPath,
   isBinaryFilePath,
 } from '@/core/fileSystem/assetEncoding';
+import { resolveExtensionStoragePath } from '@/features/extensions/services/extensionLoader';
 
 export interface SandboxResult {
   activate:   ((context?: any) => void | Promise<void>) | undefined;
@@ -28,7 +31,9 @@ const getInterop = (mod: any) => {
 const ALLOWED_MODULES: Record<string, unknown> = {
   'react': getInterop(React),
   'react-dom': getInterop(ReactDOM),
+  'react-dom/client': getInterop(ReactDOMClient),
   'react/jsx-runtime': getInterop(ReactJsxRuntime),
+  'react/jsx-dev-runtime': getInterop(ReactJsxDevRuntime),
 };
 
 const createSafeRequire = (mscodeAPI: any, extId: string) => (mod: string): unknown => {
@@ -41,11 +46,172 @@ const createSafeRequire = (mscodeAPI: any, extId: string) => (mod: string): unkn
 };
 
 function resolveExtensionAssetPath(storeDir: string, relativePath: string): string {
-  const cleanRel = relativePath.replace(/^\.\//, '').replace(/^\/+/, '');
-  if (storeDir.startsWith('/') || storeDir.startsWith('file://')) {
-    return `${storeDir.replace(/\/+$/, '')}/${cleanRel}`;
+  return resolveExtensionStoragePath(storeDir, relativePath);
+}
+
+const TOP_LEVEL_ESM_DETECT_RE =
+  /^[ \t]*(?:import\s+(?:[\s\S]*?from\s+)?['"][^'"]+['"]|export\s+(?:default\b|async\s+function\b|function\b|class\b|const\b|let\b|var\b|\{|\*))/m;
+
+function formatImportBindings(rawSpecifiers: string): string {
+  return rawSpecifiers
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const aliasMatch = /^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/.exec(part);
+      return aliasMatch ? `${aliasMatch[1]}: ${aliasMatch[2]}` : part;
+    })
+    .join(', ');
+}
+
+function formatExportAssignments(rawSpecifiers: string, sourceExpr?: string): string {
+  return rawSpecifiers
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const aliasMatch = /^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/.exec(part);
+      const local = aliasMatch ? aliasMatch[1] : part;
+      const exported = aliasMatch ? aliasMatch[2] : part;
+      const rhs = sourceExpr ? `${sourceExpr}.${local}` : local;
+      return `exports.${exported} = ${rhs};`;
+    })
+    .join(' ');
+}
+
+/**
+ * Lightweight ESM-to-CJS adapter for extension bundles built with `--format=esm`
+ * or unbundled ESM entrypoints (`import ... from '@mscode/api'; export function activate...`).
+ * Leaves CommonJS bundles completely untouched.
+ */
+export function transpileEsmForSandbox(code: string): string {
+  if (!code || (!TOP_LEVEL_ESM_DETECT_RE.test(code) && !/\bimport\.meta\b/.test(code))) {
+    return code;
   }
-  return `ms-storage://${storeDir.replace(/^ms-storage:\/\/\/?/, '').replace(/\/+$/, '')}/${cleanRel}`;
+
+  let transformed = code;
+  let importCounter = 0;
+  const deferredExports: string[] = [];
+
+  // Guard import.meta inside new Function()
+  transformed = transformed.replace(/\bimport\.meta\.url\b/g, '(__filename)');
+  transformed = transformed.replace(/\bimport\.meta\b/g, '({ url: __filename })');
+
+  // import * as ns from 'mod';
+  transformed = transformed.replace(
+    /^[ \t]*import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s+(['"][^'"]+['"])\s*;?/gm,
+    (_m, ns, mod) => `const ${ns} = require(${mod});`,
+  );
+
+  // import def, * as ns from 'mod';
+  transformed = transformed.replace(
+    /^[ \t]*import\s+([A-Za-z_$][\w$]*)\s*,\s*\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s+(['"][^'"]+['"])\s*;?/gm,
+    (_m, def, ns, mod) =>
+      `const ${ns} = require(${mod}); const ${def} = (${ns} && ${ns}.__esModule && 'default' in ${ns}) ? ${ns}.default : ${ns};`,
+  );
+
+  // import def, { a, b as c } from 'mod';
+  transformed = transformed.replace(
+    /^[ \t]*import\s+([A-Za-z_$][\w$]*)\s*,\s*\{([\s\S]*?)\}\s*from\s+(['"][^'"]+['"])\s*;?/gm,
+    (_m, def, specs, mod) => {
+      const tmp = `__ms_imp_${importCounter++}`;
+      const bindings = formatImportBindings(specs);
+      return `const ${tmp} = require(${mod}); const ${def} = (${tmp} && ${tmp}.__esModule && 'default' in ${tmp}) ? ${tmp}.default : ${tmp}; const { ${bindings} } = ${tmp};`;
+    },
+  );
+
+  // import { a, b as c } from 'mod';
+  transformed = transformed.replace(
+    /^[ \t]*import\s*\{([\s\S]*?)\}\s*from\s+(['"][^'"]+['"])\s*;?/gm,
+    (_m, specs, mod) => {
+      const bindings = formatImportBindings(specs);
+      return `const { ${bindings} } = require(${mod});`;
+    },
+  );
+
+  // import def from 'mod';
+  transformed = transformed.replace(
+    /^[ \t]*import\s+([A-Za-z_$][\w$]*)\s+from\s+(['"][^'"]+['"])\s*;?/gm,
+    (_m, def, mod) => {
+      const tmp = `__ms_imp_${importCounter++}`;
+      return `const ${tmp} = require(${mod}); const ${def} = (${tmp} && ${tmp}.__esModule && 'default' in ${tmp}) ? ${tmp}.default : ${tmp};`;
+    },
+  );
+
+  // import 'mod';
+  transformed = transformed.replace(
+    /^[ \t]*import\s+(['"][^'"]+['"])\s*;?/gm,
+    (_m, mod) => `require(${mod});`,
+  );
+
+  // export * from 'mod';
+  transformed = transformed.replace(
+    /^[ \t]*export\s+\*\s+from\s+(['"][^'"]+['"])\s*;?/gm,
+    (_m, mod) => `Object.assign(exports, require(${mod}));`,
+  );
+
+  // export { a, b as c } from 'mod';
+  transformed = transformed.replace(
+    /^[ \t]*export\s*\{([\s\S]*?)\}\s*from\s+(['"][^'"]+['"])\s*;?/gm,
+    (_m, specs, mod) => {
+      const tmp = `__ms_re_${importCounter++}`;
+      return `const ${tmp} = require(${mod}); ${formatExportAssignments(specs, tmp)}`;
+    },
+  );
+
+  // export { a, b as c };
+  transformed = transformed.replace(
+    /^[ \t]*export\s*\{([\s\S]*?)\}\s*;?/gm,
+    (_m, specs) => formatExportAssignments(specs),
+  );
+
+  // export default ...
+  transformed = transformed.replace(
+    /^[ \t]*export\s+default\s+/gm,
+    'exports.default = ',
+  );
+
+  // export async function name(
+  transformed = transformed.replace(
+    /^[ \t]*export\s+async\s+function\s+([A-Za-z_$][\w$]*)\b/gm,
+    (_m, name) => {
+      deferredExports.push(`exports.${name} = ${name};`);
+      return `async function ${name}`;
+    },
+  );
+
+  // export function name(
+  transformed = transformed.replace(
+    /^[ \t]*export\s+function\s+([A-Za-z_$][\w$]*)\b/gm,
+    (_m, name) => {
+      deferredExports.push(`exports.${name} = ${name};`);
+      return `function ${name}`;
+    },
+  );
+
+  // export class name
+  transformed = transformed.replace(
+    /^[ \t]*export\s+class\s+([A-Za-z_$][\w$]*)\b/gm,
+    (_m, name) => {
+      deferredExports.push(`exports.${name} = ${name};`);
+      return `class ${name}`;
+    },
+  );
+
+  // export const/let/var name = ...
+  transformed = transformed.replace(
+    /^[ \t]*export\s+(const|let|var)\s+([A-Za-z_$][\w$]*)\b/gm,
+    (_m, decl, name) => {
+      deferredExports.push(`exports.${name} = ${name};`);
+      return `${decl} ${name}`;
+    },
+  );
+
+  if (deferredExports.length > 0) {
+    transformed = `${transformed}\n${deferredExports.join('\n')}`;
+  }
+
+  return transformed;
 }
 
 export const createSafeFetch = (baseUrl: string, storeDir: string) => {
@@ -112,9 +278,52 @@ export function cleanupSandboxDOM(extId: string): void {
   }
 }
 
+const BLOCKED_WINDOW_WRITES = new Set<PropertyKey>([
+  'document',
+  'location',
+  'top',
+  'parent',
+  'frames',
+  'self',
+  'window',
+  'globalThis',
+  'opener',
+]);
+
 const createProtectedDOM = (extId: string) => {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return { mockWindow: {}, mockDocument: {} };
+    const sandboxGlobals = new Map<PropertyKey, unknown>();
+    const fallbackWindow: Record<PropertyKey, unknown> = new Proxy(
+      {},
+      {
+        get(_target, prop) {
+          if (
+            prop === 'top' ||
+            prop === 'parent' ||
+            prop === 'frames' ||
+            prop === 'self' ||
+            prop === 'window' ||
+            prop === 'globalThis'
+          ) {
+            return fallbackWindow;
+          }
+          if (sandboxGlobals.has(prop)) return sandboxGlobals.get(prop);
+          return (globalThis as any)[prop];
+        },
+        set(_target, prop, value) {
+          if (BLOCKED_WINDOW_WRITES.has(prop)) return true;
+          sandboxGlobals.set(prop, value);
+          return true;
+        },
+        has(_target, prop) {
+          return sandboxGlobals.has(prop) || prop in globalThis;
+        },
+        deleteProperty(_target, prop) {
+          return sandboxGlobals.delete(prop);
+        },
+      },
+    );
+    return { mockWindow: fallbackWindow, mockDocument: {} };
   }
 
   const sandboxId = getSandboxDomId(extId);
@@ -171,6 +380,8 @@ const createProtectedDOM = (extId: string) => {
     },
   });
 
+  const sandboxGlobals = new Map<PropertyKey, unknown>();
+
   const mockWindow = new Proxy(window, {
     get(target, prop) {
       if (prop === 'document') return mockDocument;
@@ -185,13 +396,25 @@ const createProtectedDOM = (extId: string) => {
         return mockWindow;
       }
       if (prop === 'location') return { href: 'http://localhost', origin: 'http://localhost' };
+      if (sandboxGlobals.has(prop)) return sandboxGlobals.get(prop);
 
       const value = (target as any)[prop];
-      if (typeof value === 'function') return value.bind(target);
+      if (typeof value === 'function') {
+        if (/^[A-Z]/.test(String(prop))) return value;
+        return value.bind(target);
+      }
       return value;
     },
-    set() {
+    set(_target, prop, value) {
+      if (BLOCKED_WINDOW_WRITES.has(prop)) return true;
+      sandboxGlobals.set(prop, value);
       return true;
+    },
+    has(target, prop) {
+      return sandboxGlobals.has(prop) || prop in target;
+    },
+    deleteProperty(_target, prop) {
+      return sandboxGlobals.delete(prop);
     },
   });
 
@@ -219,19 +442,20 @@ export function executeSandboxed(
     'parent': mockWindow,
     'frames': mockWindow,
     'opener': null,
-    'XMLHttpRequest': function () {},
+    'XMLHttpRequest': typeof XMLHttpRequest !== 'undefined' ? XMLHttpRequest : function () {},
     'localStorage': (mockWindow as any).localStorage,
     'sessionStorage': (mockWindow as any).sessionStorage,
   };
 
   const SHADOWED_KEYS = Object.keys(SHADOW_MOCKS);
   const SHADOWED_VALUES = Object.values(SHADOW_MOCKS);
+  const executableCode = transpileEsmForSandbox(code);
 
   try {
     const wrapper = new Function(
       'mscode', 'require', 'module', 'exports', 'fetch', 'console', '__dirname', '__filename', 'process',
       ...SHADOWED_KEYS,
-      `"use strict";\n${code}\nreturn module.exports;`,
+      `"use strict";\n${executableCode}\nreturn module.exports;`,
     );
 
     const exported = wrapper(
@@ -247,9 +471,31 @@ export function executeSandboxed(
       ...SHADOWED_VALUES,
     ) as Record<string, unknown>;
 
+    const rawExported = (exported && typeof exported === 'object' ? exported : {}) as Record<string, unknown>;
+    const defaultObj =
+      rawExported.default && typeof rawExported.default === 'object'
+        ? (rawExported.default as Record<string, unknown>)
+        : undefined;
+
+    const activateFn =
+      typeof rawExported.activate === 'function'
+        ? rawExported.activate
+        : typeof defaultObj?.activate === 'function'
+          ? defaultObj.activate
+          : typeof rawExported.default === 'function'
+            ? rawExported.default
+            : undefined;
+
+    const deactivateFn =
+      typeof rawExported.deactivate === 'function'
+        ? rawExported.deactivate
+        : typeof defaultObj?.deactivate === 'function'
+          ? defaultObj.deactivate
+          : undefined;
+
     return {
-      activate:   typeof exported.activate   === 'function' ? (exported.activate as any)   : undefined,
-      deactivate: typeof exported.deactivate === 'function' ? (exported.deactivate as any) : undefined,
+      activate:   activateFn as SandboxResult['activate'],
+      deactivate: deactivateFn as SandboxResult['deactivate'],
     };
   } catch (err: any) {
     console.error(`\n[Sandbox:Fatal] 🔴 Error evaluating extension bundle for [${extId}]:`);

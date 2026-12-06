@@ -5,7 +5,11 @@ import {
   cleanupSandboxDOM,
   executeSandboxed,
 } from '@/core/extensionAPI/sandbox/createSandbox';
-import { loadManifestSafely } from './extensionLoader';
+import {
+  loadManifestSafely,
+  normalizeExtensionStoreDir,
+  resolveExtensionStoragePath,
+} from './extensionLoader';
 import { fs } from '@/core/fileSystem';
 import { createOutputAPI } from '@/core/extensionAPI/modules/window/outputAPI';
 import { formatTime } from '@/core/l10n';
@@ -14,7 +18,7 @@ import {
   isBuiltinStoreDir,
   getBuiltinExtension,
 } from '../builtin/builtinExtensions';
-import type { Extension } from '../types';
+import type { Extension, ExtensionContributions } from '../types';
 
 interface ActiveExtension {
   subscriptions: Array<{ dispose: () => void }>;
@@ -25,6 +29,90 @@ interface ActiveExtension {
 }
 
 const activeMap = new Map<string, ActiveExtension>();
+
+const LANGUAGE_ALIASES: Record<string, string> = {
+  py: 'python',
+  pyw: 'python',
+  pyi: 'python',
+  js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  jsx: 'javascriptreact',
+  ts: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
+  tsx: 'typescriptreact',
+  htm: 'html',
+  xhtml: 'html',
+  'c++': 'cpp',
+  cc: 'cpp',
+  cxx: 'cpp',
+  hpp: 'cpp',
+  hh: 'cpp',
+  hxx: 'cpp',
+  h: 'c',
+  rs: 'rust',
+  rb: 'ruby',
+  sh: 'shellscript',
+  bash: 'shellscript',
+  zsh: 'shellscript',
+  yml: 'yaml',
+  md: 'markdown',
+  cs: 'csharp',
+  kt: 'kotlin',
+  kts: 'kotlin',
+  pl: 'perl',
+  ps1: 'powershell',
+};
+
+const FILE_EXT_TO_LANG: Record<string, string> = {
+  ...LANGUAGE_ALIASES,
+  python: 'python',
+  javascript: 'javascript',
+  typescript: 'typescript',
+  html: 'html',
+  css: 'css',
+  scss: 'scss',
+  less: 'less',
+  json: 'json',
+  jsonc: 'jsonc',
+  c: 'c',
+  cpp: 'cpp',
+  java: 'java',
+  go: 'go',
+  rust: 'rust',
+  ruby: 'ruby',
+  php: 'php',
+  sql: 'sql',
+  xml: 'xml',
+  svg: 'xml',
+  yaml: 'yaml',
+  toml: 'toml',
+  lua: 'lua',
+  dart: 'dart',
+  swift: 'swift',
+  r: 'r',
+  scala: 'scala',
+  vue: 'vue',
+  svelte: 'svelte',
+};
+
+export function normalizeLanguageId(lang: string): string {
+  const clean = lang.trim().toLowerCase().replace(/^\./, '');
+  return LANGUAGE_ALIASES[clean] ?? clean;
+}
+
+export function detectLanguageIdFromFilePath(filePath?: string | null): string | null {
+  if (!filePath) return null;
+  const base = filePath.split(/[\\/]/).pop()?.toLowerCase() || '';
+  if (!base) return null;
+  if (base === 'dockerfile') return 'dockerfile';
+  if (base === 'makefile') return 'makefile';
+  const dot = base.lastIndexOf('.');
+  if (dot < 0 || dot === base.length - 1) return null;
+  const ext = base.slice(dot + 1);
+  return FILE_EXT_TO_LANG[ext] ?? ext;
+}
 
 // Lazy Loading Output Channel
 let hostOutputChannel: ReturnType<ReturnType<typeof createOutputAPI>['createOutputChannel']> | null = null;
@@ -69,42 +157,108 @@ export function shouldActivateOnStartup(activates?: string[]): boolean {
 }
 
 /**
- * Evaluates whether an extension's `activates` list matches an incoming runtime activation event.
+ * Evaluates whether an extension's `activates` list (or implicit `contributes` declarations)
+ * matches an incoming runtime activation event.
  * Supports exact matches, `*` wildcard, prefix wildcards (e.g. `onCommand:prettier.*`, `onLanguage:*`),
- * and `onLanguage:<lang>` ↔ bare `<lang>` equivalence.
+ * `onLanguage:<lang>` ↔ bare `<lang>` equivalence with language aliases (`py` ↔ `python`, etc.),
+ * and implicit VS Code 1.74+ activation via `contributes.commands` and `contributes.languages`.
  */
 export function matchesActivationEvent(
   activates: string[] | undefined,
   event: string,
+  contributes?: ExtensionContributions | Record<string, any>,
 ): boolean {
-  if (!Array.isArray(activates) || activates.length === 0) return false;
   const target = event.trim();
   if (!target) return false;
 
   const isLangEvent = target.startsWith('onLanguage:');
-  const bareLang = isLangEvent ? target.slice('onLanguage:'.length) : target;
+  const isBareLangEvent = !target.includes(':');
+  const targetLang = isLangEvent
+    ? target.slice('onLanguage:'.length).trim()
+    : isBareLangEvent
+      ? target
+      : '';
+  const canonicalTargetLang = targetLang ? normalizeLanguageId(targetLang) : '';
 
-  return activates.some((rawRule) => {
-    const rule = typeof rawRule === 'string' ? rawRule.trim() : '';
-    if (!rule) return false;
-    if (rule === '*' || rule === target) return true;
+  if (Array.isArray(activates) && activates.length > 0) {
+    const explicitMatch = activates.some((rawRule) => {
+      const rule = typeof rawRule === 'string' ? rawRule.trim() : '';
+      if (!rule) return false;
+      if (rule === '*' || rule === target) return true;
 
-    // Prefix wildcard matching (e.g. `onLanguage:*`, `onCommand:prettier.*`)
-    if (rule.endsWith('*')) {
-      const prefix = rule.slice(0, -1);
-      if (target.startsWith(prefix)) return true;
-    }
+      // Prefix wildcard matching (e.g. `onLanguage:*`, `onCommand:prettier.*`)
+      if (rule.endsWith('*')) {
+        const prefix = rule.slice(0, -1);
+        if (target.startsWith(prefix)) return true;
+        if (canonicalTargetLang && `onLanguage:${canonicalTargetLang}`.startsWith(prefix)) {
+          return true;
+        }
+      }
 
-    // Bare language ID <-> onLanguage:<id> parity
-    if (isLangEvent && bareLang && rule === bareLang) {
+      // Bare language ID <-> onLanguage:<id> + alias parity (e.g. `py` <-> `python`)
+      if (canonicalTargetLang) {
+        const ruleLang = rule.startsWith('onLanguage:')
+          ? rule.slice('onLanguage:'.length).trim()
+          : !rule.includes(':')
+            ? rule
+            : '';
+        if (ruleLang && normalizeLanguageId(ruleLang) === canonicalTargetLang) {
+          return true;
+        }
+      }
+
+      return false;
+    });
+
+    if (explicitMatch) return true;
+  }
+
+  // Implicit activation via contributes.commands (VS Code 1.74+ parity)
+  if (target.startsWith('onCommand:') && contributes) {
+    const cmdId = target.slice('onCommand:'.length).trim();
+    const contributedCommands = Array.isArray(contributes.commands) ? contributes.commands : [];
+    if (
+      cmdId &&
+      contributedCommands.some(
+        (cmd: any) => cmd && (cmd.id === cmdId || cmd.command === cmdId),
+      )
+    ) {
       return true;
     }
-    if (!target.includes(':') && rule === `onLanguage:${target}`) {
-      return true;
-    }
+  }
 
-    return false;
-  });
+  // Implicit activation via contributes.languages
+  if (canonicalTargetLang && contributes) {
+    const contributedLanguages = Array.isArray(contributes.languages) ? contributes.languages : [];
+    const langMatch = contributedLanguages.some((lang: any) => {
+      if (!lang || typeof lang !== 'object') return false;
+      if (typeof lang.id === 'string' && normalizeLanguageId(lang.id) === canonicalTargetLang) {
+        return true;
+      }
+      if (
+        Array.isArray(lang.aliases) &&
+        lang.aliases.some(
+          (alias: unknown) =>
+            typeof alias === 'string' && normalizeLanguageId(alias) === canonicalTargetLang,
+        )
+      ) {
+        return true;
+      }
+      if (
+        Array.isArray(lang.extensions) &&
+        lang.extensions.some(
+          (ext: unknown) =>
+            typeof ext === 'string' && normalizeLanguageId(ext) === canonicalTargetLang,
+        )
+      ) {
+        return true;
+      }
+      return false;
+    });
+    if (langMatch) return true;
+  }
+
+  return false;
 }
 
 export const ExtensionHost = {
@@ -123,11 +277,12 @@ export const ExtensionHost = {
     }
 
     try {
+      const normalizedStoreDir = normalizeExtensionStoreDir(storeDir);
       logHost(`Booting up extension: ${extId}`);
 
       // Bundled built-in extension (e.g. packages/extensions/ts)
-      if (isBuiltinStoreDir(storeDir)) {
-        const builtin = getBuiltinExtension(storeDir) ?? getBuiltinExtension(extId);
+      if (isBuiltinStoreDir(normalizedStoreDir)) {
+        const builtin = getBuiltinExtension(normalizedStoreDir) ?? getBuiltinExtension(extId);
         if (!builtin) {
           throw new Error(`Built-in extension not found: ${extId}`);
         }
@@ -154,10 +309,8 @@ export const ExtensionHost = {
         return;
       }
 
-      const manifest = await loadManifestSafely(storeDir);
-      const extensionPath = (storeDir.startsWith('/') || storeDir.startsWith('file://'))
-        ? storeDir
-        : `ms-storage://${storeDir}`;
+      const manifest = await loadManifestSafely(normalizedStoreDir);
+      const extensionPath = resolveExtensionStoragePath(normalizedStoreDir);
 
       // Data-only extensions (like themes or snippets) don't have a main script
       if (!manifest.main && !manifest.source) {
@@ -189,7 +342,7 @@ export const ExtensionHost = {
       // Auto-inject companion CSS if present
       if (typeof document !== 'undefined' && document.head?.appendChild) {
         try {
-          const cssPath = scriptPath.replace(/\.js$/, '.css');
+          const cssPath = scriptPath.replace(/\.(?:[mc]?js|jsx)$/, '.css');
           const cssContent = await fs.readFile(cssPath);
 
           if (cssContent) {
@@ -213,7 +366,13 @@ export const ExtensionHost = {
       const baseUrl = `${extensionPath}/`;
       const mscodeAPI = createMSCodeAPI(extId);
 
-      const { activate, deactivate } = executeSandboxed(code, mscodeAPI, baseUrl, storeDir, extId);
+      const { activate, deactivate } = executeSandboxed(
+        code,
+        mscodeAPI,
+        baseUrl,
+        normalizedStoreDir,
+        extId,
+      );
 
       const context = {
         subscriptions: [] as Array<{ dispose: () => void }>,
@@ -309,7 +468,7 @@ export const ExtensionHost = {
     const deferredList: Array<[string, string[]]> = [];
 
     for (const [id, record] of enabledEntries) {
-      const storeDir = record.installedFrom?.replace(/^store\//, '') || '';
+      const storeDir = normalizeExtensionStoreDir(record.installedFrom);
       let activates = extById.get(id)?.activates;
 
       if (activates === undefined && storeDir) {
