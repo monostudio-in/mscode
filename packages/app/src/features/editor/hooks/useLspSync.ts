@@ -13,7 +13,6 @@ import * as monaco from '@/core/mono';
 
 import { fs } from '@/core/fileSystem';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
-import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useTabStore } from '@/store/tabStore';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
@@ -72,6 +71,22 @@ let lastNotifiedLang: string | null = null;
 let lastDiagnosticsWorkspace: string | null = null;
 const WORKSPACE_SYNC_TTL_MS = 8000;
 const lastWorkspaceSyncByFamily = new Map<string, { signature: string; at: number }>();
+const manuallyStoppedLangs = new Set<string>();
+
+function emitLspStatusChanged(detail: {
+  languageId: string;
+  state: 'starting' | 'ready' | 'stopped' | 'error';
+  mode?: 'web-worker' | 'terminal' | 'fallback';
+  detail?: string;
+}): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ms-lsp-status-changed', { detail }));
+    }
+  } catch {
+    /* non-browser env */
+  }
+}
 
 function refractorLangId(langId: string): string {
   const map: Record<string, string> = {
@@ -406,30 +421,68 @@ export function useLspSync(editorInstance: any, tabId: string) {
   const bootingRef = useRef(false);
   const [lifecycleTick, setLifecycleTick] = useState(0);
 
-  // Register status-bar slot once — only visible on code editor tabs
+  // React immediately when extensions register/unregister LSP servers or request start/stop/restart
   useEffect(() => {
-    useStatusBarStore.getState().registerItem({
-      id: 'lsp-status',
-      alignment: 'right',
-      priority: 55,
-      label: 'LSP: Off',
-      when: "activeTabType == 'code'",
-    });
-  }, []);
+    const extractLangs = (ev: Event): string[] => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (Array.isArray(detail?.langs)) return detail.langs;
+      if (Array.isArray(detail?.languages)) return detail.languages;
+      if (typeof detail?.language === 'string' && detail.language) return [detail.language];
+      return [];
+    };
 
-  // React immediately when extensions register/unregister LSP servers or request restart
-  useEffect(() => {
     const onConfigChanged = () => setLifecycleTick((t) => t + 1);
-    const onRestart = () => {
+    const onRestart = (ev: Event) => {
+      const langs = extractLangs(ev);
+      if (langs.length > 0) {
+        langs.forEach((l) => manuallyStoppedLangs.delete(l));
+      } else {
+        manuallyStoppedLangs.clear();
+      }
       activeLspService.disconnect();
       activeProcessManager.stopServer();
       setLifecycleTick((t) => t + 1);
     };
+    const onStop = (ev: Event) => {
+      const langs = extractLangs(ev);
+      if (langs.length > 0) {
+        langs.forEach((l) => {
+          manuallyStoppedLangs.add(l);
+          activeProcessManager.stopServer(l);
+          emitLspStatusChanged({ languageId: l, state: 'stopped', detail: 'Stopped by user' });
+        });
+      } else {
+        const cur = activeLspService.languageId || activeProcessManager.getActiveLanguage?.();
+        if (cur) {
+          manuallyStoppedLangs.add(cur);
+          activeProcessManager.stopServer(cur);
+          emitLspStatusChanged({ languageId: cur, state: 'stopped', detail: 'Stopped by user' });
+        } else {
+          activeProcessManager.stopServer();
+        }
+      }
+      activeLspService.disconnect();
+      setLifecycleTick((t) => t + 1);
+    };
+    const onStart = (ev: Event) => {
+      const langs = extractLangs(ev);
+      if (langs.length > 0) {
+        langs.forEach((l) => manuallyStoppedLangs.delete(l));
+      } else {
+        manuallyStoppedLangs.clear();
+      }
+      setLifecycleTick((t) => t + 1);
+    };
+
     window.addEventListener('ms-lsp-config-changed', onConfigChanged);
     window.addEventListener('ms-lsp-restart', onRestart);
+    window.addEventListener('ms-lsp-stop', onStop);
+    window.addEventListener('ms-lsp-start', onStart);
     return () => {
       window.removeEventListener('ms-lsp-config-changed', onConfigChanged);
       window.removeEventListener('ms-lsp-restart', onRestart);
+      window.removeEventListener('ms-lsp-stop', onStop);
+      window.removeEventListener('ms-lsp-start', onStart);
     };
   }, []);
 
@@ -520,26 +573,24 @@ export function useLspSync(editorInstance: any, tabId: string) {
         } catch (_) {}
       }
     }
-    const preferExternal = !!dynamicConfig && isEnabled;
+    const isManuallyStopped =
+      manuallyStoppedLangs.has(langId) || manuallyStoppedLangs.has(baseLang);
     const isMonacoOnly =
       MONACO_ONLY_LANGS.has(langId) ||
-      (MONACO_FALLBACK_LANGS.has(langId) && !preferExternal);
+      (MONACO_FALLBACK_LANGS.has(langId) && !dynamicConfig);
 
-    if (isEnabled) {
-      useStatusBarStore.getState().updateItem('lsp-status', {
-        label: `{${refractorLangId(langId)}}`,
-        icon: undefined,
-        spin: false,
-        color: undefined,
-        tooltip: `${refractorLangId(langId)} Language Features Active`,
+    if (isManuallyStopped || !isEnabled) {
+      emitLspStatusChanged({
+        languageId: langId,
+        state: 'stopped',
+        detail: isManuallyStopped ? 'Stopped' : 'Disabled',
       });
-    } else {
-      useStatusBarStore.getState().updateItem('lsp-status', {
-        label: 'LSP: Off',
-        icon: undefined,
-        spin: false,
-        color: undefined,
-        tooltip: 'Language Server Disabled',
+    } else if (isMonacoOnly) {
+      emitLspStatusChanged({
+        languageId: langId,
+        state: 'ready',
+        mode: 'fallback',
+        detail: `${refractorLangId(langId)} Built-in Support`,
       });
     }
 
@@ -628,17 +679,15 @@ export function useLspSync(editorInstance: any, tabId: string) {
     const currentLang = activeLspService.languageId || activeProcessManager.getActiveLanguage?.() || null;
     const currentMode = activeLspService.mode;
 
-    if (!dynamicConfig || !isEnabled) {
+    if (!dynamicConfig || !isEnabled || isManuallyStopped) {
       if (activeLspService.isConnected) {
         activeLspService.disconnect();
         activeProcessManager.stopServer(currentLang ?? undefined);
       }
-      useStatusBarStore.getState().updateItem('lsp-status', {
-        label: 'LSP: Off',
-        icon: undefined,
-        spin: false,
-        color: undefined,
-        tooltip: 'Language Server Disabled',
+      emitLspStatusChanged({
+        languageId: langId,
+        state: 'stopped',
+        detail: isManuallyStopped ? 'Stopped' : 'Disabled',
       });
       return () => {
         cancelled = true;
@@ -733,12 +782,11 @@ export function useLspSync(editorInstance: any, tabId: string) {
     ) {
       activeLspService.registerModelUri(model, fileUri);
 
-      useStatusBarStore.getState().updateItem('lsp-status', {
-        label: `{${refractorLangId(langId)}}`,
-        icon: undefined,
-        spin: false,
-        color: undefined,
-        tooltip:
+      emitLspStatusChanged({
+        languageId: langId,
+        state: 'ready',
+        mode: desiredMode,
+        detail:
           desiredMode === 'web-worker'
             ? `${refractorLangId(langId)} Language Server (Web Worker)`
             : `${refractorLangId(langId)} Language Server`,
@@ -797,12 +845,13 @@ export function useLspSync(editorInstance: any, tabId: string) {
     };
 
     useOutputStore.getState().registerKillHandler(channelName, () => {
+      manuallyStoppedLangs.add(langId);
       activeLspService.disconnect();
       activeProcessManager.stopServer(langId);
-      useStatusBarStore.getState().updateItem('lsp-status', {
-        label: 'LSP: Killed',
-        icon: 'close',
-        color: 'var(--ms-error)',
+      emitLspStatusChanged({
+        languageId: langId,
+        state: 'stopped',
+        detail: 'Killed',
       });
     });
 
@@ -828,10 +877,10 @@ export function useLspSync(editorInstance: any, tabId: string) {
           }
 
           outputChannel.appendLine(`[INFO] Starting ${langId} Web Worker LSP…`);
-          useStatusBarStore.getState().updateItem('lsp-status', {
-            label: `Starting ${refractorLangId(langId)}…`,
-            icon: 'sync',
-            spin: true,
+          emitLspStatusChanged({
+            languageId: langId,
+            state: 'starting',
+            mode: 'web-worker',
           });
 
           if (isStale()) return;
@@ -859,12 +908,11 @@ export function useLspSync(editorInstance: any, tabId: string) {
             `[INFO] ${refractorLangId(langId)} Web Worker LSP ready (${syncedCount} workspace file(s) synced).`,
           );
 
-          useStatusBarStore.getState().updateItem('lsp-status', {
-            label: `{${refractorLangId(langId)}}`,
-            icon: undefined,
-            spin: false,
-            color: undefined,
-            tooltip: `${refractorLangId(langId)} Language Server (Web Worker)`,
+          emitLspStatusChanged({
+            languageId: langId,
+            state: 'ready',
+            mode: 'web-worker',
+            detail: `${refractorLangId(langId)} Language Server (Web Worker)`,
           });
 
           if (lastNotifiedLang !== `${langId}:worker`) {
@@ -889,11 +937,11 @@ export function useLspSync(editorInstance: any, tabId: string) {
           outputChannel.appendLine(
             `[WARN] Terminal mode selected for ${langId}, but external terminal servers require Android/Alpine. Switch typescript.server.mode to "web-worker" in Settings to run in browser.`,
           );
-          useStatusBarStore.getState().updateItem('lsp-status', {
-            label: `{${refractorLangId(langId)} · Terminal N/A}`,
-            icon: 'warning',
-            spin: false,
-            color: 'var(--vscode-editorWarning-foreground, #cca700)',
+          emitLspStatusChanged({
+            languageId: langId,
+            state: 'error',
+            mode: 'terminal',
+            detail: 'Terminal N/A',
           });
           useNotificationStore.getState().addNotification({
             id: notifId,
@@ -919,10 +967,10 @@ export function useLspSync(editorInstance: any, tabId: string) {
         }
 
         outputChannel.appendLine(`[INFO] Starting external ${langId} language server (terminal mode)…`);
-        useStatusBarStore.getState().updateItem('lsp-status', {
-          label: `Starting ${refractorLangId(langId)}…`,
-          icon: 'sync',
-          spin: true,
+        emitLspStatusChanged({
+          languageId: langId,
+          state: 'starting',
+          mode: 'terminal',
         });
         useNotificationStore.getState().addNotification({
           id: notifId,
@@ -960,6 +1008,12 @@ export function useLspSync(editorInstance: any, tabId: string) {
         const port = await realProcessManager.startServer(startKey);
         if (!port) {
           outputChannel.appendLine(`[ERROR] Failed to start ${langId} server process.`);
+          emitLspStatusChanged({
+            languageId: langId,
+            state: 'error',
+            mode: 'terminal',
+            detail: 'Failed to start server process',
+          });
           try { nativeLogHandle?.remove(); } catch { /* ignore */ }
           bootingRef.current = false;
           return;
@@ -1048,12 +1102,11 @@ export function useLspSync(editorInstance: any, tabId: string) {
         realProcessManager.markAlive?.(startKey);
         realProcessManager.markAlive?.(langId);
 
-        useStatusBarStore.getState().updateItem('lsp-status', {
-          label: `{${refractorLangId(langId)}}`,
-          icon: undefined,
-          spin: false,
-          color: undefined,
-          tooltip: `${refractorLangId(langId)} Language Server (Terminal)`,
+        emitLspStatusChanged({
+          languageId: langId,
+          state: 'ready',
+          mode: 'terminal',
+          detail: `${refractorLangId(langId)} Language Server (Terminal)`,
         });
         useNotificationStore.getState().updateNotification(notifId, {
           type: 'info',
@@ -1087,11 +1140,11 @@ export function useLspSync(editorInstance: any, tabId: string) {
           return;
         }
 
-        useStatusBarStore.getState().updateItem('lsp-status', {
-          label: 'LSP Error',
-          icon: 'error',
-          spin: false,
-          color: 'var(--vscode-errorForeground)',
+        emitLspStatusChanged({
+          languageId: langId,
+          state: 'error',
+          mode: desiredMode,
+          detail: msg,
         });
         useNotificationStore.getState().updateNotification(notifId, {
           type: 'error',

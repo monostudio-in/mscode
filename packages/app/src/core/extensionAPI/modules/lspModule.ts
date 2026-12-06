@@ -24,9 +24,11 @@ export interface LspServerConfig {
   resolveOptions?: (settings: Record<string, unknown>) => Record<string, unknown>;
 }
 
-function emitConfigChanged(languages: string[]): void {
+function emitLspLifecycle(eventName: 'ms-lsp-config-changed' | 'ms-lsp-start' | 'ms-lsp-stop', languages?: string[]): void {
   try {
-    window.dispatchEvent(new CustomEvent('ms-lsp-config-changed', { detail: { languages } }));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(eventName, { detail: { languages } }));
+    }
   } catch {
     /* non-browser env */
   }
@@ -43,7 +45,7 @@ export const createLspModule = (_extId: string) => ({
       lspProcessManager.registerDynamicConfig(lang, config);
       lspMockProcessManager.registerDynamicConfig(lang, config);
     });
-    emitConfigChanged(languages);
+    emitLspLifecycle('ms-lsp-config-changed', languages);
 
     return {
       dispose: () => {
@@ -53,7 +55,7 @@ export const createLspModule = (_extId: string) => ({
           lspMockProcessManager.stopServer(lang);
           lspMockProcessManager.removeDynamicConfig(lang);
         });
-        emitConfigChanged(languages);
+        emitLspLifecycle('ms-lsp-config-changed', languages);
       },
     };
   },
@@ -68,13 +70,14 @@ export const createLspModule = (_extId: string) => ({
       lspMockProcessManager.stopServer(lang);
       lspMockProcessManager.removeDynamicConfig(lang);
     });
-    emitConfigChanged(languages);
+    emitLspLifecycle('ms-lsp-config-changed', languages);
   },
 
   /**
    * Install (if needed) and spawn the language server.
    */
   startServer: (language: string): Promise<number | null> => {
+    emitLspLifecycle('ms-lsp-start', [language]);
     return lspProcessManager.startServer(language);
   },
 
@@ -84,6 +87,7 @@ export const createLspModule = (_extId: string) => ({
   stopServer: (language?: string): void => {
     lspProcessManager.stopServer(language);
     lspMockProcessManager.stopServer(language);
+    emitLspLifecycle('ms-lsp-stop', language ? [language] : undefined);
   },
 });
 

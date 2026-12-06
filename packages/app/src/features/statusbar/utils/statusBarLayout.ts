@@ -52,6 +52,8 @@ export const STATUS_BAR_ITEM_TOGGLE_MAP: Record<string, string> = {
   'lang-mode': 'workbench.statusBar.items.language',
   'quick-keyboard': 'workbench.statusBar.items.quickKeyboard',
   'lsp-status': 'workbench.statusBar.items.lsp',
+  'ts-lsp-status': 'workbench.statusBar.items.lsp',
+  'php-lsp-status': 'workbench.statusBar.items.lsp',
   'notif-bell': 'workbench.statusBar.items.notifications',
 };
 

@@ -3,6 +3,8 @@
 import { useTermisStore } from '@/features/termis/store/termisStore';
 import { useTerminalStore } from '@/features/termis/components/terminal/store/terminalStore';
 import { terminalProcessRegistry } from '@/features/termis/components/terminal/core/TerminalRegistry';
+import { NativeTerminal } from '@/features/termis/components/terminal/core/TerminalProcess';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { msEvents } from '@/core/extensionAPI/events/EventManager'; 
 import type { TerminalInstance } from '@/features/termis/components/terminal/store/terminalStore';
 import { ensureTermisTabOpen } from '../termisModule';
@@ -47,8 +49,13 @@ const wrapTerminal = (instance: TerminalInstance) => ({
    */
   show: (_preserveFocus = false): void => {
     useTerminalStore.getState().setActive(instance.id);
-    useTermisStore.getState().setActiveView('terminal');
-    ensureTermisTabOpen();
+    const termis = useTermisStore.getState();
+    if (typeof termis.openTermis === 'function') {
+      termis.openTermis('terminal', 'auto');
+    } else {
+      termis.setActiveView('terminal');
+      ensureTermisTabOpen();
+    }
   },
 
   /** Hides the terminal panel if it is currently focused, switching view hierarchies. */
@@ -61,47 +68,29 @@ const wrapTerminal = (instance: TerminalInstance) => ({
 
   /**
    * Evaluates and transmits a string command payload to the underlying shell process instance.
-   * Features built-in sequential buffering delays to gracefully support lazy booting processes.
-   * 
-   * @param {string} text - The raw text command string payload.
-   * @param {boolean} [addNewLine=true] - Appends a carriage return (`\r`) execution line-break delimiter when true.
+   * Buffers writes while proot/native shells boot so commands are never dropped or truncated.
    */
   sendText: (text: string, addNewLine = true): void => {
     const payload = text + (addNewLine ? '\r' : '');
-    const proc = terminalProcessRegistry.get(instance.id);
-    
-    if (proc) {
-      // Process is alive and connected; execute instructions immediately
-      proc.write(payload);
-    } else {
-      console.warn(`[TerminalAPI] Terminal ${instance.id} is booting. Buffering command...`);
-      
-      // Polling strategy loop: query the process registry periodically until target handle is mounted
-      const checkInterval = setInterval(() => {
-        const readyProc = terminalProcessRegistry.get(instance.id);
-        if (readyProc) {
-          clearInterval(checkInterval);
-          console.log(`[TerminalAPI] Process mounted! Delaying 1200ms for shell ecosystem to stabilize...`);
-          // Enforce visual buffer window allowance to yield control to shell boot scripts before processing raw stdin
-          setTimeout(() => readyProc.write(payload), 1200);
-        }
-      }, 50);
-
-      // Fallback Strategy: If the process registry framework drops operations or exceeds 2500ms timeout threshold,
-      // force dispatch down into the structural Capacitor Native System layer bridge directly.
-      setTimeout(() => {
-        if (checkInterval) clearInterval(checkInterval);
-        
-        if (!terminalProcessRegistry.get(instance.id)) {
-          console.log(`[TerminalAPI] Registry timeout! Forcing command via Native Backend...`);
-          
-          if (typeof window !== 'undefined' && (window as any).Capacitor?.isNativePlatform()) {
-             const { NativeTerminal } = require('@/features/termis/components/terminal/core/TerminalProcess');
-             NativeTerminal.write({ id: instance.id, data: payload }).catch(() => {});
-          }
-        }
-      }, 2500);
+    if (terminalProcessRegistry.enqueueOrWrite(instance.id, payload)) {
+      return;
     }
+
+    // Wait up to 15s for the terminal instance view/process to mount & become ready.
+    // If it was created without showing (no UI mount), fall back cleanly to NativeTerminal.
+    const startedAt = Date.now();
+    const checkTimer = setInterval(() => {
+      if (terminalProcessRegistry.isReady(instance.id) || !useTerminalStore.getState().instances.some(t => t.id === instance.id)) {
+        clearInterval(checkTimer);
+        return;
+      }
+      if (Date.now() - startedAt >= 15000) {
+        clearInterval(checkTimer);
+        if (!terminalProcessRegistry.get(instance.id)) {
+          NativeTerminal.write({ id: instance.id, data: payload }).catch(() => {});
+        }
+      }
+    }, 100);
   },
 
   /**
@@ -168,23 +157,26 @@ export const createTerminalAPI = () => ({
    * @param {boolean} [options.show=true] - Dictates whether layout viewports instantly focus-shift elements into place.
    * @returns {WrappedTerminal} The public descriptor interface structure handles matching instance hooks.
    */
-  createTerminal: (options?: string | { name?: string; cwd?: string; shell?: string; show?: boolean }): WrappedTerminal => {
-    console.log('🔍 [TerminalAPI] createTerminal() called with options:', options);
-
+  createTerminal: (options?: string | { name?: string; cwd?: string; shell?: string; show?: boolean; execMode?: 'native' | 'proot' }): WrappedTerminal => {
     const store = useTerminalStore.getState();
     const name  = typeof options === 'string' ? options : (options?.name ?? 'Terminal');
     const cwd   = typeof options === 'object' ? options?.cwd : undefined;
     const shell = typeof options === 'object' ? options?.shell : undefined;
     const show  = typeof options === 'object' ? (options?.show ?? true) : true;
+    const defaultExec = useSettingsStore.getState().settings?.['terminal.defaultExecMode'] === 'native' ? 'native' : 'proot';
+    const execMode = (typeof options === 'object' && options?.execMode) || defaultExec;
 
-    const id   = store.createInstance({ title: name, shell: shell as any, workingDir: cwd });
+    const id   = store.createInstance({ title: name, shell: shell as any, workingDir: cwd, execMode });
     const inst = useTerminalStore.getState().instances.find(t => t.id === id)!;
 
-    console.log(`🔍 [TerminalAPI] Successfully created terminal [${name}] with ID:`, id);
-
     if (show) {
-      useTermisStore.getState().setActiveView('terminal');
-      ensureTermisTabOpen();
+      const termis = useTermisStore.getState();
+      if (typeof termis.openTermis === 'function') {
+        termis.openTermis('terminal', 'auto');
+      } else {
+        termis.setActiveView('terminal');
+        ensureTermisTabOpen();
+      }
     }
     return wrapTerminal(inst);
   },

@@ -33,10 +33,13 @@ import {
   normalizePhpSettings,
 } from '../../external/php/src/serverConfig';
 import {
+  buildApacheForegroundCommand,
   buildMariaDbStartCommand,
+  buildStackInstallCommand,
   generateUserSpaceApacheConfig,
 } from '../../external/lamp/src/apacheConfig';
 import {
+  buildSqlExecCommand,
   detectDestructiveSql,
   exportResultAsCsv,
   exportResultAsJson,
@@ -210,7 +213,12 @@ describe('PHP Language Server plugin (mscode-php)', () => {
     expect(intelCfg.postInstall).toContain('npm install -g intelephense');
 
     const actorCfg = buildPhpLspServerConfig(normalizePhpSettings({ 'php.server': 'phpactor' }));
-    expect(actorCfg.serverCmd).toContain('phpactor.phar language-server');
+    expect(actorCfg.serverCmd).toContain('phpactor.phar');
+    expect(actorCfg.serverCmd).toContain('language-server');
+    expect(actorCfg.serverCmd).not.toContain('~/');
+    expect(actorCfg.prootPackages).toContain('curl');
+    expect(actorCfg.prootPackages).toContain('ca-certificates');
+    expect((actorCfg.postInstall || [])[0]).toContain('$HOME/.local/bin/phpactor.phar');
 
     const customCfg = buildPhpLspServerConfig(
       normalizePhpSettings({ 'php.server': 'custom', 'php.customServer.command': '/usr/bin/my-php-ls' }),
@@ -222,6 +230,18 @@ describe('PHP Language Server plugin (mscode-php)', () => {
     );
     expect((initOpts.environment as any).phpVersion).toBe('8.3');
     expect(buildPhpBuiltInServerCommand('php', '/workspace', 8000)).toContain('-S 127.0.0.1:8000');
+
+    const phpMainSrc = readFileSync(join(REPO_ROOT, 'packages/external/php/src/main.ts'), 'utf8');
+    expect(phpMainSrc).toContain('lastRegisteredSignature');
+    expect(phpMainSrc).toContain("php.startServer");
+    expect(phpMainSrc).toContain("php.stopServer");
+
+    const useLspSyncSrc = readFileSync(
+      join(REPO_ROOT, 'packages/app/src/features/editor/hooks/useLspSync.ts'),
+      'utf8',
+    );
+    expect(useLspSyncSrc).not.toContain("registerItem({\n      id: 'lsp-status'");
+    expect(useLspSyncSrc).toContain('ms-lsp-status-changed');
   });
 });
 
@@ -242,15 +262,53 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     expect(conf).toContain('DocumentRoot "/workspace/public"');
     expect(conf).toContain('AllowOverride All');
     expect(conf).toContain('RewriteEngine On');
+    expect(conf).toContain('Mutex file:');
+    expect(conf).toContain('IncludeOptional');
+
+    const fgApache = buildApacheForegroundCommand(conf, ['rewrite', 'headers']);
+    expect(fgApache).toContain('modules.conf');
+    expect(fgApache).toContain('mpm_prefork_module');
+    expect(fgApache).toContain('-DFOREGROUND');
+    expect(fgApache).toContain('sed "s|\\$HOME|$HOME|g"');
+    expect(fgApache).toContain('User apache');
+    expect(fgApache).toContain('/usr/sbin/httpd');
+
+    const lspMgrSrc = readFileSync(
+      join(REPO_ROOT, 'packages/app/src/features/lsp/LspProcessManager.ts'),
+      'utf8',
+    );
+    expect(lspMgrSrc).toContain("basePackages.push('curl')");
+    expect(lspMgrSrc).toContain("e?.step !== 'postInstall'");
+
+    const termSwitchSrc = readFileSync(
+      join(REPO_ROOT, 'packages/app/src/core/extensionAPI/modules/terminalSwitch.ts'),
+      'utf8',
+    );
+    expect(termSwitchSrc).toContain('options.fallbackOnError === true');
 
     const mariaCmd = buildMariaDbStartCommand({
       port: 3306,
       dataDir: '$HOME/.mscode/lamp/mysql',
       bindAddress: '127.0.0.1',
       lowMemoryProfile: true,
+      foreground: true,
     });
     expect(mariaCmd).toContain('--innodb-buffer-pool-size=32M');
     expect(mariaCmd).toContain('--performance-schema=OFF');
+    expect(mariaCmd).toContain('--user=root');
+    expect(mariaCmd).toContain('--no-defaults');
+    expect(mariaCmd).toContain('--console');
+
+    const apkInstall = buildStackInstallCommand();
+    expect(apkInstall).not.toContain('php83-json');
+    expect(apkInstall).toContain('php83-session');
+
+    const sqliteCmd = buildSqlExecCommand(
+      { id: 'sq', name: 'SQLite', engine: 'sqlite', filePath: './db.sqlite' },
+      'SELECT 1;',
+    );
+    expect(sqliteCmd).not.toContain("$'\\t'");
+    expect(sqliteCmd).toContain("$(printf '\\t')");
   });
 
   test('detects destructive SQL, parses TSV rows, and exports CSV/JSON/INSERT', () => {

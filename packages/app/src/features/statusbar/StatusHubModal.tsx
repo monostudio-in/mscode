@@ -67,12 +67,6 @@ function getTileMeta(item: StatusBarItem): {
         value: item.label ? String(item.label) : t('Center'),
         icon: item.icon || 'bell',
       };
-    case 'lsp-status':
-      return {
-        title: t('Language Server'),
-        value: item.label || 'LSP',
-        icon: item.icon || 'symbol-namespace',
-      };
     default: {
       const label = item.label ? String(item.label).trim() : '';
       const tooltip = item.tooltip ? String(item.tooltip).trim() : '';

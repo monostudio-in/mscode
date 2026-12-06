@@ -289,10 +289,20 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
       );
       adapterRef.current = adapter;
 
+      proc.on(event => {
+        if (event.type === 'ready') {
+          updateInstance(terminalId, { status: 'ready' });
+          terminalProcessRegistry.markReady(instance.id);
+        }
+        if (event.type === 'exit') updateInstance(terminalId, { status: 'exited', exitCode: event.code });
+        if (event.type === 'error') updateInstance(terminalId, { status: 'error' });
+      });
+
       await proc.start();
       if (!alive) { proc.kill(); adapter.dispose(); return; }
 
       await adapter.init();
+      terminalProcessRegistry.markReady(instance.id);
 
       containerRef.current?.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -356,12 +366,6 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
           else setSelection(null); // scrolled out of view
         });
       }
-
-      proc.on(event => {
-        if (event.type === 'ready') updateInstance(terminalId, { status: 'ready' });
-        if (event.type === 'exit') updateInstance(terminalId, { status: 'exited', exitCode: event.code });
-        if (event.type === 'error') updateInstance(terminalId, { status: 'error' });
-      });
 
       updateInstance(terminalId, { pid: proc.pid });
     };

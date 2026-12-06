@@ -17,6 +17,7 @@ export type TerminalBackend = 'native' | 'proot';
 export interface SwitchOptions {
   preferred?: TerminalBackend;
   fallbackOnError?: boolean;
+  confirm?: boolean;
   message?: string;
   title?: string;
   forceExclusive?: boolean;
@@ -123,10 +124,12 @@ export async function requestTerminalBackend(
     }
   }
 
-  try {
-    useTermisStore.getState().setActiveView?.('terminal');
-  } catch {
-    /* optional */
+  if (switched || setupStarted) {
+    try {
+      useTermisStore.getState().setActiveView?.('terminal');
+    } catch {
+      /* optional */
+    }
   }
 
   return { backend: preferred, switched, setupStarted };
@@ -260,21 +263,27 @@ export async function runOnBackend(
     backends?: TerminalBackend[];
   } = {},
 ): Promise<{ exitCode: number; backend: TerminalBackend }> {
-  const preferred = options.preferred ?? 'proot';
-  const fallback = options.fallbackOnError !== false;
+  const current = currentDefault();
+  const preferred = options.preferred ?? current;
+  // Never silently flip terminal.defaultExecMode away from proot on routine exit codes;
+  // callers must explicitly pass fallbackOnError: true if they want cross-backend retry.
+  const fallback = options.fallbackOnError === true;
   const backends = options.backends ?? [preferred, preferred === 'proot' ? 'native' : 'proot'];
 
-  const resolved = await resolveExecBackend({
-    backends: backends as TerminalBackend[],
-    preferred,
-    confirm: true,
-    title: options.title,
-  });
-  if (resolved.cancelled) {
-    return { exitCode: 130, backend: preferred };
+  let mode: TerminalBackend = preferred;
+  if (options.preferred && options.preferred !== current) {
+    const resolved = await resolveExecBackend({
+      backends: backends as TerminalBackend[],
+      preferred,
+      confirm: options.confirm !== false,
+      title: options.title,
+    });
+    if (resolved.cancelled) {
+      return { exitCode: 130, backend: preferred };
+    }
+    mode = resolved.backend;
   }
 
-  const mode = resolved.backend;
   await requestTerminalBackend({ ...options, preferred: mode });
 
   const run = (m: TerminalBackend) =>

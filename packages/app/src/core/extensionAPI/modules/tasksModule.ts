@@ -47,20 +47,33 @@ export const createTasksModule = (extId: string) => ({
       const channel = opts.channel ?? false;
       const cwd = opts.cwd || '/';
 
+      let killFn: (() => void) | null = null;
+      let cancelled = false;
+
       const resultPromise = (async () => {
         let mode: TaskExecType = opts.execType || opts.preferred || 'proot';
         if (!opts.execType) {
           const resolved = await resolveExecBackend(opts);
-          if (resolved.cancelled) return { exitCode: 130 };
+          if (resolved.cancelled || cancelled) return { exitCode: 130 };
           mode = resolved.backend;
         }
-        return taskManager.execute(cmd, cwd, onData, channel, mode).result;
+        if (cancelled) return { exitCode: 130 };
+        const handle = taskManager.execute(cmd, cwd, onData, channel, mode);
+        killFn = handle.kill;
+        if (cancelled) {
+          killFn();
+          return { exitCode: 130 };
+        }
+        return handle.result;
       })();
 
       return {
         command: cmd,
         result: resultPromise,
-        terminate: () => {},
+        terminate: () => {
+          cancelled = true;
+          killFn?.();
+        },
       };
     }
 
@@ -109,6 +122,9 @@ export const createTasksModule = (extId: string) => ({
     useOutputStore.getState().createChannel(channel);
     const fallbackCwd = useExplorerStore.getState().workspacePath || '/';
 
+    let killFn: (() => void) | null = null;
+    let cancelled = false;
+
     const resultPromise = (async () => {
       let mode: TaskExecType = options?.execType || options?.preferred || 'proot';
       if (!options?.execType && (options?.backends || options?.preferred)) {
@@ -116,19 +132,33 @@ export const createTasksModule = (extId: string) => ({
           backends: options.backends,
           preferred: options.preferred,
         });
-        if (resolved.cancelled) return { exitCode: 130 };
+        if (resolved.cancelled || cancelled) return { exitCode: 130 };
         mode = resolved.backend;
       }
-      return taskManager.execute(
+      if (cancelled) return { exitCode: 130 };
+      const handle = taskManager.execute(
         command,
         options?.cwd ?? fallbackCwd,
         () => {},
         channel,
         mode,
-      ).result;
+      );
+      killFn = handle.kill;
+      if (cancelled) {
+        killFn();
+        return { exitCode: 130 };
+      }
+      return handle.result;
     })();
 
-    return { command, result: resultPromise, terminate: () => {} };
+    return {
+      command,
+      result: resultPromise,
+      terminate: () => {
+        cancelled = true;
+        killFn?.();
+      },
+    };
   },
 });
 

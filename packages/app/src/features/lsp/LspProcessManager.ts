@@ -29,6 +29,7 @@ class LspProcessManager {
   private ports: Record<string, PortCache> = {};
   private activeLanguage: string | null = null;
   private installLocks: Record<string, Promise<void>> = {};
+  private startLocks: Record<string, Promise<number | null>> = {};
 
   registerDynamicConfig(lang: string, config: LspServerConfigExt): void {
     this.dynamicConfigs[lang] = config;
@@ -102,10 +103,16 @@ class LspProcessManager {
     if (existing !== undefined) return existing;
 
     this.installLocks[lockKey] = (async () => {
-      const packages =
+      const basePackages =
         execMode === 'proot' && config.prootPackages?.length
-          ? config.prootPackages
-          : config.packages;
+          ? [...config.prootPackages]
+          : [...(config.packages || [])];
+      const posts = config.postInstall || [];
+      if (execMode === 'proot' && posts.some((cmd) => /\bcurl\b/.test(cmd))) {
+        if (!basePackages.includes('curl')) basePackages.push('curl');
+        if (!basePackages.includes('ca-certificates')) basePackages.push('ca-certificates');
+      }
+      const packages = basePackages;
 
       // 1) checkCmd
       if (config.checkCmd) {
@@ -123,7 +130,7 @@ class LspProcessManager {
       }
 
       // 2) packages
-      if (packages?.length) {
+      if (packages.length) {
         if (execMode === 'native' && Capacitor.isNativePlatform()) {
           this.log(channel, `> pkgInstall: ${packages.join(', ')}`);
           try {
@@ -135,8 +142,8 @@ class LspProcessManager {
           // Probe node — many devices have broken Termux node (libc++ symbol mismatch)
           await this.ensureNativeNodeWorks(channel);
         } else {
-          // Alpine: apk add
-          const apk = `apk add --no-cache ${packages.join(' ')}`;
+          // Alpine: refresh apk index if empty, then install
+          const apk = `apk update >/dev/null 2>&1 || true; apk add --no-cache ${packages.join(' ')}`;
           this.log(channel, `> ${apk}`);
           const r = taskManager.execute(apk, '/', (d) => this.log(channel, d), channel, 'proot');
           const { exitCode } = await r.result;
@@ -147,7 +154,6 @@ class LspProcessManager {
       }
 
       // 3) postInstall (e.g. npm install -g pyright)
-      const posts = config.postInstall || [];
       for (const cmd of posts) {
         this.log(channel, `> Executing: ${cmd}`);
         let out = '';
@@ -174,6 +180,7 @@ class LspProcessManager {
           );
           (err as any).linkerFail = linkerFail;
           (err as any).output = out;
+          (err as any).step = 'postInstall';
           throw err;
         }
       }
@@ -301,10 +308,35 @@ class LspProcessManager {
       return null;
     }
 
+    const preferredMode = this.preferredExecMode();
+    const cached = this.ports[lang];
+    if (cached && cached.port > 0 && cached.execMode === preferredMode) {
+      this.activeLanguage = lang;
+      return cached.port;
+    }
+
+    if (this.startLocks[lang]) {
+      return this.startLocks[lang];
+    }
+
+    const startPromise = this.startServerInternal(lang, config, preferredMode);
+    this.startLocks[lang] = startPromise;
+    try {
+      return await startPromise;
+    } finally {
+      delete this.startLocks[lang];
+    }
+  }
+
+  private async startServerInternal(
+    lang: string,
+    config: LspServerConfigExt,
+    initialMode: ExecMode,
+  ): Promise<number | null> {
     const channel = `LSP: ${lang}`;
     useOutputStore.getState().createChannel(channel);
 
-    let execMode = this.preferredExecMode();
+    let execMode = initialMode;
     this.log(channel, `Starting ${lang} (preferred backend: ${execMode})`);
 
     try {
@@ -337,7 +369,7 @@ class LspProcessManager {
           });
           throw e;
         }
-      } else if (execMode === 'proot') {
+      } else if (execMode === 'proot' && e?.step !== 'postInstall') {
         // First time proot may need rootfs
         try {
           await this.ensureAlpineReady(channel);

@@ -88,6 +88,98 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
         });
       }
 
+      const tsWhen =
+        "activeTabType == 'code' && editorLangId == 'typescript' || " +
+        "activeTabType == 'code' && editorLangId == 'typescriptreact' || " +
+        "activeTabType == 'code' && editorLangId == 'javascript' || " +
+        "activeTabType == 'code' && editorLangId == 'javascriptreact'";
+
+      const langBadge = (langId: string) => {
+        if (langId === 'javascript') return 'JS';
+        if (langId === 'javascriptreact') return 'JSX';
+        if (langId === 'typescriptreact') return 'TSX';
+        return 'TS';
+      };
+
+      const statusItem = win.statusBar.registerItem({
+        id: 'ts-lsp-status',
+        alignment: 'right',
+        priority: 55,
+        label: '{TS}',
+        tooltip: 'TypeScript / JavaScript Language Server',
+        when: tsWhen,
+        command: 'typescript.lspActions',
+      });
+      context.subscriptions.push(statusItem);
+
+      const onLspStatus = (ev: Event) => {
+        const detail = (ev as CustomEvent)?.detail;
+        if (!detail || !TS_JS_LANGS.includes(detail.languageId)) return;
+        const badge = langBadge(detail.languageId);
+        if (detail.state === 'starting') {
+          statusItem.update({
+            label: `{${badge}} Starting…`,
+            icon: 'sync',
+            spin: true,
+            color: undefined,
+            tooltip: `Starting ${badge} Language Server…`,
+          });
+        } else if (detail.state === 'stopped') {
+          statusItem.update({
+            label: `{${badge}} Off`,
+            icon: 'debug-stop',
+            spin: false,
+            color: undefined,
+            tooltip: `${badge} Language Server Stopped (Click for options)`,
+          });
+        } else if (detail.state === 'error') {
+          statusItem.update({
+            label: `{${badge}} Error`,
+            icon: 'error',
+            spin: false,
+            color: 'var(--ms-error, #f14c4c)',
+            tooltip: detail.detail || `${badge} Language Server Error`,
+          });
+        } else {
+          statusItem.update({
+            label: `{${badge}}`,
+            icon: undefined,
+            spin: false,
+            color: undefined,
+            tooltip: detail.detail || `${badge} Language Server Ready`,
+          });
+        }
+      };
+
+      if (typeof window !== 'undefined') {
+        window.addEventListener('ms-lsp-status-changed', onLspStatus);
+        context.subscriptions.push({
+          dispose: () => window.removeEventListener('ms-lsp-status-changed', onLspStatus),
+        });
+      }
+
+      const startCmd = commands.registerCommand('typescript.startTsServer', () => {
+        const startReg = lsp.registerServer(TS_JS_LANGS, buildServerConfig());
+        if (startReg && typeof startReg.dispose === 'function') {
+          context.subscriptions.push(startReg);
+        }
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ms-lsp-start', { detail: { langs: TS_JS_LANGS } }),
+          );
+        } catch { /* ignore */ }
+        win.showInformationMessage('TypeScript language server starting…');
+      });
+
+      const stopCmd = commands.registerCommand('typescript.stopTsServer', () => {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ms-lsp-stop', { detail: { langs: TS_JS_LANGS } }),
+          );
+        } catch { /* ignore */ }
+        win.showInformationMessage('TypeScript language server stopped.');
+      });
+
       const restartCmd = commands.registerCommand('typescript.restartTsServer', () => {
         try {
           lsp.stopServer?.();
@@ -165,13 +257,73 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
         commands.executeCommand('typescript.restartTsServer');
       });
 
+      const lspActionsCmd = commands.registerCommand('typescript.lspActions', async () => {
+        const cfg = workspace.getConfiguration?.('typescript');
+        const mode = cfg?.get?.('server.mode', 'web-worker') || 'web-worker';
+        const picked = await win.showQuickPick?.(
+          [
+            {
+              id: 'restart',
+              label: 'Restart TS Server',
+              leftIcon: 'refresh',
+              description: `Current mode: ${mode}`,
+            },
+            {
+              id: 'start',
+              label: 'Start TS Server',
+              leftIcon: 'play',
+              description: 'Start or resume TypeScript/JavaScript LSP',
+            },
+            {
+              id: 'stop',
+              label: 'Stop TS Server',
+              leftIcon: 'debug-stop',
+              description: 'Stop active TypeScript/JavaScript LSP session',
+            },
+            {
+              id: 'mode',
+              label: 'Switch Server Mode',
+              leftIcon: 'arrow-swap',
+              description: mode === 'terminal' ? 'Switch to Web Worker' : 'Switch to Terminal',
+            },
+            {
+              id: 'config',
+              label: 'Go to Project Config',
+              leftIcon: 'json',
+              description: 'tsconfig.json / jsconfig.json',
+            },
+            {
+              id: 'log',
+              label: 'Open TS Server Log',
+              leftIcon: 'output',
+              description: 'View LSP output details',
+            },
+          ],
+          { placeHolder: 'TypeScript / JavaScript Language Server' },
+        );
+        if (!picked) return;
+        const cmdMap: Record<string, string> = {
+          restart: 'typescript.restartTsServer',
+          start: 'typescript.startTsServer',
+          stop: 'typescript.stopTsServer',
+          mode: 'typescript.selectServerMode',
+          config: 'typescript.goToProjectConfig',
+          log: 'typescript.openTsServerLog',
+        };
+        const cmdId = cmdMap[picked.id];
+        if (cmdId) void commands.executeCommand(cmdId);
+      });
+
       context.subscriptions.push(
+        startCmd,
+        stopCmd,
         restartCmd,
         toggleModeCmd,
         goToConfigCmd,
         selectVersionCmd,
         openLogCmd,
         reloadJsCmd,
+        lspActionsCmd,
       );
     },
     deactivate() {

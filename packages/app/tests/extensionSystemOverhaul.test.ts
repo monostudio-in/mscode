@@ -360,6 +360,8 @@ describe('5. MSCE API-vs-Types Parity Sync Verification', () => {
       [typeof liveApi.analytics.getProjectSummary === 'function', 'export namespace analytics'],
       [typeof liveApi.window.toast.info === 'function', 'export namespace toast'],
       [typeof liveApi.window.registerPreviewer === 'function', 'registerPreviewer'],
+      [typeof liveApi.window.registerCustomTab === 'function', 'registerCustomTab'],
+      [typeof liveApi.window.openTab === 'function', 'openTab'],
       [typeof liveApi.window.onDidChangeActiveTextEditor === 'function', 'onDidChangeActiveTextEditor'],
     ];
 
@@ -854,6 +856,29 @@ describe('8. Existing Plugin Backwards Compatibility (Code Runner, Live Server, 
     } finally {
       if (typeof unsub === 'function') unsub();
       else (unsub as any)?.dispose?.();
+      useTabStore.getState().clearTabs();
+    }
+  });
+
+  test('window.registerCustomTab and window.openTab expose flat API and resolve namespaced custom tab types', () => {
+    const api = createMSCodeAPI('cranonic.mscode-lamp');
+    expect(typeof api.window.registerCustomTab).toBe('function');
+    expect(typeof api.window.openTab).toBe('function');
+
+    const DummyComp = () => null;
+    const reg = api.window.registerCustomTab('lamp-sql-client', DummyComp);
+    try {
+      useTabStore.getState().clearTabs();
+      api.window.openTab({
+        id: 'lamp-sql-client-tab',
+        type: 'lamp-sql-client',
+        title: 'SQL Client',
+      });
+      const active = api.window.activeTab;
+      expect(active?.id).toBe('lamp-sql-client-tab');
+      expect(active?.type).toBe('cranonic.mscode-lamp.lamp-sql-client');
+    } finally {
+      reg.dispose();
       useTabStore.getState().clearTabs();
     }
   });
