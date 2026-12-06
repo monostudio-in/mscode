@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createMonoEditor,
   type IMonoEditor,
+  languages,
   monoThemeService,
   registerBuiltinThemes,
   Uri,
@@ -48,17 +49,44 @@ interface CodeEditorProps {
 }
 
 function guessLanguage(filePath: string): string {
-  const ext = filePath.split('.').pop()?.toLowerCase() || '';
+  const base = filePath.split(/[\\/]/).pop()?.toLowerCase() || '';
+  if (base === 'dockerfile') return 'dockerfile';
+  if (base === 'makefile') return 'makefile';
+
+  const ext = base.includes('.') ? base.split('.').pop() || '' : '';
   const map: Record<string, string> = {
     js: 'javascript', mjs: 'javascript', cjs: 'javascript',
-    ts: 'typescript', tsx: 'typescript', jsx: 'javascript',
-    py: 'python', java: 'java', kt: 'kotlin', rs: 'rust',
-    go: 'go', c: 'c', cpp: 'cpp', h: 'c', hpp: 'cpp',
-    html: 'html', htm: 'html', css: 'css', scss: 'scss',
-    json: 'json', md: 'markdown', xml: 'xml', sh: 'shellscript',
-    yaml: 'yaml', yml: 'yaml',
+    ts: 'typescript', mts: 'typescript', cts: 'typescript',
+    tsx: 'typescriptreact', jsx: 'javascriptreact',
+    py: 'python', pyw: 'python',
+    php: 'php', phtml: 'php', php3: 'php', php4: 'php', php5: 'php',
+    java: 'java', kt: 'kotlin', kts: 'kotlin', rs: 'rust',
+    go: 'go', c: 'c', cpp: 'cpp', cc: 'cpp', cxx: 'cpp', h: 'c', hpp: 'cpp', hh: 'cpp', hxx: 'cpp',
+    cs: 'csharp', dart: 'dart', rb: 'ruby', swift: 'swift', lua: 'lua', scala: 'scala',
+    html: 'html', htm: 'html', xhtml: 'html',
+    css: 'css', scss: 'scss', less: 'less',
+    json: 'json', jsonc: 'jsonc',
+    md: 'markdown', markdown: 'markdown',
+    xml: 'xml', svg: 'xml',
+    sh: 'shellscript', bash: 'shellscript', zsh: 'shellscript',
+    sql: 'sql',
+    yaml: 'yaml', yml: 'yaml', toml: 'toml', ini: 'ini',
+    vue: 'vue', svelte: 'svelte',
   };
-  return map[ext] || 'plaintext';
+  if (ext && map[ext]) return map[ext];
+
+  if (ext) {
+    const dotExt = `.${ext}`;
+    try {
+      const matched = languages.getLanguages?.().find((l: any) =>
+        l?.extensions?.includes(dotExt),
+      );
+      if (matched?.id) return matched.id;
+    } catch {
+      /* fallback */
+    }
+  }
+  return 'plaintext';
 }
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) => {

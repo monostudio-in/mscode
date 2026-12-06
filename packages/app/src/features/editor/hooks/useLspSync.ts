@@ -420,6 +420,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
   const currentWorkspacePath = useTabStore((s) => s.currentWorkspacePath);
   const bootingRef = useRef(false);
   const [lifecycleTick, setLifecycleTick] = useState(0);
+  const activeTabFilePath = tabs.find((t) => t.id === activeTabId)?.filePath ?? '';
 
   // React immediately when extensions register/unregister LSP servers or request start/stop/restart
   useEffect(() => {
@@ -726,7 +727,19 @@ export function useLspSync(editorInstance: any, tabId: string) {
       };
 
       if (typeof dynamicConfig.resolveOptions === 'function') {
-        lspOptions = { ...lspOptions, ...dynamicConfig.resolveOptions(settings) };
+        const resolved = dynamicConfig.resolveOptions(settings) || {};
+        const prevInit = (lspOptions.initializationOptions as Record<string, any>) || {};
+        const nextInit =
+          resolved.initializationOptions && typeof resolved.initializationOptions === 'object'
+            ? (resolved.initializationOptions as Record<string, any>)
+            : {};
+        lspOptions = {
+          ...lspOptions,
+          ...resolved,
+          ...(Object.keys(prevInit).length || Object.keys(nextInit).length
+            ? { initializationOptions: { ...prevInit, ...nextInit } }
+            : {}),
+        };
       }
 
       for (const key of Object.keys(settings || {})) {
@@ -737,12 +750,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
           key.startsWith('css.') ||
           key.startsWith('scss.') ||
           key.startsWith('less.') ||
-          key.startsWith('lsp.typescript') ||
-          key.startsWith('lsp.javascript') ||
-          key.startsWith('lsp.html') ||
-          key.startsWith('lsp.css') ||
-          key.startsWith('lsp.scss') ||
-          key.startsWith('lsp.less') ||
+          key.startsWith('php.') ||
+          key.startsWith('intelephense.') ||
+          key.startsWith('lsp.') ||
           key.startsWith('editor.inlayHints') ||
           key === 'editor.tabSize' ||
           key === 'editor.insertSpaces'
@@ -756,10 +766,11 @@ export function useLspSync(editorInstance: any, tabId: string) {
     };
 
     const syncWorkspaceForLang = async (rootDir: string): Promise<number> => {
+      const liveTabs = useTabStore.getState().tabs;
       if (WEB_FAMILY.has(langId)) {
         const { files, assetPaths } = await collectWorkspaceWebFiles(
           rootDir,
-          tabs as any,
+          liveTabs as any,
           settings,
         );
         if (files.length > 0 || assetPaths.length > 0) {
@@ -767,24 +778,24 @@ export function useLspSync(editorInstance: any, tabId: string) {
         }
         return files.length;
       }
-      const files = await collectWorkspaceTsFiles(rootDir, tabs as any);
+      const files = await collectWorkspaceTsFiles(rootDir, liveTabs as any);
       if (files.length > 0) {
         activeLspService.syncWorkspaceFiles?.(files);
       }
       return files.length;
     };
 
-    // Same language/family, same mode, already connected → fast path (no restart)
+    // Same language/family, same mode, already connected or mid-handshake → fast path (no restart)
     if (
       !modeChanged &&
       sameFamily(currentLang, langId) &&
-      activeLspService.isConnected
+      (activeLspService.isConnected || activeLspService.isInitializing)
     ) {
       activeLspService.registerModelUri(model, fileUri);
 
       emitLspStatusChanged({
         languageId: langId,
-        state: 'ready',
+        state: activeLspService.initialized ? 'ready' : 'starting',
         mode: desiredMode,
         detail:
           desiredMode === 'web-worker'
@@ -804,7 +815,8 @@ export function useLspSync(editorInstance: any, tabId: string) {
         }
         if (desiredMode === 'web-worker') {
           const familyKey = WEB_FAMILY.has(langId) ? 'web' : 'ts';
-          const tabSig = tabs.map((t) => t.filePath || t.id).join('|');
+          const liveTabs = useTabStore.getState().tabs;
+          const tabSig = liveTabs.map((t) => t.filePath || t.id).join('|');
           const sig = `${rootDir}::${tabSig}`;
           const cached = lastWorkspaceSyncByFamily.get(familyKey);
           const now = Date.now();
@@ -826,7 +838,11 @@ export function useLspSync(editorInstance: any, tabId: string) {
     }
 
     // Different language family or dead connection → tear down previous server
-    if (currentLang && (!sameFamily(currentLang, langId) || !activeLspService.isConnected)) {
+    if (
+      currentLang &&
+      (!sameFamily(currentLang, langId) ||
+        (!activeLspService.isConnected && !activeLspService.isInitializing))
+    ) {
       activeLspService.disconnect();
       activeProcessManager.invalidatePort?.(currentLang);
       activeProcessManager.stopServer(currentLang);
@@ -995,7 +1011,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
               (ev: { message?: string }) => {
                 const line = ev?.message ?? '';
                 if (!line) return;
-                if (/\[LSP|typescript|tsserver|ProcessServer|node |PATH=|PREFIX=|html|MODULE|Error|exited|stderr|Cannot find/i.test(line)) {
+                if (/\[LSP|typescript|tsserver|intelephense|phpactor|pyright|clangd|ProcessServer|node |PATH=|PREFIX=|html|MODULE|Error|exited|stderr|Cannot find/i.test(line)) {
                   outputChannel.appendLine(line);
                 }
               },
@@ -1166,5 +1182,5 @@ export function useLspSync(editorInstance: any, tabId: string) {
       (bootingRef as any)._gen = ((bootingRef as any)._gen | 0) + 1;
       bootingRef.current = false;
     };
-  }, [editorInstance, settings, activeTabId, tabId, tabs, currentWorkspacePath, lifecycleTick]);
+  }, [editorInstance, settings, activeTabId, tabId, activeTabFilePath, currentWorkspacePath, lifecycleTick]);
 }

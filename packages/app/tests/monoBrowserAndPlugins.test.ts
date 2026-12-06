@@ -242,6 +242,17 @@ describe('PHP Language Server plugin (mscode-php)', () => {
     );
     expect(useLspSyncSrc).not.toContain("registerItem({\n      id: 'lsp-status'");
     expect(useLspSyncSrc).toContain('ms-lsp-status-changed');
+
+    const codeEditorSrc = readFileSync(
+      join(REPO_ROOT, 'packages/app/src/features/editor/CodeEditor.tsx'),
+      'utf8',
+    );
+    expect(codeEditorSrc).toContain("php: 'php'");
+    expect(codeEditorSrc).toContain("phtml: 'php'");
+
+    const resolvedOpts = intelCfg.resolveOptions?.({ 'php.version': '8.3' }) as any;
+    expect(resolvedOpts?.initializationOptions?.environment?.phpVersion).toBe('8.3');
+    expect(resolvedOpts?.intelephense?.environment?.phpVersion).toBe('8.3');
   });
 });
 
