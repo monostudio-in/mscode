@@ -28,19 +28,39 @@ const keepVirtualKeyboardOpen = (e: React.SyntheticEvent) => {
 
 const MORE_BTN_FOOTPRINT_PX = 40;
 
-const renderItemInner = (item: StatusBarItem) => (
-  <>
-    {item.icon && (
-      <Icon
-        name={item.icon as any}
-        size={13}
-        className={item.spin ? 'ms-spin' : ''}
-        color={item.color}
-      />
-    )}
-    {item.label && <span className="ms-statusbar-label">{item.label}</span>}
-  </>
-);
+const renderItemInner = (item: StatusBarItem) => {
+  if (item.segments && item.segments.length > 0) {
+    return (
+      <>
+        {item.segments.map((seg, idx) => (
+          <span
+            key={idx}
+            className={`ms-statusbar-segment ${seg.className || ''}`}
+            style={seg.color ? { color: seg.color } : undefined}
+          >
+            {seg.icon && <Icon name={seg.icon as any} size={13} color={seg.color} />}
+            {seg.label !== undefined && seg.label !== '' && (
+              <span className="ms-statusbar-label">{seg.label}</span>
+            )}
+          </span>
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      {item.icon && (
+        <Icon
+          name={item.icon as any}
+          size={13}
+          className={item.spin ? 'ms-spin' : ''}
+          color={item.color}
+        />
+      )}
+      {item.label && <span className="ms-statusbar-label">{item.label}</span>}
+    </>
+  );
+};
 
 const StatusBarButton: React.FC<{ item: StatusBarItem; isVertical: boolean }> = ({
   item,

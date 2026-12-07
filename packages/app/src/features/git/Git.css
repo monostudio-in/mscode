@@ -24,14 +24,14 @@
 .git-subsection-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .git-subsection-action-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 3px;
+  padding: 4px;
   cursor: pointer;
   color: var(--ms-text-faded);
   border-radius: 3px;

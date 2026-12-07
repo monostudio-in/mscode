@@ -11,6 +11,7 @@ export type SettingType =
   | 'string'
   | 'number'
   | 'boolean'
+  | 'color'               // Maps to MS Code ColorPicker palette + hex/rgb/hsl input
   | 'select'              // Maps to enum dropdown selector inputs
   | 'image_select_option' // Maps to visual square-thumbnail horizontal selector
   | 'image_select'        // Alias for image_select_option

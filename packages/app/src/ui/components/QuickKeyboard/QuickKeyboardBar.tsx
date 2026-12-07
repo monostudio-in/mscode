@@ -6,6 +6,7 @@ import {
   useQuickKeyboardStore,
   type ModifierKey,
   type ModifierState,
+  type QuickKey,
 } from '@/store/quickKeyboardStore';
 import {
   mergeNativeAndStickyModifiers,
@@ -28,6 +29,7 @@ interface Mods {
 /** Tracks synthetic KeyboardEvents dispatched by QuickKeyboardBar so the capture listener won't re-intercept them. */
 const SYNTHETIC_KEY_EVENTS = new WeakSet<Event>();
 const TAP_MOVE_TOLERANCE_PX = 10;
+const LONG_PRESS_REPEAT_DELAY_MS = 380;
 
 function getActiveMonoEditor(): IMonoEditor | null {
   const fromStore = useActiveEditorStore.getState().activeEditor;
@@ -261,10 +263,10 @@ export const QuickKeyboardBar: React.FC = () => {
   const {
     isVisible,
     isExpanded,
-    keys,
-    row2Keys,
-    setKeys,
-    setRow2Keys,
+    singleRowKeys,
+    doubleRowKeys,
+    setSingleRowKeys,
+    setDoubleRowKeys,
     setExpanded,
     hideBySwipe,
     modifierStates,
@@ -275,17 +277,75 @@ export const QuickKeyboardBar: React.FC = () => {
   const { activeTabId, tabs } = useTabStore();
   const settings = useSettingsStore((s) => s.settings);
   const keyboardOffset = useKeyboardOffset(isVisible);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollerWidth, setScrollerWidth] = useState(0);
   const touchStartRef = useRef<{ x: number; y: number; action: string } | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number; handled: boolean } | null>(null);
   const lastSwipeAtRef = useRef(0);
   const lastTouchTapAtRef = useRef(0);
+  const repeatDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const repeatIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const didRepeatRef = useRef(false);
+  const handleKeyClickRef = useRef<(action: string, isRepeat?: boolean) => void>(() => {});
 
   useEffect(() => {
-    const configKeys = settings['workbench.editor.quickKeyboard.keys'];
-    if (Array.isArray(configKeys)) setKeys(configKeys);
-    const configRow2 = settings['workbench.editor.quickKeyboard.row2Keys'];
-    if (Array.isArray(configRow2)) setRow2Keys(configRow2);
-  }, [settings, setKeys, setRow2Keys]);
+    const cfgSingle = settings['workbench.editor.quickKeyboard.singleRowKeys'];
+    const legacyKeys = settings['workbench.editor.quickKeyboard.keys'];
+    if (Array.isArray(cfgSingle)) {
+      setSingleRowKeys(cfgSingle);
+    } else if (Array.isArray(legacyKeys)) {
+      setSingleRowKeys(legacyKeys);
+    }
+
+    const cfgDouble = settings['workbench.editor.quickKeyboard.doubleRowKeys'];
+    const legacyRow2 = settings['workbench.editor.quickKeyboard.row2Keys'];
+    if (cfgDouble && typeof cfgDouble === 'object') {
+      if (Array.isArray(cfgDouble) && cfgDouble.length >= 2 && Array.isArray(cfgDouble[0])) {
+        setDoubleRowKeys({ row1: cfgDouble[0], row2: Array.isArray(cfgDouble[1]) ? cfgDouble[1] : [] });
+      } else if (!Array.isArray(cfgDouble)) {
+        const obj = cfgDouble as { row1?: QuickKey[]; row2?: QuickKey[] };
+        setDoubleRowKeys({
+          row1: Array.isArray(obj.row1) ? obj.row1 : [],
+          row2: Array.isArray(obj.row2) ? obj.row2 : [],
+        });
+      }
+    } else if (Array.isArray(legacyKeys) || Array.isArray(legacyRow2)) {
+      setDoubleRowKeys({
+        row1: Array.isArray(legacyKeys) ? legacyKeys : [],
+        row2: Array.isArray(legacyRow2) ? legacyRow2 : [],
+      });
+    }
+  }, [settings, setSingleRowKeys, setDoubleRowKeys]);
+
+  // Measure bar width for exact column sizing in normal-scroll mode
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const w = el.clientWidth;
+      if (w > 0) setScrollerWidth(w);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isVisible, isExpanded]);
+
+  const stopLongPressRepeat = useCallback(() => {
+    if (repeatDelayRef.current !== null) {
+      clearTimeout(repeatDelayRef.current);
+      repeatDelayRef.current = null;
+    }
+    if (repeatIntervalRef.current !== null) {
+      clearInterval(repeatIntervalRef.current);
+      repeatIntervalRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isVisible) stopLongPressRepeat();
+    return () => stopLongPressRepeat();
+  }, [isVisible, stopLongPressRepeat]);
 
   // Intercept soft-keyboard & hardware-keyboard `keydown` AND `beforeinput` events
   // while a Quick Tool Bar sticky modifier (Ctrl / Alt / Shift) is armed or locked.
@@ -371,12 +431,15 @@ export const QuickKeyboardBar: React.FC = () => {
   }, [consumeArmedModifiers]);
 
   const handleKeyClick = useCallback(
-    (action: string) => {
-      haptic('light');
+    (action: string, isRepeat = false) => {
+      if (!isRepeat) haptic('light');
       if (action === 'ctrl' || action === 'alt' || action === 'shift') {
         toggleModifier(action as ModifierKey);
         const editor = getActiveMonoEditor();
         if (editor) preserveMonoFocus(editor);
+        return;
+      }
+      if (action === 'meta') {
         return;
       }
 
@@ -405,7 +468,7 @@ export const QuickKeyboardBar: React.FC = () => {
           SYNTHETIC_KEY_EVENTS.add(evt);
           tc.terminal.textarea.dispatchEvent(evt);
         }
-        if (hasModifier) consumeArmedModifiers();
+        if (hasModifier && !isRepeat) consumeArmedModifiers();
         return;
       }
 
@@ -417,7 +480,7 @@ export const QuickKeyboardBar: React.FC = () => {
         const [key, code, keyCode] = SPECIAL_KEY_MAP[action]!;
         runMergedSpecialKey(editor, key, code, keyCode, mods);
         preserveMonoFocus(editor);
-        if (hasModifier) consumeArmedModifiers();
+        if (hasModifier && !isRepeat) consumeArmedModifiers();
         return;
       }
 
@@ -426,13 +489,27 @@ export const QuickKeyboardBar: React.FC = () => {
         if (hasModifier) runModifierCharAction(char, mods, editor);
         else editor.trigger?.('keyboard', 'type', { text: char });
         preserveMonoFocus(editor);
-        if (hasModifier) consumeArmedModifiers();
+        if (hasModifier && !isRepeat) consumeArmedModifiers();
         return;
       }
 
       if (action === 'actions.find' || action === 'editor.action.startFindAction') {
         editor.revealFind?.();
-        if (hasModifier) consumeArmedModifiers();
+        if (hasModifier && !isRepeat) consumeArmedModifiers();
+        return;
+      }
+
+      if (action === 'editor.action.undo' || action === 'undo') {
+        void editor.executeCommand?.(MonoCommands.Undo);
+        preserveMonoFocus(editor);
+        if (hasModifier && !isRepeat) consumeArmedModifiers();
+        return;
+      }
+
+      if (action === 'editor.action.redo' || action === 'redo') {
+        void editor.executeCommand?.(MonoCommands.Redo);
+        preserveMonoFocus(editor);
+        if (hasModifier && !isRepeat) consumeArmedModifiers();
         return;
       }
 
@@ -441,7 +518,7 @@ export const QuickKeyboardBar: React.FC = () => {
         if (!action.includes('showCommands') && !action.includes('Find') && !action.includes('gotoLine')) {
           preserveMonoFocus(editor);
         }
-        if (hasModifier) consumeArmedModifiers();
+        if (hasModifier && !isRepeat) consumeArmedModifiers();
         return;
       }
 
@@ -451,19 +528,61 @@ export const QuickKeyboardBar: React.FC = () => {
         editor.trigger?.('keyboard', action, null);
       }
       preserveMonoFocus(editor);
-      if (hasModifier) consumeArmedModifiers();
+      if (hasModifier && !isRepeat) consumeArmedModifiers();
     },
     [toggleModifier, consumeArmedModifiers, tabs, activeTabId],
+  );
+
+  handleKeyClickRef.current = handleKeyClick;
+
+  const rawRepeatRate = Number(settings['workbench.editor.quickKeyboard.repeatRate']);
+  const repeatRate = Number.isFinite(rawRepeatRate) ? Math.max(2, Math.min(30, rawRepeatRate)) : 12;
+
+  const startLongPressRepeat = useCallback(
+    (k: QuickKey) => {
+      stopLongPressRepeat();
+      didRepeatRef.current = false;
+      const act = k.action;
+      const isMod = act === 'ctrl' || act === 'alt' || act === 'shift' || act === 'meta';
+      if (isMod || k.repeatable === false) return;
+
+      const intervalMs = Math.max(33, Math.round(1000 / repeatRate));
+      repeatDelayRef.current = setTimeout(() => {
+        repeatDelayRef.current = null;
+        if (swipeStartRef.current?.handled) return;
+        didRepeatRef.current = true;
+        handleKeyClickRef.current(act, false);
+        repeatIntervalRef.current = setInterval(() => {
+          if (swipeStartRef.current?.handled) {
+            stopLongPressRepeat();
+            return;
+          }
+          handleKeyClickRef.current(act, true);
+        }, intervalMs);
+      }, LONG_PRESS_REPEAT_DELAY_MS);
+    },
+    [repeatRate, stopLongPressRepeat],
   );
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
   if (!(isVisible && !!activeTab && activeTab.showQuickBar !== false)) return null;
 
-  const rawMinWidth = Number(settings['workbench.editor.quickKeyboard.keyMinWidth']);
-  const minKeyWidthPx = Number.isFinite(rawMinWidth) && rawMinWidth >= 4 ? rawMinWidth : 40;
+  const rawVisibleKeys = Number(settings['workbench.editor.quickKeyboard.visibleKeys']);
+  const visibleKeys = Number.isFinite(rawVisibleKeys)
+    ? Math.max(4, Math.min(16, Math.round(rawVisibleKeys)))
+    : 8;
+  const scrollMode: 'page' | 'normal' =
+    settings['workbench.editor.quickKeyboard.scrollMode'] === 'normal' ? 'normal' : 'page';
+
+  const gapPx = 4;
+  const computedColWidthPx = scrollerWidth > 0
+    ? Math.max(24, (scrollerWidth - (visibleKeys - 1) * gapPx) / visibleKeys)
+    : undefined;
 
   const barStyle: React.CSSProperties = {
-    ['--ms-qk-min-width' as any]: `${minKeyWidthPx}px`,
+    ['--ms-qk-visible-keys' as any]: String(visibleKeys),
+    ['--ms-qk-gap' as any]: `${gapPx}px`,
+    ...(computedColWidthPx ? { ['--ms-qk-col-width' as any]: `${computedColWidthPx}px` } : {}),
     ...(keyboardOffset > 0
       ? {
           position: 'absolute',
@@ -477,11 +596,16 @@ export const QuickKeyboardBar: React.FC = () => {
       : {}),
   };
 
-  const rowsToRender = isExpanded
-    ? [keys, row2Keys]
-    : [[...keys, ...row2Keys]];
-
   const handleBarTouchMove = (x: number, y: number) => {
+    const press = touchStartRef.current;
+    if (press) {
+      const movedPress =
+        Math.abs(x - press.x) > TAP_MOVE_TOLERANCE_PX ||
+        Math.abs(y - press.y) > TAP_MOVE_TOLERANCE_PX;
+      if (movedPress) {
+        stopLongPressRepeat();
+      }
+    }
     const start = swipeStartRef.current;
     if (!start || start.handled) return;
     const dx = x - start.x;
@@ -490,6 +614,7 @@ export const QuickKeyboardBar: React.FC = () => {
       start.handled = true;
       lastSwipeAtRef.current = performance.now();
       touchStartRef.current = null;
+      stopLongPressRepeat();
       if (dy < 0) {
         setExpanded(true);
       } else if (isExpanded) {
@@ -500,11 +625,192 @@ export const QuickKeyboardBar: React.FC = () => {
     }
   };
 
+  const renderKeyButton = (k: QuickKey, reactKey: string) => {
+    const isModKey = k.action === 'ctrl' || k.action === 'alt' || k.action === 'shift';
+    const modState: ModifierState = isModKey
+      ? modifierStates[k.action as ModifierKey]
+      : 'off';
+    const modClass =
+      modState === 'locked'
+        ? ' mod-locked'
+        : modState === 'armed'
+          ? ' mod-armed'
+          : '';
+    const title = isModKey
+      ? modState === 'locked'
+        ? `${k.label} locked (tap to unlock)`
+        : modState === 'armed'
+          ? `${k.label} armed for next key (double-tap to lock)`
+          : `${k.label} (tap for one-shot, double-tap to lock)`
+      : k.label || k.action;
+
+    return (
+      <div
+        key={reactKey}
+        role="button"
+        aria-label={title}
+        className={`ms-qk-btn${modClass}`}
+        aria-pressed={isModKey ? modState !== 'off' : undefined}
+        data-mod-state={isModKey ? modState : undefined}
+        title={title}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onPointerDown={(e) => {
+          if (e.pointerType !== 'touch') {
+            e.preventDefault();
+            touchStartRef.current = { x: e.clientX, y: e.clientY, action: k.action };
+            startLongPressRepeat(k);
+          }
+          e.stopPropagation();
+        }}
+        onPointerUp={(e) => {
+          if (e.pointerType !== 'touch') {
+            stopLongPressRepeat();
+            touchStartRef.current = null;
+          }
+        }}
+        onPointerCancel={() => {
+          stopLongPressRepeat();
+          touchStartRef.current = null;
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== 'touch') {
+            stopLongPressRepeat();
+          }
+        }}
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          if (t) {
+            touchStartRef.current = { x: t.clientX, y: t.clientY, action: k.action };
+            startLongPressRepeat(k);
+          }
+        }}
+        onTouchEnd={(e) => {
+          const repeated = didRepeatRef.current;
+          stopLongPressRepeat();
+          didRepeatRef.current = false;
+          const start = touchStartRef.current;
+          touchStartRef.current = null;
+          if (repeated) {
+            e.preventDefault();
+            e.stopPropagation();
+            lastTouchTapAtRef.current = performance.now();
+            return;
+          }
+          if (swipeStartRef.current?.handled || performance.now() - lastSwipeAtRef.current < 350) return;
+          const t = e.changedTouches[0];
+          if (!start || !t || start.action !== k.action) return;
+          const moved =
+            Math.abs(t.clientX - start.x) > TAP_MOVE_TOLERANCE_PX ||
+            Math.abs(t.clientY - start.y) > TAP_MOVE_TOLERANCE_PX;
+          if (moved) return;
+          // Prevent synthetic focus-stealing mousedown/click so mobile soft keyboard stays open
+          e.preventDefault();
+          e.stopPropagation();
+          lastTouchTapAtRef.current = performance.now();
+          handleKeyClick(k.action);
+        }}
+        onTouchCancel={() => {
+          stopLongPressRepeat();
+          didRepeatRef.current = false;
+          touchStartRef.current = null;
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (didRepeatRef.current) {
+            didRepeatRef.current = false;
+            return;
+          }
+          if (performance.now() - lastTouchTapAtRef.current < 450) return;
+          if (swipeStartRef.current?.handled || performance.now() - lastSwipeAtRef.current < 350) return;
+          handleKeyClick(k.action);
+        }}
+        onDoubleClick={(e) => {
+          if (!isModKey) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (performance.now() - lastTouchTapAtRef.current < 450) return;
+          lockModifier(k.action as ModifierKey);
+          const editor = getActiveMonoEditor();
+          if (editor) preserveMonoFocus(editor);
+        }}
+      >
+        {k.icon ? <Icon name={k.icon as any} size={14} /> : k.label}
+        {modState === 'armed' && <span className="ms-qk-mod-dot" aria-hidden="true" />}
+        {modState === 'locked' && <span className="ms-qk-mod-lock" aria-hidden="true" />}
+      </div>
+    );
+  };
+
+  const doubleRow1 = doubleRowKeys.row1;
+  const doubleRow2 = doubleRowKeys.row2;
+
+  const renderContent = () => {
+    if (scrollMode === 'page') {
+      if (!isExpanded) {
+        const pageCount = Math.max(1, Math.ceil(singleRowKeys.length / visibleKeys));
+        return Array.from({ length: pageCount }, (_, p) => {
+          const slice = singleRowKeys.slice(p * visibleKeys, (p + 1) * visibleKeys);
+          return (
+            <div key={`sp-${p}`} className="ms-qk-page is-single">
+              <div className="ms-qk-grid-row">
+                {slice.map((k, idx) => renderKeyButton(k, `s-p${p}-${k.id}-${idx}`))}
+              </div>
+            </div>
+          );
+        });
+      }
+
+      const maxLen = Math.max(doubleRow1.length, doubleRow2.length);
+      const pageCount = Math.max(1, Math.ceil(maxLen / visibleKeys));
+      return Array.from({ length: pageCount }, (_, p) => {
+        const r1 = doubleRow1.slice(p * visibleKeys, (p + 1) * visibleKeys);
+        const r2 = doubleRow2.slice(p * visibleKeys, (p + 1) * visibleKeys);
+        return (
+          <div key={`dp-${p}`} className="ms-qk-page is-double">
+            <div className="ms-qk-grid-row">
+              {r1.map((k, idx) => renderKeyButton(k, `d1-p${p}-${k.id}-${idx}`))}
+            </div>
+            <div className="ms-qk-grid-row">
+              {r2.map((k, idx) => renderKeyButton(k, `d2-p${p}-${k.id}-${idx}`))}
+            </div>
+          </div>
+        );
+      });
+    }
+
+    // Normal continuous scroll mode
+    if (!isExpanded) {
+      return (
+        <div className="ms-qk-normal-track">
+          <div className="ms-qk-normal-row">
+            {singleRowKeys.map((k, idx) => renderKeyButton(k, `ns-${k.id}-${idx}`))}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="ms-qk-normal-track is-double">
+        <div className="ms-qk-normal-row">
+          {doubleRow1.map((k, idx) => renderKeyButton(k, `nd1-${k.id}-${idx}`))}
+        </div>
+        <div className="ms-qk-normal-row">
+          {doubleRow2.map((k, idx) => renderKeyButton(k, `nd2-${k.id}-${idx}`))}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div
       className={`ms-quick-keyboard${isExpanded ? ' is-expanded' : ''}`}
       data-mono-keep-focus="true"
       data-expanded={isExpanded ? 'true' : 'false'}
+      data-scroll-mode={scrollMode}
       style={barStyle}
       onMouseDown={(e) => {
         e.preventDefault();
@@ -522,9 +828,11 @@ export const QuickKeyboardBar: React.FC = () => {
         const t = e.changedTouches[0];
         if (t) handleBarTouchMove(t.clientX, t.clientY);
         swipeStartRef.current = null;
+        stopLongPressRepeat();
       }}
       onTouchCancel={() => {
         swipeStartRef.current = null;
+        stopLongPressRepeat();
       }}
       onPointerDown={(e) => {
         // Keep horizontal touch-scrolling working; prevent focus steal for mouse/pen
@@ -543,99 +851,16 @@ export const QuickKeyboardBar: React.FC = () => {
         if (e.pointerType !== 'touch') {
           handleBarTouchMove(e.clientX, e.clientY);
           swipeStartRef.current = null;
+          stopLongPressRepeat();
         }
       }}
     >
-      {rowsToRender.map((rowKeys, rowIdx) => (
-        <div key={`row-${rowIdx}`} className="ms-qk-row">
-          {rowKeys.map((k: any, keyIdx: number) => {
-            const isModKey = k.action === 'ctrl' || k.action === 'alt' || k.action === 'shift';
-            const modState: ModifierState = isModKey
-              ? modifierStates[k.action as ModifierKey]
-              : 'off';
-            const modClass =
-              modState === 'locked'
-                ? ' mod-locked'
-                : modState === 'armed'
-                  ? ' mod-armed'
-                  : '';
-            const title = isModKey
-              ? modState === 'locked'
-                ? `${k.label} locked (tap to unlock)`
-                : modState === 'armed'
-                  ? `${k.label} armed for next key (double-tap to lock)`
-                  : `${k.label} (tap for one-shot, double-tap to lock)`
-              : k.label || k.action;
-
-            return (
-              <div
-                key={`r${rowIdx}-${k.id}-${keyIdx}`}
-                role="button"
-                aria-label={title}
-                className={`ms-qk-btn${modClass}`}
-                aria-pressed={isModKey ? modState !== 'off' : undefined}
-                data-mod-state={isModKey ? modState : undefined}
-                title={title}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                }}
-                onPointerDown={(e) => {
-                  if (e.pointerType !== 'touch') {
-                    e.preventDefault();
-                  }
-                  e.stopPropagation();
-                }}
-                onTouchStart={(e) => {
-                  const t = e.touches[0];
-                  if (t) {
-                    touchStartRef.current = { x: t.clientX, y: t.clientY, action: k.action };
-                  }
-                }}
-                onTouchEnd={(e) => {
-                  const start = touchStartRef.current;
-                  touchStartRef.current = null;
-                  if (swipeStartRef.current?.handled || performance.now() - lastSwipeAtRef.current < 350) return;
-                  const t = e.changedTouches[0];
-                  if (!start || !t || start.action !== k.action) return;
-                  const moved =
-                    Math.abs(t.clientX - start.x) > TAP_MOVE_TOLERANCE_PX ||
-                    Math.abs(t.clientY - start.y) > TAP_MOVE_TOLERANCE_PX;
-                  if (moved) return;
-                  // Prevent synthetic focus-stealing mousedown/click so mobile soft keyboard stays open
-                  e.preventDefault();
-                  e.stopPropagation();
-                  lastTouchTapAtRef.current = performance.now();
-                  handleKeyClick(k.action);
-                }}
-                onTouchCancel={() => {
-                  touchStartRef.current = null;
-                }}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (performance.now() - lastTouchTapAtRef.current < 450) return;
-                  if (swipeStartRef.current?.handled || performance.now() - lastSwipeAtRef.current < 350) return;
-                  handleKeyClick(k.action);
-                }}
-                onDoubleClick={(e) => {
-                  if (!isModKey) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (performance.now() - lastTouchTapAtRef.current < 450) return;
-                  lockModifier(k.action as ModifierKey);
-                  const editor = getActiveMonoEditor();
-                  if (editor) preserveMonoFocus(editor);
-                }}
-              >
-                {k.icon ? <Icon name={k.icon as any} size={14} /> : k.label}
-                {modState === 'armed' && <span className="ms-qk-mod-dot" aria-hidden="true" />}
-                {modState === 'locked' && <span className="ms-qk-mod-lock" aria-hidden="true" />}
-              </div>
-            );
-          })}
-        </div>
-      ))}
+      <div
+        ref={scrollerRef}
+        className={`ms-qk-scroller ${scrollMode === 'page' ? 'is-page-scroll' : 'is-normal-scroll'}`}
+      >
+        {renderContent()}
+      </div>
     </div>
   );
 };

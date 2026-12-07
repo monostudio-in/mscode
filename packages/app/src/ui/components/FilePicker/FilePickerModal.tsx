@@ -101,7 +101,7 @@ export const FilePickerModal: React.FC = () => {
   /** Navigation stack — reliable back for content:// SAF paths */
   const [navStack, setNavStack] = useState<string[]>(['ROOT']);
   const [showHidden, setShowHidden] = useState<boolean>(Boolean(defaultShowHidden));
-  const [sortMode, setSortMode] = useState<SortMode>('type');
+  const [sortMode, setSortMode] = useState<SortMode>('time');
   const [searchQuery, setSearchQuery] = useState('');
   const [markMode, setMarkMode] = useState(false);
   const [compressOpen, setCompressOpen] = useState(false);
@@ -379,6 +379,20 @@ export const FilePickerModal: React.FC = () => {
     });
 
     list.sort((a, b) => {
+      if (sortMode === 'time') {
+        const ta = a.mtime ?? a.ctime ?? 0;
+        const tb = b.mtime ?? b.ctime ?? 0;
+        if (ta !== tb) return tb - ta;
+        if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+        return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+      }
+      if (sortMode === 'size') {
+        const sa = a.isDirectory ? (folderMetaCache.get(a.path)?.sizeBytes ?? -1) : (a.size ?? -1);
+        const sb = b.isDirectory ? (folderMetaCache.get(b.path)?.sizeBytes ?? -1) : (b.size ?? -1);
+        if (sa !== sb) return sb - sa;
+        if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+        return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+      }
       if (sortMode === 'type') {
         if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
         return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
@@ -887,61 +901,38 @@ export const FilePickerModal: React.FC = () => {
           }}
         />
 
-        {/*  BOOKMARKS BAR */}
+        {/* BOOKMARKS BAR */}
         {showBookmarksBar && bookmarks.length > 0 && (
-          <div style={{ 
-            display: 'flex', alignItems: 'center', overflowX: 'auto', gap: '6px', 
-            padding: '0', backgroundColor: 'var(--ms-bg-base)', borderBottom: '1px solid var(--ms-border-light)'
-          }}>
-            <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', scrollbarWidth: 'none' }}>
-              <style>{`.ms-filepicker-bookmarks::-webkit-scrollbar { display: none; }`}</style>
-              <div className="ms-filepicker-bookmarks" style={{ display: 'flex', gap: '6px' }}>
-                {bookmarks.map((bm, idx) => (
-                  <div 
-                    key={idx}
-                    onClick={() => navigateTo(bm.path, 'reset')}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: '4px', padding: '0px 8px',
-                      backgroundColor: currentPath === bm.path ? 'var(--ms-bg-active)' : 'var(--ms-bg-main)',
-                      border: '1px solid var(--ms-border-light)', borderRadius: '1px',
-                      cursor: 'pointer', fontSize: '11px', whiteSpace: 'nowrap', userSelect: 'none',
-                      color: currentPath === bm.path ? 'var(--ms-text-bright)' : 'var(--ms-text-main)',
-                      transition: 'background 0.2s'
-                    }}
-                    title={bm.path}
-                  >
-                    <Icon name="star" size={12} color="#dcb67a" />
-                    {bm.name}
-                  </div>
-                ))}
-              </div>
+          <div className="ms-filepicker-bookmarks-bar">
+            <div className="ms-filepicker-bookmarks">
+              {bookmarks.map((bm, idx) => (
+                <div
+                  key={idx}
+                  onClick={() => navigateTo(bm.path, 'reset')}
+                  className={`ms-filepicker-bookmark-chip${currentPath === bm.path ? ' is-active' : ''}`}
+                  title={bm.path}
+                >
+                  <Icon name="star" size={12} color="#dcb67a" />
+                  <span>{bm.name}</span>
+                </div>
+              ))}
             </div>
           </div>
         )}
 
         {/* HOME ROOT TABS (Storage | Recent) */}
         {currentPath === 'ROOT' && (
-          <div style={{ 
-            display: 'flex', background: 'var(--ms-bg-side)', borderBottom: '1px solid var(--ms-border-light)', padding: '0 8px' 
-          }}>
-            <div 
+          <div className="ms-filepicker-root-tabs">
+            <div
               onClick={() => setRootView('storage')}
-              style={{
-                padding: '2px 12px', fontSize: '11px', textTransform: 'uppercase', fontWeight: 'bold', cursor: 'pointer',
-                color: rootView === 'storage' ? 'var(--ms-text-bright)' : 'var(--ms-text-faded)',
-                borderBottom: rootView === 'storage' ? '2px solid var(--ms-accent-color)' : '2px solid transparent'
-              }}
+              className={`ms-filepicker-root-tab${rootView === 'storage' ? ' is-active' : ''}`}
             >
               {t('Storage Locations')}
             </div>
             {showRecentTab && (
-              <div 
+              <div
                 onClick={() => setRootView('recent')}
-                style={{
-                  padding: '2px 12px', fontSize: '11px', textTransform: 'uppercase', fontWeight: 'bold', cursor: 'pointer',
-                  color: rootView === 'recent' ? 'var(--ms-text-bright)' : 'var(--ms-text-faded)',
-                  borderBottom: rootView === 'recent' ? '2px solid var(--ms-accent-color)' : '2px solid transparent'
-                }}
+                className={`ms-filepicker-root-tab${rootView === 'recent' ? ' is-active' : ''}`}
               >
                 {t('Recent Workspaces')}
               </div>

@@ -43,6 +43,7 @@ export const STATUS_BAR_ITEM_TOGGLE_MAP: Record<string, string> = {
   'git.branch': 'workbench.statusBar.items.git',
   'git.sync': 'workbench.statusBar.items.git',
   'git.blame': 'workbench.statusBar.items.git',
+  'problems': 'workbench.statusBar.items.problems',
   'problems-error': 'workbench.statusBar.items.problems',
   'problems-warn': 'workbench.statusBar.items.problems',
   'cursor-pos': 'workbench.statusBar.items.cursor',

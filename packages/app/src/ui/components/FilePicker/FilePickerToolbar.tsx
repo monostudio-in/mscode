@@ -31,7 +31,7 @@ export function formatPickerPath(path: string, maxSegments = 3): string {
   return parts.slice(-maxSegments).join('/');
 }
 
-export type SortMode = 'name-asc' | 'name-desc' | 'type';
+export type SortMode = 'time' | 'size' | 'name-asc' | 'name-desc' | 'type';
 
 interface ToolbarProps {
   currentPath: string;
@@ -102,6 +102,18 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
 
   /** Sort options as proper MenuItem children (menu engine pattern). */
   const sortChildren: MenuItem[] = [
+    {
+      id: 'sort-time',
+      label: 'Time (Newest first)',
+      checked: sortMode === 'time',
+      onClick: () => onSortMode('time'),
+    },
+    {
+      id: 'sort-size',
+      label: 'Size (Largest first)',
+      checked: sortMode === 'size',
+      onClick: () => onSortMode('size'),
+    },
     {
       id: 'sort-name-asc',
       label: 'Name (A → Z)',

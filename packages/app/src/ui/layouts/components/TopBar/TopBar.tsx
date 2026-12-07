@@ -5,9 +5,13 @@ import { Tabs } from './components/Tabs';
 import { TopTitle } from './components/TopTitle';
 import './TopBar.css';
 
-export const TopBar: React.FC = () => {
+export interface TopBarProps {
+  position?: 'top' | 'bottom';
+}
+
+export const TopBar: React.FC<TopBarProps> = ({ position = 'top' }) => {
   return (
-    <header className="top-bar">
+    <header className={`top-bar${position === 'bottom' ? ' top-bar--bottom' : ''}`} data-position={position}>
       <HamburgerMenu />
       <Tabs />
       <TopTitle />

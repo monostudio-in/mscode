@@ -14,7 +14,7 @@ import { t, useLocale } from '@/core/l10n';
 import './StatusHubModal.css';
 
 const GIT_IDS = new Set(['git.branch', 'git.sync', 'git.blame']);
-const PROBLEM_IDS = new Set(['problems-error', 'problems-warn']);
+const PROBLEM_IDS = new Set(['problems', 'problems-error', 'problems-warn']);
 
 function getTileMeta(item: StatusBarItem): {
   title: string;
@@ -120,7 +120,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
     };
   }, [isOpen, close]);
 
-  const { gitItems, errorItem, warnItem, metroItems } = useMemo(() => {
+  const { gitItems, problemsItem, errorItem, warnItem, metroItems } = useMemo(() => {
     void localeKey;
     void activeTabId;
     void tabs;
@@ -142,6 +142,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
       .filter((i) => GIT_IDS.has(i.id))
       .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
 
+    const problems = allItems.find((i) => i.id === 'problems') ?? null;
     const err = allItems.find((i) => i.id === 'problems-error') ?? null;
     const warn = allItems.find((i) => i.id === 'problems-warn') ?? null;
 
@@ -149,7 +150,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
       .filter((i) => !GIT_IDS.has(i.id) && !PROBLEM_IDS.has(i.id))
       .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
 
-    return { gitItems: git, errorItem: err, warnItem: warn, metroItems: rest };
+    return { gitItems: git, problemsItem: problems, errorItem: err, warnItem: warn, metroItems: rest };
   }, [itemsRecord, settings, activeTabId, tabs, localeKey]);
 
   if (!isOpen) return null;
@@ -167,7 +168,9 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
   const openProblems = () => {
     haptic('light');
     close();
-    if (errorItem?.onClick) {
+    if (problemsItem?.onClick) {
+      problemsItem.onClick();
+    } else if (errorItem?.onClick) {
       errorItem.onClick();
     } else if (warnItem?.onClick) {
       warnItem.onClick();
@@ -188,8 +191,8 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
     void commands.executeCommand('workbench.action.openSettings', 'workbench.statusBar');
   };
 
-  const errorCount = errorItem?.label ?? '0';
-  const warnCount = warnItem?.label ?? '0';
+  const errorCount = problemsItem?.segments?.[0]?.label ?? errorItem?.label ?? '0';
+  const warnCount = problemsItem?.segments?.[1]?.label ?? warnItem?.label ?? '0';
   const statusBarHidden = settings['workbench.statusBar.visible'] === false;
 
   return (

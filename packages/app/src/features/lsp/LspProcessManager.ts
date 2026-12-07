@@ -72,7 +72,9 @@ class LspProcessManager {
       if (this.activeLanguage === lang) this.activeLanguage = null;
       if (cached?.port) {
         try {
-          NativeTerminal.killLsp?.({ port: cached.port });
+          Promise.resolve(NativeTerminal.killLsp?.({ port: cached.port })).catch(() => {
+            /* optional */
+          });
         } catch { /* optional */ }
       }
       return;

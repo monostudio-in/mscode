@@ -10,6 +10,7 @@ import { InputBox } from '@/ui/components/InputBox/InputBox';
 import { Button } from '@/ui/components/Button/Button';
 import { RichText } from '@/ui/components/RichText/RichText';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { ColorPicker } from '@/ui/components/ColorPicker/ColorPicker';
 import { ModalEditor } from '@/ui/components/ModalEditor/ModalEditor';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
 import { getAvailableLocaleOptions, t, useLocale } from '@/core/l10n';
@@ -612,45 +613,36 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
             </div>
           );
 
+        case 'color':
         case 'number':
         case 'string': {
           const isColorSetting =
+            setting.type === 'color' ||
             setting.id === 'workbench.statusBar.customBackgroundColor' ||
             setting.id === 'workbench.statusBar.customForegroundColor';
           const strVal = String(value ?? '');
-          const swatchVal = /^#[0-9a-fA-F]{6}$/.test(strVal.trim())
-            ? strVal.trim()
-            : setting.id === 'workbench.statusBar.customForegroundColor'
-              ? '#ffffff'
-              : '#007acc';
+          const fallbackColor =
+            setting.id === 'workbench.statusBar.customForegroundColor' ? '#ffffff' : '#007acc';
 
           return (
             <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {liveWidgetPreview}
               <div style={{ maxWidth: '300px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 {isColorSetting && (
-                  <input
-                    type="color"
-                    aria-label={displayTitle}
-                    value={swatchVal}
-                    onChange={(e) => handleChange(e.target.value)}
-                    style={{
-                      width: '34px',
-                      height: '32px',
-                      padding: '2px',
-                      border: '1px solid var(--ms-border-light)',
-                      borderRadius: '4px',
-                      background: 'var(--ms-bg-main)',
-                      cursor: 'pointer',
-                      flexShrink: 0,
-                    }}
+                  <ColorPicker
+                    ariaLabel={displayTitle}
+                    value={strVal}
+                    fallbackColor={fallbackColor}
+                    onChange={(nextColor) => handleChange(nextColor)}
                   />
                 )}
                 <div style={{ flex: 1 }}>
                   <InputBox
                     value={strVal}
                     onChange={(val) =>
-                      handleChange(setting.type === 'string' ? val : Number(val) || 0)
+                      handleChange(
+                        setting.type === 'number' ? Number(val) || 0 : val,
+                      )
                     }
                   />
                 </div>

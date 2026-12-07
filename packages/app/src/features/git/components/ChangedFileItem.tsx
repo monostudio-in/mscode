@@ -121,29 +121,32 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
         ) : null}
       </div>
 
-      <div style={{
-        display:    'flex',
-        alignItems: 'center',
-        gap:        '2px',
-        flexShrink: 0,
-        opacity:    hovered ? 1 : 0,
-        transition: 'opacity 0.1s',
-      }}>
+      <div
+        className="git-item-actions"
+        style={{
+          display:    'flex',
+          alignItems: 'center',
+          gap:        '6px',
+          flexShrink: 0,
+        }}
+      >
         {action2Icon && onAction2 && (
           <span
+            className="git-file-action"
             title={action2Title ? t(action2Title) : undefined}
             onClick={e => { e.stopPropagation(); onAction2(file.path); }}
-            style={{ display: 'flex', alignItems: 'center', padding: '2px', color: 'var(--ms-text-faded)' }}
+            style={{ display: 'flex', alignItems: 'center', padding: '3px', color: 'var(--ms-text-faded)', borderRadius: '3px' }}
           >
-            <Icon name={action2Icon as any} size={14} />
+            <Icon name={action2Icon as any} size={16} />
           </span>
         )}
         <span
+          className="git-file-action"
           title={t(actionTitle)}
           onClick={e => { e.stopPropagation(); onAction(file.path); }}
-          style={{ display: 'flex', alignItems: 'center', padding: '2px', color: 'var(--ms-text-faded)' }}
+          style={{ display: 'flex', alignItems: 'center', padding: '3px', color: 'var(--ms-text-faded)', borderRadius: '3px' }}
         >
-          <Icon name={actionIcon as any} size={14} />
+          <Icon name={actionIcon as any} size={16} />
         </span>
       </div>
 

@@ -27,7 +27,7 @@ export const SidebarAction: React.FC<{
       }}
       title={title ? t(title) : undefined}
     >
-      <Icon name={icon as any} size={16} />
+      <Icon name={icon as any} size={18} />
     </div>
   );
 };

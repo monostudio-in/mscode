@@ -8,6 +8,7 @@ import { InputBox }    from '@/ui/components/InputBox/InputBox';
 import { Modal }       from '@/ui/components/Modal/Modal';
 import { Select }      from '@/ui/components/Select/Select';
 import { RichText }    from '@/ui/components/RichText/RichText';
+import { ColorPicker } from '@/ui/components/ColorPicker/ColorPicker';
 
 
 export const createUIModule = (_extId: string) => ({
@@ -76,7 +77,12 @@ export const createUIModule = (_extId: string) => ({
      * />
      */
     RichText ,
-    
+
+    /**
+     * Native MS Code Color Palette matching the Mono Editor color picker.
+     * Supports Hex, RGB/RGBA, and HSL/HSLA formats in popover or inline mode.
+     */
+    ColorPicker,
     
   }
 });

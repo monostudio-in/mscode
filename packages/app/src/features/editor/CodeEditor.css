@@ -270,7 +270,7 @@
   contain: strict;
 }
 
-/* Handles: GPU layer, no layout */
+/* Handles: GPU layer, no layout, expanded touch hitbox (sides & bottom; minimal top) */
 .ms-teardrop-handle {
   padding-bottom: 10px;
   will-change: transform;
@@ -279,8 +279,28 @@
   -webkit-backface-visibility: hidden;
 }
 
+.ms-teardrop-handle::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: -10px;
+  right: -10px;
+  bottom: -14px;
+  pointer-events: auto;
+}
+
 .ms-teardrop-handle__body {
   pointer-events: none; /* events on outer handle only */
+}
+
+/* Search jump highlight fallbacks */
+.ms-search-jump-line {
+  background-color: rgba(234, 179, 8, 0.16);
+}
+
+.ms-search-jump-match {
+  background-color: rgba(234, 179, 8, 0.42);
+  border-bottom: 1px solid rgba(234, 179, 8, 0.85);
 }
 
 .ms-teardrop-caret {

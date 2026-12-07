@@ -5,6 +5,7 @@ import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useSearchStore } from './store/searchStore';
 import { useTabStore } from '@/store/tabStore';
+import { useNavigationStore } from '@/store/navigationStore';
 import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
 import { SidebarHeader } from '@/ui/components/SidebarHeader/SidebarHeader';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
@@ -168,7 +169,15 @@ export const SearchPanel: React.FC = () => {
               <div 
                 key={match.id} 
                 className="ms-search-match-row ms-touch-item" 
-                onClick={() => addTab({ id: file.filePath, type: 'code', title: file.fileName, filePath: file.filePath })}
+                onClick={() => {
+                  useNavigationStore.getState().setNavigation(
+                    file.filePath,
+                    match.line,
+                    match.column,
+                    { matchLength: match.matchLength, highlightMatch: true }
+                  );
+                  addTab({ id: file.filePath, type: 'code', title: file.fileName, filePath: file.filePath });
+                }}
               >
                 <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
                   {match.preview.substring(0, match.matchStart)}

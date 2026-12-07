@@ -108,9 +108,24 @@ export function resolveNlsValue<T>(
   return value;
 }
 
+function isUnresolvedPlaceholderFallback(raw: unknown, resolved: unknown): boolean {
+  if (typeof raw !== 'string' || typeof resolved !== 'string') return false;
+  const m = /^%([^%\s]+)%$/.exec(raw.trim());
+  return Boolean(m && m[1] === resolved.trim());
+}
+
+function formatExtensionIdFallback(id: unknown): string {
+  const raw = typeof id === 'string' ? id.trim() : '';
+  if (!raw) return 'Extension';
+  const base = raw.includes('.') ? raw.split('.').pop() || raw : raw;
+  return base
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 /**
  * Resolves localized fields inside an extension manifest with fallback:
- * exact locale (`bn-BD`) -> base locale (`bn`) -> default `manifest.nls.json(c)` -> `%key%` key itself.
+ * exact locale (`bn-BD`) -> base locale (`bn`) -> default `manifest.nls.json(c)` -> safe fallback.
  */
 export function resolveManifestNls<T extends Record<string, unknown>>(
   rawManifest: T,
@@ -128,6 +143,35 @@ export function resolveManifestNls<T extends Record<string, unknown>>(
       );
     }
   }
+
+  const rawDisplay = rawManifest.displayName;
+  const rawName = rawManifest.name;
+  const displayUnresolved = isUnresolvedPlaceholderFallback(rawDisplay, cloned.displayName);
+  const nameUnresolved = isUnresolvedPlaceholderFallback(rawName, cloned.name);
+
+  if (displayUnresolved) {
+    const fallbackName =
+      typeof cloned.name === 'string' && cloned.name.trim() && !nameUnresolved
+        ? cloned.name
+        : formatExtensionIdFallback(rawManifest.id);
+    cloned.displayName = fallbackName;
+  }
+
+  if (nameUnresolved || !cloned.name || String(cloned.name).trim() === 'displayName') {
+    const validDisplay =
+      typeof cloned.displayName === 'string' &&
+      cloned.displayName.trim() &&
+      cloned.displayName.trim() !== 'displayName' &&
+      !displayUnresolved
+        ? cloned.displayName
+        : null;
+    cloned.name = validDisplay || formatExtensionIdFallback(rawManifest.id);
+  }
+
+  if (isUnresolvedPlaceholderFallback(rawManifest.description, cloned.description)) {
+    cloned.description = '';
+  }
+
   if (cloned.contributes) {
     cloned.contributes = resolveNlsValue(
       cloned.contributes,

@@ -6,7 +6,7 @@ import {
 import type { MonoEditorOptions } from '../../common/config/editorOptions';
 import { languageFeatures } from '../../common/languages/languageFeaturesService';
 import { SemanticTokensCache } from '../../common/languages/semanticTokens';
-import type { TextModel } from '../../common/model/TextModel';
+import type { ModelChange, TextModel } from '../../common/model/TextModel';
 
 /**
  * Additive LSP Semantic Tokens Controller (`DocumentSemanticTokensProvider` +
@@ -28,9 +28,23 @@ export class SemanticTokensController implements IEditorContribution {
   constructor(host: IEditorContributionHost) {
     this.host = host;
     this.enabled = host.initialOptions.semanticHighlighting?.enabled !== false;
-    host.view.setLineSemanticTokensProvider((ln) =>
-      this.enabled ? this.cache.getLineSpans(ln) : [],
-    );
+    host.view.setLineSemanticTokensProvider((ln) => {
+      if (!this.enabled) return [];
+      const spans = this.cache.getLineSpans(ln);
+      if (!spans.length) return spans;
+      const lineTokens = host.tokenization.getLineTokens(host.getModel(), ln);
+      if (!lineTokens.length) return spans;
+      return spans.filter((span) => {
+        if (span.tokenType === 'comment') return true;
+        // Never allow stale or mis-aligned semantic tokens to paint over a Monarch comment token
+        for (const tok of lineTokens) {
+          if (tok.type === 'comment' && tok.startColumn < span.endColumn && tok.endColumn > span.startColumn) {
+            return false;
+          }
+        }
+        return true;
+      });
+    });
     this.featuresSub = languageFeatures.onDidChange(() => {
       this.rebindProviderEvents();
       this.scheduleFull(40);
@@ -48,7 +62,8 @@ export class SemanticTokensController implements IEditorContribution {
     this.scheduleRange(60);
   }
 
-  onModelContentChange(_versionId: number): void {
+  onModelContentChange(_versionId: number, change?: ModelChange): void {
+    this.cache.applyModelChange(change);
     this.scheduleFull(180);
     this.scheduleRange(120);
   }
@@ -147,7 +162,12 @@ export class SemanticTokensController implements IEditorContribution {
       const res = await Promise.resolve(
         provider.provideDocumentSemanticTokens(modelLike, prevId, token),
       );
-      if (my !== this.fullSeq || this.host.isDisposed() || !res) return;
+      if (my !== this.fullSeq || this.host.isDisposed()) return;
+      if (!res) {
+        this.cache.clear();
+        this.host.view.schedulePaint();
+        return;
+      }
       if ('data' in res) {
         this.cache.setFull(res.data, legend, res.resultId);
       } else if ('edits' in res) {

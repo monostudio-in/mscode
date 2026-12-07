@@ -203,6 +203,34 @@ export class SemanticTokensCache {
     return [...full!, ...range!].sort((a, b) => a.startColumn - b.startColumn);
   }
 
+  applyModelChange(change?: { startLine: number; oldLineCount: number; newLineCount: number; full?: boolean }): void {
+    if (!change || change.full) {
+      this.clear();
+      return;
+    }
+    const startLine = Math.max(1, change.startLine);
+    const oldEndLine = startLine + Math.max(1, change.oldLineCount) - 1;
+    const lineDelta = change.newLineCount - change.oldLineCount;
+
+    const shiftMap = (src: Map<number, SemanticTokenSpan[]>): Map<number, SemanticTokenSpan[]> => {
+      if (src.size === 0) return src;
+      const next = new Map<number, SemanticTokenSpan[]>();
+      for (const [ln, spans] of src.entries()) {
+        if (ln < startLine) {
+          next.set(ln, spans);
+        } else if (ln > oldEndLine) {
+          const shifted = ln + lineDelta;
+          if (shifted >= 1) next.set(shifted, spans);
+        }
+        // Lines inside [startLine, oldEndLine] are dropped immediately so stale colors never linger
+      }
+      return next;
+    };
+
+    this.byLine = shiftMap(this.byLine);
+    this.rangeByLine = shiftMap(this.rangeByLine);
+  }
+
   clear(): void {
     this.resultId = null;
     this.rawData = new Uint32Array(0);

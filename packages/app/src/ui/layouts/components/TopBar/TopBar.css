@@ -8,6 +8,49 @@
   border-bottom: 1px solid var(--ms-topbar-border-bottom, transparent);
   align-items: center;
   position: relative;
+  flex-shrink: 0;
+}
+
+.top-bar.top-bar--bottom {
+  border-bottom: none;
+  border-top: 1px solid var(--ms-topbar-border-bottom, var(--ms-border-light));
+}
+
+.top-bar.top-bar--bottom .tab-container {
+  padding: 0 10px 4px 10px;
+}
+
+.top-bar.top-bar--bottom .tab-container .tab.active {
+  border-top: none;
+  border-bottom: var(--ms-tab-active-border-top, 0px solid transparent);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+
+.top-bar.top-bar--bottom .tab-container .tab.active::before,
+.top-bar.top-bar--bottom .tab-container .tab.active::after,
+.top-bar.top-bar--bottom .tab-container .tab.tab-before-active::after,
+.top-bar.top-bar--bottom .tab-container .tab.tab-after-active::before {
+  content: none;
+}
+
+.top-bar.top-bar--bottom .tab-container .tab.tab-before-active,
+.top-bar.top-bar--bottom .tab-container .tab.tab-after-active {
+  border-radius: 0;
+}
+
+.top-bar.top-bar--bottom .tab-overview-overlay {
+  top: auto;
+  bottom: 35px;
+  align-items: flex-end;
+  padding-top: 0;
+  padding-bottom: 2px;
+}
+
+.top-bar.top-bar--bottom .tab-overview-box {
+  border-radius: 10px 10px 0 0;
 }
 
 /* --- Hamburger Menu Base --- */

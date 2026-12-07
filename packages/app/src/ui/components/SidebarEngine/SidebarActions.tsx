@@ -36,11 +36,11 @@ interface SidebarActionsProps {
    * Default: `'top-left'`.
    */
   menuOrigin?: MenuOrigin;
-  /** Icon size in px for inline and overflow icons. Default 16. */
+  /** Icon size in px for inline and overflow icons. Default 18. */
   iconSize?: number;
-  /** CSS gap between inline action icons. Default '6px'. */
+  /** CSS gap between inline action icons. Default '8px'. */
   iconGap?: string;
-  /** CSS padding on each action icon button. Default '2px 3px'. */
+  /** CSS padding on each action icon button. Default '4px'. */
   buttonPadding?: string;
 }
 
@@ -184,9 +184,9 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
   menuId,
   maxOverflow = 4,
   menuOrigin = 'top-left',
-  iconSize = 16,
+  iconSize = 18,
   iconGap,
-  buttonPadding = '2px 3px',
+  buttonPadding = '4px',
 }) => {
   useLocale();
   const { openMenu, openMenuDirect } = useMenuStore();
@@ -200,14 +200,14 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
   };
 
   const resolved = computeResolved();
-  const actionIconGap: string = iconGap ?? '6px';
+  const actionIconGap: string = iconGap ?? '8px';
 
   if (!resolved.length) return null;
 
   const { visibleItems, overflowItems } = partitionMenuActions(resolved, maxOverflow);
   const isTopTitle = menuId === 'editor/title';
-  const basePadding = isTopTitle && buttonPadding === '2px 3px' ? '2px 4px' : buttonPadding;
-  const edgeRightPadding = isTopTitle ? '2px 10px 2px 4px' : basePadding;
+  const basePadding = isTopTitle && buttonPadding === '4px' ? '2px 5px' : buttonPadding;
+  const edgeRightPadding = isTopTitle ? '2px 10px 2px 5px' : basePadding;
 
   // ── Overflow handler (re-evaluates dynamic factory on click so disabled state is never stale) ──
   const handleOverflow = (e: React.MouseEvent) => {

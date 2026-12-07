@@ -181,13 +181,25 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
   const [isTouchActive, setIsTouchActive] = useState(false);
   const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
   const didDragRef = useRef(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressFiredAtRef = useRef<number>(0);
   const onHeaderDragResizeRef = useRef(onHeaderDragResize);
   onHeaderDragResizeRef.current = onHeaderDragResize;
+  const onHeaderContextMenuRef = useRef(onHeaderContextMenu);
+  onHeaderContextMenuRef.current = onHeaderContextMenu;
   const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  const clearHeaderLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     return () => {
       dragCleanupRef.current?.();
+      clearHeaderLongPress();
     };
   }, []);
 
@@ -302,7 +314,7 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
           startHeaderResizeTrack(e.clientY, false);
         }}
         onClick={(e) => {
-          if (didDragRef.current) {
+          if (didDragRef.current || Date.now() - longPressFiredAtRef.current < 450) {
             didDragRef.current = false;
             e.preventDefault();
             e.stopPropagation();
@@ -311,17 +323,46 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
           if (toggleOnHeaderClick) handleToggle();
           if (onHeaderClick) onHeaderClick(e);
         }}
-        onContextMenu={onHeaderContextMenu}
+        onContextMenu={(e) => {
+          if (Date.now() - longPressFiredAtRef.current < 500) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          if (onHeaderContextMenu) onHeaderContextMenu(e);
+        }}
         onDragStart={onHeaderDragStart}
         onDragOver={onHeaderDragOver}
         onDragLeave={onHeaderDragLeave}
         onDrop={onHeaderDrop}
         onDragEnd={onHeaderDragEnd}
         onTouchStart={(e) => {
+          clearHeaderLongPress();
           if (e.touches.length === 1) {
             const pt = e.touches[0]!;
             touchStartPosRef.current = { x: pt.clientX, y: pt.clientY };
             setIsTouchActive(true);
+            const targetEl = e.target as HTMLElement | null;
+            if (onHeaderContextMenuRef.current && !targetEl?.closest('.ms-collapsible-actions')) {
+              const clientX = pt.clientX;
+              const clientY = pt.clientY;
+              const currentTarget = e.currentTarget;
+              longPressTimerRef.current = window.setTimeout(() => {
+                longPressTimerRef.current = null;
+                longPressFiredAtRef.current = Date.now();
+                setIsTouchActive(false);
+                haptic('medium');
+                const synthetic = {
+                  clientX,
+                  clientY,
+                  currentTarget,
+                  target: targetEl ?? currentTarget,
+                  preventDefault: () => {},
+                  stopPropagation: () => {},
+                } as unknown as React.MouseEvent;
+                onHeaderContextMenuRef.current?.(synthetic);
+              }, 460);
+            }
           }
           if (onHeaderTouchStart) onHeaderTouchStart(e);
           if (!onHeaderDragResizeRef.current || e.touches.length !== 1) return;
@@ -333,6 +374,7 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
           if (touchStartPosRef.current && e.touches.length === 1) {
             const pt = e.touches[0]!;
             if (Math.hypot(pt.clientX - touchStartPosRef.current.x, pt.clientY - touchStartPosRef.current.y) > 8) {
+              clearHeaderLongPress();
               touchStartPosRef.current = null;
               setIsTouchActive(false);
             }
@@ -340,11 +382,13 @@ export const Collapsible: React.FC<CollapsibleProps> = ({
           if (onHeaderTouchMove) onHeaderTouchMove(e);
         }}
         onTouchEnd={(e) => {
+          clearHeaderLongPress();
           touchStartPosRef.current = null;
           setIsTouchActive(false);
           if (onHeaderTouchEnd) onHeaderTouchEnd(e);
         }}
         onTouchCancel={(e) => {
+          clearHeaderLongPress();
           touchStartPosRef.current = null;
           setIsTouchActive(false);
           if (onHeaderTouchCancel) onHeaderTouchCancel(e);

@@ -238,7 +238,7 @@ export function createCssTokensProvider(): MonoTokensProvider {
             tokens.push({
               startColumn: i + 1,
               endColumn: j + 1,
-              type: CSS_KEYWORDS.has(word) ? 'keyword' : 'string',
+              type: CSS_KEYWORDS.has(word) ? 'keyword' : 'constant',
             });
           } else {
             tokens.push({ startColumn: i + 1, endColumn: j + 1, type: 'tag' });

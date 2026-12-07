@@ -54,6 +54,23 @@ export const terminalSection: IConfigurationSection = {
         'Controls what appears when you minimize the bottom resizable Termis panel using the Collapse button.',
     },
 
+    'termis.resizeControl': {
+      title: 'Termis Resize Control',
+      subCategory: 'Layout',
+      type: 'image_select_option',
+      defaultValue: 'header',
+      order: 0.7,
+      tags: ['terminal', 'termis', 'resize', 'header', 'handle', 'layout'],
+      enum: ['header', 'handle'],
+      enumItemLabels: ['Header Drag (Default)', 'Dedicated Resize Handle'],
+      enumDescriptions: [
+        'Drag the Termis header bar directly to resize the panel without an extra resizer strip.',
+        'Show a dedicated narrow grip handle along the panel border for resizing.',
+      ],
+      markdownDescription:
+        'Choose whether to resize docked/floating Termis panels by dragging the header bar directly or using a dedicated resize grip handle.',
+    },
+
     // ── Prompt / identity ────────────────────────────────────────────────────
     'terminal.integrated.username': {
       title: 'Terminal Username',

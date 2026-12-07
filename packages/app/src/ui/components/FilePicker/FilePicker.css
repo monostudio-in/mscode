@@ -329,8 +329,90 @@
   min-height: 0;
 }
 
-/* ── Bookmarks Strip ── */
+/* ── Bookmarks Strip & Root Tabs ── */
+.ms-filepicker-bookmarks-bar {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 5px 8px;
+  background-color: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-light);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.ms-filepicker-bookmarks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ms-filepicker-bookmarks::-webkit-scrollbar {
+  display: none;
+}
+
+.ms-filepicker-bookmark-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  min-height: 22px;
+  flex-shrink: 0;
+  background-color: var(--ms-bg-main);
+  border: 1px solid var(--ms-border-light);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11px;
+  white-space: nowrap;
+  user-select: none;
+  color: var(--ms-text-main);
+  box-sizing: border-box;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.ms-filepicker-bookmark-chip.is-active {
+  background-color: var(--ms-bg-active, color-mix(in srgb, var(--ms-accent) 20%, var(--ms-bg-main)));
+  border-color: var(--ms-accent);
+  color: var(--ms-text-bright);
+}
+
+.ms-filepicker-root-tabs {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  background: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-light);
+  padding: 0 8px;
+}
+
+.ms-filepicker-root-tab {
+  padding: 6px 12px;
+  font-size: 11px;
+  text-transform: uppercase;
+  font-weight: 700;
+  cursor: pointer;
+  color: var(--ms-text-faded);
+  border-bottom: 2px solid transparent;
+}
+
+.ms-filepicker-root-tab.is-active {
+  color: var(--ms-text-bright);
+  border-bottom-color: var(--ms-accent, var(--ms-accent-color, #007acc));
+}
+
 .ms-bookmarks-bar {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   overflow-x: auto;

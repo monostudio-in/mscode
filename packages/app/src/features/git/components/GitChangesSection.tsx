@@ -4,7 +4,7 @@
 // This file renders: CommitBox → Staged subsection → Unstaged subsection
 // Changed paths are shown as a collapsible folder tree (VS Code SCM style).
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Collapsible }          from '@/ui/components/Collapsible/Collapsible';
 import { Icon }                 from '@/ui/components/Icon/IconRegistry';
 import { FileIcon }             from '@/ui/components/FileIcon/DefaultIconTheme';
@@ -36,7 +36,7 @@ import '@/features/explorer/components/FileTree/FileTree.css';
 // ─── Collapse / expand context menu (long-press or right-click on headers) ───
 
 type CollapseTarget =
-  | { kind: 'section'; section: 'staged' | 'unstaged' }
+  | { kind: 'section'; section: 'staged' | 'unstaged'; onDiscardAll?: () => void }
   | { kind: 'folder'; path: string; node: ChangeTreeNode };
 
 function openCollapseContextMenu(e: React.MouseEvent, target: CollapseTarget) {
@@ -98,7 +98,39 @@ function openCollapseContextMenu(e: React.MouseEvent, target: CollapseTarget) {
     store.replaceExpandedChangeFolders(map);
   };
 
+  const sectionItems: import('@/store/menuStore').MenuItem[] = [];
+  if (target.kind === 'section' && target.section === 'unstaged') {
+    sectionItems.push(
+      {
+        id: 'git-stage-all',
+        label: 'Stage All Changes',
+        icon: 'add',
+        onClick: () => store.stageAll(),
+      },
+      ...(target.onDiscardAll
+        ? [{
+            id: 'git-discard-all',
+            label: 'Discard All Changes',
+            icon: 'discard',
+            onClick: target.onDiscardAll,
+          }]
+        : []),
+      { id: 'sep-actions', type: 'separator' },
+    );
+  } else if (target.kind === 'section' && target.section === 'staged') {
+    sectionItems.push(
+      {
+        id: 'git-unstage-all',
+        label: 'Unstage All Changes',
+        icon: 'remove',
+        onClick: () => store.unstageAll(),
+      },
+      { id: 'sep-actions', type: 'separator' },
+    );
+  }
+
   useMenuStore.getState().openMenuDirect(e.clientX, e.clientY, [
+    ...sectionItems,
     {
       id: 'collapse',
       label: 'Collapse',
@@ -207,7 +239,6 @@ const TreeNodeRow: React.FC<{
   action2Icon, action2Title, onAction2,
 }) => {
   useLocale();
-  const [hovered, setHovered] = useState(false);
   // Persist folder expand/collapse in git store (collapsed by default)
   const expandedChangeFolders = useGitStore(s => s.expandedChangeFolders);
   const setChangeFolderExpanded = useGitStore(s => s.setChangeFolderExpanded);
@@ -240,8 +271,6 @@ const TreeNodeRow: React.FC<{
         title={
           <div
             style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: `${metrics.fontSize}px`, width: '100%' }}
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => setHovered(false)}
           >
             {showFolderIcon && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
@@ -255,30 +284,32 @@ const TreeNodeRow: React.FC<{
               {childFiles.length}
             </span>
             <div
+              className="git-item-actions"
               style={{
                 display: 'flex',
-                gap: 2,
-                opacity: hovered ? 1 : 0,
-                transition: 'opacity 0.1s',
+                alignItems: 'center',
+                gap: 6,
                 flexShrink: 0,
               }}
               onClick={e => e.stopPropagation()}
             >
               {action2Icon && onAction2 && (
                 <span
+                  className="git-file-action"
                   title={folderAction2Title}
                   onClick={() => childFiles.forEach(p => onAction2(p))}
-                  style={{ display: 'flex', padding: 2, color: 'var(--ms-text-faded)' }}
+                  style={{ display: 'flex', alignItems: 'center', padding: 3, color: 'var(--ms-text-faded)', borderRadius: 3 }}
                 >
-                  <Icon name={action2Icon as any} size={14} />
+                  <Icon name={action2Icon as any} size={16} />
                 </span>
               )}
               <span
+                className="git-file-action"
                 title={folderActionTitle}
                 onClick={() => childFiles.forEach(p => onAction(p))}
-                style={{ display: 'flex', padding: 2, color: 'var(--ms-text-faded)' }}
+                style={{ display: 'flex', alignItems: 'center', padding: 3, color: 'var(--ms-text-faded)', borderRadius: 3 }}
               >
-                <Icon name={actionIcon as any} size={14} />
+                <Icon name={actionIcon as any} size={16} />
               </span>
             </div>
             {meta && (
@@ -434,7 +465,7 @@ const StagedSection: React.FC = () => {
             onClick={e => { e.stopPropagation(); unstageAll(); }}
             title={t('Unstage All')}
           >
-            <Icon name="remove" size={16} />
+            <Icon name="remove" size={18} />
           </span>
         </div>
       }
@@ -501,7 +532,7 @@ const UnstagedSection: React.FC = () => {
       expanded={expanded}
       onToggle={() => setExpanded(!expanded)}
       showGuideLine={true}
-      onHeaderContextMenu={e => openCollapseContextMenu(e, { kind: 'section', section: 'unstaged' })}
+      onHeaderContextMenu={e => openCollapseContextMenu(e, { kind: 'section', section: 'unstaged', onDiscardAll: handleDiscardAll })}
       rightActions={
         <div className="git-subsection-actions">
           <span
@@ -509,14 +540,14 @@ const UnstagedSection: React.FC = () => {
             onClick={e => { e.stopPropagation(); handleDiscardAll(); }}
             title={t('Discard All')}
           >
-            <Icon name="discard" size={16} />
+            <Icon name="discard" size={18} />
           </span>
           <span
             className="git-subsection-action-btn ms-sidebar-action-btn"
             onClick={e => { e.stopPropagation(); stageAll(); }}
             title={t('Stage All')}
           >
-            <Icon name="add" size={16} />
+            <Icon name="add" size={18} />
           </span>
         </div>
       }

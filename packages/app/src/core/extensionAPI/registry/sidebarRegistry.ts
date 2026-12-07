@@ -32,6 +32,7 @@ export interface SidebarSectionDef {
   defaultHeight?:   number | 'auto';  // px or 'auto', @default 150
   maxHeight?:       number;           // Max limit when height is 'auto'
   minHeight?:       number;
+  showGuideLine?:   boolean;   // @default true
 
   // ── Scroll ────────────────────────────────────────────────────────────────
   scrollX?: boolean;           // @default false

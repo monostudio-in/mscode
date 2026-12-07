@@ -263,7 +263,13 @@ class TaskManager {
           mirror('\n[Process killed by user]');
         }
         if (Capacitor.isNativePlatform()) {
-          NativeTerminal.killBackgroundProcess({ sessionId });
+          try {
+            Promise.resolve(NativeTerminal.killBackgroundProcess({ sessionId })).catch(() => {
+              /* ignore process already exited */
+            });
+          } catch {
+            /* ignore synchronous bridge error */
+          }
         }
       },
     };

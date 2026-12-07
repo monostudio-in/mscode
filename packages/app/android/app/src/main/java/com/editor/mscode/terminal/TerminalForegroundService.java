@@ -724,8 +724,18 @@ public class TerminalForegroundService extends Service {
     }
 
     public void killBackgroundProcess(String sessionId) {
+        if (sessionId == null) return;
         Process p = backgroundProcesses.remove(sessionId);
-        if (p != null) p.destroy();
+        if (p == null) return;
+        new Thread(() -> {
+            try {
+                p.destroy();
+                if (p.isAlive()) {
+                    try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+                    if (p.isAlive()) p.destroyForcibly();
+                }
+            } catch (Throwable ignored) {}
+        }, "bg-kill-" + sessionId).start();
     }
 
     // ─── LSP / ProcessServer ─────────────────────────────────────────────────

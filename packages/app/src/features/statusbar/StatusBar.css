@@ -285,6 +285,22 @@
 }
 
 /* Semantic states */
+.ms-statusbar-problems {
+  gap: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-statusbar-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+
+.ms-statusbar-item--vertical .ms-statusbar-segment {
+  flex-direction: column;
+  gap: 0;
+}
+
 .ms-statusbar-error {
   color: var(--ms-statusbar-error-fg, #f48771);
 }

@@ -170,6 +170,13 @@ export function registerCompletion(state: LspState): void {
               ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet
               : undefined;
 
+            // Normalize CSS function value snippets like `rotateX($1'angle')` → `rotateX(${1:angle})`
+            // so accepting selects the placeholder text instead of placing the cursor before `'angle'`.
+            if ((css || html) && typeof insertText === 'string' && /\$\d+'[^']+'/.test(insertText)) {
+              insertText = insertText.replace(/\$(\d+)'([^']+)'/g, '${$1:$2}');
+              insertTextRules = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
+            }
+
             // HTML: completing a tag name after `<` → also close the tag
             if (html && inOpenTag && typeof insertText === 'string') {
               const label = String(item.label || '').trim();
@@ -239,8 +246,32 @@ export function registerCompletion(state: LspState): void {
           // Always append local CSS Emmet for .css/.scss/.less files (web-worker CSS LS
           // does not reliably expand abbreviations like b -> bottom:, ba -> background-attachment:).
           // HTML <style> works via embedded CSS in the HTML server; standalone CSS needs this.
-          const loc = css ? cssLocationAt(model.getValue() as string, offsetAt(model, model.getValue() as string, position.lineNumber, position.column)) : null;
-          console.log(`[CSS-Emmet] lang=${langId} css=${css} mode=${state.mode} loc=${loc} line="${line.slice(-30)}" col=${position.column}`);
+          const fullText = model.getValue() as string;
+          const cursorOffset = offsetAt(model, fullText, position.lineNumber, position.column);
+          const loc = css ? cssLocationAt(fullText, cursorOffset) : null;
+          const inHtmlStyleValue = html && (() => {
+            const before = fullText.slice(0, cursorOffset);
+            const lastStyleOpen = before.lastIndexOf('<style');
+            const lastStyleClose = before.lastIndexOf('</style');
+            if (lastStyleOpen !== -1 && lastStyleOpen > lastStyleClose) {
+              const openEnd = before.indexOf('>', lastStyleOpen);
+              if (openEnd !== -1 && openEnd < cursorOffset) {
+                const styleCss = fullText.slice(openEnd + 1);
+                return cssLocationAt(styleCss, cursorOffset - (openEnd + 1)) === 'value';
+              }
+            }
+            const lastOpen = before.lastIndexOf('<');
+            const lastClose = before.lastIndexOf('>');
+            if (lastOpen > lastClose) {
+              const insideTag = before.slice(lastOpen);
+              const inlineMatch = /\bstyle\s*=\s*(?:"([^"]*)|'([^']*))$/i.exec(insideTag);
+              if (inlineMatch) {
+                const inlineCss = inlineMatch[1] ?? inlineMatch[2] ?? '';
+                return cssLocationAt(`a{${inlineCss}`, inlineCss.length + 2) === 'value';
+              }
+            }
+            return false;
+          })();
           const inDeclaration = css && loc === 'declaration';
           if (inDeclaration) {
             const emmetItems = cssEmmetSuggestions(
@@ -248,7 +279,6 @@ export function registerCompletion(state: LspState): void {
               position.column,
               langId as 'css' | 'scss' | 'less',
             );
-            console.log(`[CSS-Emmet] emmetItems=${emmetItems.length}`, emmetItems.slice(0, 3).map(e => e.label));
             for (const e of emmetItems) {
               suggestions.push({
                 label: e.label,
@@ -271,15 +301,24 @@ export function registerCompletion(state: LspState): void {
 
           if (!suggestions.length) return { suggestions: [], incomplete: false };
 
-          if (css && loc === 'value') {
+          if ((css && loc === 'value') || inHtmlStyleValue) {
             const K = monaco.languages.CompletionItemKind;
             const valueFirst = new Set([K.Value, K.Color, K.Unit, K.Constant, K.EnumMember, K.Keyword]);
             const fnNext = new Set([K.Function, K.Method]);
             const ranked = suggestions.filter((s) => s.kind !== K.Snippet);
             for (const s of ranked) {
               const label = typeof s.label === 'string' ? s.label : String((s.label as { label?: string })?.label ?? '');
+              const isVendorOrSymbol =
+                /^-(?:webkit|moz|ms|o)-/i.test(label) ||
+                !/^[A-Za-z0-9]/.test(label);
+              const isImportant = label === '!important' && /![A-Za-z-]*$/.test(textBefore);
+              if (isImportant) {
+                s.sortText = '0_0_!important';
+                continue;
+              }
               const bucket = valueFirst.has(s.kind) ? '0' : fnNext.has(s.kind) ? '1' : '2';
-              s.sortText = `${bucket}_${label}`;
+              const alphaTier = isVendorOrSymbol ? '9' : '0';
+              s.sortText = `${alphaTier}_${bucket}_${label.toLowerCase()}`;
             }
             return {
               incomplete: result?.isIncomplete === true,

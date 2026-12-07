@@ -48,10 +48,25 @@ export function findManifestEntry(
 }
 
 function createZipJsonReader(zip: JSZip, stripPrefix: string) {
+  const normalizedEntries = new Map<string, JSZip.JSZipObject>();
+  for (const [rawPath, entry] of Object.entries(zip.files)) {
+    if (entry.dir) continue;
+    const norm = rawPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+    normalizedEntries.set(norm.toLowerCase(), entry);
+    if (stripPrefix && norm.startsWith(stripPrefix)) {
+      const stripped = norm.slice(stripPrefix.length).replace(/^\/+/, '');
+      if (stripped) normalizedEntries.set(stripped.toLowerCase(), entry);
+    }
+  }
+
   return async (fileName: string): Promise<Record<string, unknown> | null> => {
-    const clean = fileName.replace(/^\.\//, '').replace(/^\/+/, '');
+    const clean = fileName.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
     const full = stripPrefix ? `${stripPrefix}${clean}` : clean;
-    const entry = zip.file(full) || zip.file(clean);
+    const entry =
+      zip.file(full) ||
+      zip.file(clean) ||
+      normalizedEntries.get(full.toLowerCase()) ||
+      normalizedEntries.get(clean.toLowerCase());
     if (!entry || entry.dir) return null;
     try {
       const content = await entry.async('string');

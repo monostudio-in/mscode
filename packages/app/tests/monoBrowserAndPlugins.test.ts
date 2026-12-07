@@ -48,6 +48,17 @@ import {
   exportResultAsSqlInserts,
   parseTsvSqlOutput,
 } from '../../external/lamp/src/sqlService';
+import {
+  buildAdminerWrapperPhp,
+  buildDbGuiInstallCommand,
+  buildDbGuiServerCommand,
+  buildDbGuiStopCommand,
+  buildDbGuiUrl,
+  buildDbGuiWriteConfigCommand,
+  buildPhpMyAdminConfigPhp,
+  getDbGuiCheckCommand,
+  normalizeDbGuiSettings,
+} from '../../external/lamp/src/dbGuiManager';
 
 const REPO_ROOT = join(import.meta.dir, '../../..');
 
@@ -392,6 +403,9 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     const lampSidebarSrc = readFileSync(join(REPO_ROOT, 'packages/external/lamp/src/LampSidebarPanel.tsx'), 'utf8');
     expect(lampSidebarSrc).toContain('mscode.ui.components');
     expect(lampSidebarSrc).toContain('<Button');
+    expect(lampSidebarSrc).toContain('<Select');
+    expect(lampSidebarSrc).not.toContain('<select');
+    expect(lampSidebarSrc).toContain('openDbGuiInMonoBrowser');
 
     const notifUiSrc = readFileSync(
       join(REPO_ROOT, 'packages/app/src/ui/components/Notification/NotificationUI.tsx'),
@@ -413,6 +427,75 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     );
     expect(sqliteCmd).not.toContain("$'\\t'");
     expect(sqliteCmd).toContain("$(printf '\\t')");
+  });
+
+  test('configures Database Web GUI (Adminer default & phpMyAdmin) with valid shell scripts and iframe support', () => {
+    const manifest = JSON.parse(
+      readFileSync(join(REPO_ROOT, 'packages/external/lamp/manifest.json'), 'utf8'),
+    );
+    expect(manifest.contributes.configuration['lamp.dbGui.provider'].default).toBe('adminer');
+    expect(manifest.contributes.configuration['lamp.dbGui.provider'].enum).toEqual(['adminer', 'phpmyadmin']);
+    expect(manifest.contributes.configuration['lamp.dbGui.port'].default).toBe(8888);
+    expect(manifest.contributes.configuration['lamp.dbGui.requireLogin'].default).toBe(false);
+    expect(manifest.contributes.configuration['lamp.dbGui.allowNoPassword'].default).toBe(true);
+    const cmdIds = (manifest.contributes.commands || []).map((c: { id: string }) => c.id);
+    expect(cmdIds).toContain('lamp.openDbGui');
+    expect(cmdIds).toContain('lamp.stopDbGui');
+    expect(cmdIds).toContain('lamp.reinstallDbGui');
+
+    const admSettings = normalizeDbGuiSettings({});
+    expect(admSettings.provider).toBe('adminer');
+    expect(admSettings.port).toBe(8888);
+    expect(admSettings.requireLogin).toBe(false);
+    expect(buildDbGuiUrl(admSettings)).toBe('http://127.0.0.1:8888/index.php?username=root');
+
+    const admAutoPhp = buildAdminerWrapperPhp(admSettings);
+    expect(admAutoPhp).toContain('class MscodeAdminer extends Adminer\\Adminer');
+    expect(admAutoPhp).toContain("return array('localhost', 'root', '');");
+
+    const admLoginPhp = buildAdminerWrapperPhp({ ...admSettings, requireLogin: true });
+    expect(admLoginPhp).not.toContain('class MscodeAdminer');
+    expect(admLoginPhp).toContain("require './adminer.php';");
+    expect(buildDbGuiUrl({ ...admSettings, requireLogin: true })).toBe('http://127.0.0.1:8888/index.php');
+
+    const pmaSettings = normalizeDbGuiSettings({
+      'lamp.dbGui.provider': 'phpmyadmin',
+      'lamp.dbGui.requireLogin': false,
+      'lamp.mariadb.port': 3307,
+    });
+    expect(pmaSettings.provider).toBe('phpmyadmin');
+    expect(buildDbGuiUrl(pmaSettings)).toBe('http://127.0.0.1:8888/index.php');
+
+    const pmaCfgPhp = buildPhpMyAdminConfigPhp(
+      pmaSettings,
+      '/root/.mscode/lamp/run/mysqld.sock',
+      '/root/.mscode/lamp/phpmyadmin/tmp',
+    );
+    expect(pmaCfgPhp).toContain("$cfg['AllowThirdPartyFraming'] = true;");
+    expect(pmaCfgPhp).toContain("$cfg['Servers'][$i]['auth_type'] = 'config';");
+    expect(pmaCfgPhp).toContain("$cfg['Servers'][$i]['AllowNoPassword'] = true;");
+    expect(pmaCfgPhp).toContain("$cfg['Servers'][$i]['port'] = '3307';");
+
+    const scripts = [
+      getDbGuiCheckCommand(admSettings),
+      getDbGuiCheckCommand(pmaSettings),
+      buildDbGuiInstallCommand(admSettings),
+      buildDbGuiInstallCommand(pmaSettings),
+      buildDbGuiWriteConfigCommand(admSettings),
+      buildDbGuiWriteConfigCommand(pmaSettings),
+      buildDbGuiServerCommand(admSettings),
+      buildDbGuiServerCommand(pmaSettings),
+      buildDbGuiStopCommand(8888),
+    ];
+    for (const s of scripts) {
+      expect(s).not.toContain('php83-json');
+      const check = Bun.spawnSync(['sh', '-n'], { stdin: Buffer.from(s, 'utf8') });
+      expect(check.exitCode).toBe(0);
+    }
+
+    const lampMainSrc = readFileSync(join(REPO_ROOT, 'packages/external/lamp/src/main.ts'), 'utf8');
+    expect(lampMainSrc).toContain('lamp.openDbGui');
+    expect(lampMainSrc).toContain('open-db-gui-for-3306');
   });
 
   test('detects destructive SQL, parses TSV rows, and exports CSV/JSON/INSERT', () => {

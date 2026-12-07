@@ -145,5 +145,15 @@ export const breadcrumbsProperties: IConfigurationSection['properties'] = {
     ],
   },
 
+  'breadcrumbs.useEditorFontFamily': {
+    title: 'Breadcrumbs: Use Editor Font Family',
+    type: 'boolean',
+    defaultValue: false,
+    order: 217,
+    subCategory: 'Breadcrumbs',
+    tags: ['breadcrumbs', 'font', 'typography', 'mono'],
+    description: 'Use the editor monospace font family for the breadcrumb bar and picker list instead of the standard UI font.',
+  },
+
   ...kindProperties,
 };

@@ -267,9 +267,9 @@ export class SuggestController {
     if (isSuppressedSuggestOperator(ch) && !(isTrigger && isMarkupOrStyle)) { this.cancel(); return; }
     if (isTrigger) { await this.trigger(ch, false); return; }
 
-    if (/[A-Za-z0-9_$]/.test(ch)) {
+    if (/[A-Za-z0-9_$]/.test(ch) || (isMarkupOrStyle && ch === '-')) {
       const prefix = this.currentPrefix();
-      const validWord = isMarkupOrStyle ? /^[A-Za-z_$#!]/.test(prefix) : /^[A-Za-z_$]/.test(prefix);
+      const validWord = isMarkupOrStyle ? /^[A-Za-z_$#!-]/.test(prefix) : /^[A-Za-z_$]/.test(prefix);
       if (!this.open && !this.ghost.hasCandidates() && (!validWord || !this.shouldQuickSuggestAtCaret())) {
         return;
       }

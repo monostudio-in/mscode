@@ -43,6 +43,7 @@ const trackedActivityBarIds = new Set<string>();
 const trackedSidebarPanelIds = new Set<string>();
 const trackedMenuItems = new Map<string, Set<string>>(); // menuPath -> Set<itemId>
 const trackedCommandStubIds = new Set<string>();
+let lastLocalizationFingerprint = '';
 
 const logSync = (msg: string, isError = false) => {
   const time = formatTime(new Date());
@@ -95,7 +96,7 @@ export const syncExtensionConfigurations = async (
 
   // ── Phase 0: Clear stateless extension-scoped registrations before rebuilding ──
   clearSyncedLocalizationPacks(true);
-  let hasLocalizationPacks = false;
+  const nextLocalizationPackIds: string[] = [];
   if (typeof configRegistry.removeSettingsByTag === 'function') {
     configRegistry.removeSettingsByTag('extension');
   }
@@ -160,7 +161,7 @@ export const syncExtensionConfigurations = async (
       const tryExtJson = (fileName: string) => tryLoadExtensionJson(actualStoreDir, fileName);
       await loadRuntimeBundlesForExtension(ext.id, manifestData?.l10n, tryExtJson);
       if (Array.isArray(rawContributions.localizations) && rawContributions.localizations.length > 0) {
-        hasLocalizationPacks = true;
+        nextLocalizationPackIds.push(`${ext.id}@${record.version || ext.version || ''}`);
         await syncExtensionLocalizationPacks(ext.id, rawContributions.localizations, tryExtJson, true);
       }
 
@@ -647,7 +648,10 @@ export const syncExtensionConfigurations = async (
   }
 
   useThemeStore.getState().sync();
-  if (hasLocalizationPacks && !options?.silentL10n) {
+  const nextLocalizationFingerprint = nextLocalizationPackIds.sort().join('|');
+  const localizationChanged = nextLocalizationFingerprint !== lastLocalizationFingerprint;
+  lastLocalizationFingerprint = nextLocalizationFingerprint;
+  if (localizationChanged && !options?.silentL10n) {
     refreshCurrentLocaleBundles();
   }
 

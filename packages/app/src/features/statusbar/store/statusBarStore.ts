@@ -32,6 +32,13 @@ export type StatusBarAlignment = 'left' | 'right';
  * Full operational validation template representing a single data or action item 
  * positioned on the status bar interface layer.
  */
+export interface StatusBarSegment {
+  icon?: string;
+  label?: string;
+  className?: string;
+  color?: string;
+}
+
 export interface StatusBarItem {
   /** Universally unique identifier managing the item's state slot (e.g., 'mscode-git-sync') */
   id: string;
@@ -45,6 +52,8 @@ export interface StatusBarItem {
   label?: string;
   /** Codicon alphanumeric name string mapping the indicator icon next to text fields. */
   icon?: string;
+  /** Optional compact inline segments (e.g. merged error & warning counts). */
+  segments?: StatusBarSegment[];
   /** Rich documentation tooltips or description markers shown when hovering over bounds. */
   tooltip?: string;
   /** * Custom aesthetic hexadecimal parameter or CSS variable color applied directly to text/icons.

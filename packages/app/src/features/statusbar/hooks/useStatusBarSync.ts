@@ -146,23 +146,15 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
     const editorCondition = "activeTabType == 'code'";
 
     registerItem({
-      id: 'problems-error',
+      id: 'problems',
       alignment: 'left',
       priority: 10000,
-      icon: 'error',
-      label: formatNumber(0),
-      className: 'ms-statusbar-error',
-      tooltip: t('Show Problems'),
-      onClick: openProblemsPanel,
-      when: editorCondition,
-    });
-    registerItem({
-      id: 'problems-warn',
-      alignment: 'left',
-      priority: 9990,
-      icon: 'warning',
-      label: formatNumber(0),
-      className: 'ms-statusbar-warning',
+      label: `${formatNumber(0)} ${formatNumber(0)}`,
+      segments: [
+        { icon: 'error', label: formatNumber(0), className: 'ms-statusbar-error' },
+        { icon: 'warning', label: formatNumber(0), className: 'ms-statusbar-warning' },
+      ],
+      className: 'ms-statusbar-problems',
       tooltip: t('Show Problems'),
       onClick: openProblemsPanel,
       when: editorCondition,
@@ -269,8 +261,16 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
         if (m.severity === monaco.MarkerSeverity.Error) errCount++;
         else if (m.severity === monaco.MarkerSeverity.Warning) warnCount++;
       }
-      updateItem('problems-error', { label: formatNumber(errCount), onClick: openProblemsPanel });
-      updateItem('problems-warn', { label: formatNumber(warnCount), onClick: openProblemsPanel });
+      const errStr = formatNumber(errCount);
+      const warnStr = formatNumber(warnCount);
+      updateItem('problems', {
+        label: `${errStr} ${warnStr}`,
+        segments: [
+          { icon: 'error', label: errStr, className: 'ms-statusbar-error' },
+          { icon: 'warning', label: warnStr, className: 'ms-statusbar-warning' },
+        ],
+        onClick: openProblemsPanel,
+      });
     };
 
     const syncMarkers = () => {
@@ -318,8 +318,16 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
         if (m.severity === monaco.MarkerSeverity.Error) errCount++;
         else if (m.severity === monaco.MarkerSeverity.Warning) warnCount++;
       }
-      updateItem('problems-error', { label: formatNumber(errCount), onClick: openProblemsPanel });
-      updateItem('problems-warn', { label: formatNumber(warnCount), onClick: openProblemsPanel });
+      const errStr = formatNumber(errCount);
+      const warnStr = formatNumber(warnCount);
+      updateItem('problems', {
+        label: `${errStr} ${warnStr}`,
+        segments: [
+          { icon: 'error', label: errStr, className: 'ms-statusbar-error' },
+          { icon: 'warning', label: warnStr, className: 'ms-statusbar-warning' },
+        ],
+        onClick: openProblemsPanel,
+      });
     };
     syncCounts(useProblemsStore.getState().markers);
     return useProblemsStore.subscribe((state) => syncCounts(state.markers));

@@ -69,6 +69,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const clickOutsideAction = settings['workbench.sidebar.clickOutsideAction'] || 'collapse';
   const statusBarPosition = normalizeStatusBarPosition(settings['workbench.statusBar.position']);
   const statusBarSplit = normalizeStatusBarSplit(settings['workbench.statusBar.split']);
+  const topBarPosition: 'top' | 'bottom' = settings['workbench.topBar.position'] === 'bottom' ? 'bottom' : 'top';
 
   // Pin the tab that owns background media so LRU eviction cannot unmount it
   const [pinnedMediaTabId, setPinnedMediaTabId] = useState<string | null>(() =>
@@ -270,7 +271,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
         />
 
         <div className="content-area" style={{ position: 'relative', zIndex: 1 }} onClick={handleEditorClick}>
-          <TopBar />
+          {topBarPosition === 'top' && <TopBar position="top" />}
           {safeModeActive && !safeModeBannerDismissed && (
             <div
               role="status"
@@ -445,6 +446,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
           </div>
           {termisIsOpen && termisLocation === 'bottom' && <TermisPanel mode="panel" />}
           <QuickKeyboardBar />
+          {topBarPosition === 'bottom' && <TopBar position="bottom" />}
         </div>
         {termisIsOpen && termisLocation === 'right' && <TermisPanel mode="panel" />}
       </div>

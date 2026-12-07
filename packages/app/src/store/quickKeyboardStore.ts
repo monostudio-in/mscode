@@ -26,12 +26,22 @@ export interface QuickKey {
   icon?: string;
   /** The command ID or action trigger string executed when pressed. */
   action: string;
+  /** Whether holding the key repeats its action. Defaults to true for non-modifier keys; set false to disable. */
+  repeatable?: boolean;
+}
+
+export interface DoubleRowKeysConfig {
+  row1: QuickKey[];
+  row2: QuickKey[];
 }
 
 interface QuickKeyboardState {
   isVisible: boolean;
   isExpanded: boolean;
   hiddenBySwipe: boolean;
+  singleRowKeys: QuickKey[];
+  doubleRowKeys: DoubleRowKeysConfig;
+  /** Legacy fields kept for backwards compatibility with callers. */
   keys: QuickKey[];
   row2Keys: QuickKey[];
   /** Boolean active flags (`armed` or `locked`) for backwards compatibility. */
@@ -46,6 +56,8 @@ interface QuickKeyboardState {
   revealIfHiddenBySwipe: () => void;
   setExpanded: (expanded: boolean) => void;
   toggleExpanded: () => void;
+  setSingleRowKeys: (keys: QuickKey[]) => void;
+  setDoubleRowKeys: (config: DoubleRowKeysConfig) => void;
   setKeys: (keys: QuickKey[]) => void;
   setRow2Keys: (keys: QuickKey[]) => void;
   toggleModifier: (mod: ModifierKey, nowMs?: number) => void;
@@ -62,6 +74,8 @@ export const useQuickKeyboardStore = create<QuickKeyboardState>((set) => ({
   isVisible: false,
   isExpanded: false,
   hiddenBySwipe: false,
+  singleRowKeys: [],
+  doubleRowKeys: { row1: [], row2: [] },
   keys: [],
   row2Keys: [],
   modifiers: getActiveModifiers(initialSnap.states),
@@ -76,8 +90,12 @@ export const useQuickKeyboardStore = create<QuickKeyboardState>((set) => ({
   setExpanded: (isExpanded: boolean) => set({ isExpanded }),
   toggleExpanded: () => set((s) => ({ isExpanded: !s.isExpanded })),
 
-  setKeys: (keys: QuickKey[]) => set({ keys }),
-  setRow2Keys: (row2Keys: QuickKey[]) => set({ row2Keys }),
+  setSingleRowKeys: (singleRowKeys: QuickKey[]) => set({ singleRowKeys, keys: singleRowKeys }),
+  setDoubleRowKeys: (doubleRowKeys: DoubleRowKeysConfig) =>
+    set({ doubleRowKeys, row2Keys: doubleRowKeys.row2 }),
+  setKeys: (keys: QuickKey[]) => set({ keys, singleRowKeys: keys }),
+  setRow2Keys: (row2Keys: QuickKey[]) =>
+    set((s) => ({ row2Keys, doubleRowKeys: { ...s.doubleRowKeys, row2: row2Keys } })),
 
   toggleModifier: (mod, nowMs = Date.now()) =>
     set((s) => {

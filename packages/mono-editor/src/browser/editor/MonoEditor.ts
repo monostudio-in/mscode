@@ -127,6 +127,10 @@ export class MonoEditor implements IMonoEditor {
       syncTextarea: () => this.syncTextarea(), flushComposition: () => { this.input.flushComposition(); }, emitContent: () => this.emitContent(), emitCursorEvents: (src) => this.emitCursorEvents(src),
       applyStackSelection: (e, m) => this.modelCtrl.applyStackSelection(this.selection, e, m),
     });
+    this.commands.registerCommand('type', (payload?: unknown) => {
+      const text = typeof payload === 'string' ? payload : (payload && typeof (payload as { text?: unknown }).text === 'string' ? (payload as { text: string }).text : '');
+      if (text) this.input.typeText(text);
+    });
     const contribHost = buildContributionHost({
       editor: this, root: this.root, view: this.view, widgets: this.widgets, input: this.input, selection: this.selection,
       commands: this.commands, keybindings: this.keybindings, folding: this.folding, structure: this.structure, tokenization: this.tokenization,

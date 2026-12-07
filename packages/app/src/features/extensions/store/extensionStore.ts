@@ -190,17 +190,17 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             }
           }
 
+          set({
+            allExtensions: localExtensions,
+            ...(recordsChanged ? { records: persistedRecords } : {}),
+            isLoading: false,
+          });
           await syncConfigs(localExtensions, persistedRecords);
           if (!isSafeModeActive()) {
             await ExtensionHost.initAllEnabledExtensions(persistedRecords, localExtensions);
           } else {
             console.info('[ExtensionStore] Safe Mode active — skipping ExtensionHost startup activation.');
           }
-          set({
-            allExtensions: localExtensions,
-            ...(recordsChanged ? { records: persistedRecords } : {}),
-            isLoading: false,
-          });
 
           if (!isSafeModeActive()) {
             void get().fetchMarketplace(0, true);
@@ -350,13 +350,13 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             }
 
             const finalRecords = { ...builtInRecords, ...persistedRecords };
-            await syncConfigs(mergedExts, finalRecords);
             set({
               allExtensions: mergedExts,
               isLoading: false,
               records: finalRecords,
               updatesAvailable: updates,
             });
+            await syncConfigs(mergedExts, finalRecords);
             if (!isSafeModeActive()) {
               await ExtensionHost.initAllEnabledExtensions(finalRecords, mergedExts);
               await get().wakeUpForOpenTabs();
@@ -397,8 +397,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               },
             };
 
-            await syncConfigs(nextExts, nextRecords);
             set({ allExtensions: nextExts, records: nextRecords, isLoading: false });
+            await syncConfigs(nextExts, nextRecords);
             if (!isSafeModeActive()) {
               if (shouldActivateOnStartup(updatedExt.activates)) {
                 await ExtensionHost.activateExtension(id, storeDir);
@@ -446,8 +446,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           delete nextRecords[id];
           const nextExtensions = get().allExtensions.filter((e) => e.id !== id);
 
-          await syncConfigs(nextExtensions, nextRecords);
           set({ records: nextRecords, allExtensions: nextExtensions });
+          await syncConfigs(nextExtensions, nextRecords);
         },
 
         updateExtension: async (id) => {
@@ -501,13 +501,13 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             const nextUpdates = { ...get().updatesAvailable };
             delete nextUpdates[id];
 
-            await syncConfigs(nextExts, nextRecords);
             set({
               allExtensions: nextExts,
               records: nextRecords,
               updatesAvailable: nextUpdates,
               isLoading: false,
             });
+            await syncConfigs(nextExts, nextRecords);
 
             if (!isSafeModeActive() && isEnabledRecord(nextRecords[id])) {
               if (shouldActivateOnStartup(updatedExt.activates)) {
@@ -544,8 +544,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             ...get().records,
             [id]: { ...existingRecord, installedFrom: normalizedDir, state: nextState },
           };
-          await syncConfigs(get().allExtensions, nextRecords);
           set({ records: nextRecords });
+          await syncConfigs(get().allExtensions, nextRecords);
           if (!isSafeModeActive()) {
             if (shouldActivateOnStartup(ext.activates)) {
               await ExtensionHost.activateExtension(id, normalizedDir);
@@ -565,8 +565,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             ...get().records,
             [id]: { ...existingRecord, state: 'installed-disabled' },
           };
-          await syncConfigs(get().allExtensions, nextRecords);
           set({ records: nextRecords });
+          await syncConfigs(get().allExtensions, nextRecords);
         },
 
         enableAll: async () => {
@@ -595,8 +595,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             return 0;
           }
 
-          await syncConfigs(allExtensions, nextRecords);
           set({ records: nextRecords });
+          await syncConfigs(allExtensions, nextRecords);
 
           if (!isSafeModeActive()) {
             await Promise.all(
@@ -642,8 +642,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             return 0;
           }
 
-          await syncConfigs(allExtensions, nextRecords);
           set({ records: nextRecords });
+          await syncConfigs(allExtensions, nextRecords);
 
           useNotificationStore.getState().addNotification({
             type: 'info',
@@ -716,14 +716,14 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             }
           }
 
-          await syncConfigs(updatedExts, updatedRecords);
-          useThemeStore.getState().sync();
           set({
             allExtensions: updatedExts,
             records: updatedRecords,
             isLoading: false,
             error: failures.length > 0 ? failures.join(' | ') : null,
           });
+          await syncConfigs(updatedExts, updatedRecords);
+          useThemeStore.getState().sync();
 
           if (!isSafeModeActive()) {
             await Promise.all(
@@ -768,8 +768,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             };
 
             await ExtensionHost.deactivateExtension(completeManifest.id);
-            await syncConfigs(nextExts, nextRecords);
             set({ allExtensions: nextExts, records: nextRecords, isLoading: false });
+            await syncConfigs(nextExts, nextRecords);
             if (!isSafeModeActive()) {
               if (shouldActivateOnStartup(completeManifest.activates)) {
                 await ExtensionHost.activateExtension(completeManifest.id, storeDir);
@@ -817,8 +817,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             };
 
             await ExtensionHost.deactivateExtension(completeManifest.id);
-            await syncConfigs(nextExts, nextRecords);
             set({ allExtensions: nextExts, records: nextRecords, isLoading: false });
+            await syncConfigs(nextExts, nextRecords);
 
             if (!isSafeModeActive()) {
               if (shouldActivateOnStartup(completeManifest.activates)) {
@@ -889,13 +889,26 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         },
 
         refreshLocalizedManifests: async () => {
-          const { allExtensions, records } = get();
-          if (allExtensions.length === 0) return;
-          const nextExts = await reResolveExtensionsForLocale(allExtensions, (dir) =>
+          const snapshotExts = get().allExtensions;
+          if (snapshotExts.length === 0) return;
+          const resolvedExts = await reResolveExtensionsForLocale(snapshotExts, (dir) =>
             loadManifestSafely(dir),
           );
-          set({ allExtensions: nextExts });
-          await syncConfigs(nextExts, records, { silentL10n: true });
+          const resolvedById = new Map(resolvedExts.map((ext) => [ext.id, ext]));
+          const latestState = get();
+          const mergedExts = latestState.allExtensions.map((ext) => {
+            const loc = resolvedById.get(ext.id);
+            if (!loc) return ext;
+            return {
+              ...ext,
+              name: loc.name,
+              description: loc.description,
+              category: loc.category,
+              contributes: loc.contributes,
+            };
+          });
+          set({ allExtensions: mergedExts });
+          await syncConfigs(mergedExts, latestState.records, { silentL10n: true });
         },
       };
     },

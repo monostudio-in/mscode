@@ -471,7 +471,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
                     onToggle={(state) => handleToggle(section.id, state)}
                     fillHeight={shouldFill}
                     constrainHeight={expanded && !shouldFill}
-                    showGuideLine={true}
+                    showGuideLine={section.showGuideLine !== false}
                     makeSticky={section.sticky}
                     stickyTop={section.stickyTop ?? 0}
                     stickyZIndex={section.stickyZIndex ?? 10}

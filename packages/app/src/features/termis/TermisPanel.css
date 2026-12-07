@@ -229,15 +229,30 @@
 
 /* Header */
 .ms-panel-header {
+  position: relative;
+  z-index: 20;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   height: 35px;
   background-color: var(--ms-bg-side);
   border-bottom: 1px solid var(--ms-border-dark);
   padding: 0 10px 0 0;
   flex-shrink: 0;
   min-width: 0;
+  overflow: visible;
+}
+
+.ms-panel-header.is-header-resizable {
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ms-termis-panel.dock-right .ms-panel-header.is-header-resizable {
+  cursor: ew-resize;
 }
 
 .ms-panel-header.is-minimized {
@@ -246,12 +261,39 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.ms-panel-header-select {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  min-width: 102px;
+  max-width: 140px;
+  flex-shrink: 1;
+}
+
+.ms-panel-header-select .ms-select-container {
+  width: 100%;
+  min-width: 0;
+}
+
+.ms-panel-header-select .ms-select-trigger {
+  height: 25px;
+  min-height: 25px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
 .ms-panel-tabs {
   display: flex;
+  flex: 1;
   height: 100%;
   min-width: 0;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
 .ms-panel-tabs::-webkit-scrollbar {
@@ -292,7 +334,7 @@
 .ms-panel-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
@@ -317,12 +359,11 @@
 }
 
 .ms-panel-actions button.ms-panel-collapse-btn {
-  min-width: 38px;
-  padding: 0 10px;
+  min-width: 30px;
+  padding: 0 6px;
   color: var(--ms-text-main);
   border-bottom: 1.5px solid color-mix(in srgb, var(--ms-accent) 55%, var(--ms-border-light));
   border-radius: 4px 4px 2px 2px;
-  margin-right: 2px;
 }
 
 /* Draggable Floating Restore Button */

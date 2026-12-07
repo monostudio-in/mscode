@@ -1354,7 +1354,27 @@ export class WebLspEngine {
       completionSettings,
     );
 
-    const items: CompletionItem[] = [...(baseList?.items ?? [])];
+    const normalizeCssSnippet = (raw: string): string =>
+      raw.replace(/\$(\d+)'([^']+)'/g, '${$1:$2}');
+
+    const items: CompletionItem[] = (baseList?.items ?? []).map((it) => {
+      let changed = false;
+      const next: CompletionItem = { ...it };
+      if (typeof next.insertText === 'string' && /\$\d+'[^']+'/.test(next.insertText)) {
+        next.insertText = normalizeCssSnippet(next.insertText);
+        next.insertTextFormat = 2 /* Snippet */;
+        changed = true;
+      }
+      if (next.textEdit && 'newText' in next.textEdit && typeof next.textEdit.newText === 'string' && /\$\d+'[^']+'/.test(next.textEdit.newText)) {
+        next.textEdit = {
+          ...next.textEdit,
+          newText: normalizeCssSnippet(next.textEdit.newText),
+        };
+        next.insertTextFormat = 2 /* Snippet */;
+        changed = true;
+      }
+      return changed ? next : it;
+    });
     const seen = new Set<string>(items.map((i) => `${i.label}::${i.kind ?? ''}`));
 
     // 1. HTML ↔ CSS bare tag selector intelligence (boost tags present in linked/same HTML)
@@ -1499,8 +1519,9 @@ export class WebLspEngine {
         }
         const isVendor = /^-(?:webkit|moz|ms|o)-/i.test(lbl);
         const isVar = lbl.startsWith('--') || lbl.startsWith('$') || lbl.startsWith('@') || lbl === 'var()';
+        const isLeadingSymbol = !isVar && /^[^a-zA-Z0-9]/.test(lbl);
         let tier = '25_';
-        if (isVendor) {
+        if (isVendor || isLeadingSymbol) {
           tier = '90_';
         } else if (isVar) {
           tier = '05_';

@@ -7,6 +7,7 @@ import { getSymbolIconName } from '@/core/symbols/utils/iconMap';
 import { createAppBreadcrumbsPathProvider } from './pathProvider';
 import { BreadcrumbsDropdown } from './BreadcrumbsDropdown';
 import { useBreadcrumbPalette } from './hooks/useBreadcrumbPalette';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import './Breadcrumbs.css';
 
 export interface BreadcrumbsProps {
@@ -21,6 +22,7 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
   showBreadcrumb = true,
 }) => {
   const palette = useBreadcrumbPalette();
+  const useEditorFontFamily = useSettingsStore((s) => Boolean(s.settings['breadcrumbs.useEditorFontFamily']));
   const barRef = useRef<HTMLDivElement>(null);
   const segRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
   const [snapshot, setSnapshot] = useState<IBreadcrumbsSnapshot | null>(null);
@@ -147,7 +149,7 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
     <>
       <nav
         ref={barRef}
-        className="ms-breadcrumbs-container"
+        className={`ms-breadcrumbs-container${useEditorFontFamily ? ' ms-bc-editor-font' : ''}`}
         aria-label="Breadcrumbs"
         onKeyDown={handleBarKeyDown}
       >
@@ -212,6 +214,7 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
           palette={palette}
           activeItem={activeItem}
           options={snapshot.options}
+          useEditorFontFamily={useEditorFontFamily}
           onClose={handleClose}
           onStepSegment={handleStepSegment}
         />

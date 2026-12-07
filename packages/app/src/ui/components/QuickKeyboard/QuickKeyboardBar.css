@@ -6,35 +6,82 @@
   overflow: hidden;
   background-color: var(--ms-bg-side);
   border-top: 1px solid var(--ms-border-light, var(--ms-menu-border));
-  padding: 4px 8px;
-  gap: 4px;
+  padding: 4px 6px;
   height: 36px;
   flex-shrink: 0;
   user-select: none;
   -webkit-user-select: none;
   transition: height 0.16s ease;
+  box-sizing: border-box;
 }
 
 .ms-quick-keyboard.is-expanded {
   height: 68px;
 }
 
-.ms-qk-row {
+.ms-qk-scroller {
   display: flex;
-  align-items: center;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
   overflow-x: auto;
   overflow-y: hidden;
-  gap: 5px;
-  height: 28px;
-  width: 100%;
-  flex-shrink: 0;
   scrollbar-width: none;
   touch-action: pan-x;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
 }
 
-.ms-qk-row::-webkit-scrollbar {
+.ms-qk-scroller::-webkit-scrollbar {
   display: none;
+}
+
+.ms-qk-scroller.is-page-scroll {
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+}
+
+.ms-qk-page {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  box-sizing: border-box;
+}
+
+.ms-qk-grid-row {
+  display: grid;
+  grid-template-columns: repeat(var(--ms-qk-visible-keys, 8), minmax(0, 1fr));
+  gap: var(--ms-qk-gap, 4px);
+  width: 100%;
+  height: 28px;
+  align-items: center;
+}
+
+.ms-qk-normal-track {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: max-content;
+  min-width: 100%;
+}
+
+.ms-qk-normal-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ms-qk-gap, 4px);
+  height: 28px;
+}
+
+.ms-qk-normal-row .ms-qk-btn {
+  flex: 0 0 var(--ms-qk-col-width, 40px);
+  width: var(--ms-qk-col-width, 40px);
 }
 
 .ms-qk-btn {
@@ -43,19 +90,23 @@
   color: var(--ms-text-main);
   border: none;
   border-radius: 4px;
-  padding: 0 5px;
-  min-width: var(--ms-qk-min-width, 40px);
+  padding: 0 3px;
+  min-width: 0;
+  width: 100%;
   height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--sans);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
   outline: none;
   box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   transition: background-color 0.1s, color 0.1s;

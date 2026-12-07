@@ -38,6 +38,7 @@ interface BreadcrumbsDropdownProps {
   palette: PickerPalette;
   activeItem: IBreadcrumbItem;
   options: ResolvedBreadcrumbsOptions;
+  useEditorFontFamily?: boolean;
   onClose: (refocusEditor?: boolean) => void;
   onStepSegment: (delta: -1 | 1) => void;
 }
@@ -83,6 +84,7 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
   palette,
   activeItem,
   options,
+  useEditorFontFamily = false,
   onClose,
   onStepSegment,
 }) => {
@@ -682,9 +684,8 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
         role={isSticky ? 'presentation' : 'option'}
         aria-selected={isSticky ? undefined : isSelected}
         aria-expanded={showTwisty ? row.isExpanded : undefined}
-        className={`ms-bc-option${isSelected ? ' is-selected' : ''}${row.isCurrent ? ' is-current' : ''}${isSticky ? ' is-sticky-row' : ''}`}
+        className={`ms-bc-option ms-touch-item${isSelected ? ' is-selected' : ''}${row.isCurrent ? ' is-current' : ''}${isSticky ? ' is-sticky-row' : ''}`}
         style={{ paddingLeft: padLeft }}
-        onMouseEnter={!isSticky && !isCoarse ? () => setSelectedIdx(idx) : undefined}
         onPointerDown={(e) => handleRowPointerDown(e, row)}
         onPointerMove={handleRowPointerMove}
         onPointerUp={clearLongPress}
@@ -808,7 +809,7 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
       />
       <div
         ref={containerRef}
-        className="ms-bc-dropdown"
+        className={`ms-bc-dropdown${useEditorFontFamily ? ' ms-bc-editor-font' : ''}`}
         style={{ ...cssVars, left: placed.left, top, width: placed.width }}
         tabIndex={-1}
         role="dialog"
@@ -868,16 +869,6 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
             role="listbox"
             aria-label={isSymbolMode ? 'Outline symbols' : 'Files and folders'}
             onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-            onMouseLeave={
-              !isCoarse
-                ? () =>
-                    setSelectedIdx((prev) => {
-                      if (isFiltering) return prev;
-                      const currentIdx = filteredRows.findIndex((r) => r.isCurrent);
-                      return currentIdx >= 0 ? currentIdx : -1;
-                    })
-                : undefined
-            }
           >
             {loading && <div className="ms-bc-empty">Loading…</div>}
             {!loading && filteredRows.length === 0 && (

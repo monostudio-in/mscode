@@ -330,16 +330,12 @@ export class InputController {
     });
   };
 
-  private onInput = (e?: Event): void => {
+  typeText(data: string): void {
+    if (this.disposed || !data) return;
     if (this.readOnly) {
-      this.textarea.value = '';
       this.onReadOnlyEditCb?.();
       return;
     }
-    if (this.composition.isComposing() || (e && (e as InputEvent).isComposing)) return;
-    const data = this.textarea.value;
-    this.textarea.value = '';
-    if (!data) return;
 
     if (!this.selection.hasMultipleCursors && data.length === 1) {
       const policy = this.getTypingPolicy();
@@ -398,6 +394,19 @@ export class InputController {
     replaceSelectionText(this.model, this.selection, data, 'typing');
     this.goalColumn = null;
     this.onChange({ kind: 'type', text: data });
+  }
+
+  private onInput = (e?: Event): void => {
+    if (this.readOnly) {
+      this.textarea.value = '';
+      this.onReadOnlyEditCb?.();
+      return;
+    }
+    if (this.composition.isComposing() || (e && (e as InputEvent).isComposing)) return;
+    const data = this.textarea.value;
+    this.textarea.value = '';
+    if (!data) return;
+    this.typeText(data);
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
