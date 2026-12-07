@@ -152,6 +152,21 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
         onError: (err) => setTabError(activeTabIdVal, err),
       },
     });
+    if (/^https?:\/\/(127\.0\.0\.1|localhost):3306(\/|$)/i.test(activeTabUrl)) {
+      setTabError(activeTabIdVal, {
+        code: 'NON_HTTP_DATABASE_PORT',
+        title: t('MySQL / MariaDB TCP Port (:3306)'),
+        description: t(
+          'Port 3306 uses the MariaDB/MySQL binary protocol, not HTTP. Open the SQL Client to run queries, or visit Apache on port 8080 for web pages.',
+        ),
+        url: activeTabUrl,
+      });
+      return () => {
+        engine.dispose();
+        if (engineRef.current === engine) engineRef.current = null;
+      };
+    }
+
     engineRef.current = engine;
     engine.load(activeTabUrl, activeTabVirtualHtml);
     engine.setZoom(useBrowserStore.getState().tabs.find((tb) => tb.id === activeTabIdVal)?.zoom ?? 100);

@@ -35,8 +35,10 @@ import {
 import {
   buildApacheForegroundCommand,
   buildMariaDbStartCommand,
+  buildMariaDbStopCommand,
   buildStackInstallCommand,
   generateUserSpaceApacheConfig,
+  resolveShellReadableDocRoot,
 } from '../../external/lamp/src/apacheConfig';
 import {
   buildSqlExecCommand,
@@ -231,7 +233,7 @@ describe('PHP Language Server plugin (mscode-php)', () => {
     const initOpts = buildPhpInitializationOptions(
       normalizePhpSettings({ 'php.version': '8.3', 'php.completion.insertUseDeclaration': true }),
     );
-    expect((initOpts.environment as any).phpVersion).toBe('8.3');
+    expect((initOpts.environment as { phpVersion?: string }).phpVersion).toBe('8.3');
     expect(buildPhpBuiltInServerCommand('php', '/workspace', 8000)).toContain('-S 127.0.0.1:8000');
 
     const phpMainSrc = readFileSync(join(REPO_ROOT, 'packages/external/php/src/main.ts'), 'utf8');
@@ -255,7 +257,10 @@ describe('PHP Language Server plugin (mscode-php)', () => {
     expect(codeEditorSrc).toContain("php: 'php'");
     expect(codeEditorSrc).toContain("phtml: 'php'");
 
-    const resolvedOpts = intelCfg.resolveOptions?.({ 'php.version': '8.3' }) as any;
+    const resolvedOpts = intelCfg.resolveOptions?.({ 'php.version': '8.3' }) as {
+      initializationOptions?: { environment?: { phpVersion?: string } };
+      intelephense?: { environment?: { phpVersion?: string } };
+    } | undefined;
     expect(resolvedOpts?.initializationOptions?.environment?.phpVersion).toBe('8.3');
     expect(resolvedOpts?.intelephense?.environment?.phpVersion).toBe('8.3');
   });
@@ -308,6 +313,19 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     );
     expect(termSwitchSrc).toContain('options.fallbackOnError === true');
 
+    const tildeMariaCmd = buildMariaDbStartCommand({
+      port: 3306,
+      dataDir: '~/.mscode/lamp/mysql',
+      bindAddress: '127.0.0.1',
+      lowMemoryProfile: true,
+      foreground: true,
+    });
+    expect(tildeMariaCmd).toContain('DATA_DIR="$HOME/.mscode/lamp/mysql"');
+    expect(tildeMariaCmd).toContain('--datadir="$DATA_DIR"');
+    expect(tildeMariaCmd).not.toContain('~/.mscode');
+    expect(manifest.contributes.configuration['lamp.mariadb.dataDir'].default).toBe('$HOME/.mscode/lamp/mysql');
+    expect(manifest.contributes.configuration['lamp.apache.configPath'].default).toBe('$HOME/.mscode/lamp/apache2.conf');
+
     const mariaCmd = buildMariaDbStartCommand({
       port: 3306,
       dataDir: '$HOME/.mscode/lamp/mysql',
@@ -323,6 +341,35 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     expect(mariaCmd).toContain('--user=root');
     expect(mariaCmd).toContain('--no-defaults');
     expect(mariaCmd).toContain('--console');
+    expect(mariaCmd).toContain('pkill -x mariadbd');
+    expect(mariaCmd).toContain('rm -f "$SOCKET_PATH"');
+
+    // Verify SAF content:// DocumentRoot resolution
+    const safTermux = resolveShellReadableDocRoot(
+      'content://com.termux.documents/tree/%2Fdata%2Fdata%2Fcom.termux%2Ffiles%2Fhome/document/%2Fdata%2Fdata%2Fcom.termux%2Ffiles%2Fhome%2FCode%2FPROJECT%2Fext%2Flamp',
+    );
+    expect(safTermux.path).toBe('$HOME/.mscode/lamp/htdocs');
+    expect(safTermux.isSafMirror).toBe(true);
+
+    const safPrimary = resolveShellReadableDocRoot(
+      'content://com.android.externalstorage.documents/tree/primary%3Awww/document/primary%3Awww%2Fapp',
+    );
+    expect(safPrimary.path).toBe('/storage/emulated/0/www/app');
+    expect(safPrimary.isSafMirror).toBe(false);
+
+    const safApacheConf = generateUserSpaceApacheConfig({
+      port: 8080,
+      documentRoot: 'content://com.termux.documents/tree/x/document/y',
+    });
+    expect(safApacheConf).not.toContain('content://');
+    expect(safApacheConf).toContain('DocumentRoot "$HOME/.mscode/lamp/htdocs"');
+
+    // Verify generated shell scripts pass strict POSIX sh -n syntax checks
+    const stopCmd = buildMariaDbStopCommand();
+    for (const script of [fgApache, mariaCmd, stopCmd, buildStackInstallCommand()]) {
+      const check = Bun.spawnSync(['sh', '-n'], { stdin: Buffer.from(script, 'utf8') });
+      expect(check.exitCode).toBe(0);
+    }
 
     const apkInstall = buildStackInstallCommand();
     expect(apkInstall).not.toContain('php83-json');
@@ -336,6 +383,15 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     expect(stackMgrSrc).toContain('withProgress');
     expect(stackMgrSrc).toContain('probeTcpPort');
     expect(stackMgrSrc).toContain('await this.installStack()');
+
+    const sqlClientSrc = readFileSync(join(REPO_ROOT, 'packages/external/lamp/src/SqlClientPage.tsx'), 'utf8');
+    expect(sqlClientSrc).toContain('mscode.ui.components');
+    expect(sqlClientSrc).toContain('<Select');
+    expect(sqlClientSrc).not.toContain('<select');
+
+    const lampSidebarSrc = readFileSync(join(REPO_ROOT, 'packages/external/lamp/src/LampSidebarPanel.tsx'), 'utf8');
+    expect(lampSidebarSrc).toContain('mscode.ui.components');
+    expect(lampSidebarSrc).toContain('<Button');
 
     const notifUiSrc = readFileSync(
       join(REPO_ROOT, 'packages/app/src/ui/components/Notification/NotificationUI.tsx'),
@@ -373,6 +429,12 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
       ['2', 'Bob, Jr.'],
     ]);
 
+    const parsedWithSslWarn = parseTsvSqlOutput(
+      'WARNING: option --ssl-verify-server-cert is disabled,\nbecause of an insecure passwordless login.\nDatabase\ninformation_schema\nmysql\ntest\n',
+    );
+    expect(parsedWithSslWarn.columns).toEqual(['Database']);
+    expect(parsedWithSslWarn.rows).toEqual([['information_schema'], ['mysql'], ['test']]);
+
     expect(exportResultAsCsv(parsed.columns, parsed.rows)).toBe('id,name\n1,Alice\n2,"Bob, Jr."');
     expect(JSON.parse(exportResultAsJson(parsed.columns, parsed.rows))).toEqual([
       { id: '1', name: 'Alice' },
@@ -383,3 +445,56 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     );
   });
 });
+
+describe('External Python, C/C++, and HTML extensions LSP status bar controls', () => {
+  test('registers status bar item, ms-lsp-status-changed listener, QuickPick actions, and built dist/main.js', () => {
+    const cases = [
+      {
+        dir: 'packages/external/python',
+        srcFile: 'main.js',
+        statusId: 'python-lsp-status',
+        actionCmd: 'python.lspActions',
+        requiredCommands: ['python.lspActions', 'python.startServer', 'python.stopServer', 'python.restartServer'],
+      },
+      {
+        dir: 'packages/external/cpp',
+        srcFile: 'main.js',
+        statusId: 'cpp-lsp-status',
+        actionCmd: 'cpp.lspActions',
+        requiredCommands: ['cpp.lspActions', 'cpp.startServer', 'cpp.stopServer', 'cpp.restartServer'],
+      },
+      {
+        dir: 'packages/external/html',
+        srcFile: 'src/main.js',
+        statusId: 'html-lsp-status',
+        actionCmd: 'html.lspActions',
+        requiredCommands: [
+          'html.lspActions',
+          'html.startLanguageServer',
+          'html.stopLanguageServer',
+          'html.restartLanguageServer',
+        ],
+      },
+    ];
+
+    for (const c of cases) {
+      const manifest = JSON.parse(readFileSync(join(REPO_ROOT, c.dir, 'manifest.json'), 'utf8'));
+      const declaredCmds = (manifest.contributes?.commands || []).map((cmd: { id: string }) => cmd.id);
+      for (const reqCmd of c.requiredCommands) {
+        expect(declaredCmds).toContain(reqCmd);
+      }
+
+      const src = readFileSync(join(REPO_ROOT, c.dir, c.srcFile), 'utf8');
+      expect(src).toContain(`id: '${c.statusId}'`);
+      expect(src).toContain(`command: '${c.actionCmd}'`);
+      expect(src).toContain('ms-lsp-status-changed');
+      expect(src).toContain('showQuickPick');
+
+      const dist = readFileSync(join(REPO_ROOT, c.dir, 'dist/main.js'), 'utf8');
+      expect(dist).toContain(c.statusId);
+      expect(dist).toContain(c.actionCmd);
+      expect(dist).toContain('ms-lsp-status-changed');
+    }
+  });
+});
+
