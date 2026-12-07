@@ -436,9 +436,13 @@ export function useLspSync(editorInstance: any, tabId: string) {
     const onRestart = (ev: Event) => {
       const langs = extractLangs(ev);
       if (langs.length > 0) {
-        langs.forEach((l) => manuallyStoppedLangs.delete(l));
+        langs.forEach((l) => {
+          manuallyStoppedLangs.delete(l);
+          realProcessManager.clearDeclined?.(l);
+        });
       } else {
         manuallyStoppedLangs.clear();
+        realProcessManager.clearDeclined?.();
       }
       activeLspService.disconnect();
       activeProcessManager.stopServer();
@@ -468,9 +472,13 @@ export function useLspSync(editorInstance: any, tabId: string) {
     const onStart = (ev: Event) => {
       const langs = extractLangs(ev);
       if (langs.length > 0) {
-        langs.forEach((l) => manuallyStoppedLangs.delete(l));
+        langs.forEach((l) => {
+          manuallyStoppedLangs.delete(l);
+          realProcessManager.clearDeclined?.(l);
+        });
       } else {
         manuallyStoppedLangs.clear();
+        realProcessManager.clearDeclined?.();
       }
       setLifecycleTick((t) => t + 1);
     };
@@ -982,6 +990,17 @@ export function useLspSync(editorInstance: any, tabId: string) {
           return;
         }
 
+        if (realProcessManager.wasDeclined?.(langId)) {
+          emitLspStatusChanged({
+            languageId: langId,
+            state: 'stopped',
+            mode: 'terminal',
+            detail: 'Install skipped',
+          });
+          bootingRef.current = false;
+          return;
+        }
+
         outputChannel.appendLine(`[INFO] Starting external ${langId} language server (terminal mode)…`);
         emitLspStatusChanged({
           languageId: langId,
@@ -1021,8 +1040,20 @@ export function useLspSync(editorInstance: any, tabId: string) {
           outputChannel.appendLine(`[DEBUG] onLog bridge unavailable: ${e}`);
         }
 
-        const port = await realProcessManager.startServer(startKey);
+        const port = await realProcessManager.startServer(startKey, { notificationId: notifId });
         if (!port) {
+          try { nativeLogHandle?.remove(); } catch { /* ignore */ }
+          bootingRef.current = false;
+          if (realProcessManager.wasDeclined?.(startKey)) {
+            useNotificationStore.getState().removeNotification(notifId);
+            emitLspStatusChanged({
+              languageId: langId,
+              state: 'stopped',
+              mode: 'terminal',
+              detail: 'Install skipped',
+            });
+            return;
+          }
           outputChannel.appendLine(`[ERROR] Failed to start ${langId} server process.`);
           emitLspStatusChanged({
             languageId: langId,
@@ -1030,8 +1061,6 @@ export function useLspSync(editorInstance: any, tabId: string) {
             mode: 'terminal',
             detail: 'Failed to start server process',
           });
-          try { nativeLogHandle?.remove(); } catch { /* ignore */ }
-          bootingRef.current = false;
           return;
         }
 
@@ -1125,8 +1154,10 @@ export function useLspSync(editorInstance: any, tabId: string) {
           detail: `${refractorLangId(langId)} Language Server (Terminal)`,
         });
         useNotificationStore.getState().updateNotification(notifId, {
-          type: 'info',
+          type: 'success',
           title: 'LSP Connected',
+          progress: undefined,
+          actions: undefined,
           message: `${refractorLangId(langId)} Language Server is ready.`,
         });
         setTimeout(() => useNotificationStore.getState().dismissToast(notifId), 3000);
@@ -1164,6 +1195,8 @@ export function useLspSync(editorInstance: any, tabId: string) {
         });
         useNotificationStore.getState().updateNotification(notifId, {
           type: 'error',
+          progress: undefined,
+          actions: undefined,
           message: `Boot failed: ${msg}`,
         });
       } finally {

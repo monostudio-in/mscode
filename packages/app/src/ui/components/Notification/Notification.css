@@ -224,8 +224,29 @@
 
 .ms-notif-controls {
   display: flex;
+  align-items: center;
+  flex-shrink: 0;
   gap: 8px;
   color: var(--ms-text-faded, #888);
+}
+
+.ms-notif-expand-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.ms-notif-expand-toggle:hover {
+  color: var(--ms-text-bright, #fff);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ms-notif-more-label {
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
 }
 
 .ms-notif-close:hover, .ms-notif-expand-icon:hover {
@@ -245,14 +266,17 @@
 }
 
 .ms-notif-fullmsg {
-  overflow-y: scroll;
-  max-height: 100px;
+  overflow-y: auto;
+  max-height: 140px;
   white-space: pre-wrap;
-  background: rgba(0, 0, 0, 0.2);
+  word-break: break-word;
+  background: rgba(0, 0, 0, 0.25);
   border-radius: 3px;
   margin-bottom: 8px;
   padding: 6px;
   font-family: monospace;
+  font-size: 10.5px;
+  line-height: 1.38;
 }
 
 .ms-notif-actions {

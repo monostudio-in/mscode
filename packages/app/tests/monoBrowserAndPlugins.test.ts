@@ -211,6 +211,8 @@ describe('PHP Language Server plugin (mscode-php)', () => {
     const intelCfg = buildPhpLspServerConfig(normalizePhpSettings({ 'php.server': 'intelephense' }));
     expect(intelCfg.serverCmd).toBe('intelephense --stdio');
     expect(intelCfg.postInstall).toContain('npm install -g intelephense');
+    expect(intelCfg.installPrompt?.title).toContain('PHP');
+    expect(intelCfg.installPrompt?.confirmLabel).toBe('Install');
 
     const actorCfg = buildPhpLspServerConfig(normalizePhpSettings({ 'php.server': 'phpactor' }));
     expect(actorCfg.serverCmd).toContain('phpactor.phar');
@@ -219,6 +221,7 @@ describe('PHP Language Server plugin (mscode-php)', () => {
     expect(actorCfg.prootPackages).toContain('curl');
     expect(actorCfg.prootPackages).toContain('ca-certificates');
     expect((actorCfg.postInstall || [])[0]).toContain('$HOME/.local/bin/phpactor.phar');
+    expect(actorCfg.installPrompt?.title).toContain('PHP');
 
     const customCfg = buildPhpLspServerConfig(
       normalizePhpSettings({ 'php.server': 'custom', 'php.customServer.command': '/usr/bin/my-php-ls' }),
@@ -235,6 +238,7 @@ describe('PHP Language Server plugin (mscode-php)', () => {
     expect(phpMainSrc).toContain('lastRegisteredSignature');
     expect(phpMainSrc).toContain("php.startServer");
     expect(phpMainSrc).toContain("php.stopServer");
+    expect(phpMainSrc).toContain('withProgress');
 
     const useLspSyncSrc = readFileSync(
       join(REPO_ROOT, 'packages/app/src/features/editor/hooks/useLspSync.ts'),
@@ -242,6 +246,7 @@ describe('PHP Language Server plugin (mscode-php)', () => {
     );
     expect(useLspSyncSrc).not.toContain("registerItem({\n      id: 'lsp-status'");
     expect(useLspSyncSrc).toContain('ms-lsp-status-changed');
+    expect(useLspSyncSrc).toContain('wasDeclined');
 
     const codeEditorSrc = readFileSync(
       join(REPO_ROOT, 'packages/app/src/features/editor/CodeEditor.tsx'),
@@ -275,14 +280,18 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     expect(conf).toContain('RewriteEngine On');
     expect(conf).toContain('Mutex file:');
     expect(conf).toContain('IncludeOptional');
+    expect(conf).toContain('SetHandler application/x-httpd-php');
 
     const fgApache = buildApacheForegroundCommand(conf, ['rewrite', 'headers']);
     expect(fgApache).toContain('modules.conf');
     expect(fgApache).toContain('mpm_prefork_module');
     expect(fgApache).toContain('-DFOREGROUND');
     expect(fgApache).toContain('sed "s|\\$HOME|$HOME|g"');
+    expect(fgApache).toContain('sed "s|modules/|$MOD_DIR/|g"');
     expect(fgApache).toContain('User apache');
     expect(fgApache).toContain('/usr/sbin/httpd');
+    expect(fgApache).toContain('-t || exit 1');
+    expect(fgApache).not.toContain('apache2ctl');
 
     const lspMgrSrc = readFileSync(
       join(REPO_ROOT, 'packages/app/src/features/lsp/LspProcessManager.ts'),
@@ -290,6 +299,8 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     );
     expect(lspMgrSrc).toContain("basePackages.push('curl')");
     expect(lspMgrSrc).toContain("e?.step !== 'postInstall'");
+    expect(lspMgrSrc).toContain('promptUserToInstall');
+    expect(lspMgrSrc).toContain('declinedLanguages');
 
     const termSwitchSrc = readFileSync(
       join(REPO_ROOT, 'packages/app/src/core/extensionAPI/modules/terminalSwitch.ts'),
@@ -306,6 +317,9 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     });
     expect(mariaCmd).toContain('--innodb-buffer-pool-size=32M');
     expect(mariaCmd).toContain('--performance-schema=OFF');
+    expect(mariaCmd).toContain('--innodb-use-native-aio=0');
+    expect(mariaCmd).toContain('--skip-name-resolve');
+    expect(mariaCmd).toContain('global_priv.MYD');
     expect(mariaCmd).toContain('--user=root');
     expect(mariaCmd).toContain('--no-defaults');
     expect(mariaCmd).toContain('--console');
@@ -313,6 +327,29 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     const apkInstall = buildStackInstallCommand();
     expect(apkInstall).not.toContain('php83-json');
     expect(apkInstall).toContain('php83-session');
+
+    const lampMainSrc = readFileSync(join(REPO_ROOT, 'packages/external/lamp/src/main.ts'), 'utf8');
+    expect(lampMainSrc).toContain('open-sql-client-for-3306');
+    expect(lampMainSrc).toContain('lamp.openSqlClient');
+
+    const stackMgrSrc = readFileSync(join(REPO_ROOT, 'packages/external/lamp/src/stackManager.ts'), 'utf8');
+    expect(stackMgrSrc).toContain('withProgress');
+    expect(stackMgrSrc).toContain('probeTcpPort');
+    expect(stackMgrSrc).toContain('await this.installStack()');
+
+    const notifUiSrc = readFileSync(
+      join(REPO_ROOT, 'packages/app/src/ui/components/Notification/NotificationUI.tsx'),
+      'utf8',
+    );
+    expect(notifUiSrc).toContain('ms-notif-expand-toggle');
+    expect(notifUiSrc).toContain("'More'");
+
+    const builtinSrc = readFileSync(
+      join(REPO_ROOT, 'packages/app/src/features/extensions/builtin/builtinExtensions.ts'),
+      'utf8',
+    );
+    expect(builtinSrc).toContain("id: 'html-lsp-status'");
+    expect(builtinSrc).toContain('html.lspActions');
 
     const sqliteCmd = buildSqlExecCommand(
       { id: 'sq', name: 'SQLite', engine: 'sqlite', filePath: './db.sqlite' },

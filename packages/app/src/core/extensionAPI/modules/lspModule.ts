@@ -20,6 +20,14 @@ export interface LspServerConfig {
   serverModeSetting?: string;
   /** Default transport mode when setting is unset. */
   defaultMode?: 'web-worker' | 'terminal';
+  /** Optional: prompt user via notification before auto-installing external server tools. */
+  installPrompt?: {
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    progressTitle?: string;
+  };
   /** Optional: map workspace settings → feature / initialization options (used by useLspSync). */
   resolveOptions?: (settings: Record<string, unknown>) => Record<string, unknown>;
 }
@@ -77,8 +85,9 @@ export const createLspModule = (_extId: string) => ({
    * Install (if needed) and spawn the language server.
    */
   startServer: (language: string): Promise<number | null> => {
+    lspProcessManager.clearDeclined?.(language);
     emitLspLifecycle('ms-lsp-start', [language]);
-    return lspProcessManager.startServer(language);
+    return lspProcessManager.startServer(language, { skipInstallPrompt: true });
   },
 
   /**

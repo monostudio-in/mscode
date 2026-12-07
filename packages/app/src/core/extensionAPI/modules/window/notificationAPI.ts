@@ -22,6 +22,10 @@ export interface ExtensionNotificationOptions {
   /** Explicit image URL or extension-relative image path. */
   iconUrl?: string;
   modal?: boolean;
+  /** Whether expandable details (`fullMessage`) start collapsed. */
+  collapsed?: boolean;
+  /** Initial progress percentage (0-100) for progress notifications. */
+  progress?: number;
 }
 
 type NotificationArg = string | NotificationAction | ExtensionNotificationOptions;
@@ -36,7 +40,9 @@ function isOptionsObject(val: unknown): val is ExtensionNotificationOptions {
     'detail' in val ||
     'fullMessage' in val ||
     'title' in val ||
-    'modal' in val
+    'modal' in val ||
+    'collapsed' in val ||
+    'progress' in val
   );
 }
 
@@ -141,12 +147,22 @@ export const createNotificationAPI = (extId: string) => {
         title,
         message,
         fullMessage: opts?.fullMessage || opts?.detail,
+        progress: opts?.progress ?? 0,
+        collapsed: opts?.collapsed,
         source: extId,
         ...iconFields,
       });
       return {
         id,
-        report: (updates: { message?: string; progress?: number; icon?: string; iconUrl?: string }) => {
+        report: (updates: {
+          title?: string;
+          message?: string;
+          fullMessage?: string;
+          progress?: number;
+          collapsed?: boolean;
+          icon?: string;
+          iconUrl?: string;
+        }) => {
           const nextUpdates: any = { ...updates };
           if (updates.icon || updates.iconUrl) {
             const resolved = resolveExtensionAssetIcon(extId, updates.iconUrl || updates.icon);
@@ -155,12 +171,22 @@ export const createNotificationAPI = (extId: string) => {
           }
           useNotificationStore.getState().updateNotification(id, nextUpdates);
         },
-        done: (finalMessage?: string) => {
-          useNotificationStore.getState().updateNotification(id, { type: 'info', message: finalMessage || 'Task completed.' });
-          setTimeout(() => useNotificationStore.getState().dismissToast(id), 3000);
+        done: (finalMessage?: string, doneOpts?: { fullMessage?: string }) => {
+          useNotificationStore.getState().updateNotification(id, {
+            type: 'success',
+            progress: undefined,
+            message: finalMessage || 'Task completed.',
+            ...(doneOpts?.fullMessage !== undefined ? { fullMessage: doneOpts.fullMessage } : {}),
+          });
+          setTimeout(() => useNotificationStore.getState().dismissToast(id), 3500);
         },
-        error: (err: string) =>
-          useNotificationStore.getState().updateNotification(id, { type: 'error', message: err }),
+        error: (err: string, fullMessage?: string) =>
+          useNotificationStore.getState().updateNotification(id, {
+            type: 'error',
+            progress: undefined,
+            message: err,
+            ...(fullMessage !== undefined ? { fullMessage } : {}),
+          }),
       };
     },
 

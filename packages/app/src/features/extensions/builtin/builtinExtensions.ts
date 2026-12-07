@@ -383,6 +383,95 @@ function createHtmlCssBuiltinEntry(bundle: OptionalHtmlCssBuiltinBundle): Builti
 
       registerServers();
 
+      const webWhen =
+        "activeTabType == 'code' && editorLangId == 'html' || " +
+        "activeTabType == 'code' && editorLangId == 'css' || " +
+        "activeTabType == 'code' && editorLangId == 'scss' || " +
+        "activeTabType == 'code' && editorLangId == 'less'";
+
+      const webBadge = (langId: string) => {
+        if (langId === 'css') return 'CSS';
+        if (langId === 'scss') return 'SCSS';
+        if (langId === 'less') return 'LESS';
+        return 'HTML';
+      };
+
+      const statusItem = win.statusBar.registerItem({
+        id: 'html-lsp-status',
+        alignment: 'right',
+        priority: 54,
+        label: '{HTML}',
+        tooltip: 'HTML / CSS Language Server',
+        when: webWhen,
+        command: 'html.lspActions',
+      });
+      context.subscriptions.push(statusItem);
+
+      const onWebLspStatus = (ev: Event) => {
+        const detail = (ev as CustomEvent)?.detail;
+        if (!detail || !WEB_LANGS.includes(detail.languageId)) return;
+        const badge = webBadge(detail.languageId);
+        if (detail.state === 'starting') {
+          statusItem.update({
+            label: `{${badge}} Starting…`,
+            icon: 'sync',
+            spin: true,
+            color: undefined,
+            tooltip: `Starting ${badge} Language Server…`,
+          });
+        } else if (detail.state === 'stopped') {
+          statusItem.update({
+            label: `{${badge}} Off`,
+            icon: 'debug-stop',
+            spin: false,
+            color: undefined,
+            tooltip: `${badge} Language Server Stopped (Click for options)`,
+          });
+        } else if (detail.state === 'error') {
+          statusItem.update({
+            label: `{${badge}} Error`,
+            icon: 'error',
+            spin: false,
+            color: 'var(--ms-error, #f14c4c)',
+            tooltip: detail.detail || `${badge} Language Server Error`,
+          });
+        } else {
+          statusItem.update({
+            label: `{${badge}}`,
+            icon: undefined,
+            spin: false,
+            color: undefined,
+            tooltip: detail.detail || `${badge} Language Server Ready`,
+          });
+        }
+      };
+
+      if (typeof window !== 'undefined') {
+        window.addEventListener('ms-lsp-status-changed', onWebLspStatus);
+        context.subscriptions.push({
+          dispose: () => window.removeEventListener('ms-lsp-status-changed', onWebLspStatus),
+        });
+      }
+
+      const startWebCmd = commands.registerCommand('html.startLanguageServer', () => {
+        registerServers();
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ms-lsp-start', { detail: { langs: WEB_LANGS } }),
+          );
+        } catch { /* ignore */ }
+        win.showInformationMessage('HTML & CSS language server starting…');
+      });
+
+      const stopWebCmd = commands.registerCommand('html.stopLanguageServer', () => {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ms-lsp-stop', { detail: { langs: WEB_LANGS } }),
+          );
+        } catch { /* ignore */ }
+        win.showInformationMessage('HTML & CSS language server stopped.');
+      });
+
       const restartHandler = () => {
         try {
           lsp.stopServer?.();
@@ -419,7 +508,57 @@ function createHtmlCssBuiltinEntry(bundle: OptionalHtmlCssBuiltinBundle): Builti
         );
       });
 
-      context.subscriptions.push(restartHtmlCmd, restartCssCmd, selectModeCmd);
+      const lspActionsWebCmd = commands.registerCommand('html.lspActions', async () => {
+        const cfg = workspace.getConfiguration?.('html');
+        const mode = cfg?.get?.('server.mode', 'web-worker') || 'web-worker';
+        const picked = await win.showQuickPick?.(
+          [
+            {
+              id: 'restart',
+              label: 'Restart HTML/CSS Server',
+              leftIcon: 'refresh',
+              description: `Current mode: ${mode}`,
+            },
+            {
+              id: 'start',
+              label: 'Start HTML/CSS Server',
+              leftIcon: 'play',
+              description: 'Start or resume HTML/CSS language server',
+            },
+            {
+              id: 'stop',
+              label: 'Stop HTML/CSS Server',
+              leftIcon: 'debug-stop',
+              description: 'Stop active HTML/CSS language server',
+            },
+            {
+              id: 'mode',
+              label: 'Switch Server Mode',
+              leftIcon: 'arrow-swap',
+              description: mode === 'terminal' ? 'Switch to Web Worker' : 'Switch to Terminal',
+            },
+          ],
+          { placeHolder: 'HTML / CSS Language Server' },
+        );
+        if (!picked) return;
+        const cmdMap: Record<string, string> = {
+          restart: 'html.restartLanguageServer',
+          start: 'html.startLanguageServer',
+          stop: 'html.stopLanguageServer',
+          mode: 'html.selectServerMode',
+        };
+        const cmdId = cmdMap[picked.id];
+        if (cmdId) void commands.executeCommand(cmdId);
+      });
+
+      context.subscriptions.push(
+        startWebCmd,
+        stopWebCmd,
+        restartHtmlCmd,
+        restartCssCmd,
+        selectModeCmd,
+        lspActionsWebCmd,
+      );
     },
     deactivate() {
       // Disposables pushed to context.subscriptions handle unregistering the LSP server

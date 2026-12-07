@@ -120,6 +120,7 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
   const hasDetails = !!notif.fullMessage || !!notif.actions?.length;
 
   const cardRef = useRef<HTMLDivElement>(null);
+  const fullMsgRef = useRef<HTMLDivElement>(null);
   const startX = useRef(0);
   const startY = useRef(0);
   const lastX = useRef(0);
@@ -128,6 +129,12 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
   const dragging = useRef(false);
   const axisLocked = useRef<'x' | 'y' | null>(null);
   const offsetX = useRef(0);
+
+  useEffect(() => {
+    if (!notif.collapsed && notif.type === 'loading' && fullMsgRef.current) {
+      fullMsgRef.current.scrollTop = fullMsgRef.current.scrollHeight;
+    }
+  }, [notif.fullMessage, notif.collapsed, notif.type]);
 
   const applyTransform = useCallback((x: number, withTransition: boolean) => {
     const el = cardRef.current;
@@ -265,7 +272,10 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
         </div>
         <div className="ms-notif-controls">
           {hasDetails && (
-            <Icon name={notif.collapsed ? 'chevron-down' : 'chevron-up'} size={14} className="ms-notif-expand-icon" />
+            <span className="ms-notif-expand-toggle" title={notif.collapsed ? 'Show More' : 'Show Less'}>
+              <span className="ms-notif-more-label">{notif.collapsed ? 'More' : 'Less'}</span>
+              <Icon name={notif.collapsed ? 'chevron-down' : 'chevron-up'} size={14} className="ms-notif-expand-icon" />
+            </span>
           )}
           <div 
             className="ms-notif-close" 
@@ -291,7 +301,7 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
 
       {!notif.collapsed && hasDetails && (
         <div className="ms-notif-details">
-          {notif.fullMessage && <div className="ms-notif-fullmsg">{notif.fullMessage}</div>}
+          {notif.fullMessage && <div ref={fullMsgRef} className="ms-notif-fullmsg">{notif.fullMessage}</div>}
           {notif.actions && notif.actions.length > 0 && (
             <div className="ms-notif-actions">
               {notif.actions.map((act, i) => (
