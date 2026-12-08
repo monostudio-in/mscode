@@ -42,8 +42,13 @@ export const createOutputAPI = () => ({
       clear: () => clearChannel(name),
       show: () => {
         setActiveChannel(name);
-        useTermisStore.getState().setActiveView('output');
-        ensureTermisTabOpen();
+        const termis = useTermisStore.getState();
+        if (typeof termis.openTermis === 'function') {
+          termis.openTermis('output', 'auto');
+        } else {
+          termis.setActiveView('output');
+          ensureTermisTabOpen();
+        }
       },
       dispose: () => removeChannel(name),
       onDidKill: (handler: () => void) => registerKillHandler(name, handler),

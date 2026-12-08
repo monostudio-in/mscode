@@ -23,6 +23,10 @@ export const ensureTermisTopBarOpen = (view?: TermisView): void => {
   useTermisStore.getState().openInTopBar(view);
 };
 
+export const ensureTermisLeftPanelOpen = (view?: TermisView): void => {
+  useTermisStore.getState().openInLeftPanel(view);
+};
+
 export const ensureTermisRightPanelOpen = (view?: TermisView): void => {
   useTermisStore.getState().openInRightPanel(view);
 };
@@ -80,6 +84,12 @@ export const createTermisModule = (_extId: string) => ({
     const targetView = view || useTermisStore.getState().activeView;
     ensureTerminalInstanceIfNeeded(targetView);
     useTermisStore.getState().openInTopBar(targetView);
+  },
+
+  openInLeftPanel: (view?: TermisView): void => {
+    const targetView = view || useTermisStore.getState().activeView;
+    ensureTerminalInstanceIfNeeded(targetView);
+    useTermisStore.getState().openInLeftPanel(targetView);
   },
 
   openInRightPanel: (view?: TermisView): void => {

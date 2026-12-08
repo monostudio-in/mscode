@@ -6,7 +6,7 @@ import { useTabStore } from '@/store/tabStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 
 export type TermisView = 'terminal' | 'output' | 'problems';
-export type TermisLocation = 'tab' | 'bottom-floating' | 'bottom' | 'top' | 'right';
+export type TermisLocation = 'tab' | 'bottom-floating' | 'bottom' | 'top' | 'left' | 'right';
 export type TermisDockedLocation = Exclude<TermisLocation, 'tab'>;
 
 const VALID_LOCATIONS: ReadonlySet<string> = new Set([
@@ -14,6 +14,7 @@ const VALID_LOCATIONS: ReadonlySet<string> = new Set([
   'bottom-floating',
   'bottom',
   'top',
+  'left',
   'right',
 ]);
 
@@ -69,7 +70,7 @@ function loadSavedRightWidth(): number {
 function loadSavedLastDockedLocation(): TermisDockedLocation {
   try {
     const raw = localStorage.getItem(TERMIS_LAST_DOCK_KEY);
-    if (raw === 'bottom-floating' || raw === 'bottom' || raw === 'top' || raw === 'right') {
+    if (raw === 'bottom-floating' || raw === 'bottom' || raw === 'top' || raw === 'left' || raw === 'right') {
       return raw;
     }
   } catch {
@@ -118,6 +119,7 @@ interface TermisState {
   openInBottomFloating: (view?: TermisView) => void;
   openInBottomBar: (view?: TermisView) => void;
   openInTopBar: (view?: TermisView) => void;
+  openInLeftPanel: (view?: TermisView) => void;
   openInRightPanel: (view?: TermisView) => void;
   toggleBottomBar: (view?: TermisView) => void;
 }
@@ -273,6 +275,10 @@ export const useTermisStore = create<TermisState>((set, get) => ({
 
   openInTopBar: (view) => {
     get().openTermis(view, 'top');
+  },
+
+  openInLeftPanel: (view) => {
+    get().openTermis(view, 'left');
   },
 
   openInRightPanel: (view) => {

@@ -17,13 +17,14 @@ export const terminalSection: IConfigurationSection = {
       type: 'image_select_option',
       defaultValue: 'tab',
       order: 0,
-      tags: ['terminal', 'termis', 'layout', 'bottom', 'top', 'right', 'floating', 'dock', 'panel', 'tablet', 'desktop'],
-      enum: ['tab', 'bottom-floating', 'bottom', 'top', 'right'],
+      tags: ['terminal', 'termis', 'layout', 'bottom', 'top', 'left', 'right', 'floating', 'dock', 'panel', 'tablet', 'desktop'],
+      enum: ['tab', 'bottom-floating', 'bottom', 'top', 'left', 'right'],
       enumItemLabels: [
         'Editor Tab (Default)',
         'Bottom Floating',
         'Bottom Docked (Space)',
         'Top Docked (Space)',
+        'Left Side Panel',
         'Right Side Panel',
       ],
       enumDescriptions: [
@@ -31,10 +32,11 @@ export const terminalSection: IConfigurationSection = {
         'Float a resizable bottom panel over the editor without resizing or reflowing editor content.',
         'Dock Termis below the editor with dedicated space so the editor resizes cleanly above it (great for tablets & desktops).',
         'Dock Termis at the top below the tab bar with a bottom resizer, taking real layout space above the editor (great for tablets & desktops).',
+        'Dock Termis on the left side of the editor with left/right resizing alongside the editor (great for tablets & desktops).',
         'Dock Termis on the right side of the IDE with left/right resizing alongside the editor (great for tablets & desktops).',
       ],
       markdownDescription:
-        'Choose where Termis (Terminal, Output, Problems) opens by default. You can switch between Editor Tab, Bottom Floating, Bottom Docked, Top Docked, and Right Side Panel anytime from the Termis header or Command Palette.',
+        'Choose where Termis (Terminal, Output, Problems) opens by default. You can switch between Editor Tab, Bottom Floating, Bottom Docked, Top Docked, Left Side Panel, and Right Side Panel anytime from the Termis header or Command Palette.',
     },
 
     'termis.minimizeMode': {
