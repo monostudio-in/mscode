@@ -11,6 +11,7 @@ export const ContextMenuHost: React.FC = () => {
   const items = useMenuStore((s) => s.items);
   const position = useMenuStore((s) => s.position);
   const origin = useMenuStore((s) => s.origin);
+  const keepFocus = useMenuStore((s) => s.keepFocus);
 
   if (!isOpen && !isClosing) return null;
   if (!items?.length) return null;
@@ -20,6 +21,7 @@ export const ContextMenuHost: React.FC = () => {
       items={items}
       isClosing={isClosing}
       origin={origin}
+      keepFocus={keepFocus}
       style={{
         position: 'fixed',
         left: position.x,

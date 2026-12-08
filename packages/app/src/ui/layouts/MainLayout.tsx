@@ -416,6 +416,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
                           if (RegisteredCustomView) {
                             return (
                                <RegisteredCustomView 
+                                 {...((tab as any).props || {})}
                                  tabId={tab.id} 
                                  filePath={tab.filePath || tab.id} 
                                  tab={tab}

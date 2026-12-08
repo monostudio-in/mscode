@@ -53,10 +53,12 @@ public class InitScriptWriter {
             "#!/bin/sh\n" +
             "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
             "export HOME=/root\n" +
+            "export TMPDIR=/tmp\n" +
             "export TERM=xterm-256color\n" +
             "export LANG=C.UTF-8\n" +
             "export PIP_BREAK_SYSTEM_PACKAGES=1\n" +
             "export MSCODE_EXEC_MODE=proot\n" +
+            "mkdir -p /tmp /etc/profile.d\n" +
             // DNS fallback
             "if [ ! -s /etc/resolv.conf ]; then\n" +
             "    echo 'nameserver 8.8.8.8' > /etc/resolv.conf\n" +
@@ -81,12 +83,89 @@ public class InitScriptWriter {
             "    echo -e \"\\e[31m[!] Path not found, opened /root\\e[0m\"\n" +
             "fi\n" +
             "MSCODE_HOST=$(cat /etc/mscode_hostname 2>/dev/null || echo '" + safeHost + "')\n" +
-            "mkdir -p /etc/profile.d\n" +
             "cat > /etc/profile.d/mscode_prompt.sh << 'MSCODE_EOF'\n" +
             "MSCODE_HOST=$(cat /etc/mscode_hostname 2>/dev/null || echo localhost)\n" +
             "export PROMPT_DIRTRIM=2\n" +
             "export PS1='\\[\\e[1;32m\\]${MSCODE_HOST}\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ '\n" +
             "MSCODE_EOF\n" +
+            // Stage & run ELF binaries / scripts invoked from noexec Android storage (/storage/*, /sdcard/*, /mnt/*)
+            "cat > /etc/profile.d/mscode_noexec.sh << 'MSCODE_NOEXEC_EOF'\n" +
+            "export TMPDIR=/tmp\n" +
+            "run() {\n" +
+            "  if [ $# -lt 1 ]; then\n" +
+            "    echo 'usage: run <binary> [args...]' >&2\n" +
+            "    return 1\n" +
+            "  fi\n" +
+            "  _run_bin=\"$1\"; shift\n" +
+            "  case \"$_run_bin\" in\n" +
+            "    /*) ;;\n" +
+            "    ./*) _run_bin=\"$PWD/${_run_bin#./}\" ;;\n" +
+            "    *) _run_bin=\"$PWD/$_run_bin\" ;;\n" +
+            "  esac\n" +
+            "  if [ ! -f \"$_run_bin\" ]; then\n" +
+            "    echo \"run: not found: $_run_bin\" >&2\n" +
+            "    return 127\n" +
+            "  fi\n" +
+            "  _tmpd=\"/tmp/.mscode_run\"\n" +
+            "  mkdir -p \"$_tmpd\" 2>/dev/null || _tmpd=\"/tmp\"\n" +
+            "  _run_copy=\"$_tmpd/run_${BASHPID:-$$}\"\n" +
+            "  cp \"$_run_bin\" \"$_run_copy\" || return 1\n" +
+            "  chmod 755 \"$_run_copy\" 2>/dev/null || true\n" +
+            "  \"$_run_copy\" \"$@\"\n" +
+            "  _st=$?\n" +
+            "  rm -f \"$_run_copy\" 2>/dev/null || true\n" +
+            "  return $_st\n" +
+            "}\n" +
+            "if [ -n \"$BASH_VERSION\" ] && case \"$-\" in *i*) true ;; *) false ;; esac; then\n" +
+            "  _mscode_is_exec_file() {\n" +
+            "    _hdr=$( (command head -c 4 \"$1\" 2>/dev/null || command dd if=\"$1\" bs=4 count=1 2>/dev/null) | command tr -d '\\000')\n" +
+            "    case \"$_hdr\" in *ELF*|'#!'*) return 0 ;; *) return 1 ;; esac\n" +
+            "  }\n" +
+            "  _mscode_bash_noexec_hook() {\n" +
+            "    [ -n \"$_MSCODE_IN_RUN_HOOK\" ] && return 0\n" +
+            "    local _cmd=\"$BASH_COMMAND\"\n" +
+            "    case \"$_cmd\" in\n" +
+            "      */*) ;;\n" +
+            "      *) return 0 ;;\n" +
+            "    esac\n" +
+            "    case \"$_cmd\" in\n" +
+            "      \"\"|\\#*|if\\ *|for\\ *|while\\ *|until\\ *|case\\ *|function\\ *|*\\;*|*\\&\\&*|*\\|\\|*|*\\`*|*\\$\\(*) return 0 ;;\n" +
+            "    esac\n" +
+            "    local _tok=\n" +
+            "    case \"$_cmd\" in\n" +
+            "      \\\"*\\\"*) _tok=\"${_cmd#\\\"}\"; _tok=\"${_tok%%\\\"*}\" ;;\n" +
+            "      \\'*\\'*) _tok=\"${_cmd#\\'}\"; _tok=\"${_tok%%\\'*}\" ;;\n" +
+            "      *) _tok=\"${_cmd%%[[:space:]]*}\" ;;\n" +
+            "    esac\n" +
+            "    case \"$_tok\" in\n" +
+            "      */*) ;;\n" +
+            "      *) return 0 ;;\n" +
+            "    esac\n" +
+            "    local _abs=\"$_tok\"\n" +
+            "    case \"$_abs\" in\n" +
+            "      /*) ;;\n" +
+            "      ./*) _abs=\"$PWD/${_abs#./}\" ;;\n" +
+            "      *) _abs=\"$PWD/$_abs\" ;;\n" +
+            "    esac\n" +
+            "    [ -f \"$_abs\" ] || return 0\n" +
+            "    case \"$_abs\" in\n" +
+            "      /storage/*|/sdcard/*|/mnt/*) ;;\n" +
+            "      *) [ -x \"$_abs\" ] && return 0 ;;\n" +
+            "    esac\n" +
+            "    _mscode_is_exec_file \"$_abs\" || return 0\n" +
+            "    _MSCODE_IN_RUN_HOOK=1\n" +
+            "    eval \"run $_cmd\"\n" +
+            "    _MSCODE_IN_RUN_HOOK=\n" +
+            "    return 1\n" +
+            "  }\n" +
+            "  shopt -s extdebug 2>/dev/null || true\n" +
+            "  trap '_mscode_bash_noexec_hook' DEBUG\n" +
+            "fi\n" +
+            "MSCODE_NOEXEC_EOF\n" +
+            // Ensure non-login interactive bash subshells also load the noexec helper
+            "if ! grep -q 'mscode_noexec.sh' /root/.bashrc 2>/dev/null; then\n" +
+            "  printf '\\n[ -r /etc/profile.d/mscode_noexec.sh ] && . /etc/profile.d/mscode_noexec.sh\\n' >> /root/.bashrc\n" +
+            "fi\n" +
             "export PROMPT_DIRTRIM=2\n" +
             "export PS1='\\[\\e[1;32m\\]'" + "\"$MSCODE_HOST\"" +
                 "'\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ '\n" +
@@ -97,6 +176,7 @@ public class InitScriptWriter {
             "if [ -f /bin/bash ]; then\n" +
             "  exec /bin/bash --login\n" +
             "else\n" +
+            "  export ENV=/etc/profile.d/mscode_noexec.sh\n" +
             "  exec /bin/ash\n" +
             "fi\n";
 

@@ -24,6 +24,9 @@ import {
 } from '@/features/browser/services/localFileResolver';
 import { useBrowserStore } from '@/features/browser/store/browserStore';
 import { createBrowserAPI } from '@/core/extensionAPI/modules/window/browserAPI';
+import { createTabAPI } from '@/core/extensionAPI/modules/window/tabAPI';
+import { tabRegistry } from '@/core/extensionAPI/registry/tabRegistry';
+import { useMenuStore } from '@/store/menuStore';
 import { settingsRegistry, getDefaultSettings } from '@/features/settings/config/settingsSchema';
 
 import {
@@ -384,7 +387,10 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
 
     const apkInstall = buildStackInstallCommand();
     expect(apkInstall).not.toContain('php83-json');
-    expect(apkInstall).toContain('php83-session');
+    expect(apkInstall).not.toContain('php83-session');
+    expect(apkInstall).toContain('PHP_MAJOR_VERSION . PHP_MINOR_VERSION');
+    expect(apkInstall).toContain('${PHP_PKG}-${ext}');
+    expect(apkInstall).toContain('session');
 
     const lampMainSrc = readFileSync(join(REPO_ROOT, 'packages/external/lamp/src/main.ts'), 'utf8');
     expect(lampMainSrc).toContain('open-sql-client-for-3306');
@@ -489,9 +495,19 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
     ];
     for (const s of scripts) {
       expect(s).not.toContain('php83-json');
+      expect(s).not.toContain('php83-session');
+      expect(s).not.toContain('session|mysqli');
       const check = Bun.spawnSync(['sh', '-n'], { stdin: Buffer.from(s, 'utf8') });
       expect(check.exitCode).toBe(0);
     }
+
+    expect(getDbGuiCheckCommand(admSettings)).toContain("extension_loaded('session')");
+    expect(getDbGuiCheckCommand(admSettings)).toContain("function_exists('session_name')");
+    expect(getDbGuiCheckCommand(pmaSettings)).toContain("extension_loaded('mbstring')");
+    expect(getDbGuiCheckCommand(pmaSettings)).toContain("extension_loaded('ctype')");
+    expect(getDbGuiCheckCommand(pmaSettings)).toContain("extension_loaded('xml')");
+    expect(buildDbGuiInstallCommand(admSettings)).toContain('PHP_MAJOR_VERSION . PHP_MINOR_VERSION');
+    expect(buildDbGuiInstallCommand(pmaSettings)).toContain("extension_loaded('mbstring')");
 
     const lampMainSrc = readFileSync(join(REPO_ROOT, 'packages/external/lamp/src/main.ts'), 'utf8');
     expect(lampMainSrc).toContain('lamp.openDbGui');
@@ -529,7 +545,7 @@ describe('SQL & Apache Server plugin (mscode-lamp)', () => {
   });
 });
 
-describe('External Python, C/C++, and HTML extensions LSP status bar controls', () => {
+describe('External Python, C/C++, HTML, and Java extensions LSP status bar controls', () => {
   test('registers status bar item, ms-lsp-status-changed listener, QuickPick actions, and built dist/main.js', () => {
     const cases = [
       {
@@ -558,6 +574,13 @@ describe('External Python, C/C++, and HTML extensions LSP status bar controls', 
           'html.restartLanguageServer',
         ],
       },
+      {
+        dir: 'packages/external/java',
+        srcFile: 'main.js',
+        statusId: 'java-lsp-status',
+        actionCmd: 'java.lspActions',
+        requiredCommands: ['java.lspActions', 'java.startServer', 'java.stopServer', 'java.restartServer'],
+      },
     ];
 
     for (const c of cases) {
@@ -578,6 +601,94 @@ describe('External Python, C/C++, and HTML extensions LSP status bar controls', 
       expect(dist).toContain(c.actionCmd);
       expect(dist).toContain('ms-lsp-status-changed');
     }
+  });
+});
+
+describe('Window Tab API & Live Server compatibility', () => {
+  test('exposes registerCustomTab/openTab/activeTab on both window and window.tabs while keeping window.tabs an Array', () => {
+    const tabApi = createTabAPI('mono-live-server');
+    const DummyComp = () => null;
+    type TabsCompat = typeof tabApi.tabs & {
+      registerCustomTab: typeof tabApi.registerCustomTab;
+      openTab: typeof tabApi.openTab;
+      onDidChangeActiveTab: typeof tabApi.onDidChangeActiveTab;
+    };
+    const tabsCompat = tabApi.tabs as TabsCompat;
+
+    expect(Array.isArray(tabsCompat)).toBe(true);
+    expect(typeof tabsCompat.registerCustomTab).toBe('function');
+    expect(typeof tabsCompat.openTab).toBe('function');
+    expect(typeof tabsCompat.onDidChangeActiveTab).toBe('function');
+
+    const reg = tabsCompat.registerCustomTab('mono-live-server.preview', DummyComp);
+    expect(tabRegistry.getTab('mono-live-server.preview')).toBe(DummyComp);
+    reg.dispose();
+    expect(tabRegistry.getTab('mono-live-server.preview')).toBeUndefined();
+
+    const liveMain = readFileSync(join(REPO_ROOT, 'packages/external/liveserver/src/main.jsx'), 'utf8');
+    expect(liveMain).toContain('window.registerCustomTab');
+    expect(liveMain).toContain('stopLiveServerByPid');
+    expect(liveMain).not.toContain('pkill -f "server-');
+
+    const liveDist = readFileSync(join(REPO_ROOT, 'packages/external/liveserver/dist/main.js'), 'utf8');
+    expect(liveDist).toContain('mono-live-preview-global-tab');
+  });
+});
+
+describe('StatusBar overflow menu keyboard focus preservation', () => {
+  test('supports keepFocus flag on menuStore and wires StatusBar + ContextMenu', () => {
+    const store = useMenuStore.getState();
+    store.forceCloseMenu();
+    expect(useMenuStore.getState().keepFocus).toBe(false);
+
+    store.openMenu(
+      'statusbar/overflow/right',
+      100,
+      200,
+      [{ id: 'item-1', label: 'Word Wrap' }],
+      'bottom-right',
+      { keepFocus: true },
+    );
+    expect(useMenuStore.getState().isOpen).toBe(true);
+    expect(useMenuStore.getState().keepFocus).toBe(true);
+
+    store.forceCloseMenu();
+    expect(useMenuStore.getState().isOpen).toBe(false);
+    expect(useMenuStore.getState().keepFocus).toBe(false);
+
+    const statusBarSrc = readFileSync(join(REPO_ROOT, 'packages/app/src/features/statusbar/StatusBar.tsx'), 'utf8');
+    expect(statusBarSrc).toContain('{ keepFocus: true }');
+
+    const ctxMenuSrc = readFileSync(join(REPO_ROOT, 'packages/app/src/ui/components/ContextMenu/ContextMenu.tsx'), 'utf8');
+    expect(ctxMenuSrc).toContain("keepFocus ? 'true' : undefined");
+  });
+});
+
+describe('Code Runner & Alpine proot external storage (noexec) execution', () => {
+  test('Code Runner compiles and executes C/C++ via /tmp/a.out on Alpine proot in both terminal and output modes', () => {
+    const crMain = readFileSync(join(REPO_ROOT, 'packages/external/coderunner/main.js'), 'utf8');
+    expect(crMain).toContain('terminalCmd: (ctx) =>');
+    expect(crMain).toContain('gcc "${ctx.fileName}" -o /tmp/a.out -I. && /tmp/a.out');
+    expect(crMain).toContain('g++ "${ctx.fileName}" -o /tmp/a.out -I. && /tmp/a.out');
+    expect(crMain).not.toContain('gcc ${ctx.fileName} -o a.out -I. && ./a.out');
+    expect(crMain).not.toContain('g++ ${ctx.fileName} -o a.out -I. && ./a.out');
+    expect(crMain).toContain('async function runInIntegratedTerminal(cmd, settings, backend)');
+    expect(crMain).toContain('await runInIntegratedTerminal(cmd, settings, backend)');
+
+    const crDist = readFileSync(join(REPO_ROOT, 'packages/external/coderunner/dist/main.js'), 'utf8');
+    expect(crDist).toContain('/tmp/a.out');
+  });
+
+  test('InitScriptWriter writeProot installs run() and bash noexec hook for /storage, /sdcard, and /mnt', () => {
+    const initJava = readFileSync(
+      join(REPO_ROOT, 'packages/app/android/app/src/main/java/com/editor/mscode/terminal/InitScriptWriter.java'),
+      'utf8',
+    );
+    expect(initJava).toContain('/etc/profile.d/mscode_noexec.sh');
+    expect(initJava).toContain('export TMPDIR=/tmp');
+    expect(initJava).toContain('_mscode_bash_noexec_hook');
+    expect(initJava).toContain('/storage/*|/sdcard/*|/mnt/*');
+    expect(initJava).toContain('shopt -s extdebug');
   });
 });
 

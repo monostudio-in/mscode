@@ -56,6 +56,8 @@ export interface MenuState {
   /** Transform-origin for open/close scale animation. */
   origin: MenuOrigin;
   items: MenuItem[];
+  /** When true, interacting with or dismissing this menu preserves active editor/terminal keyboard focus. */
+  keepFocus: boolean;
   dynamicHistory: Record<string, MenuItem[]>;
 
   openMenu: (
@@ -64,8 +66,15 @@ export interface MenuState {
     y: number,
     defaultItems?: MenuGroup[] | MenuItem[],
     origin?: MenuOrigin,
+    options?: { keepFocus?: boolean },
   ) => void;
-  openMenuDirect: (x: number, y: number, items: MenuItem[], origin?: MenuOrigin) => void;
+  openMenuDirect: (
+    x: number,
+    y: number,
+    items: MenuItem[],
+    origin?: MenuOrigin,
+    options?: { keepFocus?: boolean },
+  ) => void;
   closeMenu: () => void;
   /**
    * Actually tears the menu down (isOpen:false, items cleared). Called by
@@ -174,11 +183,12 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
   position: { x: 0, y: 0 },
   origin: 'top-left' as MenuOrigin,
   items: [],
+  keepFocus: false,
   registeredMenus: {},
   
   dynamicHistory: {}, // for only developer tools like menu page
 
-  openMenu: (menuId, x, y, defaultItems = [], origin = 'top-left') => set((state) => {
+  openMenu: (menuId, x, y, defaultItems = [], origin = 'top-left', options) => set((state) => {
     if (closeSafetyTimer) { clearTimeout(closeSafetyTimer); closeSafetyTimer = null; }
 
     
@@ -215,14 +225,22 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
       position: { x, y },
       origin,
       items: resolvedItems,
+      keepFocus: Boolean(options?.keepFocus),
       dynamicHistory: updatedHistory 
     };
   }),
 
-  openMenuDirect: (x, y, items, origin = 'top-left') => {
+  openMenuDirect: (x, y, items, origin = 'top-left', options) => {
     if (closeSafetyTimer) { clearTimeout(closeSafetyTimer); closeSafetyTimer = null; }
     if (items.length > 0) {
-      set({ isOpen: true, isClosing: false, position: { x, y }, origin, items });
+      set({
+        isOpen: true,
+        isClosing: false,
+        position: { x, y },
+        origin,
+        items,
+        keepFocus: Boolean(options?.keepFocus),
+      });
     }
   },
 
@@ -242,7 +260,7 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
 
     if (exitMs <= 0) {
       if (closeSafetyTimer) { clearTimeout(closeSafetyTimer); closeSafetyTimer = null; }
-      set({ isOpen: false, isClosing: false, items: [] });
+      set({ isOpen: false, isClosing: false, items: [], keepFocus: false });
       return;
     }
 
@@ -251,7 +269,7 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
     if (closeSafetyTimer) clearTimeout(closeSafetyTimer);
     closeSafetyTimer = setTimeout(() => {
       closeSafetyTimer = null;
-      set({ isOpen: false, isClosing: false, items: [] });
+      set({ isOpen: false, isClosing: false, items: [], keepFocus: false });
     }, Math.max(exitMs + 50, CLOSE_SAFETY_FALLBACK_MS));
   },
 
@@ -259,12 +277,12 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
     if (closeSafetyTimer) { clearTimeout(closeSafetyTimer); closeSafetyTimer = null; }
     const { isOpen, isClosing } = _get();
     if (!isOpen && !isClosing) return; // already finalized (e.g. safety timer beat us to it)
-    set({ isOpen: false, isClosing: false, items: [] });
+    set({ isOpen: false, isClosing: false, items: [], keepFocus: false });
   },
 
   forceCloseMenu: () => {
     if (closeSafetyTimer) { clearTimeout(closeSafetyTimer); closeSafetyTimer = null; }
-    set({ isOpen: false, isClosing: false, items: [] });
+    set({ isOpen: false, isClosing: false, items: [], keepFocus: false });
   },
 
   // Using Smart Merge System

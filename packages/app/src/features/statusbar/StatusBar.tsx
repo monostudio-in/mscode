@@ -229,8 +229,12 @@ const SideGroup: React.FC<SideGroupProps> = ({
     const targetItems = overflowItems.length > 0 ? overflowItems : regularItems;
     const menuItems: MenuItem[] = targetItems.map((item) => ({
       id: `sb-overflow-${item.id}`,
-      label: item.label || item.tooltip || item.id,
-      icon: item.icon,
+      label:
+        item.label ||
+        (item.segments?.map((s) => s.label ?? '').filter(Boolean).join(' ') || '') ||
+        item.tooltip ||
+        item.id,
+      icon: item.icon || item.segments?.find((s) => s.icon)?.icon,
       onClick: () => {
         if (item.onClick) item.onClick();
         else if (item.command) void commands.executeCommand(item.command);
@@ -260,7 +264,7 @@ const SideGroup: React.FC<SideGroupProps> = ({
       origin = 'top-right';
     }
 
-    openMenu(`statusbar/overflow/${align}`, x, y, menuItems, origin);
+    openMenu(`statusbar/overflow/${align}`, x, y, menuItems, origin, { keepFocus: true });
   };
 
   const moreButton =

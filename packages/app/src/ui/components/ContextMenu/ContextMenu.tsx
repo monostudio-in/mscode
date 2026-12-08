@@ -56,6 +56,9 @@ export interface ContextMenuProps {
    * Legacy submenu side: `'right'` → origin `top-left`, `'left'` → origin `top-right`.
    */
   openSide?: 'right' | 'left';
+
+  /** Preserve active editor/terminal focus and virtual keyboard when interacting with this menu. */
+  keepFocus?: boolean;
 }
 
 /**
@@ -100,6 +103,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   isClosing,
   origin,
   openSide,
+  keepFocus = false,
 }) => {
   // Selector (not the whole store) so this component only re-renders when
   // closeMenu itself changes identity — not on every unrelated store mutation
@@ -366,6 +370,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         <div
           className="ms-context-menu-overlay"
           aria-hidden="true"
+          data-mono-keep-focus={keepFocus ? 'true' : undefined}
           onPointerDown={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -408,6 +413,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         ref={menuRef}
         className="ms-context-menu-shell"
         style={adjustedStyle}
+        data-mono-keep-focus={keepFocus ? 'true' : undefined}
+        onMouseDown={keepFocus ? (e) => { e.preventDefault(); } : undefined}
+        onPointerDown={keepFocus ? (e) => { if (e.pointerType !== 'touch') e.preventDefault(); } : undefined}
       >
       <div
         ref={panelRef}
@@ -488,6 +496,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     items={trimSeparators(item.children)}
                     isNested={true}
                     isClosing={isClosing}
+                    keepFocus={keepFocus}
                     style={{ position: 'relative', left: 'auto', top: 'auto' }}
                     // Sub-menu to the right grows from top-left; to the left from top-right
                     origin={subPosition === 'right' ? 'top-left' : 'top-right'}
