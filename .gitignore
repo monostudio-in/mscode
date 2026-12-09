@@ -2,10 +2,10 @@ node_modules/
 **/node_modules/
 .vercel
 .keystore
+packages/sdk
 Trust
 Trust2
 key.note
 app (*).apk
 packages/docs-site
-packages/msce
 package-lock.json
