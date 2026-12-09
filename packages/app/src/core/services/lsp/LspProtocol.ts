@@ -271,6 +271,17 @@ export async function initializeLsp(state: LspState): Promise<void> {
       } catch (e) {
         console.warn('[LSP] intelephense didChangeConfiguration failed:', e);
       }
+    } else if (Object.keys(cfgObj).length > 0 || Object.keys(initializationOptions).length > 1) {
+      try {
+        sendNotify(state, 'workspace/didChangeConfiguration', {
+          settings: {
+            ...cfgObj,
+            ...(initializationOptions as Record<string, any>),
+          },
+        });
+      } catch (e) {
+        console.warn('[LSP] didChangeConfiguration failed:', e);
+      }
     }
   } catch (e: any) {
     const msg =

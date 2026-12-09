@@ -46,16 +46,25 @@ const activeProcessManager = isWeb ? lspMockProcessManager : realProcessManager;
 
 const MONACO_FALLBACK_LANGS = new Set([
   'javascript', 'typescript', 'javascriptreact', 'typescriptreact',
-  'json', 'html', 'css', 'scss', 'less',
+  'json', 'jsonc', 'html', 'css', 'scss', 'less',
 ]);
 
-const MONACO_ONLY_LANGS = new Set(['json']);
+const MONACO_ONLY_LANGS = new Set<string>();
 
 const TS_FAMILY = new Set(['typescript', 'typescriptreact', 'javascript', 'javascriptreact']);
 const WEB_FAMILY = new Set(['html', 'css', 'scss', 'less']);
+const JSON_FAMILY = new Set(['json', 'jsonc']);
+const BASH_FAMILY = new Set(['shellscript', 'shell', 'bash', 'zsh']);
 
 const WORKSPACE_TS_EXTS = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|d\.ts)$/i;
 const WORKSPACE_WEB_EXTS = /\.(html?|xhtml|shtml|css|scss|less)$/i;
+const WORKSPACE_EXT_BY_LANG: Array<{ test: (lang: string) => boolean; fileRe: RegExp; configNames?: Set<string> }> = [
+  { test: (l) => l === 'dart', fileRe: /\.dart$/i, configNames: new Set(['pubspec.yaml', 'analysis_options.yaml']) },
+  { test: (l) => l === 'sql', fileRe: /\.(sql|ddl|dml)$/i },
+  { test: (l) => JSON_FAMILY.has(l), fileRe: /\.jsonc?$/i, configNames: new Set(['package.json', 'tsconfig.json', 'jsconfig.json']) },
+  { test: (l) => BASH_FAMILY.has(l), fileRe: /\.(sh|bash|zsh|ksh)$/i },
+  { test: (l) => l === 'rust', fileRe: /\.rs$/i, configNames: new Set(['Cargo.toml']) },
+];
 const WORKSPACE_ASSET_EXTS = /\.(png|jpe?g|gif|svg|webp|ico|avif|woff2?|ttf|otf|eot|mp4|webm|pdf|json|css|scss|less|js|mjs|html?)$/i;
 const WORKSPACE_CONFIG_NAMES = new Set(['tsconfig.json', 'jsconfig.json', 'package.json']);
 const WORKSPACE_SKIP_DIRS = new Set([
@@ -94,6 +103,9 @@ function refractorLangId(langId: string): string {
     javascriptreact: 'Jsx', typescriptreact: 'Tsx',
     html: 'HTML', css: 'CSS', scss: 'SCSS', less: 'Less',
     python: 'Py', markdown: 'Md', cpp: 'C++', c: 'C',
+    dart: 'Dart', sql: 'SQL', json: 'JSON', jsonc: 'JSONC',
+    shellscript: 'Bash', shell: 'Bash', bash: 'Bash', zsh: 'Bash',
+    rust: 'Rust',
   };
   return map[langId] ?? (langId.charAt(0).toUpperCase() + langId.slice(1));
 }
@@ -103,6 +115,8 @@ function sameFamily(a: string | null | undefined, b: string): boolean {
   if (a === b) return true;
   if (TS_FAMILY.has(a) && TS_FAMILY.has(b)) return true;
   if (WEB_FAMILY.has(a) && WEB_FAMILY.has(b)) return true;
+  if (JSON_FAMILY.has(a) && JSON_FAMILY.has(b)) return true;
+  if (BASH_FAMILY.has(a) && BASH_FAMILY.has(b)) return true;
   return false;
 }
 
@@ -115,6 +129,10 @@ function getDynamicConfig(langId: string): any | undefined {
     if (langId === 'typescriptreact' && configs['typescript']) return configs['typescript'];
     if (langId === 'javascriptreact' && configs['javascript']) return configs['javascript'];
     if (langId === 'javascript' && configs['typescript']) return configs['typescript'];
+    if (JSON_FAMILY.has(langId)) return configs['json'] ?? configs['jsonc'];
+    if (BASH_FAMILY.has(langId)) {
+      return configs['shellscript'] ?? configs['bash'] ?? configs['shell'] ?? configs['zsh'];
+    }
     if (WEB_FAMILY.has(langId)) {
       return configs['css'] ?? configs['html'];
     }
@@ -123,12 +141,51 @@ function getDynamicConfig(langId: string): any | undefined {
   return lookup(realConfigs) ?? lookup(mockConfigs);
 }
 
+function hasExtensionWorker(dynamicConfig: any): boolean {
+  if (!dynamicConfig) return false;
+  return Boolean(
+    typeof dynamicConfig.workerFactory === 'function' ||
+      (typeof dynamicConfig.workerCode === 'string' && dynamicConfig.workerCode.trim().length > 0) ||
+      (dynamicConfig.workerId && getBuiltinWorkerFactory(dynamicConfig.workerId)),
+  );
+}
+
+function createExtensionWorkerFactory(
+  dynamicConfig: any,
+  langId: string,
+): (() => Worker) | undefined {
+  if (!dynamicConfig) return undefined;
+  if (typeof dynamicConfig.workerFactory === 'function') {
+    return dynamicConfig.workerFactory;
+  }
+  if (typeof dynamicConfig.workerCode === 'string' && dynamicConfig.workerCode.trim().length > 0) {
+    const code = dynamicConfig.workerCode;
+    return () => {
+      const blob = new Blob([code], { type: 'application/javascript' });
+      const blobUrl = URL.createObjectURL(blob);
+      const worker = new Worker(blobUrl, { name: `ms-${langId}-lsp-worker` });
+      setTimeout(() => {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          /* ignore */
+        }
+      }, 5000);
+      return worker;
+    };
+  }
+  if (dynamicConfig.workerId) {
+    return getBuiltinWorkerFactory(dynamicConfig.workerId);
+  }
+  return undefined;
+}
+
 function resolveServerMode(
   dynamicConfig: any,
   settings: Record<string, any>,
 ): 'web-worker' | 'terminal' {
   if (!dynamicConfig) return 'terminal';
-  const hasWorker = !!(dynamicConfig.workerId && getBuiltinWorkerFactory(dynamicConfig.workerId));
+  const hasWorker = hasExtensionWorker(dynamicConfig);
   const settingKey = dynamicConfig.serverModeSetting as string | undefined;
   const configured = settingKey ? settings?.[settingKey] : undefined;
 
@@ -411,6 +468,96 @@ function disableMonacoCssService(langId: string) {
   }
 }
 
+function disableMonacoJsonService() {
+  const monacoLangs = monaco.languages as any;
+  const defaults = monacoLangs?.json?.jsonDefaults;
+  if (!defaults) return;
+  try {
+    defaults.setDiagnosticsOptions?.({ validate: false, allowComments: true });
+    defaults.setModeConfiguration?.({
+      documentFormattingEdits: false,
+      documentRangeFormattingEdits: false,
+      completionItems: false,
+      hovers: false,
+      documentSymbols: false,
+      tokens: false,
+      colors: false,
+      foldingRanges: false,
+      diagnostics: false,
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+async function collectWorkspaceLanguageFiles(
+  langId: string,
+  rootDir: string,
+  openTabs: Array<{ id: string; filePath?: string; title?: string; content?: string }>,
+): Promise<Array<{ uri: string; text: string }>> {
+  const matcher = WORKSPACE_EXT_BY_LANG.find((m) => m.test(langId));
+  if (!matcher) return [];
+  const collected = new Map<string, string>();
+  const addFile = (pathOrUri: string, text: string) => {
+    if (collected.size >= MAX_WORKSPACE_FILES) return;
+    if (text.length > MAX_WORKSPACE_FILE_BYTES) return;
+    collected.set(toLspUri(pathOrUri), text);
+  };
+
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (depth > MAX_WORKSPACE_DEPTH || collected.size >= MAX_WORKSPACE_FILES) return;
+    let entries: Array<{ name: string; path: string; isDirectory: boolean }>;
+    try {
+      entries = await fs.readDir(dir);
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (collected.size >= MAX_WORKSPACE_FILES) break;
+      if (entry.isDirectory) {
+        if (WORKSPACE_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
+        await walk(entry.path, depth + 1);
+      } else if (matcher.fileRe.test(entry.name) || matcher.configNames?.has(entry.name)) {
+        try {
+          const content = await fs.readFile(entry.path);
+          if (typeof content === 'string') {
+            addFile(entry.path, content);
+          }
+        } catch {
+          /* skip unreadable file */
+        }
+      }
+    }
+  };
+
+  if (rootDir && rootDir !== '/') {
+    await walk(rootDir, 0);
+  }
+
+  for (const t of openTabs) {
+    const path = t.filePath || (t.id?.startsWith('file://') ? t.id : undefined);
+    if (!path) continue;
+    const baseName = t.title ?? path.split('/').pop() ?? '';
+    if (!matcher.fileRe.test(path) && !matcher.configNames?.has(baseName)) continue;
+    if (typeof (t as any).content === 'string') {
+      collected.set(toLspUri(path), (t as any).content);
+    }
+  }
+
+  for (const ed of monaco.editor.getEditors()) {
+    const m = ed?.getModel?.();
+    if (!m || isNonLspModel(m)) continue;
+    const mLang = m.getLanguageId?.() ?? '';
+    if (!sameFamily(mLang, langId)) continue;
+    const uri = activeLspService.getDocUriForModel?.(m) || m.uri?.toString?.();
+    if (uri && !uri.startsWith('inmemory:')) {
+      collected.set(toLspUri(uri), m.getValue());
+    }
+  }
+
+  return Array.from(collected.entries()).map(([uri, text]) => ({ uri, text }));
+}
+
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
 export function useLspSync(editorInstance: any, tabId: string) {
@@ -684,6 +831,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
     if (langId === 'css' || langId === 'scss' || langId === 'less') {
       disableMonacoCssService(langId);
     }
+    if (JSON_FAMILY.has(langId)) {
+      disableMonacoJsonService();
+    }
 
     const currentLang = activeLspService.languageId || activeProcessManager.getActiveLanguage?.() || null;
     const currentMode = activeLspService.mode;
@@ -758,6 +908,16 @@ export function useLspSync(editorInstance: any, tabId: string) {
           key.startsWith('css.') ||
           key.startsWith('scss.') ||
           key.startsWith('less.') ||
+          key.startsWith('dart.') ||
+          key.startsWith('flutter.') ||
+          key.startsWith('sql.') ||
+          key.startsWith('json.') ||
+          key.startsWith('jsonc.') ||
+          key.startsWith('bash.') ||
+          key.startsWith('shellscript.') ||
+          key.startsWith('shell.') ||
+          key.startsWith('rust.') ||
+          key.startsWith('rust-analyzer.') ||
           key.startsWith('php.') ||
           key.startsWith('intelephense.') ||
           key.startsWith('lsp.') ||
@@ -773,6 +933,14 @@ export function useLspSync(editorInstance: any, tabId: string) {
       return lspOptions;
     };
 
+    const workspaceFamilyKey = () => {
+      if (WEB_FAMILY.has(langId)) return 'web';
+      if (TS_FAMILY.has(langId)) return 'ts';
+      if (JSON_FAMILY.has(langId)) return 'json';
+      if (BASH_FAMILY.has(langId)) return 'bash';
+      return langId;
+    };
+
     const syncWorkspaceForLang = async (rootDir: string): Promise<number> => {
       const liveTabs = useTabStore.getState().tabs;
       if (WEB_FAMILY.has(langId)) {
@@ -786,7 +954,14 @@ export function useLspSync(editorInstance: any, tabId: string) {
         }
         return files.length;
       }
-      const files = await collectWorkspaceTsFiles(rootDir, liveTabs as any);
+      if (TS_FAMILY.has(langId)) {
+        const files = await collectWorkspaceTsFiles(rootDir, liveTabs as any);
+        if (files.length > 0) {
+          activeLspService.syncWorkspaceFiles?.(files);
+        }
+        return files.length;
+      }
+      const files = await collectWorkspaceLanguageFiles(langId, rootDir, liveTabs as any);
       if (files.length > 0) {
         activeLspService.syncWorkspaceFiles?.(files);
       }
@@ -814,15 +989,12 @@ export function useLspSync(editorInstance: any, tabId: string) {
       const syncTab = () => {
         activeLspService.notifyDocumentOpen(model);
         const rootDir = computeRootPath(fileUri, currentWorkspacePath);
-        if (WEB_FAMILY.has(langId)) {
-          // Push live settings (css.validate, css.lint.*, css.customData, css.format.*, etc.)
+        if (desiredMode === 'web-worker') {
           const opts = buildLspOptions(toLspUri(rootDir));
           activeLspService._notify('workspace/didChangeConfiguration', {
             settings: opts,
           });
-        }
-        if (desiredMode === 'web-worker') {
-          const familyKey = WEB_FAMILY.has(langId) ? 'web' : 'ts';
+          const familyKey = workspaceFamilyKey();
           const liveTabs = useTabStore.getState().tabs;
           const tabSig = liveTabs.map((t) => t.filePath || t.id).join('|');
           const sig = `${rootDir}::${tabSig}`;
@@ -891,13 +1063,11 @@ export function useLspSync(editorInstance: any, tabId: string) {
         const rootUri = toLspUri(rootDir);
         const lspOptions = buildLspOptions(rootUri);
 
-        // ── PATH A: BUILT-IN WEB WORKER LSP (TS/JS + HTML/CSS/SCSS/LESS) ──
+        // ── PATH A: WEB WORKER LSP (BUILT-IN OR EXTENSION-SUPPLIED) ──
         if (desiredMode === 'web-worker') {
-          const workerFactory = dynamicConfig.workerId
-            ? getBuiltinWorkerFactory(dynamicConfig.workerId)
-            : undefined;
+          const workerFactory = createExtensionWorkerFactory(dynamicConfig, langId);
           if (!workerFactory) {
-            throw new Error(`No Web Worker factory registered for workerId="${dynamicConfig.workerId}"`);
+            throw new Error(`No Web Worker factory registered for ${langId}`);
           }
 
           outputChannel.appendLine(`[INFO] Starting ${langId} Web Worker LSP…`);
@@ -919,9 +1089,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
           if (isStale()) return;
 
-          // Multi-file workspace sync before opening active document so imports / HTML links resolve immediately
+          // Multi-file workspace sync before opening active document so imports / schemas resolve immediately
           const syncedCount = await syncWorkspaceForLang(rootDir);
-          const bootFamily = WEB_FAMILY.has(langId) ? 'web' : 'ts';
+          const bootFamily = workspaceFamilyKey();
           const bootSig = `${rootDir}::${tabs.map((t) => t.filePath || t.id).join('|')}`;
           lastWorkspaceSyncByFamily.set(bootFamily, { signature: bootSig, at: Date.now() });
 
@@ -942,14 +1112,22 @@ export function useLspSync(editorInstance: any, tabId: string) {
           if (lastNotifiedLang !== `${langId}:worker`) {
             lastNotifiedLang = `${langId}:worker`;
             const isWebFamily = WEB_FAMILY.has(langId);
+            const isTsFamily = TS_FAMILY.has(langId);
+            const langTitle = refractorLangId(langId);
             useNotificationStore.getState().addNotification({
               id: notifId,
               type: 'info',
-              title: `${refractorLangId(langId)} LSP Ready`,
-              source: isWebFamily ? 'HTML & CSS Web Worker' : 'TS Web Worker',
+              title: `${langTitle} LSP Ready`,
+              source: isWebFamily
+                ? 'HTML & CSS Web Worker'
+                : isTsFamily
+                  ? 'TS Web Worker'
+                  : `${langTitle} Web Worker`,
               message: isWebFamily
                 ? `HTML & CSS/SCSS/Less Language Service running in Web Worker (${syncedCount} file(s) synced).`
-                : `TypeScript LanguageService running in Web Worker (${syncedCount} file(s) synced).`,
+                : isTsFamily
+                  ? `TypeScript LanguageService running in Web Worker (${syncedCount} file(s) synced).`
+                  : `${langTitle} Language Server running in Web Worker (${syncedCount} file(s) synced).`,
             });
             setTimeout(() => useNotificationStore.getState().dismissToast(notifId), 2500);
           }
@@ -958,8 +1136,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
         // ── PATH B: EXTERNAL TERMINAL LSP (ALPINE PROOT / NATIVE TERMUX) ──
         if (isWeb) {
+          const modeKey = dynamicConfig.serverModeSetting || 'typescript.server.mode';
           outputChannel.appendLine(
-            `[WARN] Terminal mode selected for ${langId}, but external terminal servers require Android/Alpine. Switch typescript.server.mode to "web-worker" in Settings to run in browser.`,
+            `[WARN] Terminal mode selected for ${langId}, but external terminal servers require Android/Alpine. Switch ${modeKey} to "web-worker" in Settings to run in browser.`,
           );
           emitLspStatusChanged({
             languageId: langId,
@@ -973,15 +1152,14 @@ export function useLspSync(editorInstance: any, tabId: string) {
             title: 'Terminal LSP Unavailable in Browser',
             source: 'MS Code LSP',
             message:
-              'External typescript-language-server runs in Alpine/Android terminal. Switch back to Web Worker mode to test in browser.',
-            actions: dynamicConfig.workerId
+              `External ${refractorLangId(langId)} language server runs in Alpine/Android terminal. Switch back to Web Worker mode to test in browser.`,
+            actions: hasExtensionWorker(dynamicConfig)
               ? [
                   {
                     label: 'Use Web Worker',
                     variant: 'type1',
                     onClick: () => {
-                      const key = dynamicConfig.serverModeSetting || 'typescript.server.mode';
-                      useSettingsStore.getState().updateSetting(key, 'web-worker');
+                      useSettingsStore.getState().updateSetting(modeKey, 'web-worker');
                     },
                   },
                 ]

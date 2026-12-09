@@ -16,6 +16,10 @@ export interface LspServerConfig {
   serverCmd: string;
   /** Optional built-in Web Worker LSP identifier (e.g. 'typescript'). */
   workerId?: string;
+  /** Optional extension-supplied Web Worker factory for custom in-browser LSP engines. */
+  workerFactory?: () => Worker;
+  /** Optional self-contained JSON-RPC 2.0 Web Worker script source bundled inside an extension. */
+  workerCode?: string;
   /** Optional setting key controlling 'web-worker' vs 'terminal' mode (e.g. 'typescript.server.mode'). */
   serverModeSetting?: string;
   /** Default transport mode when setting is unset. */

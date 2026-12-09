@@ -101,6 +101,18 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
         return 'TS';
       };
 
+      const getStatusCfg = () => {
+        const cfg = workspace.getConfiguration?.('typescript');
+        return {
+          enabled: cfg?.get?.('statusBar.enabled', true) !== false,
+          showMode: cfg?.get?.('statusBar.showMode', true) !== false,
+          mode: cfg?.get?.('server.mode', 'web-worker') || 'web-worker',
+        };
+      };
+
+      let lastTsState: any = { languageId: 'typescript', state: 'ready', detail: '' };
+      const initialStatusCfg = getStatusCfg();
+
       const statusItem = win.statusBar.registerItem({
         id: 'ts-lsp-status',
         alignment: 'right',
@@ -108,32 +120,40 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
         label: '{TS}',
         tooltip: 'TypeScript / JavaScript Language Server',
         when: tsWhen,
+        hidden: !initialStatusCfg.enabled,
         command: 'typescript.lspActions',
       });
       context.subscriptions.push(statusItem);
 
-      const onLspStatus = (ev: Event) => {
-        const detail = (ev as CustomEvent)?.detail;
-        if (!detail || !TS_JS_LANGS.includes(detail.languageId)) return;
-        const badge = langBadge(detail.languageId);
-        if (detail.state === 'starting') {
+      const renderTsStatus = (detail: any) => {
+        const cfg = getStatusCfg();
+        if (!cfg.enabled) {
+          statusItem.update({ hidden: true });
+          return;
+        }
+        const badge = langBadge(detail?.languageId || 'typescript');
+        const modeTag = cfg.showMode && cfg.mode === 'terminal' ? ' Term' : '';
+        if (detail?.state === 'starting') {
           statusItem.update({
+            hidden: false,
             label: `{${badge}} Starting…`,
             icon: 'sync',
             spin: true,
             color: undefined,
             tooltip: `Starting ${badge} Language Server…`,
           });
-        } else if (detail.state === 'stopped') {
+        } else if (detail?.state === 'stopped') {
           statusItem.update({
+            hidden: false,
             label: `{${badge}} Off`,
             icon: 'debug-stop',
             spin: false,
             color: undefined,
             tooltip: `${badge} Language Server Stopped (Click for options)`,
           });
-        } else if (detail.state === 'error') {
+        } else if (detail?.state === 'error') {
           statusItem.update({
+            hidden: false,
             label: `{${badge}} Error`,
             icon: 'error',
             spin: false,
@@ -142,13 +162,21 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
           });
         } else {
           statusItem.update({
-            label: `{${badge}}`,
+            hidden: false,
+            label: `{${badge}${modeTag}}`,
             icon: undefined,
             spin: false,
             color: undefined,
-            tooltip: detail.detail || `${badge} Language Server Ready`,
+            tooltip: detail?.detail || `${badge} Language Server Ready (${cfg.mode})`,
           });
         }
+      };
+
+      const onLspStatus = (ev: Event) => {
+        const detail = (ev as CustomEvent)?.detail;
+        if (!detail || !TS_JS_LANGS.includes(detail.languageId)) return;
+        lastTsState = detail;
+        renderTsStatus(detail);
       };
 
       if (typeof window !== 'undefined') {
@@ -157,6 +185,11 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
           dispose: () => window.removeEventListener('ms-lsp-status-changed', onLspStatus),
         });
       }
+
+      const statusCfgSub = workspace.onDidChangeConfiguration?.(() => {
+        renderTsStatus(lastTsState);
+      });
+      if (statusCfgSub) context.subscriptions.push(statusCfgSub);
 
       const startCmd = commands.registerCommand('typescript.startTsServer', () => {
         const startReg = lsp.registerServer(TS_JS_LANGS, buildServerConfig());

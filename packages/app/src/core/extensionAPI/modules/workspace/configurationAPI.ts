@@ -34,6 +34,7 @@ const EXT_TO_LANG: Record<string, string> = {
   graphql: 'graphql', gql: 'graphql',
   vue: 'vue', svelte: 'svelte',
   py: 'python', c: 'c', cpp: 'cpp', java: 'java', rs: 'rust', go: 'go',
+  dart: 'dart', sql: 'sql', sh: 'shellscript', bash: 'shellscript', zsh: 'shellscript',
 };
 
 function resolveLanguageIdFromScope(scope: ConfigurationScope): string | undefined {
