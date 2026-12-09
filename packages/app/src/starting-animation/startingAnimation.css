@@ -1,0 +1,208 @@
+@keyframes ms-splash-wordmark-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ms-splash-indeterminate {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+  }
+  50% {
+    transform: translateX(35%) scaleX(0.65);
+  }
+  100% {
+    transform: translateX(120%) scaleX(0.35);
+  }
+}
+
+@keyframes ms-splash-safe-btn-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ms-splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--ms-splash-bg, #1e1e1e);
+  color: var(--ms-splash-fg, #f4f4f5);
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ms-splash-overlay--contained {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.ms-splash-overlay--exiting {
+  opacity: 0;
+  transform: scale(1.016);
+  pointer-events: none;
+}
+
+.ms-splash-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px;
+  max-width: 100%;
+}
+
+.ms-logo-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ms-logo-svg {
+  display: block;
+  overflow: visible;
+}
+
+.ms-splash-wordmark-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  min-width: 180px;
+  animation: ms-splash-wordmark-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.ms-splash-wordmark {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--ms-splash-fg, #f4f4f5);
+}
+
+.ms-splash-progress-track {
+  width: 148px;
+  height: 3px;
+  border-radius: 3px;
+  overflow: hidden;
+  background-color: var(--ms-splash-track, rgba(255, 255, 255, 0.12));
+}
+
+.ms-splash-progress-bar {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #0076de 0%, #009dff 100%);
+  transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: width;
+}
+
+.ms-splash-progress-bar--indeterminate {
+  width: 100%;
+  transform-origin: left center;
+  animation: ms-splash-indeterminate 1500ms cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.ms-splash-status {
+  margin: 0;
+  min-height: 18px;
+  max-width: 280px;
+  text-align: center;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0.005em;
+  color: var(--ms-splash-muted, #9ca3af);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-splash-top-actions {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 2;
+}
+
+.ms-splash-corner-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--ms-splash-track, rgba(255, 255, 255, 0.16));
+  background-color: transparent;
+  color: var(--ms-splash-fg, #f4f4f5);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: ms-splash-safe-btn-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 100ms ease;
+}
+
+.ms-splash-corner-btn--safe-mode {
+  border-color: rgba(245, 158, 11, 0.45);
+  background-color: rgba(245, 158, 11, 0.1);
+}
+
+.ms-splash-corner-btn:hover {
+  background-color: var(--ms-splash-track, rgba(255, 255, 255, 0.1));
+}
+
+.ms-splash-corner-btn--safe-mode:hover {
+  border-color: rgba(245, 158, 11, 0.72);
+  background-color: rgba(245, 158, 11, 0.18);
+}
+
+.ms-splash-corner-btn:active {
+  transform: scale(0.97);
+}
+
+.ms-splash-corner-btn:focus-visible {
+  outline: 2px solid var(--ms-splash-accent, #009dff);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-splash-wordmark-wrap,
+  .ms-splash-progress-bar--indeterminate,
+  .ms-splash-corner-btn {
+    animation: none !important;
+  }
+}

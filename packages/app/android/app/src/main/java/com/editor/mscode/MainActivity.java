@@ -1,7 +1,6 @@
 package com.editor.mscode;
 
 import android.Manifest;
-import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -26,7 +25,6 @@ import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.app.ActivityCompat;
@@ -70,9 +68,8 @@ public class MainActivity extends BridgeActivity {
     private boolean initialBarSyncPosted = false;
     private final Runnable commitPendingBars = () ->
         commitBarInsets(pendingLeft, pendingTop, pendingRight, pendingBottom, pendingContent);
-    private Dialog splashDialog;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private boolean splashDismissed = false;
+    private volatile boolean webViewReady = false;
     private volatile boolean launchedInSafeMode = false;
     private boolean safeModeJsInterfaceAttached = false;
 
@@ -82,10 +79,9 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        // Must run before super.onCreate — keeps system splash until our dialog is up
-        final boolean[] dialogReady = { false };
+        // Keep brief system launch icon only until WebView renders the custom StartingAnimation
         SplashScreen systemSplash = SplashScreen.installSplashScreen(this);
-        systemSplash.setKeepOnScreenCondition(() -> !dialogReady[0]);
+        systemSplash.setKeepOnScreenCondition(() -> !webViewReady);
 
         // ─── PRE-WEBVIEW EMERGENCY RESET & SAFE MODE LOGIC ───
         // Must run BEFORE super.onCreate so safe_mode.flag & launchedInSafeMode are ready
@@ -123,11 +119,7 @@ public class MainActivity extends BridgeActivity {
         attachSafeModeJsInterface();
         configureEditorWebViewShell();
 
-        // Custom splash (logo + shimmer) — no prior launcher icon flash
-        showSplashDialog();
-        dialogReady[0] = true; // drop system splash; dialog already on screen
-
-        // Dismiss when WebView finishes first load, with a safety timeout
+        // Hand off cleanly from system splash straight into the WebView StartingAnimation (no old splash dialog)
         attachSplashDismissHooks();
 
         // Android 11+ All Files Access
@@ -207,6 +199,11 @@ public class MainActivity extends BridgeActivity {
 
         attachSafeModeJsInterface();
         final WebView webView = this.bridge.getWebView();
+
+        try {
+            webView.setBackgroundColor(IDE_BG);
+        } catch (Exception ignored) {
+        }
 
         try {
             webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
@@ -602,90 +599,43 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    // ─── Splash dialog ───────────────────────────────────────────────────────
+    // ─── System splash hand-off (WebView StartingAnimation takes over immediately) ──
 
-    private void showSplashDialog() {
-        if (isFinishing()) return;
-        try {
-            splashDialog = new Dialog(this, R.style.MsSplashDialog);
-            splashDialog.setContentView(R.layout.dialog_splash);
-            splashDialog.setCancelable(false);
-            splashDialog.setCanceledOnTouchOutside(false);
-            if (splashDialog.getWindow() != null) {
-                splashDialog.getWindow().setLayout(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.MATCH_PARENT
-                );
-                splashDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            }
-            TextView versionText = splashDialog.findViewById(R.id.splash_version);
-            if (versionText != null) {
-                versionText.setText(buildVersionLabel());
-            }
-            splashDialog.show();
-        } catch (Exception e) {
-            e.printStackTrace();
-            splashDialog = null;
-        }
-    }
-
-    private String buildVersionLabel() {
-        String appVersion = "1.0.0";
-        try {
-            appVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-            if (appVersion == null || appVersion.isEmpty()) appVersion = "1.0.0";
-        } catch (Exception ignored) {
-        }
-        return "v" + appVersion + "  •  Android " + Build.VERSION.RELEASE;
-    }
-
-    private void dismissSplashDialog() {
-        if (splashDismissed) return;
-        splashDismissed = true;
-        mainHandler.post(() -> {
-            try {
-                if (splashDialog != null && splashDialog.isShowing()) {
-                    splashDialog.dismiss();
-                }
-            } catch (Exception ignored) {
-            }
-            splashDialog = null;
-        });
+    private void releaseSystemSplash() {
+        if (webViewReady) return;
+        webViewReady = true;
     }
 
     private void attachSplashDismissHooks() {
-        // Safety: never leave splash stuck
-        mainHandler.postDelayed(this::dismissSplashDialog, 12_000);
+        // Release system launch screen quickly once WebView begins rendering StartingAnimation
+        mainHandler.postDelayed(this::releaseSystemSplash, 1400);
 
         if (this.bridge == null || this.bridge.getWebView() == null) {
-            mainHandler.postDelayed(this::dismissSplashDialog, 2500);
+            mainHandler.postDelayed(this::releaseSystemSplash, 600);
             return;
         }
 
         WebView webView = this.bridge.getWebView();
-
-        // Poll readiness: when page has progress ~100 or title set
         mainHandler.postDelayed(new Runnable() {
             int tries = 0;
             @Override
             public void run() {
-                if (splashDismissed || isFinishing()) return;
+                if (webViewReady || isFinishing()) return;
                 tries++;
                 try {
                     if (webView.getProgress() >= 100 && webView.getUrl() != null) {
-                        // Small grace so first paint of React root can land
-                        mainHandler.postDelayed(() -> dismissSplashDialog(), 350);
+                        mainHandler.postDelayed(() -> releaseSystemSplash(), 120);
                         return;
                     }
                 } catch (Exception ignored) {
                 }
-                if (tries < 40) {
-                    mainHandler.postDelayed(this, 200);
+                if (tries < 15) {
+                    mainHandler.postDelayed(this, 80);
                 } else {
-                    dismissSplashDialog();
+                    releaseSystemSplash();
                 }
             }
-        }, 400);
+        }, 80);
     }
 
     // ─── Reset helpers ───────────────────────────────────────────────────────

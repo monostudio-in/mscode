@@ -82,6 +82,25 @@
         }
       })();
     </script>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('workbench.theme') || localStorage.getItem('mscode.theme') || '';
+          var low = t.toLowerCase();
+          var isLight =
+            low === 'mscode-light' ||
+            low === 'vs' ||
+            low === 'light' ||
+            low.indexOf('light') !== -1 ||
+            low.indexOf('latte') !== -1;
+          var bg = isLight ? '#ffffff' : '#1e1e1e';
+          document.documentElement.style.backgroundColor = bg;
+          if (t) document.documentElement.setAttribute('data-theme', t);
+        } catch (e) {
+          document.documentElement.style.backgroundColor = '#1e1e1e';
+        }
+      })();
+    </script>
     <title>ms-code-editor</title>
   </head>
   <body style="user-select:none;">

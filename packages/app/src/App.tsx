@@ -1,23 +1,24 @@
 // src/App.tsx
-import { useEffect } from 'react';
-import { App as CapacitorApp } from '@capacitor/app'; 
+import { useCallback, useEffect, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 
 import { MainLayout } from '@/ui/layouts/MainLayout';
-import { FilePickerModal } from '@/ui/components/FilePicker/FilePickerModal'; 
+import { FilePickerModal } from '@/ui/components/FilePicker/FilePickerModal';
 import { RenameFileModal } from '@/ui/components/Modal/RenameFileModal';
 import { GlobalModal } from '@/ui/components/Modal/GlobalModal';
+import { StartingAnimation } from '@/starting-animation';
 
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useTabStore } from '@/store/tabStore';
-import { useSidebarStore }  from "@/store/sidebarStore";
-import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore'; 
+import { useSidebarStore } from '@/store/sidebarStore';
+import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import { CommandPalette } from '@/ui/components/CommandPalette/CommandPalette';
 import { GitIdentityModal } from '@/features/git/components/GitIdentityModal';
-import { useAppPaletteProviders } from '@/features/editor/hooks/registerAppPaletteProviders'; 
+import { useAppPaletteProviders } from '@/features/editor/hooks/registerAppPaletteProviders';
 
 import { keybindingManager } from '@/core/keybindings/keybindingManager';
 import { userKeybindingStore } from '@/core/keybindings/userKeybindingStore';
@@ -26,9 +27,9 @@ import { useBackButtonStore } from '@/store/backButtonStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 
 import { bootstrapAction } from './core/bootstrap/actionsRegistration';
-import { bootstrapActivity } from  './core/bootstrap/activityRegistration';
-import { bootstrapTab } from  './core/bootstrap/tabRegistration';
-import { registerPreviewer } from  './core/bootstrap/previewerRegistration';
+import { bootstrapActivity } from './core/bootstrap/activityRegistration';
+import { bootstrapTab } from './core/bootstrap/tabRegistration';
+import { registerPreviewer } from './core/bootstrap/previewerRegistration';
 import { installMediaRegistryGlobal } from './core/media/playerRegistry';
 import { registerCoreMenus } from './core/bootstrap/menuRegistration';
 import { registerGlobalContexts } from './core/bootstrap/contextKeysBootstrap';
@@ -46,8 +47,10 @@ import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { initWorkspaceTrust } from '@/core/services/workspaceTrustService';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 import {
+  clearBootPendingCount,
   consumeSafeModeFlag,
   detectEarlySafeModeSource,
+  setSafeModePendingFlag,
 } from '@/core/services/storageService';
 import {
   applySafeMode,
@@ -87,19 +90,52 @@ const preloadUserSnippets = async () => {
 const App = () => {
   useAppPaletteProviders();
   const initWorkspace = useExplorerStore(state => state.initWorkspace);
-  const initTabs = useTabStore(state => state.initTabs); 
-  // const initLayout = useLayoutStore(state => state.initLayout); 
-  const initLayout = useSidebarStore(state => state.initSidebar); 
-  const initSettings = useSettingsStore(state => state.initSettings); 
-  const initViewStates = useEditorViewStateStore(state => state.initViewStates); 
-  
+  const initTabs = useTabStore(state => state.initTabs);
+  const initLayout = useSidebarStore(state => state.initSidebar);
+  const initSettings = useSettingsStore(state => state.initSettings);
+  const initViewStates = useEditorViewStateStore(state => state.initViewStates);
   const loadRecents = useRecentStore(s => s.loadRecents);
+  const activeThemeId = useThemeStore(s => s.activeThemeId);
 
-  
+  const [bootProgress, setBootProgress] = useState(4);
+  const [loadingComponent, setLoadingComponent] = useState('Initializing workbench...');
+  const [appReady, setAppReady] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
+
+  const handleStartSafeMode = useCallback(() => {
+    setBootProgress(100);
+    setLoadingComponent('Restarting in Safe Mode...');
+    setSafeModePendingFlag(true);
+    clearBootPendingCount();
+    enterSafeModeRuntime('shortcut');
+    try {
+      const removeKeys: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (/^suger/i.test(k) || /^eruda/i.test(k))) {
+          removeKeys.push(k);
+        }
+      }
+      for (const k of removeKeys) {
+        localStorage.removeItem(k);
+      }
+    } catch {
+      /* ignore */
+    }
+    window.location.reload();
+  }, []);
+
   useEffect(() => {
+    let alive = true;
     let backButtonListener: PluginListenerHandle | null = null;
     let disposeGlobalContexts: (() => void) | null = null;
-    
+
+    const reportBootStep = (progress: number, label: string) => {
+      if (!alive) return;
+      setBootProgress(progress);
+      setLoadingComponent(label);
+    };
+
     // Extension Lazy-Loader Listener (registered early so startup command/language signals are never dropped)
     const handleExtensionActivation = async (e: any) => {
       const activationEvent = e.detail; // e.g., 'onCommand:coderunner.run'
@@ -110,6 +146,7 @@ const App = () => {
     const initializeApp = async () => {
       try {
         // 0. Early Safe Mode Check (Android shortcut, crash-loop guard, ErrorBoundary, or ?safeMode=1)
+        reportBootStep(8, 'Checking startup configuration...');
         const earlyReason = detectEarlySafeModeSource();
         if (earlyReason) {
           enterSafeModeRuntime(earlyReason);
@@ -120,18 +157,22 @@ const App = () => {
         }
 
         // 1. Core Configuration & Layout Bootstrapping
+        reportBootStep(18, 'Loading settings...');
         try {
           await initSettings();
         } catch (e) {
           console.error('[App] initSettings failed:', e);
         }
+
+        reportBootStep(28, 'Loading sidebar...');
         try {
           await initLayout();
         } catch (e) {
           console.error('[App] initLayout failed:', e);
         }
 
-        // 2. State Restoral: Loads the last active workspace directory
+        // 2. State Restoral: Loads the last active workspace directory & files
+        reportBootStep(40, 'Loading workspace...');
         try {
           await initWorkspace();
         } catch (e) {
@@ -176,7 +217,20 @@ const App = () => {
         }
         loadRecents();
 
+        reportBootStep(52, 'Loading files...');
+        if (workspacePath) {
+          try {
+            await Promise.race([
+              useExplorerStore.getState().preloadWorkspaceFiles(workspacePath),
+              new Promise<void>((resolve) => setTimeout(resolve, 4500)),
+            ]);
+          } catch (e) {
+            console.warn('[App] preloadWorkspaceFiles failed:', e);
+          }
+        }
+
         // Extension manifests & config sync (ExtensionHost startup is skipped automatically in Safe Mode)
+        reportBootStep(64, shouldEnterSafeMode ? 'Pausing extensions (Safe Mode)...' : 'Loading extensions...');
         try {
           await useExtensionStore.getState().initExtensions();
         } catch (e) {
@@ -184,6 +238,7 @@ const App = () => {
         }
 
         // Theme synchronization workflows
+        reportBootStep(74, 'Loading themes & icons...');
         try {
           await themeService.init();
           useThemeStore.getState().sync();
@@ -217,6 +272,7 @@ const App = () => {
         // 3. Workspace Contextual Loading:
         //    In Safe Mode, hydrate viewStates FIRST for dirty-buffer preservation and skip
         //    mounting potentially crashing tabs, then run non-destructive Safe Mode cleanup.
+        reportBootStep(86, shouldEnterSafeMode ? 'Recovering unsaved edits...' : 'Loading editor tabs...');
         if (shouldEnterSafeMode) {
           await initViewStates(workspacePath);
           await applySafeMode(workspacePath, earlyReason ?? 'shortcut');
@@ -229,7 +285,7 @@ const App = () => {
         }
 
         // 4. Registration
-        // Core Navigation Structures: Registers primary and inline action menus
+        reportBootStep(94, 'Loading menus & keybindings...');
         registerCoreMenus();
 
         bootstrapActivity();
@@ -281,16 +337,22 @@ const App = () => {
         };
       } finally {
         markBootSucceeded();
+        if (alive) {
+          setBootProgress(100);
+          setLoadingComponent('Workspace ready');
+          setAppReady(true);
+        }
       }
     };
-    
-    initializeApp();
-    
+
+    void initializeApp();
+
     setupAuthDeepLinkListener();
 
     return () => {
+      alive = false;
       // Memory Management: Dispose of subsystem instances and drop listener hooks on unmount boundaries
-      keybindingManager.dispose(); 
+      keybindingManager.dispose();
       if (backButtonListener) {
         backButtonListener.remove();
       }
@@ -300,11 +362,23 @@ const App = () => {
       (window as any).__msStatusBarDispose?.();
       disposeGlobalContexts?.();
     };
-  }, [initWorkspace, initTabs, initLayout, initSettings, initViewStates , loadRecents]);
+  }, [initWorkspace, initTabs, initLayout, initSettings, initViewStates, loadRecents]);
 
-  
   return (
     <>
+      {!splashDone && (
+        <StartingAnimation
+          variant="startup"
+          theme="auto"
+          activeThemeId={activeThemeId}
+          appReady={appReady}
+          progress={bootProgress}
+          loadingLabel={loadingComponent}
+          safeModeDelayMs={7000}
+          onStartSafeMode={handleStartSafeMode}
+          onFinished={() => setSplashDone(true)}
+        />
+      )}
       <MainLayout />
       <CommandPalette />
       <GlobalModal />

@@ -155,7 +155,10 @@ function findScrollableAncestor(node: HTMLElement | null): HTMLElement | null {
 
 export const FileTree: React.FC = () => {
   useLocale();
-  const [rootFiles, setRootFiles] = useState<FileStat[]>([]);
+  const [rootFiles, setRootFiles] = useState<FileStat[]>(() => {
+    const st = useExplorerStore.getState();
+    return (st.workspacePath && st.loadedDirStats[st.workspacePath]) || [];
+  });
   const [filterQuery, setFilterQuery] = useState('');
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -179,7 +182,7 @@ export const FileTree: React.FC = () => {
     workspacePath, workspaceName,
     setExplorerScroll,
     selectionMode, exitSelectionMode,
-    registerLoadedDir, loadedDirEntries,
+    registerLoadedDirStats, loadedDirEntries,
     draggingPaths, dragOverPath, dragMode, touchDragPos,
     setDragState, clearDragState,
   } = useExplorerStore();
@@ -385,17 +388,16 @@ export const FileTree: React.FC = () => {
         .then(data => {
           if (!alive) return;
           setRootFiles(data);
-          registerLoadedDir(
-            workspacePath,
-            data.map((d) => ({ path: d.path, isDirectory: d.isDirectory })),
-          );
+          registerLoadedDirStats(workspacePath, data);
         })
         .catch(console.error);
     } else {
-      setRootFiles([]);
+      void Promise.resolve().then(() => {
+        if (alive) setRootFiles([]);
+      });
     }
     return () => { alive = false; };
-  }, [refreshId, workspacePath, registerLoadedDir]);
+  }, [refreshId, workspacePath, registerLoadedDirStats]);
 
   const normalizedQuery = filterQuery.trim().toLowerCase();
 

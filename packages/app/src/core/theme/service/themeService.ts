@@ -206,6 +206,13 @@ class ThemeService {
     if (root && typeof root.setAttribute === 'function') {
       root.setAttribute('data-theme', def.id);
     }
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('workbench.theme', def.id);
+      } catch {
+        /* ignore localStorage quota/privacy restrictions */
+      }
+    }
 
     // Phase 1: Bind interface background, boundary, and typographical color channels to root DOM styles
     const uiColors: Partial<MSCodeUIColors> = { ...def.uiColors };

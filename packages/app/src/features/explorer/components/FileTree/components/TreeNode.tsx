@@ -133,12 +133,14 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   onDropMoveOrCopy,
 }) => {
   useLocale();
-  const [children, setChildren] = useState<FileStat[]>([]);
+  const [children, setChildren] = useState<FileStat[]>(() => {
+    return useExplorerStore.getState().loadedDirStats[file.path] || [];
+  });
 
   const {
     selectedItem, inlineAction, setInlineAction,
     refreshId, setSelectedItem, expandedFolders, toggleFolder,
-    selectionMode, selectedPaths, toggleSelectPath, registerLoadedDir,
+    selectionMode, selectedPaths, toggleSelectPath, registerLoadedDirStats,
     draggingPaths, dragOverPath, dragMode, setDragState, clearDragState,
     binaryWarningPaths,
   } = useExplorerStore();
@@ -267,15 +269,12 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         .then(data => {
           if (!alive) return;
           setChildren(data);
-          registerLoadedDir(
-            targetPath,
-            data.map((d) => ({ path: d.path, isDirectory: d.isDirectory })),
-          );
+          registerLoadedDirStats(targetPath, data);
         })
         .catch(console.error);
     }
     return () => { alive = false; };
-  }, [isOpen, refreshId, targetPath, isDir, registerLoadedDir]);
+  }, [isOpen, refreshId, targetPath, isDir, registerLoadedDirStats]);
 
   // ── Drag Expand Timer Helper ────────────────────────────────────────────────
 

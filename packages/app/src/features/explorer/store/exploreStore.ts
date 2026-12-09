@@ -1,7 +1,9 @@
 // src/store/exploreStore.ts
 
 import { create } from 'zustand';
-import { loadGlobalState, saveGlobalState } from '@/core/services/storageService'; 
+import { fs } from '@/core/fileSystem';
+import type { FileStat } from '@/core/fileSystem/IFileSystem';
+import { loadGlobalState, saveGlobalState } from '@/core/services/storageService';
 import { useRecentStore } from '@/store/recentStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 
@@ -98,6 +100,8 @@ interface ExplorerState {
   selectedPaths: string[];
   /** Map of parentDirPath -> loaded child entries (for Select All & Copy Tree dir lookup) */
   loadedDirEntries: Record<string, Array<{ path: string; isDirectory: boolean }>>;
+  /** Map of parentDirPath -> full FileStat entries preloaded during boot or Explorer read */
+  loadedDirStats: Record<string, FileStat[]>;
   /** File paths evicted/blocked as unregistered binary or crash-risk files (rendered with red underline in Explorer). */
   binaryWarningPaths: string[];
 
@@ -115,6 +119,7 @@ interface ExplorerState {
   collapseAllFolders: () => void;
   setExplorerScroll: (scrollTop: number, scrollLeft?: number) => void;
   initWorkspace: () => Promise<void>;
+  preloadWorkspaceFiles: (workspacePath?: string | null, expandedFolders?: string[]) => Promise<void>;
 
   // ── Multi-Selection Actions ──
   enterSelectionMode: (initialPath?: string) => void;
@@ -123,6 +128,7 @@ interface ExplorerState {
   selectPath: (path: string) => void;
   setSelectedPaths: (paths: string[]) => void;
   registerLoadedDir: (parentPath: string, entries: Array<{ path: string; isDirectory: boolean }>) => void;
+  registerLoadedDirStats: (parentPath: string, stats: FileStat[]) => void;
 
   // ── Binary Warning Underline Actions ──
   addBinaryWarningPath: (path: string) => void;
@@ -156,6 +162,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   selectionMode: false,
   selectedPaths: [],
   loadedDirEntries: {},
+  loadedDirStats: {},
   binaryWarningPaths: [],
 
   draggingPaths: [],
@@ -204,6 +211,17 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
     loadedDirEntries: {
       ...state.loadedDirEntries,
       [parentPath]: entries,
+    },
+  })),
+
+  registerLoadedDirStats: (parentPath, stats) => set((state) => ({
+    loadedDirStats: {
+      ...state.loadedDirStats,
+      [parentPath]: stats,
+    },
+    loadedDirEntries: {
+      ...state.loadedDirEntries,
+      [parentPath]: stats.map((d) => ({ path: d.path, isDirectory: d.isDirectory })),
     },
   })),
 
@@ -348,6 +366,37 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
     }
   },
 
+  preloadWorkspaceFiles: async (explicitWorkspacePath, explicitExpanded) => {
+    const state = get();
+    const wsPath = explicitWorkspacePath !== undefined ? explicitWorkspacePath : state.workspacePath;
+    if (!wsPath) return;
+
+    const rawDirs = [wsPath, ...(explicitExpanded ?? state.expandedFolders ?? [])];
+    const uniqueDirs = Array.from(new Set(rawDirs.filter((p): p is string => typeof p === 'string' && p.length > 0))).slice(0, 24);
+
+    const nextStats: Record<string, FileStat[]> = {};
+    const nextEntries: Record<string, Array<{ path: string; isDirectory: boolean }>> = {};
+
+    await Promise.allSettled(
+      uniqueDirs.map(async (dirPath) => {
+        try {
+          const data = await fs.readDir(dirPath);
+          nextStats[dirPath] = data;
+          nextEntries[dirPath] = data.map((d) => ({ path: d.path, isDirectory: d.isDirectory }));
+        } catch {
+          /* ignore inaccessible or deleted folder during boot preload */
+        }
+      }),
+    );
+
+    if (Object.keys(nextStats).length > 0) {
+      set((cur) => ({
+        loadedDirStats: { ...cur.loadedDirStats, ...nextStats },
+        loadedDirEntries: { ...cur.loadedDirEntries, ...nextEntries },
+      }));
+    }
+  },
+
   setWorkspace: async (name, path) => {
     const lsScroll = readExplorerScrollSnapshot(path);
     set({
@@ -359,6 +408,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
       selectionMode: false,
       selectedPaths: [],
       loadedDirEntries: {},
+      loadedDirStats: {},
       binaryWarningPaths: [],
       draggingPaths: [],
       dragOverPath: null,
