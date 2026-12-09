@@ -17,6 +17,7 @@
 
 .ms-quick-keyboard.is-expanded {
   height: 68px;
+  gap: 4px;
 }
 
 .ms-qk-scroller {
@@ -30,6 +31,11 @@
   touch-action: pan-x;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+}
+
+.ms-quick-keyboard.is-expanded .ms-qk-scroller {
+  height: 28px;
+  flex: 0 0 28px;
 }
 
 .ms-qk-scroller::-webkit-scrollbar {

@@ -51,6 +51,12 @@ export function registerTermisActions(): void {
   );
 
   commands.registerCommand(
+    'termis.openInLeftPanel',
+    (view?: TermisView) => useTermisStore.getState().openTermis(view ?? useTermisStore.getState().activeView, 'left'),
+    { title: 'Termis: Open in Left Side Panel', category: 'View', icon: 'layout-sidebar-left' },
+  );
+
+  commands.registerCommand(
     'termis.openInRightPanel',
     (view?: TermisView) => useTermisStore.getState().openInRightPanel(view),
     { title: 'Termis: Open in Right Side Panel', category: 'View', icon: 'layout-sidebar-right' },
@@ -84,6 +90,12 @@ export function registerTermisActions(): void {
     'termis.open.terminal.top',
     () => openTermisView('terminal', 'top'),
     { title: 'Terminal: Open in Top Docked', category: 'Terminal', icon: 'layout-panel' },
+  );
+
+  commands.registerCommand(
+    'termis.open.terminal.left',
+    () => openTermisView('terminal', 'left'),
+    { title: 'Terminal: Open in Left Side Panel', category: 'Terminal', icon: 'layout-sidebar-left' },
   );
 
   commands.registerCommand(

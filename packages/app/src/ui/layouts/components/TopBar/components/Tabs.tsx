@@ -892,6 +892,7 @@ export const Tabs: React.FC = () => {
       <motion.div
         ref={tabContainerRef}
         className={`tab-container${draggingId ? ' is-reordering' : ''}`}
+        data-mono-keep-focus="true"
         data-has-gap={tabGap > 0 ? 'true' : undefined}
         drag={containerDragEnabled && !peekTab ? 'y' : false}
         style={{
@@ -902,6 +903,11 @@ export const Tabs: React.FC = () => {
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={0.2}
         onDragEnd={handleDragEndTopBar}
+        onMouseDown={(e) => {
+          if (!(e.target as HTMLElement).closest('.tab-action-btn')) {
+            e.preventDefault();
+          }
+        }}
         title="Pull down to see all tabs · Double-tap active tab for read-only · Long-press a tab to reorder"
       >
         {(() => {
@@ -955,6 +961,7 @@ export const Tabs: React.FC = () => {
       {ghostTab && draggingId && (
         <div
           className={`tab tab-drag-ghost${activeTabId === ghostTab.id ? ' active' : ''}`}
+          data-mono-keep-focus="true"
           style={{
             position: 'fixed',
             left: dragX,
@@ -996,7 +1003,7 @@ export const Tabs: React.FC = () => {
       )}
 
       {showOverview && (
-        <div className="tab-bar-overview-header" onClick={() => !isDesktop && setShowOverview(false)}>
+        <div className="tab-bar-overview-header" data-mono-keep-focus="true" onClick={() => !isDesktop && setShowOverview(false)}>
           <span className="tab-bar-overview-title">OPEN EDITORS</span>
           <span className="tab-bar-overview-count">{tabs.length}</span>
           <span className="tab-bar-overview-close-btn" onClick={(e) => { e.stopPropagation(); setShowOverview(false); }}>
@@ -1006,7 +1013,7 @@ export const Tabs: React.FC = () => {
       )}
 
       {!showOverview && peekTab && (
-        <div className="tab-bar-peek-header">
+        <div className="tab-bar-peek-header" data-mono-keep-focus="true">
           <div className="tab-bar-peek-tab" title="Peeked from Open Editors — tap × to return to previous file">
             {showTabsIcon && (
               peekTab.icon
@@ -1047,6 +1054,7 @@ export const Tabs: React.FC = () => {
         {shouldRenderPanel && (
           <motion.div
             className="tab-overview-overlay"
+            data-mono-keep-focus="true"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

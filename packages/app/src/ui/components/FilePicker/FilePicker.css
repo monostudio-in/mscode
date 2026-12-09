@@ -38,6 +38,10 @@
   white-space: nowrap;
 }
 
+.ms-filepicker-toolbar-actions .ms-inputbox-action-icon {
+  margin-left: 0;
+}
+
 .ms-filepicker-search {
   display: flex;
   align-items: center;

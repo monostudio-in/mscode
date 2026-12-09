@@ -492,7 +492,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
                     actionMenuId={sectionMenuId}
                     maxOverflow={section.maxOverflow ?? 4}
                     actionIconSize={18}
-                    actionIconGap="7px"
+                    actionIconGap="8px"
                     actionButtonPadding="4px"
                     menuOrigin={section.menuOrigin ?? 'top-right'}
                   >

@@ -3,6 +3,19 @@ import type { IConfigurationSection } from '@/core/extensionAPI/registry/configu
 import { getAvailableLocaleOptions } from '@/core/l10n';
 import { TOUCH_EFFECT_OPTIONS } from '@/core/theme/touchEffects';
 
+export function getDefaultExplorerInputMode(): 'inline' | 'modal' {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.innerWidth === 'number' &&
+    typeof window.innerHeight === 'number' &&
+    window.innerWidth > 0 &&
+    window.innerHeight > 0
+  ) {
+    return Math.min(window.innerWidth, window.innerHeight) < 600 ? 'modal' : 'inline';
+  }
+  return 'inline';
+}
+
 export const workbenchSection: IConfigurationSection = {
   id: 'workbench',
   title: 'Workbench',
@@ -444,8 +457,8 @@ export const workbenchSection: IConfigurationSection = {
         row1: [
           { id: 'd-shift', label: 'Shift', action: 'shift' },
           { id: 'd-tab', label: 'Tab', action: 'tab' },
-          { id: 'd-up', icon: 'chevron-up', action: 'cursorUp' },
           { id: 'd-save', icon: 'save', action: 'workbench.action.files.save', repeatable: false },
+          { id: 'd-up', icon: 'chevron-up', action: 'cursorUp' },
           { id: 'd-undo', icon: 'undo', action: 'undo' },
           { id: 'd-redo', icon: 'redo', action: 'redo' },
           { id: 'd-move-up', label: '↑m', action: 'editor.action.moveLinesUpAction' },
@@ -473,8 +486,8 @@ export const workbenchSection: IConfigurationSection = {
           { id: 'd-left', icon: 'chevron-left', action: 'cursorLeft' },
           { id: 'd-down', icon: 'chevron-down', action: 'cursorDown' },
           { id: 'd-right', icon: 'chevron-right', action: 'cursorRight' },
-          { id: 'd-move-down', label: '↓m', action: 'editor.action.moveLinesDownAction' },
           { id: 'd-copy-down', label: '↓c', action: 'editor.action.copyLinesDownAction' },
+          { id: 'd-move-down', label: '↓m', action: 'editor.action.moveLinesDownAction' },
           { id: 'd-search', icon: 'search', action: 'actions.find', repeatable: false },
           { id: 'd-hash', label: '#', action: 'type_#' },
           { id: 'd-dot', label: '.', action: 'type_.' },
@@ -1102,15 +1115,15 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       title: 'New File / Folder / Rename Input Style',
       subCategory: 'Explorer',
       type: 'select',
-      defaultValue: 'inline',
+      defaultValue: getDefaultExplorerInputMode(),
       enum: ['inline', 'modal'],
-      enumItemLabels: ['Inline in Tree (Default)', 'Modal Dialog (Like F2 Rename)'],
+      enumItemLabels: ['Inline in Tree', 'Like F2 Rename'],
       enumDescriptions: [
         'Type new file, folder, and rename names directly inside the Explorer file tree.',
-        'Open a centered dialog modal (same style as F2 Rename Active File) for creating and renaming files or folders.',
+        'Open a centered dialog (same style as F2 Rename Active File) for creating and renaming files or folders.',
       ],
       tags: ['explorer', 'input', 'modal', 'inline', 'rename', 'newFile', 'newFolder'],
-      markdownDescription: 'Choose whether creating or renaming files/folders in Explorer opens an inline tree input or a centered modal dialog.',
+      markdownDescription: 'Choose whether creating or renaming files/folders in Explorer opens an inline tree input or works like F2 Rename.',
     },
     'workbench.explorer.inputSuggestions.enabled': {
       title: 'Enable File & Folder Name Suggestions',

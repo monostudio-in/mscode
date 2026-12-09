@@ -2,6 +2,7 @@
 
 import { createLspModule }       from './modules/lspModule';
 import { createCommandsModule }  from './modules/commandsModule';
+import { createKeybindingsModule } from './modules/keybindingsModule';
 import { createWorkspaceModule } from './modules/workspaceModule';
 import { createTasksModule }     from './modules/tasksModule';
 import { createTermisModule }    from './modules/termisModule';
@@ -67,6 +68,12 @@ export const createMSCodeAPI = (extId: string) => ({
    * Register & execute commands; users can invoke them via the palette.
    */
   commands: createCommandsModule(extId),
+
+  /**
+   * Keybindings registration.
+   * Bind shortcuts under central MS Code keybinding control (user-editable/removable).
+   */
+  keybindings: createKeybindingsModule(extId),
   
   /**
    * Workspace configuration.

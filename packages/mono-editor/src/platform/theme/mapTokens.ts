@@ -1,33 +1,47 @@
 import type { MonoTokenTheme, MonoTokenType } from '../../common/languages/tokenization/tokenTypes';
-import { DEFAULT_TOKEN_COLORS } from '../../common/languages/tokenization/tokenTypes';
+import { DEFAULT_LIGHT_TOKEN_COLORS, DEFAULT_TOKEN_COLORS } from '../../common/languages/tokenization/tokenTypes';
 import type { MonoThemeRule } from './types';
 
+export interface RulesToTokenColorsOptions {
+  type?: 'dark' | 'light' | 'high-contrast';
+  foreground?: string;
+}
+
 /**
- * Map Monaco/TextMate scope strings → MonoTokenType.
- * Expandable: add scopes without touching the renderer.
+ * Map Monaco/TextMate scope strings -> MonoTokenType.
+ * Order matters: more specific scopes precede generic prefixes.
  */
 const SCOPE_TO_MONO: Array<{ match: RegExp | string; type: MonoTokenType }> = [
   { match: /^comment/, type: 'comment' },
+  { match: /^punctuation\.definition\.comment\b/, type: 'comment' },
   { match: /^constant\.character\.escape/, type: 'stringEscape' },
-  { match: /^punctuation\.definition\.template-expression/, type: 'templateDelimiter' },
-  { match: /^string\.regexp/, type: 'regexp' },
-  { match: /^string/, type: 'string' },
+  { match: /^punctuation\.definition\.template-expression|^punctuation\.section\.embedded/, type: 'templateDelimiter' },
+  { match: /^string\.regexp|^constant\.regexp|^keyword\.operator\.or\.regexp|^punctuation\.definition\.group\.regexp/, type: 'regexp' },
+  { match: /^string|^punctuation\.definition\.string\b/, type: 'string' },
   { match: /^constant\.numeric|^constant\.language\.numeric/, type: 'number' },
   { match: /^constant\.language\.boolean/, type: 'boolean' },
+  { match: /^keyword\.control\.directive|^meta\.preprocessor/, type: 'macro' },
   { match: /^keyword\.control/, type: 'keywordControl' },
-  { match: /^keyword\.operator\.new|^storage\.type|^storage\.modifier/, type: 'keyword' },
+  { match: /^keyword\.operator\.(?:new|delete|typeof|void|instanceof|in|of)\b|^storage\.type|^storage\.modifier/, type: 'keyword' },
+  { match: /^keyword\.operator/, type: 'operator' },
   { match: /^keyword\.other\.unit/, type: 'unit' },
   { match: /^keyword/, type: 'keyword' },
-  { match: /^meta\.decorator|^punctuation\.decorator/, type: 'decorator' },
-  { match: /^entity\.name\.function|^support\.function/, type: 'function' },
-  { match: /^entity\.name\.class|^support\.class/, type: 'class' },
-  { match: /^entity\.name\.type|^support\.type|^meta\.type/, type: 'type' },
-  { match: /^entity\.other\.attribute-name\.class\.css|^entity\.other\.attribute-name\.id\.css/, type: 'selector' },
+  { match: /^meta\.decorator|^punctuation\.decorator|^entity\.name\.function\.decorator/, type: 'decorator' },
+  { match: /^entity\.name\.function|^support\.function|^meta\.function-call\.generic/, type: 'function' },
+  { match: /^entity\.name\.class|^entity\.name\.type\.class|^support\.class/, type: 'class' },
+  {
+    match: /^(?:support\.type\.property-name|variable\.other\.(?:object\.)?property|support\.variable\.property|meta\.property-name|entity\.name\.label)\b/,
+    type: 'property',
+  },
+  { match: /^entity\.name\.type|^support\.type|^meta\.type|^entity\.name\.namespace/, type: 'type' },
+  { match: /^entity\.other\.attribute-name\.(?:class|id|pseudo-class|pseudo-element)\.css/, type: 'selector' },
+  { match: /^variable\.language\.(?:this|self|super)\b/, type: 'keyword' },
+  { match: /^variable\.other\.constant\b/, type: 'constant' },
   { match: /^variable|^support\.variable/, type: 'variable' },
   { match: /^entity\.other\.attribute-name|^meta\.attribute/, type: 'attribute' },
+  { match: /^entity\.name\.tag\.css\b/, type: 'property' },
   { match: /^entity\.name\.tag|^meta\.tag/, type: 'tag' },
   { match: /^support\.constant|^constant\.language|^constant\.other/, type: 'constant' },
-  { match: /^meta\.preprocessor|^keyword\.control\.directive/, type: 'macro' },
   { match: /^markup\.heading/, type: 'heading' },
   { match: /^markup\.italic/, type: 'emphasis' },
   { match: /^markup\.bold/, type: 'strong' },
@@ -35,8 +49,7 @@ const SCOPE_TO_MONO: Array<{ match: RegExp | string; type: MonoTokenType }> = [
   { match: /^markup\.inline\.raw/, type: 'codeInline' },
   { match: /^markup\.math/, type: 'math' },
   { match: /^invalid/, type: 'invalid' },
-  { match: /^punctuation/, type: 'punctuation' },
-  { match: /^keyword\.operator/, type: 'operator' },
+  { match: /^punctuation(?:\.(?:separator|terminator|accessor|brackets?|paren|brace|section))?/, type: 'punctuation' },
   // Direct mono type names
   { match: 'plain', type: 'plain' },
   { match: 'comment', type: 'comment' },
@@ -93,25 +106,56 @@ function scopeToType(scope: string): MonoTokenType | null {
   return null;
 }
 
-/** Convert Monaco rules → MonoTokenTheme (first match wins per type). */
-export function rulesToTokenColors(rules: MonoThemeRule[] | undefined): MonoTokenTheme {
-  const out: MonoTokenTheme = { ...DEFAULT_TOKEN_COLORS };
-  if (!rules?.length) return out;
+/** Convert Monaco rules -> MonoTokenTheme (first match wins per type). */
+export function rulesToTokenColors(
+  rules: MonoThemeRule[] | undefined,
+  options?: RulesToTokenColorsOptions,
+): MonoTokenTheme {
+  const baseDefaults = options?.type === 'light' ? DEFAULT_LIGHT_TOKEN_COLORS : DEFAULT_TOKEN_COLORS;
+  const out: MonoTokenTheme = { ...baseDefaults };
+  const fg = normalizeHex(options?.foreground);
+  if (fg) out.plain = fg;
+
   const filled = new Set<MonoTokenType>();
-  for (const rule of rules) {
-    const fg = normalizeHex(rule.foreground);
-    if (!fg) continue;
-    const type = scopeToType(rule.token);
-    if (!type || filled.has(type)) continue;
-    out[type] = fg;
-    filled.add(type);
+  if (rules?.length) {
+    for (const rule of rules) {
+      // Skip sub-definition punctuation from clobbering general punctuation if general rule appears later
+      if (rule.token === 'punctuation.definition.tag') continue;
+      const ruleFg = normalizeHex(rule.foreground);
+      if (!ruleFg) continue;
+      const type = scopeToType(rule.token);
+      if (!type || filled.has(type)) continue;
+      out[type] = ruleFg;
+      filled.add(type);
+    }
   }
+
+  // Derive unmapped roles from this theme's palette rather than leaving Dark+ defaults
+  if (!filled.has('plain') && fg) out.plain = fg;
+  if (!filled.has('operator') && out.plain) out.operator = out.plain;
+  if (!filled.has('punctuation') && out.plain) out.punctuation = out.plain;
+  if (!filled.has('variable') && out.plain) out.variable = out.plain;
+  if (!filled.has('property')) {
+    out.property = filled.has('variable')
+      ? out.variable
+      : filled.has('attribute')
+        ? out.attribute
+        : (out.plain ?? baseDefaults.property);
+  }
+  if (!filled.has('attribute') && filled.has('property')) out.attribute = out.property;
+  if (!filled.has('unit') && filled.has('number')) out.unit = out.number;
+  if (!filled.has('boolean') && filled.has('constant')) out.boolean = out.constant;
+  if (!filled.has('templateDelimiter') && filled.has('keywordControl')) out.templateDelimiter = out.keywordControl;
+  if (!filled.has('decorator') && filled.has('function')) out.decorator = out.function;
+  if (!filled.has('class') && filled.has('type')) out.class = out.type;
   return out;
 }
 
 export function mergeTokenColors(
   base: MonoTokenTheme | undefined,
   extra: MonoTokenTheme | undefined,
+  themeType?: 'dark' | 'light' | 'high-contrast',
 ): MonoTokenTheme {
-  return { ...DEFAULT_TOKEN_COLORS, ...base, ...extra };
+  const defaults = themeType === 'light' ? DEFAULT_LIGHT_TOKEN_COLORS : DEFAULT_TOKEN_COLORS;
+  return { ...defaults, ...base, ...extra };
 }

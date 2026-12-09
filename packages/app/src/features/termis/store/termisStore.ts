@@ -27,7 +27,7 @@ const TERMIS_WIDTH_KEY = 'mscode.termis.rightWidth';
 const TERMIS_LAST_DOCK_KEY = 'mscode.termis.lastDockedLocation';
 
 function notifyLayoutResize(): void {
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   }
 }

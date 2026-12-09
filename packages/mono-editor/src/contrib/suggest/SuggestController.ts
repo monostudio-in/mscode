@@ -253,7 +253,7 @@ export class SuggestController {
   async onType(typedText: string): Promise<void> {
     if (this.disposed || !typedText || typedText.includes('\n')) { this.cancel(); return; }
     const ch = typedText[typedText.length - 1]!;
-    if (isSuppressedSuggestOpenBracket(typedText) || isSuppressedSuggestOpenBracket(ch)) { this.cancel(); return; }
+    if (ch === ';' || isSuppressedSuggestOpenBracket(typedText) || isSuppressedSuggestOpenBracket(ch)) { this.cancel(); return; }
     const pos = this.selection.active;
     const lang = (this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId()).toLowerCase();
     // Never show completion popups inside comments

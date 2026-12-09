@@ -115,6 +115,25 @@ export function clearExternalConflictForTab(tabId: string, filePath?: string | n
   }
 }
 
+/**
+ * If an external-change conflict is active on `tabId` and the editor buffer now matches
+ * `conflict.diskContent` (0 diff), clear the warning banner/notification and reset baselines.
+ */
+export function reconcileExternalConflictWithBuffer(
+  tabId: string,
+  filePath: string,
+  bufferValue: string,
+): boolean {
+  const conflict = useExternalConflictStore.getState().conflicts[tabId];
+  if (!conflict || conflict.diskContent !== bufferValue) {
+    return false;
+  }
+  clearExternalConflictForTab(tabId);
+  setDiskBaseline(filePath, bufferValue);
+  setCleanContentFingerprint(tabId, bufferValue);
+  return true;
+}
+
 function getDisplayFileName(filePath: string): string {
   let clean = filePath;
   if (clean.startsWith('content://')) {

@@ -99,7 +99,7 @@ export class OverlayScrollbar {
   private tickPool: HTMLDivElement[] = [];
   private disposed = false;
 
-  private static readonly DEFAULT_TRACK_SIZE = 10;
+  private static readonly DEFAULT_TRACK_SIZE = 20;
   private static readonly MIN_THUMB = 28;
 
   constructor(

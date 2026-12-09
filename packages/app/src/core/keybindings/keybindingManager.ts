@@ -9,65 +9,192 @@ import { commands } from '../extensionAPI/registry/commandRegistry';
 export interface Keybinding {
   /** The compound key macro configuration descriptor sequence (e.g., "ctrl+k ctrl+s"). */
   key: string;
-  /** The targeted target framework identity pointer to be processed upon activation. */
+  /** The targeted target framework identity pointer (or "-command" to unbind base/extension entries). */
   command: string;
   /** Dynamic context criterion matching system status requirements before executing actions. */
   when?: string;
+  /** Optional runtime predicate evaluated in addition to `when` (e.g. MonoEditor widget state). */
+  whenEvaluator?: () => boolean;
   /** Supplemental contextual payload arguments dispatched directly into command executions. */
   args?: any;
-  /** Optional owner identifier (e.g. extension ID) for scoped cleanup on disable/uninstall. */
+  /** Optional owner identifier (e.g. 'Default', 'Mono Editor', 'User', or extension ID). */
   source?: string;
+  /** Whether to call e.preventDefault() on match (defaults to true; false allows native OS paste on Ctrl+V). */
+  preventDefault?: boolean;
+  /** Optional human-readable display title (populated for Mono Editor / extension actions). */
+  title?: string;
+  /** Optional display category (e.g. 'Edit', 'Navigation'). */
+  category?: string;
 }
 
 /**
  * KeybindingManager Subsystem Engine
- * Orchestrates keyboard macro inputs, multi-key sequence combinations (Chords), 
- * user profile definition layers, and interceptive DOM environment keyboard interactions.
+ * Single master keybinding dispatcher unifying Mono Editor, Workbench, Extension, and User shortcuts.
  */
 class KeybindingManager {
-  /** Master execution priority sequence tracking underlying shortcuts and user modifications */
+  private monoDefaults: Keybinding[] = [];
+  private coreDefaults: Keybinding[] = [];
+  private dynamicBindings: Keybinding[] = [];
+  private userOverrides: Keybinding[] = [];
+
+  /** Effective active execution stack rebuilt cleanly across layers */
   private keybindings: Keybinding[] = [];
-  
+  /** Unfiltered base stack (Mono + Core + Extensions) prior to user removals/overrides */
+  private baseBindings: Keybinding[] = [];
+
+  private listeners = new Set<() => void>();
+  private paused = false;
+
   // ── STATE MACHINE SECTOR ──
-  /** Tracks the initial root prefix token when evaluating multi-stroke shortcuts */
   private activeChordPrefix: string | null = null;
-  /** Active timeout callback tracking handle evaluating structural multi-key intervals */
   private chordTimeoutId: any = null;
-  /** Sequential delay limit (3000ms) enforced prior to dropping multi-stroke chains */
   private readonly CHORD_TIMEOUT_MS = 3000;
 
   constructor() {
     this.handleKeyDown = this.handleKeyDown.bind(this);
   }
 
-  /**
-   * Binds global macro listeners directly into document view lifecycles.
-   * Leverages DOM event capturing stages to intercept triggers before third-party elements can disrupt workflows.
-   */
   public initialize(): void {
     window.addEventListener('keydown', this.handleKeyDown, { capture: true });
   }
 
-  /**
-   * Resets internal tracking variables and unmounts event registration frameworks cleanly.
-   */
   public dispose(): void {
     window.removeEventListener('keydown', this.handleKeyDown, { capture: true });
     this.clearChordState();
   }
 
-  /**
-   * Compiles baseline defaults alongside personalized shortcut configuration trees.
-   * Appends overrides at trailing locations to assign native lookup priority advantages.
-   * 
-   * @param defaultBindings Default shortcut settings built directly into application layers.
-   * @param userOverrides Custom configurations adjusted by client preference changes.
-   */
+  /** Pause global interception temporarily (e.g. while capturing keys in the Keybindings modal). */
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) this.clearChordState();
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
+  public subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emitChange(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
+
   public loadKeybindings(defaultBindings: Keybinding[], userOverrides: Keybinding[]): void {
-    this.keybindings = [...defaultBindings, ...userOverrides].map(kb => ({
+    this.coreDefaults = defaultBindings.map((kb) => ({
       ...kb,
-      key: this.normalizeKeyCombo(kb.key)
+      key: this.normalizeKeyCombo(kb.key),
+      source: kb.source ?? 'Default',
     }));
+    this.userOverrides = userOverrides.map((kb) => ({
+      ...kb,
+      key: this.normalizeKeyCombo(kb.key),
+      source: 'User',
+    }));
+    this.rebuildBindings();
+  }
+
+  public setMonoDefaults(monoBindings: Keybinding[]): void {
+    const seen = new Set<string>();
+    const next: Keybinding[] = [];
+    for (const kb of monoBindings) {
+      const key = this.normalizeKeyCombo(kb.key);
+      if (!key || !kb.command) continue;
+      const dedupeKey = `${kb.command}::${key}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      next.push({
+        ...kb,
+        key,
+        source: kb.source ?? 'Mono Editor',
+      });
+    }
+    this.monoDefaults = next;
+    this.rebuildBindings();
+  }
+
+  public setUserOverrides(userOverrides: Keybinding[]): void {
+    this.userOverrides = userOverrides.map((kb) => ({
+      ...kb,
+      key: this.normalizeKeyCombo(kb.key),
+      source: 'User',
+    }));
+    this.rebuildBindings();
+  }
+
+  private rebuildBindings(): void {
+    // 1. Merge base layers cleanly (Mono Editor < Core Defaults < Extensions)
+    const combinedBase = [...this.monoDefaults, ...this.coreDefaults, ...this.dynamicBindings];
+    const baseByKey = new Map<string, Keybinding>();
+    for (const kb of combinedBase) {
+      const normalizedKey = this.normalizeKeyCombo(kb.key);
+      if (!normalizedKey || !kb.command) continue;
+      const compositeKey = `${kb.command}::${normalizedKey}::${kb.when ?? ''}`;
+      const existing = baseByKey.get(compositeKey);
+      baseByKey.set(compositeKey, {
+        ...(existing ?? {}),
+        ...kb,
+        key: normalizedKey,
+        source: kb.source ?? existing?.source ?? 'Default',
+        whenEvaluator: kb.whenEvaluator ?? existing?.whenEvaluator,
+        preventDefault: kb.preventDefault !== undefined ? kb.preventDefault : existing?.preventDefault,
+        title: kb.title ?? existing?.title,
+        category: kb.category ?? existing?.category,
+      });
+    }
+    this.baseBindings = Array.from(baseByKey.values());
+
+    // 2. Apply user removals (`-command`) and positive user overrides (`User`)
+    const removalRules: { command: string; key: string }[] = [];
+    const activeUserEntries: Keybinding[] = [];
+    for (const entry of this.userOverrides) {
+      if (!entry.command) continue;
+      if (entry.command.startsWith('-')) {
+        removalRules.push({
+          command: entry.command.slice(1),
+          key: entry.key ? this.normalizeKeyCombo(entry.key) : '',
+        });
+      } else if (entry.key) {
+        // Carry over matching command metadata (title/category/preventDefault/whenEvaluator) from base if omitted
+        const baseMatch = this.baseBindings.find((b) => b.command === entry.command);
+        activeUserEntries.push({
+          ...entry,
+          key: this.normalizeKeyCombo(entry.key),
+          source: 'User',
+          preventDefault: entry.preventDefault !== undefined ? entry.preventDefault : baseMatch?.preventDefault,
+          whenEvaluator: entry.whenEvaluator ?? baseMatch?.whenEvaluator,
+          title: entry.title ?? baseMatch?.title,
+          category: entry.category ?? baseMatch?.category,
+        });
+      }
+    }
+
+    const filteredBase = this.baseBindings.filter((kb) => {
+      return !removalRules.some(
+        (rule) => rule.command === kb.command && (!rule.key || rule.key === kb.key),
+      );
+    });
+
+    this.keybindings = [...filteredBase, ...activeUserEntries];
+    this.emitChange();
+  }
+
+  public getEffectiveBindings(): Keybinding[] {
+    return this.keybindings.map((kb) => ({ ...kb }));
+  }
+
+  public getBaseBindings(): Keybinding[] {
+    return this.baseBindings.map((kb) => ({ ...kb }));
   }
 
   /**
@@ -75,55 +202,51 @@ class KeybindingManager {
    * and blocks operational defaults to safely divert instruction signals.
    */
   private handleKeyDown(e: KeyboardEvent): void {
-    // Structural Guard: Skip events already handled by an earlier capture listener
+    if (this.paused) return;
     if (e.defaultPrevented) return;
-    // Structural Guard: Ignore lone meta keystrokes to ensure modifier key combinations register properly
     if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'NumLock', 'ScrollLock', 'OS', 'Fn'].includes(e.key)) return;
 
     const pressedCombo = this.getEventString(e);
     if (!pressedCombo) return;
 
-    const wasInChordMode = !!this.activeChordPrefix; 
-    const sequenceToTest = this.activeChordPrefix 
-      ? `${this.activeChordPrefix} ${pressedCombo}` 
+    const wasInChordMode = !!this.activeChordPrefix;
+    const sequenceToTest = this.activeChordPrefix
+      ? `${this.activeChordPrefix} ${pressedCombo}`
       : pressedCombo;
 
     let matchFound = false;
 
-    // Evaluate configurations backwards (Right-to-Left) to process highest priority overrides first
+    // Evaluate backwards (Right-to-Left) so User > Extension > Core > Mono precedence applies cleanly
     for (let i = this.keybindings.length - 1; i >= 0; i--) {
       const kb = this.keybindings[i];
 
-      // Validate context states against system evaluation engines
       if (kb.when && !contextKeyService.evaluate(kb.when)) continue;
+      if (kb.whenEvaluator && !kb.whenEvaluator()) continue;
 
-      // Exact Sequence Matches: Terminate tracking frames and trigger target processes
       if (kb.key === sequenceToTest) {
-        e.preventDefault();
+        if (kb.preventDefault !== false) {
+          e.preventDefault();
+        }
         e.stopImmediatePropagation();
         e.stopPropagation();
-        
-        commands.executeCommand(kb.command, kb.args);
+
+        void commands.executeCommand(kb.command, kb.args);
         this.clearChordState();
         matchFound = true;
         break;
       }
 
-      // Initial Chord Sequences: Transition core state controllers into standby mode
       if (!this.activeChordPrefix && kb.key.startsWith(`${pressedCombo} `)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         e.stopPropagation();
-        
+
         this.enterChordState(pressedCombo);
         matchFound = true;
         break;
       }
     }
 
-    // ── INTERCEPTIVE CHORD SWALLOW ENGINE ──
-    // Blocks unmapped secondary keystrokes within active chord frameworks to 
-    // prevent underlying context instances (e.g., Mono Editor) from triggering default behaviors.
     if (wasInChordMode && !matchFound) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -159,7 +282,7 @@ class KeybindingManager {
    * Sanitizes random layout formatting styles into standardized framework strings.
    * Re-orders modifier parameters symmetrically: ctrl + cmd + alt + shift + targetKey.
    */
-  private normalizeKeyCombo(combo: string): string {
+  public normalizeKeyCombo(combo: string): string {
     const keyAlias: Record<string, string> = {
       arrowup: 'up',
       arrowdown: 'down',
@@ -169,8 +292,8 @@ class KeybindingManager {
       del: 'delete',
       spacebar: 'space',
     };
-    return combo.toLowerCase().split(' ').map(part => {
-      const keys = part.split('+');
+    return combo.toLowerCase().trim().split(/\s+/).filter(Boolean).map(part => {
+      const keys = part.split('+').filter(Boolean);
       const modifiers = { ctrl: false, shift: false, alt: false, cmd: false };
       let mainKey = '';
 
@@ -191,6 +314,10 @@ class KeybindingManager {
       
       return result.join('+');
     }).join(' ');
+  }
+
+  public eventToKeyCombo(e: KeyboardEvent): string {
+    return this.getEventString(e);
   }
 
   /** Extracts atomic token descriptions directly out of active DOM event elements (mobile soft keyboard safe) */
@@ -310,35 +437,50 @@ class KeybindingManager {
     return '';
   }
   
-  /** Registers a standalone dynamic macro configuration directly into hot operational stacks */
+  /** Registers a standalone dynamic macro configuration (e.g. from an extension) */
   public addDynamicBinding(binding: Keybinding): void {
     const normalizedTarget = this.normalizeKeyCombo(binding.key);
-    const exists = this.keybindings.some(
-      kb => kb.key === normalizedTarget && kb.command === binding.command && kb.source === binding.source
+    if (!normalizedTarget || !binding.command) return;
+    const exists = this.dynamicBindings.some(
+      (kb) =>
+        kb.key === normalizedTarget &&
+        kb.command === binding.command &&
+        kb.source === binding.source &&
+        (kb.when ?? '') === (binding.when ?? ''),
     );
 
     if (!exists) {
-      this.keybindings.unshift({
+      this.dynamicBindings.push({
         ...binding,
-        key: normalizedTarget
+        key: normalizedTarget,
+        source: binding.source ?? 'Extension',
       });
+      this.rebuildBindings();
     }
   }
 
   /** Removes a dynamic binding matching command (and optionally key and/or source). */
   public removeDynamicBinding(command: string, key?: string, source?: string): void {
     const normalizedKey = key ? this.normalizeKeyCombo(key) : undefined;
-    this.keybindings = this.keybindings.filter((kb) => {
+    const next = this.dynamicBindings.filter((kb) => {
       if (kb.command !== command) return true;
       if (normalizedKey && kb.key !== normalizedKey) return true;
       if (source !== undefined && kb.source !== source) return true;
       return false;
     });
+    if (next.length !== this.dynamicBindings.length) {
+      this.dynamicBindings = next;
+      this.rebuildBindings();
+    }
   }
 
   /** Removes all dynamic keybindings registered by a given owner source (e.g. extension ID). */
   public removeDynamicBindingsBySource(source: string): void {
-    this.keybindings = this.keybindings.filter((kb) => kb.source !== source);
+    const next = this.dynamicBindings.filter((kb) => kb.source !== source);
+    if (next.length !== this.dynamicBindings.length) {
+      this.dynamicBindings = next;
+      this.rebuildBindings();
+    }
   }
   
   /**

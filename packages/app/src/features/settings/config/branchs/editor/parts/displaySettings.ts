@@ -781,7 +781,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
   'editor.scrollbar.verticalScrollbarSize': {
     title: 'Vertical Scrollbar Width',
     type: 'number',
-    defaultValue: 10,
+    defaultValue: 20,
     minimum: 2,
     maximum: 60,
     order: 122,
@@ -806,7 +806,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
   'editor.scrollbar.horizontalScrollbarSize': {
     title: 'Horizontal Scrollbar Height',
     type: 'number',
-    defaultValue: 10,
+    defaultValue: 20,
     minimum: 2,
     maximum: 60,
     order: 123,

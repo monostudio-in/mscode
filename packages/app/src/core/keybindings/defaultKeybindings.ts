@@ -8,6 +8,7 @@ export const defaultKeybindings: Keybinding[] = [
   // WORKBENCH & GLOBAL ACTIONS (From any place)
   // ════════════════════════════════════════════════════════════════════════
   { key: 'ctrl+shift+p', command: 'workbench.action.showCommands' },
+  { key: 'ctrl+p',       command: 'workbench.action.quickOpen' },
   { key: 'ctrl+,',       command: 'workbench.action.openSettings' },
   { key: 'ctrl+b',       command: 'workbench.action.toggleSidebarVisibility' },
   { key: 'ctrl+w',       command: 'workbench.action.closeActiveEditor' },
@@ -22,11 +23,10 @@ export const defaultKeybindings: Keybinding[] = [
   { key: 'Ctrl+K Ctrl+O', command: 'workbench.action.files.openFolder' },
 
   // ════════════════════════════════════════════════════════════════════════
-  // MONACO NATIVE ACTIONS
+  // EDITOR ACTIONS
   // ════════════════════════════════════════════════════════════════════════
   { key: 'ctrl+f',       command: 'actions.find', when: 'editorTextFocus' },
   { key: 'ctrl+h',       command: 'editor.action.startFindReplaceAction', when: 'editorTextFocus' },
-  { key: 'ctrl+g',       command: 'editor.action.gotoLine', when: 'editorTextFocus' },
   
   { key: 'ctrl+z',       command: 'editor.action.undo', when: 'editorTextFocus' },
   { key: 'ctrl+y',       command: 'editor.action.redo', when: 'editorTextFocus' },
@@ -45,12 +45,11 @@ export const defaultKeybindings: Keybinding[] = [
   // ════════════════════════════════════════════════════════════════════════
   // TERMINAL ACTIONS
   // ════════════════════════════════════════════════════════════════════════
-  { key: 'ctrl+`',       command: 'workbench.action.terminal.toggleTerminal' },
   { key: 'ctrl+c',       command: 'workbench.action.terminal.copySelection', when: 'terminalFocus' },
   { key: 'ctrl+v',       command: 'workbench.action.terminal.paste', when: 'terminalFocus' },
 
   // ════════════════════════════════════════════════════════════════════════
-  // CHORD KEYBINDINGS (Two-Step Shortcuts)
+  // CHORD KEYBINDINGS & NAVIGATION
   // ════════════════════════════════════════════════════════════════════════
   { key: 'ctrl+k ctrl+s', command: 'workbench.action.openGlobalKeybindings' },
   { key: 'ctrl+k ctrl+w', command: 'workbench.action.closeAllEditors' },
@@ -62,6 +61,7 @@ export const defaultKeybindings: Keybinding[] = [
   
   { key: 'ctrl+g',         command: 'workbench.action.gotoLine' },
   { key: 'ctrl+shift+o',   command: 'workbench.action.gotoSymbol' },
+  { key: 'ctrl+t',         command: 'workbench.action.showAllSymbols' },
   { key: 'ctrl+r',         command: 'workbench.action.openRecent' },
   
   // ════════════════════════════════════════════════════════════════════════

@@ -747,59 +747,43 @@ export const QuickKeyboardBar: React.FC = () => {
 
   const doubleRow1 = doubleRowKeys.row1;
   const doubleRow2 = doubleRowKeys.row2;
+  const scrollerClass = `ms-qk-scroller ${scrollMode === 'page' ? 'is-page-scroll' : 'is-normal-scroll'}`;
 
-  const renderContent = () => {
+  const renderRowScroller = (keys: QuickKey[], rowTag: string, attachMeasureRef: boolean) => {
     if (scrollMode === 'page') {
-      if (!isExpanded) {
-        const pageCount = Math.max(1, Math.ceil(singleRowKeys.length / visibleKeys));
-        return Array.from({ length: pageCount }, (_, p) => {
-          const slice = singleRowKeys.slice(p * visibleKeys, (p + 1) * visibleKeys);
-          return (
-            <div key={`sp-${p}`} className="ms-qk-page is-single">
-              <div className="ms-qk-grid-row">
-                {slice.map((k, idx) => renderKeyButton(k, `s-p${p}-${k.id}-${idx}`))}
-              </div>
-            </div>
-          );
-        });
-      }
-
-      const maxLen = Math.max(doubleRow1.length, doubleRow2.length);
-      const pageCount = Math.max(1, Math.ceil(maxLen / visibleKeys));
-      return Array.from({ length: pageCount }, (_, p) => {
-        const r1 = doubleRow1.slice(p * visibleKeys, (p + 1) * visibleKeys);
-        const r2 = doubleRow2.slice(p * visibleKeys, (p + 1) * visibleKeys);
-        return (
-          <div key={`dp-${p}`} className="ms-qk-page is-double">
-            <div className="ms-qk-grid-row">
-              {r1.map((k, idx) => renderKeyButton(k, `d1-p${p}-${k.id}-${idx}`))}
-            </div>
-            <div className="ms-qk-grid-row">
-              {r2.map((k, idx) => renderKeyButton(k, `d2-p${p}-${k.id}-${idx}`))}
-            </div>
-          </div>
-        );
-      });
-    }
-
-    // Normal continuous scroll mode
-    if (!isExpanded) {
+      const pageCount = Math.max(1, Math.ceil(keys.length / visibleKeys));
       return (
-        <div className="ms-qk-normal-track">
-          <div className="ms-qk-normal-row">
-            {singleRowKeys.map((k, idx) => renderKeyButton(k, `ns-${k.id}-${idx}`))}
-          </div>
+        <div
+          key={rowTag}
+          ref={attachMeasureRef ? scrollerRef : undefined}
+          className={scrollerClass}
+          data-qk-row={rowTag}
+        >
+          {Array.from({ length: pageCount }, (_, p) => {
+            const slice = keys.slice(p * visibleKeys, (p + 1) * visibleKeys);
+            return (
+              <div key={`${rowTag}-p-${p}`} className="ms-qk-page is-single">
+                <div className="ms-qk-grid-row">
+                  {slice.map((k, idx) => renderKeyButton(k, `${rowTag}-p${p}-${k.id}-${idx}`))}
+                </div>
+              </div>
+            );
+          })}
         </div>
       );
     }
 
     return (
-      <div className="ms-qk-normal-track is-double">
-        <div className="ms-qk-normal-row">
-          {doubleRow1.map((k, idx) => renderKeyButton(k, `nd1-${k.id}-${idx}`))}
-        </div>
-        <div className="ms-qk-normal-row">
-          {doubleRow2.map((k, idx) => renderKeyButton(k, `nd2-${k.id}-${idx}`))}
+      <div
+        key={rowTag}
+        ref={attachMeasureRef ? scrollerRef : undefined}
+        className={scrollerClass}
+        data-qk-row={rowTag}
+      >
+        <div className="ms-qk-normal-track">
+          <div className="ms-qk-normal-row">
+            {keys.map((k, idx) => renderKeyButton(k, `n-${rowTag}-${k.id}-${idx}`))}
+          </div>
         </div>
       </div>
     );
@@ -855,12 +839,14 @@ export const QuickKeyboardBar: React.FC = () => {
         }
       }}
     >
-      <div
-        ref={scrollerRef}
-        className={`ms-qk-scroller ${scrollMode === 'page' ? 'is-page-scroll' : 'is-normal-scroll'}`}
-      >
-        {renderContent()}
-      </div>
+      {isExpanded ? (
+        <>
+          {renderRowScroller(doubleRow1, 'row1', true)}
+          {renderRowScroller(doubleRow2, 'row2', false)}
+        </>
+      ) : (
+        renderRowScroller(singleRowKeys, 'single', true)
+      )}
     </div>
   );
 };

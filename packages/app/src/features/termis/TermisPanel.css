@@ -41,23 +41,32 @@
   border-bottom: 1px solid var(--ms-border-dark);
 }
 
-/* Right Side Panel (IDE right dock, left-right resizable) */
-.ms-termis-panel.dock-right {
+/* Right / Left Side Panel (IDE side dock, left-right resizable) */
+.ms-termis-panel.dock-right,
+.ms-termis-panel.dock-left {
   position: relative;
   flex-direction: row;
   width: auto;
   min-width: 140px;
   height: 100%;
   border-top: none;
-  border-left: 1px solid var(--ms-border-dark);
   z-index: 2;
+}
+
+.ms-termis-panel.dock-right {
+  border-left: 1px solid var(--ms-border-dark);
+}
+
+.ms-termis-panel.dock-left {
+  border-right: 1px solid var(--ms-border-dark);
 }
 
 .ms-termis-panel.is-minimized-bar {
   height: auto;
 }
 
-.ms-termis-panel.dock-right.is-minimized-bar {
+.ms-termis-panel.dock-right.is-minimized-bar,
+.ms-termis-panel.dock-left.is-minimized-bar {
   width: 34px;
   min-width: 34px;
   height: 100%;
@@ -70,7 +79,8 @@
   box-shadow: none;
 }
 
-.ms-termis-panel.dock-right.is-minimized-floating {
+.ms-termis-panel.dock-right.is-minimized-floating,
+.ms-termis-panel.dock-left.is-minimized-floating {
   width: 0 !important;
   min-width: 0;
   height: 100% !important;
@@ -127,6 +137,11 @@
   height: 100%;
   cursor: ew-resize;
   border-right: 1px solid var(--ms-border-dark);
+}
+
+.ms-panel-resizer.is-vertical.is-right-edge {
+  border-right: none;
+  border-left: 1px solid var(--ms-border-dark);
 }
 
 .ms-panel-resizer.is-vertical::after {
@@ -251,7 +266,8 @@
   -webkit-user-select: none;
 }
 
-.ms-termis-panel.dock-right .ms-panel-header.is-header-resizable {
+.ms-termis-panel.dock-right .ms-panel-header.is-header-resizable,
+.ms-termis-panel.dock-left .ms-panel-header.is-header-resizable {
   cursor: ew-resize;
 }
 
@@ -316,7 +332,8 @@
   transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
-.ms-termis-panel.dock-right .ms-panel-tab {
+.ms-termis-panel.dock-right .ms-panel-tab,
+.ms-termis-panel.dock-left .ms-panel-tab {
   padding: 0 9px;
   font-size: 10px;
 }
@@ -425,7 +442,8 @@
   flex-shrink: 0;
 }
 
-.ms-termis-panel.dock-right .ms-terminal-inner-sidebar {
+.ms-termis-panel.dock-right .ms-terminal-inner-sidebar,
+.ms-termis-panel.dock-left .ms-terminal-inner-sidebar {
   width: 132px;
 }
 

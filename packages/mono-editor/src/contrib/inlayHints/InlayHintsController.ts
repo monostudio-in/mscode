@@ -6,6 +6,8 @@ import {
 import type { InlayHintClickMeta } from '../../browser/input/pointer/PointerController';
 import type { InlayHintHit } from '../../browser/render/CanvasRenderer';
 import type { MonoEditorOptions } from '../../common/config/editorOptions';
+import type { VirtualSide } from '../../common/core/SelectionState';
+import type { IPosition } from '../../common/core/types';
 import { languageFeatures } from '../../common/languages/languageFeaturesService';
 import type { IInlayHintClickEvent, InlayHint, InlayHintLabelPart } from '../../common/languages/providers/types';
 import type { TextModel } from '../../common/model/TextModel';
@@ -254,8 +256,11 @@ export class InlayHintsController implements IEditorContribution {
 
     if (this.onClickMode === 'none') return;
 
-    // Default 'placeCursor' and 'bubble' both place caret at the hint's anchor column
-    this.host.setPosition({ lineNumber: h.lineNumber, column: h.column });
+    const side: VirtualSide =
+      meta?.localX !== undefined && meta.localX < hit.x + hit.w / 2 ? 'before' : 'after';
+
+    // Default 'placeCursor' and 'bubble' both place caret on the clicked side of the hint
+    this.host.setPosition({ lineNumber: h.lineNumber, column: h.column, virtualSide: side } as IPosition);
     this.host.focus();
     if (this.onClickMode === 'bubble') {
       this.syncBubbleTargets(false);

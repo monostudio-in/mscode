@@ -281,6 +281,33 @@ function prettyChord(chord: string): string {
 
 export class KeybindingService {
   private bindings: MonoKeybinding[] = [];
+  private externalManaged = false;
+  private listeners = new Set<() => void>();
+
+  setExternalManaged(managed: boolean): void {
+    this.externalManaged = managed;
+  }
+
+  isExternalManaged(): boolean {
+    return this.externalManaged;
+  }
+
+  onDidChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emitChange(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
 
   add(binding: MonoKeybinding): () => void {
     const normalized: MonoKeybinding = {
@@ -289,22 +316,40 @@ export class KeybindingService {
     };
     this.bindings.push(normalized);
     this.bindings.sort((a, b) => (a.weight ?? 100) - (b.weight ?? 100));
+    this.emitChange();
     return () => {
       this.bindings = this.bindings.filter((b) => b !== normalized);
+      this.emitChange();
     };
   }
 
   addMany(list: MonoKeybinding[]): () => void {
-    const disposers = list.map((b) => this.add(b));
-    return () => disposers.forEach((d) => d());
+    const added: MonoKeybinding[] = [];
+    for (const binding of list) {
+      const normalized: MonoKeybinding = {
+        ...binding,
+        primary: canonicalizeChord(binding.primary),
+      };
+      this.bindings.push(normalized);
+      added.push(normalized);
+    }
+    this.bindings.sort((a, b) => (a.weight ?? 100) - (b.weight ?? 100));
+    this.emitChange();
+    return () => {
+      const set = new Set(added);
+      this.bindings = this.bindings.filter((b) => !set.has(b));
+      this.emitChange();
+    };
   }
 
   remove(id: string): void {
     this.bindings = this.bindings.filter((b) => b.id !== id);
+    this.emitChange();
   }
 
   clear(): void {
     this.bindings = [];
+    this.emitChange();
   }
 
   list(): MonoKeybinding[] {
@@ -322,6 +367,7 @@ export class KeybindingService {
   }
 
   dispatchDetailed(e: KeyboardEvent): KeybindingDispatchResult {
+    if (this.externalManaged) return { matched: false, preventDefault: false };
     const chord = normalizeKey(e);
     if (!chord) return { matched: false, preventDefault: false };
     for (const b of this.bindings) {

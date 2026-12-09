@@ -81,9 +81,12 @@ export class SelectionState {
     return this.selections.slice(1);
   }
 
-  setCaret(lineNumber: number, column: number): void {
+  setCaret(lineNumber: number, column: number, virtualSide?: VirtualSide): void {
+    const pos: MonoPosition = virtualSide
+      ? { lineNumber, column, virtualSide }
+      : { lineNumber, column };
     this.selections = [
-      { anchor: { lineNumber, column }, active: { lineNumber, column } },
+      { anchor: { ...pos }, active: { ...pos } },
     ];
   }
 

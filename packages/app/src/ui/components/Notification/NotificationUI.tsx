@@ -466,26 +466,28 @@ export const NotificationUI: React.FC = () => {
         {activeToasts.length > 0 && <ToastStack toasts={activeToasts} />}
       </div>
 
-      <div className={`ms-notif-center ${isCenterOpen ? 'open' : ''}`}>
-        <div className="ms-notif-center-header">
-          <span>NOTIFICATIONS</span>
-          <div style={{display: 'flex', gap: '10px'}}>
-            <span className="clickable" onClick={clearAll} title="Clear All" style={{ display: 'flex' }}>
-              <Icon name="clear-all" />
-            </span>
-            <span className="clickable" onClick={toggleCenter} title="Close" style={{ display: 'flex' }}>
-              <Icon name="close" />
-            </span>
+      {isCenterOpen && (
+        <div className="ms-notif-center open">
+          <div className="ms-notif-center-header">
+            <span>NOTIFICATIONS</span>
+            <div style={{display: 'flex', gap: '10px'}}>
+              <span className="clickable" onClick={clearAll} title="Clear All" style={{ display: 'flex' }}>
+                <Icon name="clear-all" />
+              </span>
+              <span className="clickable" onClick={toggleCenter} title="Close" style={{ display: 'flex' }}>
+                <Icon name="close" />
+              </span>
+            </div>
+          </div>
+          <div className="ms-notif-center-body">
+            {notifications.length === 0 ? (
+              <div className="ms-notif-empty">No new notifications</div>
+            ) : (
+              notifications.map(n => <NotificationCard key={n.id} notif={n} isToast={false} />)
+            )}
           </div>
         </div>
-        <div className="ms-notif-center-body">
-          {notifications.length === 0 ? (
-            <div className="ms-notif-empty">No new notifications</div>
-          ) : (
-            notifications.map(n => <NotificationCard key={n.id} notif={n} isToast={false} />)
-          )}
-        </div>
-      </div>
+      )}
     </>
   );
 };

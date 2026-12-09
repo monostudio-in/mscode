@@ -15,6 +15,7 @@ import {
   isTabReloadingFromDisk,
   isTrackableDiskFile,
   markEditorBufferModified,
+  reconcileExternalConflictWithBuffer,
   reportExternalConflict,
   setDiskBaseline,
   useExternalConflictStore,
@@ -226,19 +227,26 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
         return;
       }
       const now = Date.now();
-      const hasExternalConflict = Boolean(useExternalConflictStore.getState().conflicts[tabId]);
+      const resolvedToDisk = reconcileExternalConflictWithBuffer(tabId, filePath, value);
+      const hasExternalConflict =
+        !resolvedToDisk && Boolean(useExternalConflictStore.getState().conflicts[tabId]);
       const matchesClean =
-        !hasExternalConflict &&
-        hasCleanContentFingerprint(tabId) &&
-        matchesCleanContentFingerprint(tabId, value);
+        resolvedToDisk ||
+        (!hasExternalConflict &&
+          hasCleanContentFingerprint(tabId) &&
+          matchesCleanContentFingerprint(tabId, value));
       const isDirty = !matchesClean;
 
+      if (resolvedToDisk) {
+        void deleteBackupWithFallback(filePath);
+      }
       if (isDirty) {
         markEditorBufferModified(tabId, now);
       }
       updateViewState(tabId, {
         content: value,
         isDirty,
+        ...(resolvedToDisk ? { baseContentFingerprint: computeContentFingerprint(value) } : {}),
         ...(isDirty ? { lastModifiedAt: now } : {}),
       });
       useEditorViewStateStore.getState().scheduleSaveToStorage();

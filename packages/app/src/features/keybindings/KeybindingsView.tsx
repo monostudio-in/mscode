@@ -1,8 +1,8 @@
-// src/features/keybindings/components/KeybindingsView.tsx
+// src/features/keybindings/KeybindingsView.tsx
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
-import { defaultKeybindings } from '@/core/keybindings/defaultKeybindings';
+import { keybindingManager } from '@/core/keybindings/keybindingManager';
 import { userKeybindingStore } from '@/core/keybindings/userKeybindingStore';
 import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
 import { Modal } from '@/ui/components/Modal/Modal';
@@ -10,121 +10,202 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import './KeybindingsView.css';
 
 interface KeybindingRow {
+  rowId: string;
   command: string;
   title: string;
+  category: string;
   key: string;
   when: string;
-  source: 'Default' | 'User';
+  source: string;
+  isModified: boolean;
+  isRemoved: boolean;
 }
 
 export const KeybindingsView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [rows, setRows] = useState<KeybindingRow[]>([]);
-  const [selectedCommand, setSelectedCommand] = useState<string | null>(null);
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
 
   // Modal States
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<KeybindingRow | null>(null);
   const [capturedKey, setCapturedKey] = useState('');
-  
+  const [capturedWhen, setCapturedWhen] = useState('');
+  const [hasRecordedStroke, setHasRecordedStroke] = useState(false);
+
   // Keyboard Recording State
-  const [isRecording, setIsRecording] = useState(true); 
+  const [isRecording, setIsRecording] = useState(true);
 
-  // data load & marge
-  useEffect(() => {
-    const loadData = () => {
-      const allCommands = commands.getAllCommands();
-      const userBindings = userKeybindingStore.getUserKeybindings();
-      
-      const merged: KeybindingRow[] = allCommands.map(cmd => {
-        const userOverride = userBindings.find(u => u.command === cmd.id);
-        if (userOverride) {
-          return { command: cmd.id, title: cmd.title || cmd.id, key: userOverride.key, when: userOverride.when || '—', source: 'User' };
-        }
-        
-        const defaultBinding = defaultKeybindings.find(d => d.command === cmd.id);
-        return { 
-          command: cmd.id, 
-          title: cmd.title || cmd.id, 
-          key: defaultBinding?.key || '', 
-          when: defaultBinding?.when || '—', 
-          source: 'Default' 
-        };
+  const loadData = useCallback(() => {
+    const allCommands = commands.getAllCommands();
+    const effectiveBindings = keybindingManager.getEffectiveBindings();
+    const userBindings = userKeybindingStore.getUserKeybindings();
+
+    const userModifiedCommands = new Set<string>();
+    const userRemovedCommands = new Set<string>();
+    for (const u of userBindings) {
+      if (!u.command) continue;
+      if (u.command.startsWith('-')) {
+        const target = u.command.slice(1);
+        userModifiedCommands.add(target);
+        userRemovedCommands.add(target);
+      } else {
+        userModifiedCommands.add(u.command);
+      }
+    }
+
+    const merged: KeybindingRow[] = [];
+    const seenCommands = new Set<string>();
+
+    effectiveBindings.forEach((kb, idx) => {
+      if (!kb.command || kb.command.startsWith('-')) return;
+      seenCommands.add(kb.command);
+      const cmdMeta = commands.getCommand(kb.command);
+      const title = cmdMeta?.title || kb.title || kb.command;
+      const category = cmdMeta?.category || kb.category || '';
+      const displayTitle = category && !title.startsWith(`${category}:`) ? `${category}: ${title}` : title;
+
+      merged.push({
+        rowId: `${kb.command}::${kb.key}::${idx}`,
+        command: kb.command,
+        title: displayTitle,
+        category,
+        key: kb.key,
+        when: kb.when || '—',
+        source: kb.source || 'Default',
+        isModified: kb.source === 'User' || userModifiedCommands.has(kb.command),
+        isRemoved: false,
       });
+    });
 
-      merged.sort((a, b) => a.title.localeCompare(b.title));
-      setRows(merged);
-    };
+    allCommands.forEach((cmd) => {
+      if (seenCommands.has(cmd.id)) return;
+      const wasRemoved = userRemovedCommands.has(cmd.id);
+      const title = cmd.title || cmd.id;
+      const category = cmd.category || '';
+      const displayTitle = category && !title.startsWith(`${category}:`) ? `${category}: ${title}` : title;
 
-    loadData();
-    const interval = setInterval(loadData, 2000); 
-    return () => clearInterval(interval);
+      merged.push({
+        rowId: `${cmd.id}::__unbound__`,
+        command: cmd.id,
+        title: displayTitle,
+        category,
+        key: '',
+        when: '—',
+        source: wasRemoved ? 'User (Removed)' : 'Default',
+        isModified: wasRemoved,
+        isRemoved: wasRemoved,
+      });
+    });
+
+    merged.sort((a, b) => {
+      const tCmp = a.title.localeCompare(b.title);
+      if (tCmp !== 0) return tCmp;
+      const cCmp = a.command.localeCompare(b.command);
+      if (cCmp !== 0) return cCmp;
+      return a.key.localeCompare(b.key);
+    });
+
+    setRows(merged);
   }, []);
 
-  const filteredRows = rows.filter(r => 
-    r.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    r.command.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    r.key.toLowerCase().includes(searchQuery.toLowerCase())
+  useEffect(() => {
+    loadData();
+    const unsubscribe = keybindingManager.subscribe(loadData);
+    const interval = setInterval(loadData, 2000);
+    return () => {
+      unsubscribe();
+      clearInterval(interval);
+    };
+  }, [loadData]);
+
+  // Pause global shortcuts while the Edit Keybinding modal is open so capturing Ctrl+G / Ctrl+, works safely
+  useEffect(() => {
+    keybindingManager.setPaused(isModalOpen);
+    return () => {
+      keybindingManager.setPaused(false);
+    };
+  }, [isModalOpen]);
+
+  const queryLower = searchQuery.toLowerCase().trim();
+  const filteredRows = rows.filter((r) =>
+    !queryLower ||
+    r.title.toLowerCase().includes(queryLower) ||
+    r.command.toLowerCase().includes(queryLower) ||
+    r.key.toLowerCase().includes(queryLower) ||
+    r.source.toLowerCase().includes(queryLower) ||
+    r.when.toLowerCase().includes(queryLower),
   );
 
-  // Key Catcher 
+  // Key Catcher
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    // if recording off then event will start , so that user can type 
-    if (!isRecording) return; 
+    if (!isRecording) return;
 
     e.preventDefault();
     e.stopPropagation();
 
-    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+    const combo = keybindingManager.eventToKeyCombo(e.nativeEvent);
+    if (!combo) return;
 
-    const parts = [];
-    if (e.ctrlKey) parts.push('ctrl');
-    if (e.metaKey) parts.push('cmd');
-    if (e.altKey) parts.push('alt');
-    if (e.shiftKey) parts.push('shift');
-
-    let key = e.key.toLowerCase();
-    if (key === ' ') key = 'space';
-    else if (key === '+') key = 'plus';
-    
-    if (!['control', 'shift', 'alt', 'meta'].includes(key)) {
-      parts.push(key);
-    }
-
-    const finalKey = parts.join('+');
-    
-    if (capturedKey && !capturedKey.includes(' ') && parts.length > 0) {
-       setCapturedKey(`${capturedKey} ${finalKey}`);
+    if (hasRecordedStroke && capturedKey && !capturedKey.includes(' ')) {
+      setCapturedKey(`${capturedKey} ${combo}`);
     } else {
-       setCapturedKey(finalKey);
+      setCapturedKey(combo);
+      setHasRecordedStroke(true);
     }
   };
 
   const handleEditClick = (row: KeybindingRow) => {
     setEditingRow(row);
     setCapturedKey(row.key);
+    setCapturedWhen(row.when !== '—' ? row.when : '');
+    setHasRecordedStroke(false);
     setIsRecording(true);
     setIsModalOpen(true);
   };
 
-  const handleSave = async () => {
-    if (editingRow && capturedKey) {
-      await userKeybindingStore.updateKeybinding(editingRow.command, capturedKey, editingRow.when !== '—' ? editingRow.when : undefined);
-      setIsModalOpen(false);
-    }
+  const handleRemoveRow = async (row: KeybindingRow) => {
+    await userKeybindingStore.removeKeybinding(row.command, row.key || undefined);
   };
 
-  const conflicts = rows.filter(r => r.key === capturedKey && r.command !== editingRow?.command && r.key !== '');
+  const handleResetRow = async (row: KeybindingRow) => {
+    await userKeybindingStore.resetKeybinding(row.command);
+  };
+
+  const handleSave = async () => {
+    if (!editingRow) return;
+    const trimmedKey = capturedKey.trim();
+    const trimmedWhen = capturedWhen.trim();
+
+    if (!trimmedKey) {
+      await userKeybindingStore.removeKeybinding(editingRow.command, editingRow.key || undefined);
+    } else {
+      await userKeybindingStore.updateKeybinding(
+        editingRow.command,
+        trimmedKey,
+        trimmedWhen || undefined,
+        editingRow.key || undefined,
+      );
+    }
+    setIsModalOpen(false);
+  };
+
+  const normalizedCaptured = capturedKey ? keybindingManager.normalizeKeyCombo(capturedKey) : '';
+  const conflicts = rows.filter(
+    (r) =>
+      normalizedCaptured !== '' &&
+      r.key === normalizedCaptured &&
+      r.command !== editingRow?.command &&
+      r.key !== '',
+  );
 
   return (
     <div className="ms-keybindings-container">
-  
-  
       <div className="ms-keybindings-header">
-        <InputBox 
-          value={searchQuery} 
-          onChange={setSearchQuery} 
-          placeholder="Search keybindings or commands (e.g. 'ctrl+s' or 'save')" 
+        <InputBox
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search keybindings, commands, or sources (e.g. 'ctrl+g', 'Mono Editor')"
           leftInsideIcon={<Icon name="search" size={16} />}
           rightInsideIcons={
             searchQuery ? <InputAction icon={<Icon name="clear-all" size={14} />} onClick={() => setSearchQuery('')} /> : null
@@ -136,7 +217,7 @@ export const KeybindingsView: React.FC = () => {
         <table className="ms-keybindings-table">
           <thead>
             <tr>
-              <th style={{ width: '40px' }}></th>
+              <th style={{ width: '84px' }}></th>
               <th>Command Title</th>
               <th>Command ID</th>
               <th>Keybinding</th>
@@ -145,106 +226,212 @@ export const KeybindingsView: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map(row => (
-              <tr 
-                key={row.command} 
-                className={`ms-keybindings-row ${selectedCommand === row.command ? 'selected' : ''}`}
-                onClick={() => setSelectedCommand(row.command)}
+            {filteredRows.map((row) => (
+              <tr
+                key={row.rowId}
+                className={`ms-keybindings-row ${selectedRowId === row.rowId ? 'selected' : ''}`}
+                onClick={() => setSelectedRowId(row.rowId)}
                 onDoubleClick={() => handleEditClick(row)}
               >
-                <td style={{ textAlign: 'center' }}>
-                  <Icon name="edit" size={14} className="edit-icon" onClick={(e: any) => { e.stopPropagation(); handleEditClick(row); }} />
+                <td>
+                  <div className="ms-kb-row-actions">
+                    <span title="Edit Keybinding">
+                      <Icon
+                        name="edit"
+                        size={14}
+                        className="kb-action-icon"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleEditClick(row);
+                        }}
+                      />
+                    </span>
+                    {row.key && (
+                      <span title="Remove Keybinding">
+                        <Icon
+                          name="close"
+                          size={14}
+                          className="kb-action-icon"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleRemoveRow(row);
+                          }}
+                        />
+                      </span>
+                    )}
+                    {row.isModified && (
+                      <span title="Reset Keybinding">
+                        <Icon
+                          name="undo"
+                          size={14}
+                          className="kb-action-icon"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleResetRow(row);
+                          }}
+                        />
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td>{row.title}</td>
-                
+
                 <td>
-                  <code 
+                  <code
                     title="Click to copy Command ID"
-                    onClick={(e) => { 
-                      e.stopPropagation(); 
-                      navigator.clipboard.writeText(row.command); 
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void navigator.clipboard.writeText(row.command);
                     }}
-                    style={{ 
-                      fontSize: '11.5px', 
-                      color: 'var(--ms-text-muted)', 
-                      background: 'rgba(0, 0, 0, 0.2)', 
-                      padding: '3px 6px', 
-                      borderRadius: '4px', 
+                    style={{
+                      fontSize: '11.5px',
+                      color: 'var(--ms-text-muted)',
+                      background: 'rgba(0, 0, 0, 0.2)',
+                      padding: '3px 6px',
+                      borderRadius: '4px',
                       cursor: 'copy',
                       userSelect: 'all',
-                      whiteSpace: 'nowrap'
+                      whiteSpace: 'nowrap',
                     }}
                   >
                     {row.command}
                   </code>
                 </td>
 
-                <td style={{ display: 'flex' }}>
-                  {row.key ? row.key.split(' ').map((chord, idx) => <span key={idx} className="ms-kb-badge">{chord}</span>) : '—'}
+                <td>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
+                    {row.key ? row.key.split(' ').map((chord, idx) => <span key={idx} className="ms-kb-badge">{chord}</span>) : '—'}
+                  </div>
                 </td>
                 <td style={{ color: 'var(--ms-text-muted)' }}>{row.when}</td>
-                <td className={row.source === 'User' ? 'ms-kb-source-user' : 'ms-kb-source-default'}>{row.source}</td>
+                <td className={row.source.startsWith('User') ? 'ms-kb-source-user' : 'ms-kb-source-default'}>{row.source}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
-      <Modal 
-        isOpen={isModalOpen} 
-        title="Edit Keybinding" 
+      <Modal
+        isOpen={isModalOpen}
+        title="Edit Keybinding"
         iconName="keyboard"
         onClose={() => setIsModalOpen(false)}
         footerActions={
-           <button style={{ padding: '6px 12px', background: 'var(--ms-primary)', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }} onClick={handleSave}>
-             Enter (Save)
-           </button>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            {editingRow?.key && (
+              <button
+                style={{
+                  padding: '6px 12px',
+                  background: 'transparent',
+                  color: 'var(--ms-text-muted)',
+                  border: '1px solid var(--ms-border-light)',
+                  borderRadius: '4px',
+                  cursor: 'pointer',
+                }}
+                onClick={async () => {
+                  if (editingRow) {
+                    await handleRemoveRow(editingRow);
+                    setIsModalOpen(false);
+                  }
+                }}
+              >
+                Remove
+              </button>
+            )}
+            {editingRow?.isModified && (
+              <button
+                style={{
+                  padding: '6px 12px',
+                  background: 'transparent',
+                  color: 'var(--ms-text-muted)',
+                  border: '1px solid var(--ms-border-light)',
+                  borderRadius: '4px',
+                  cursor: 'pointer',
+                }}
+                onClick={async () => {
+                  if (editingRow) {
+                    await handleResetRow(editingRow);
+                    setIsModalOpen(false);
+                  }
+                }}
+              >
+                Reset
+              </button>
+            )}
+            <button
+              style={{
+                padding: '6px 12px',
+                background: 'var(--ms-primary)',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '4px',
+                cursor: 'pointer',
+              }}
+              onClick={handleSave}
+            >
+              Save Keybinding
+            </button>
+          </div>
         }
       >
         <div style={{ padding: '20px' }}>
           <div style={{ marginBottom: '10px' }}>
-            {isRecording ? "Press desired key combination:" : "Type desired key combination:"}
+            {isRecording ? 'Press desired key combination:' : 'Type desired key combination (leave empty to remove):'}
           </div>
-          
 
           <div onKeyDown={handleKeyDown} tabIndex={0} style={{ outline: 'none' }}>
-            <InputBox 
-               value={capturedKey} 
-               onChange={(val) => {
-                 if (!isRecording) setCapturedKey(val);
-               }}
-               placeholder={isRecording ? "Listening for keys..." : "Type here (e.g. ctrl+s)"}
-               
-               rightInsideIcons={
-                 <>
-                   {capturedKey && (
-                     <InputAction 
-                       icon={<Icon name="clear-all" size={14} />} 
-                       onClick={() => setCapturedKey('')} 
-                     />
-                   )}
-                   <InputAction 
-                     icon={<Icon name="keyboard" size={14} />} 
-                     active={isRecording}
-                     onClick={() => setIsRecording(!isRecording)} 
-                   />
-                 </>
-               }
+            <InputBox
+              value={capturedKey}
+              onChange={(val) => {
+                if (!isRecording) setCapturedKey(val);
+              }}
+              placeholder={isRecording ? 'Listening for keys...' : 'Type here (e.g. ctrl+s)'}
+              rightInsideIcons={
+                <>
+                  {capturedKey && (
+                    <InputAction
+                      icon={<Icon name="clear-all" size={14} />}
+                      onClick={() => {
+                        setCapturedKey('');
+                        setHasRecordedStroke(false);
+                      }}
+                    />
+                  )}
+                  <InputAction
+                    icon={<Icon name="keyboard" size={14} />}
+                    active={isRecording}
+                    onClick={() => setIsRecording(!isRecording)}
+                  />
+                </>
+              }
             />
           </div>
+
+          <div style={{ marginTop: '14px', marginBottom: '6px', fontSize: '12px', color: 'var(--ms-text-muted)' }}>
+            When Expression (optional):
+          </div>
+          <InputBox
+            value={capturedWhen}
+            onChange={setCapturedWhen}
+            placeholder="e.g. editorTextFocus || !editorTextFocus"
+            rightInsideIcons={
+              capturedWhen ? <InputAction icon={<Icon name="clear-all" size={14} />} onClick={() => setCapturedWhen('')} /> : null
+            }
+          />
+
           <div style={{ marginTop: '10px', color: 'var(--ms-text-muted)' }}>For {editingRow?.title}</div>
 
           {/* Conflict Warning */}
           {conflicts.length > 0 && (
-            <div 
-              className="ms-kb-conflict-link" 
+            <div
+              className="ms-kb-conflict-link"
               onClick={() => {
                 setIsModalOpen(false);
-                setSearchQuery(capturedKey);
+                setSearchQuery(normalizedCaptured);
               }}
             >
-              <Icon name="info" size={14} style={{ marginRight: '4px', verticalAlign: 'middle' }}/>
-              {conflicts.length} existing commands have this keybinding
+              <Icon name="info" size={14} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
+              {conflicts.length} existing command{conflicts.length > 1 ? 's' : ''} use this keybinding
             </div>
           )}
         </div>

@@ -49,17 +49,23 @@
   background-color: var(--ms-list-hover-bg);
 }
 
-.ms-keybindings-row .edit-icon {
-  opacity: 0;
-  padding-right: 10px;
-  color: var(--ms-text-muted);
+.ms-kb-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.ms-keybindings-row:hover .edit-icon, .ms-keybindings-row.selected .edit-icon {
+.ms-keybindings-row .kb-action-icon {
+  opacity: 0;
+  color: var(--ms-text-muted);
+  cursor: pointer;
+}
+
+.ms-keybindings-row:hover .kb-action-icon, .ms-keybindings-row.selected .kb-action-icon {
   opacity: 1;
 }
 
-.ms-keybindings-row .edit-icon:hover {
+.ms-keybindings-row .kb-action-icon:hover {
   color: var(--ms-text-main);
 }
 

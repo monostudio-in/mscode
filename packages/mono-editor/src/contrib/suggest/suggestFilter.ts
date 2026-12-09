@@ -56,8 +56,8 @@ export function isSuppressedSuggestOpenBracket(typedText: string): boolean {
   );
 }
 
-/** Operators that should not open completion by default. */
-const SUPPRESSED_OPERATORS = new Set(['!', '+', '/', '@', '*', ':', '-', '=', '&', '|', '%', '^', '~', '?', '<', '>']);
+/** Operators and statement terminators that should not open completion by default. */
+const SUPPRESSED_OPERATORS = new Set(['!', '+', '/', '@', '*', ':', '-', '=', '&', '|', '%', '^', '~', '?', '<', '>', ';']);
 
 export function isSuppressedSuggestOperator(ch: string): boolean {
   return SUPPRESSED_OPERATORS.has(ch);

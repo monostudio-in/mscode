@@ -304,21 +304,23 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
             padding: '4px',
             borderRadius: '4px',
             flexShrink: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
           }}
           title={t('Go Up')}
         >
-          <Icon name="arrow-up" size={16} />
+          <Icon name="arrow-up" size={18} />
         </div>
 
         <div className="ms-filepicker-breadcrumb" title={currentPath === 'ROOT' ? '' : currentPath}>
           {breadcrumb}
         </div>
 
-        <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
+        <div className="ms-filepicker-toolbar-actions" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}>
           {primary.map((a) => (
             <div key={a.id} title={a.title} style={{ display: 'inline-flex' }}>
               <InputAction
-                icon={<Icon name={a.icon as any} size={16} />}
+                icon={<Icon name={a.icon as any} size={18} />}
                 onClick={(e) => a.onClick(e as any)}
               />
             </div>
@@ -326,7 +328,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
           {overflow.length > 0 && (
             <div title={t('More')} style={{ display: 'inline-flex' }}>
               <InputAction
-                icon={<Icon name="ellipsis" size={16} />}
+                icon={<Icon name="ellipsis" size={18} />}
                 onClick={(e) => openOverflow(e as any)}
               />
             </div>

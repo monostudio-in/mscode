@@ -80,36 +80,114 @@ class UserKeybindingStore {
   private syncToManager(): void {
     keybindingManager.loadKeybindings(defaultKeybindings, this.userKeybindings);
   }
-  
-  /**
-   * Updates or appends a specific shortcut configuration directly from higher-level visual menus.
-   * Generates formatted string outputs preserving document layout spacing structures.
-   * 
-   * @param commandId Target framework destination identity mapping target processes.
-   * @param newKey Standardized chord macro shortcut definition sequence.
-   * @param when Conditional execution criteria statement rule context.
-   */
-  public async updateKeybinding(commandId: string, newKey: string, when?: string): Promise<void> {
-    const currentBindings = [...this.userKeybindings];
-    const existingIndex = currentBindings.findIndex(kb => kb.command === commandId);
 
-    if (existingIndex >= 0) {
-      currentBindings[existingIndex] = { ...currentBindings[existingIndex], key: newKey, when };
-    } else {
-      currentBindings.push({ command: commandId, key: newKey, when });
+  private async persistBindings(bindings: Keybinding[]): Promise<void> {
+    const jsonString =
+      bindings.length > 0
+        ? `[\n  // User custom keybindings\n` +
+          bindings.map((kb) => `  ${JSON.stringify(kb)}`).join(',\n') +
+          `\n]`
+        : `[\n  // Place your key bindings in this file to override the defaults\n]`;
+    await this.saveRawText(jsonString);
+  }
+
+  /**
+   * Updates or replaces a keybinding for `commandId`. When replacing an existing base
+   * (Default / Mono Editor / Extension) binding, inserts a `-commandId` unbind entry
+   * for `previousKey` so the old shortcut no longer triggers hiddenly.
+   */
+  public async updateKeybinding(
+    commandId: string,
+    newKey: string,
+    when?: string,
+    previousKey?: string,
+  ): Promise<void> {
+    const normNew = keybindingManager.normalizeKeyCombo(newKey);
+    if (!normNew) return;
+    const normPrev = previousKey ? keybindingManager.normalizeKeyCombo(previousKey) : '';
+
+    let currentBindings = [...this.userKeybindings];
+
+    // Remove previous positive user override for this command (+ key if specified)
+    currentBindings = currentBindings.filter((kb) => {
+      if (kb.command !== commandId) return true;
+      if (!normPrev) return false;
+      return keybindingManager.normalizeKeyCombo(kb.key) !== normPrev;
+    });
+
+    // Clear any prior unbind entry targeting the newly assigned key
+    currentBindings = currentBindings.filter((kb) => {
+      if (kb.command !== `-${commandId}`) return true;
+      if (!kb.key) return false;
+      return keybindingManager.normalizeKeyCombo(kb.key) !== normNew;
+    });
+
+    // If previousKey is provided by a base layer (Core / Mono / Extension), unbind it explicitly
+    const hasBaseForPrev =
+      !!normPrev &&
+      keybindingManager
+        .getBaseBindings()
+        .some((b) => b.command === commandId && b.key === normPrev);
+    if (hasBaseForPrev && normPrev !== normNew) {
+      const alreadyRemoved = currentBindings.some(
+        (kb) =>
+          kb.command === `-${commandId}` &&
+          (!kb.key || keybindingManager.normalizeKeyCombo(kb.key) === normPrev),
+      );
+      if (!alreadyRemoved) {
+        currentBindings.push({ command: `-${commandId}`, key: normPrev });
+      }
     }
 
-    // Compile pretty-printed file entries mapping to canonical JSON specifications
-    const jsonString = `[\n  // User custom keybindings\n` + 
-      currentBindings.map(kb => `  ${JSON.stringify(kb)}`).join(',\n') + 
-    `\n]`;
+    currentBindings.push({
+      command: commandId,
+      key: normNew,
+      ...(when && when !== '—' ? { when } : {}),
+    });
 
-    await this.saveRawText(jsonString);
+    await this.persistBindings(currentBindings);
+  }
+
+  /**
+   * Removes a keybinding completely (even if provided by Mono Editor, Core Defaults, or an Extension).
+   */
+  public async removeKeybinding(commandId: string, targetKey?: string): Promise<void> {
+    const normTarget = targetKey ? keybindingManager.normalizeKeyCombo(targetKey) : '';
+    let currentBindings = [...this.userKeybindings].filter((kb) => {
+      if (kb.command !== commandId) return true;
+      if (!normTarget) return false;
+      return keybindingManager.normalizeKeyCombo(kb.key) !== normTarget;
+    });
+
+    const hasBase = keybindingManager
+      .getBaseBindings()
+      .some((b) => b.command === commandId && (!normTarget || b.key === normTarget));
+    if (hasBase) {
+      const alreadyRemoved = currentBindings.some(
+        (kb) =>
+          kb.command === `-${commandId}` &&
+          (!kb.key || !normTarget || keybindingManager.normalizeKeyCombo(kb.key) === normTarget),
+      );
+      if (!alreadyRemoved) {
+        currentBindings.push({
+          command: `-${commandId}`,
+          key: normTarget || '',
+        });
+      }
+    }
+
+    await this.persistBindings(currentBindings);
+  }
+
+  /**
+   * Resets all user overrides and unbind rules for `commandId` back to defaults.
+   */
+  public async resetKeybinding(commandId: string): Promise<void> {
+    const currentBindings = this.userKeybindings.filter(
+      (kb) => kb.command !== commandId && kb.command !== `-${commandId}`,
+    );
+    await this.persistBindings(currentBindings);
   }
 }
 
-/**
- * Shared central singleton engine managing user preference file streams and 
- * macro overriding persistence layers.
- */
 export const userKeybindingStore = new UserKeybindingStore();

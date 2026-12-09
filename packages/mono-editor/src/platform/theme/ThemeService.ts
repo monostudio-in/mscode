@@ -1,6 +1,6 @@
 import type { MonoEditorTheme } from '../../common/config/themeTypes';
 import { DEFAULT_THEME } from '../../common/config/themeTypes';
-import { DEFAULT_TOKEN_COLORS } from '../../common/languages/tokenization/tokenTypes';
+import { DEFAULT_LIGHT_TOKEN_COLORS, DEFAULT_TOKEN_COLORS } from '../../common/languages/tokenization/tokenTypes';
 import { mergeTokenColors, rulesToTokenColors } from './mapTokens';
 import type {
   MonoColorTheme,
@@ -33,6 +33,8 @@ export class MonoThemeService {
     const type =
       meta?.type ??
       (data.base === 'vs' ? 'light' : data.base === 'hc-black' ? 'high-contrast' : 'dark');
+    const fg = data.colors?.['editor.foreground'];
+    const defaultTokens = type === 'light' ? DEFAULT_LIGHT_TOKEN_COLORS : DEFAULT_TOKEN_COLORS;
     this.themes.set(id, {
       id,
       label: meta?.label ?? id,
@@ -42,8 +44,8 @@ export class MonoThemeService {
         ...data,
         colors: { ...(data.colors ?? {}) },
         tokenColors: data.tokenColors
-          ? { ...DEFAULT_TOKEN_COLORS, ...data.tokenColors }
-          : rulesToTokenColors(data.rules),
+          ? { ...defaultTokens, ...(fg ? { plain: fg } : {}), ...data.tokenColors }
+          : rulesToTokenColors(data.rules, { type, foreground: fg }),
         rules: data.rules ? [...data.rules] : undefined,
       },
     });
@@ -75,8 +77,9 @@ export class MonoThemeService {
         }));
       }) ?? [];
 
+    const resolvedType = def.type ?? 'dark';
     const base =
-      def.type === 'light' ? 'vs' : def.type === 'high-contrast' ? 'hc-black' : 'vs-dark';
+      resolvedType === 'light' ? 'vs' : resolvedType === 'high-contrast' ? 'hc-black' : 'vs-dark';
 
     this.defineTheme(
       id,
@@ -85,9 +88,12 @@ export class MonoThemeService {
         inherit: true,
         colors: { ...(def.editorColors ?? {}) },
         rules,
-        tokenColors: rulesToTokenColors(rules),
+        tokenColors: rulesToTokenColors(rules, {
+          type: resolvedType,
+          foreground: def.editorColors?.['editor.foreground'],
+        }),
       },
-      { label: def.name ?? id, type: def.type ?? 'dark' },
+      { label: def.name ?? id, type: resolvedType },
     );
   }
 
@@ -150,6 +156,7 @@ export class MonoThemeService {
     const tokenColors = mergeTokenColors(
       theme.data.tokenColors,
       undefined,
+      theme.type,
     );
     const extractedRainbow: string[] = [];
     for (let i = 1; i <= 5; i++) {

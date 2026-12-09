@@ -2,7 +2,7 @@ import type { BracketColorizer } from '../../common/brackets';
 import type { MonoEditorOptions, RenderMetrics } from '../../common/config/editorOptions';
 import type { MonoMenuItem, MonoMenuStyle } from '../../common/config/menuTypes';
 import type { MonoEditorTheme } from '../../common/config/themeTypes';
-import { SelectionState } from '../../common/core/SelectionState';
+import { SelectionState, type VirtualSide } from '../../common/core/SelectionState';
 import type {
   IContentSizeChangedEvent, IContentWidget, IContextKey, ICursorStateComputer, IDimension,
   IEditorLayoutInfo, IEditorMouseEvent, IEditorViewState, IIdentifiedSingleEditOperation,
@@ -215,8 +215,9 @@ export class MonoEditor implements IMonoEditor {
   setPosition(positionOrLine: IPosition | number, column?: number) {
     const raw = typeof positionOrLine === 'number' ? { lineNumber: positionOrLine, column: column ?? 1 } : positionOrLine;
     const pos = clampPosition(this.modelCtrl.model, raw.lineNumber, raw.column);
+    const virtualSide = typeof positionOrLine === 'object' ? (positionOrLine as { virtualSide?: VirtualSide }).virtualSide : undefined;
     if (this.folding.isLineHidden(pos.lineNumber)) { this.folding.unfoldContaining(pos.lineNumber); this.view.projection.invalidate(); }
-    this.selection.setCaret(pos.lineNumber, pos.column); this.view.notifyCaretActivity('explicit'); this.view.ensureCaretVisible(); this.syncTextarea(); this.view.paint(); this.emitCursorEvents('api');
+    this.selection.setCaret(pos.lineNumber, pos.column, virtualSide); this.view.notifyCaretActivity('explicit'); this.view.ensureCaretVisible(); this.syncTextarea(); this.view.paint(); this.emitCursorEvents('api');
   }
   getSelection(): ISelection { return rangeToISelection(this.selection.anchor, this.selection.active); }
   setSelection(sel: ISelection) { this.setSelections([sel]); }
@@ -345,6 +346,8 @@ export class MonoEditor implements IMonoEditor {
   addKeybinding(b: MonoKeybinding) { return this.keybindings.add(b); }
   removeKeybinding(id: string) { this.keybindings.remove(id); }
   listKeybindings() { return this.keybindings.list(); }
+  setExternalKeybindingsManaged(managed: boolean) { this.keybindings.setExternalManaged(managed); }
+  onDidChangeKeybindings(listener: () => void) { return this.keybindings.onDidChange(listener); }
   setStickyScroll(opts: MonoStickyScrollOptions) { this.view.setStickyScroll(opts); }
   revealFind() { this.getContribution<IFindContribution>(ContributionIds.Find)?.startFind(); }
   revealReplace() { this.getContribution<IFindContribution>(ContributionIds.Find)?.startFindReplace(); }

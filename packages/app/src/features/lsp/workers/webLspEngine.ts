@@ -1052,7 +1052,7 @@ export class WebLspEngine {
         textDocumentSync: 1, // Full sync
         completionProvider: {
           resolveProvider: true,
-          triggerCharacters: [':', ';', '(', '.', '#', '-', '@', '/', '!', '<', '"', "'", '='],
+          triggerCharacters: [':', '(', '.', '#', '-', '@', '/', '!', '<', '"', "'", '='],
         },
         hoverProvider: true,
         definitionProvider: true,
@@ -1171,13 +1171,16 @@ export class WebLspEngine {
   private async onCompletion(params: any): Promise<CompletionList> {
     const uri: string = params?.textDocument?.uri;
     const position: Position = params?.position;
+    const triggerCharacter: string | undefined = params?.context?.triggerCharacter;
     const openDoc = this.getOpenDoc(uri);
     if (!openDoc || !position) return { isIncomplete: false, items: [] };
+    if (triggerCharacter === ';') return { isIncomplete: false, items: [] };
 
     if (isCssLang(openDoc.languageId)) {
       return this.completeCss(openDoc.doc, position, openDoc.languageId, {
         isEmbeddedInHtml: false,
         isInlineStyle: false,
+        triggerCharacter,
       });
     }
 
@@ -1194,6 +1197,7 @@ export class WebLspEngine {
           isInlineStyle: embedded.region.kind === 'inline-style',
           stylesheet: embedded.stylesheet,
           docUriOverride: openDoc.uri,
+          triggerCharacter,
         },
       );
       if (embedded.region.kind === 'inline-style') {
@@ -1246,15 +1250,23 @@ export class WebLspEngine {
       isInlineStyle: boolean;
       stylesheet?: Stylesheet;
       docUriOverride?: string;
+      triggerCharacter?: string;
     },
   ): Promise<CompletionList> {
+    if (opts.triggerCharacter === ';') {
+      return { isIncomplete: false, items: [] };
+    }
+    const text = doc.getText();
+    const offset = doc.offsetAt(position);
+    if (offset > 0 && text[offset - 1] === ';') {
+      return { isIncomplete: false, items: [] };
+    }
+
     const svc = this.getCssService(languageId);
     const stylesheet = opts.stylesheet ?? svc.parseStylesheet(doc);
     const docUri = opts.docUriOverride ?? doc.uri;
     const docCtx = this.createDocumentContext(docUri);
 
-    const text = doc.getText();
-    const offset = doc.offsetAt(position);
     const ctx = inspectCssOffset(text, offset, languageId);
 
     const lineStart = text.lastIndexOf('\n', offset - 1) + 1;

@@ -308,7 +308,7 @@ export const ScrollbarSizeLivePreview: React.FC<{ value: unknown; orientation: '
   value,
   orientation,
 }) => {
-  const px = Math.max(2, Math.min(60, Math.round(Number(value) || 10)));
+  const px = Math.max(2, Math.min(60, Math.round(Number(value) || 20)));
   const clampedDraw = Math.max(3, Math.min(28, px));
 
   return (

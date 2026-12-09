@@ -53,7 +53,6 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const { state: sidebarState, setState: setSidebarState, width: panelWidth, initialized: sidebarInitialized } = useSidebarStore();
   
   const { isOpen, isClosing, position, origin, items, closeMenu } = useMenuStore();
-  const { openPalette, openQuickPick } = usePaletteStore();
   const { workspacePath } = useExplorerStore();
   const { settings } = useSettingsStore();
   const termisIsOpen = useTermisStore((s) => s.isOpen);
@@ -126,29 +125,8 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
     return () => cancelAnimationFrame(raf);
   }, [sidebarInitialized]);
 
-  // Global Keyboard Shortcuts & Mono Command Events
+  // Mono Command Events (keystrokes themselves go exclusively through keybindingManager)
   useEffect(() => {
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
-      if (mod && e.shiftKey && key === 'p') {
-        e.preventDefault();
-        openPalette('>');
-      } else if (mod && !e.shiftKey && key === 'p') {
-        e.preventDefault();
-        openPalette('');
-      } else if (mod && e.shiftKey && key === 'o') {
-        e.preventDefault();
-        openPalette('@');
-      } else if (mod && !e.shiftKey && key === 'g') {
-        e.preventDefault();
-        openPalette(':');
-      } else if (mod && !e.shiftKey && key === 't') {
-        e.preventDefault();
-        openPalette('#');
-      }
-    };
-
     const onShowCommands = () => {
       usePaletteStore.setState({ isOpen: true, isQuickPick: false, query: '>' });
     };
@@ -160,15 +138,13 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
       }
     };
 
-    window.addEventListener('keydown', handleGlobalKeyDown);
     window.addEventListener('mono:showCommands', onShowCommands);
     window.addEventListener('mono:executeCommand', onExecuteCommand);
     return () => {
-      window.removeEventListener('keydown', handleGlobalKeyDown);
       window.removeEventListener('mono:showCommands', onShowCommands);
       window.removeEventListener('mono:executeCommand', onExecuteCommand);
     };
-  }, [openPalette]);
+  }, []);
 
   // Active binary / crash-size guard: if the active tab is a binary file with no
   // registered previewer (or exceeds crash limits), remove it from the active tab,
@@ -269,6 +245,8 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
           transition={allowSidebarSpacerAnim ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } : { duration: 0 }}
           style={{ flexShrink: 0, height: '100%' }}
         />
+
+        {termisIsOpen && termisLocation === 'left' && <TermisPanel mode="panel" />}
 
         <div className="content-area" style={{ position: 'relative', zIndex: 1 }} onClick={handleEditorClick}>
           {topBarPosition === 'top' && <TopBar position="top" />}

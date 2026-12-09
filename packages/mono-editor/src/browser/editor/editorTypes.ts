@@ -247,6 +247,8 @@ export interface IMonoEditor {
   addKeybinding(binding: MonoKeybinding): () => void;
   removeKeybinding(id: string): void;
   listKeybindings(): MonoKeybinding[];
+  setExternalKeybindingsManaged(managed: boolean): void;
+  onDidChangeKeybindings(listener: () => void): () => void;
   setStickyScroll(opts: MonoStickyScrollOptions): void;
   revealFind(): void;
   revealReplace(): void;

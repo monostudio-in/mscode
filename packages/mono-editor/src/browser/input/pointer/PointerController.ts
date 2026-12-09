@@ -530,6 +530,7 @@ export class PointerController {
         const rect = this.root.getBoundingClientRect();
         const localX = e.clientX - rect.left;
         const localY = e.clientY - rect.top;
+        const modelBefore = this.model;
         if (handleInlayHintTap(this.view, localX, localY, e, isDouble, this.onInlayHintClick)) {
           this.clearSingleTap();
           if (isDouble) {
@@ -538,6 +539,9 @@ export class PointerController {
             this.lastTapT = now;
             this.lastTapX = e.clientX;
             this.lastTapY = e.clientY;
+          }
+          if (this.model === modelBefore && e.pointerType === 'touch') {
+            this.onInteract('tap');
           }
           return;
         }
@@ -553,11 +557,16 @@ export class PointerController {
         return;
       }
       this.clearSingleTap();
-      const pos = this.hitTest(e.clientX, e.clientY);
+      const rect = this.root.getBoundingClientRect();
+      const localX = e.clientX - rect.left;
+      const localY = e.clientY - rect.top;
+      const pos = this.view.positionAtPoint(localX, localY, true);
+      const side = this.view.virtualSideAtPoint(localX, localY);
+      const posWithSide = side ? { lineNumber: pos.lineNumber, column: pos.column, virtualSide: side } : pos;
       const modMode = this.extra?.getMultiCursorModifier?.() ?? 'alt';
       const addMulti = modMode === 'ctrlCmd' ? (e.ctrlKey || e.metaKey) && !e.altKey : e.altKey;
-      if (addMulti) this.selection.addSelection(pos, pos, true);
-      else this.selection.setCaret(pos.lineNumber, pos.column);
+      if (addMulti) this.selection.addSelection(posWithSide, posWithSide, true);
+      else this.selection.setCaret(pos.lineNumber, pos.column, side);
       this.view.schedulePaint();
       this.extra?.onTapMeta?.({ clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType || 'mouse' });
       this.onInteract('tap');

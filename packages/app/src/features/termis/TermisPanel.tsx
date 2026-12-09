@@ -105,7 +105,9 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   const isPanelMinimized = mode === 'panel' && isMinimized;
   const isMinimizedBar = isPanelMinimized && minimizeMode === 'bar';
   const isMinimizedFloating = isPanelMinimized && minimizeMode === 'floating';
+  const isLeftDock = mode === 'panel' && location === 'left';
   const isRightDock = mode === 'panel' && location === 'right';
+  const isSideDock = isLeftDock || isRightDock;
   const isTopDock = mode === 'panel' && location === 'top';
   const isBottomFloatingDock = mode === 'panel' && location === 'bottom-floating';
   const isHeaderResizable = mode === 'panel' && !isPanelMinimized && resizeControl === 'header';
@@ -216,6 +218,9 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
       if (ev.cancelable) ev.preventDefault();
       if (dockAtStart === 'right') {
         const deltaX = startX - ev.clientX;
+        setPanelWidth(startWidth + deltaX);
+      } else if (dockAtStart === 'left') {
+        const deltaX = ev.clientX - startX;
         setPanelWidth(startWidth + deltaX);
       } else if (dockAtStart === 'top') {
         const deltaY = ev.clientY - startY;
@@ -485,6 +490,13 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
         onClick: () => selectDock('top'),
       },
       {
+        id: 'termis.dock.left',
+        label: 'Left Side Panel',
+        description: currentLoc === 'left' ? 'Active' : 'IDE left, left-right resize',
+        icon: currentLoc === 'left' ? 'check' : 'layout-sidebar-left',
+        onClick: () => selectDock('left'),
+      },
+      {
         id: 'termis.dock.right',
         label: 'Right Side Panel',
         description: currentLoc === 'right' ? 'Active' : 'IDE right, left-right resize',
@@ -524,18 +536,22 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     ? isMinimized
       ? 'chevron-down'
       : 'chevron-up'
-    : isRightDock
+    : isLeftDock
       ? isMinimized
-        ? 'chevron-left'
-        : 'chevron-right'
-      : isMinimized
-        ? 'chevron-up'
-        : 'chevron-down';
+        ? 'chevron-right'
+        : 'chevron-left'
+      : isRightDock
+        ? isMinimized
+          ? 'chevron-left'
+          : 'chevron-right'
+        : isMinimized
+          ? 'chevron-up'
+          : 'chevron-down';
 
   const panelStyle: React.CSSProperties | undefined =
     mode === 'fullscreen'
       ? { height: '100%' }
-      : isRightDock
+      : isSideDock
         ? isMinimizedFloating
           ? { width: 0, height: '100%' }
           : isMinimizedBar
@@ -552,9 +568,9 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   const resizerElement =
     mode === 'panel' && !isPanelMinimized && resizeControl === 'handle' ? (
       <div
-        className={`ms-panel-resizer${isRightDock ? ' is-vertical' : isTopDock ? ' is-bottom' : ' is-top'}`}
+        className={`ms-panel-resizer${isLeftDock ? ' is-vertical is-right-edge' : isRightDock ? ' is-vertical' : isTopDock ? ' is-bottom' : ' is-top'}`}
         role="separator"
-        aria-orientation={isRightDock ? 'vertical' : 'horizontal'}
+        aria-orientation={isSideDock ? 'vertical' : 'horizontal'}
         aria-label="Resize Termis panel"
         onPointerDown={handleResizePointerDown}
       >
@@ -565,7 +581,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   const isCompactHeader =
     mode === 'panel' &&
     !isMinimizedBar &&
-    ((headerWidth > 0 && headerWidth < 460) || (headerWidth === 0 && isRightDock));
+    ((headerWidth > 0 && headerWidth < 460) || (headerWidth === 0 && isSideDock));
 
   const switchView = (nextView: 'terminal' | 'output' | 'problems') => {
     haptic('soft');
@@ -584,9 +600,9 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
         className={`ms-termis-panel ${mode}${dockClass}${isResizing ? ' is-resizing' : ''}${isMinimizedBar ? ' is-minimized-bar' : ''}${isMinimizedFloating ? ' is-minimized-floating' : ''}`}
         style={panelStyle}
       >
-        {!isTopDock && resizerElement}
+        {!isTopDock && !isLeftDock && resizerElement}
 
-        {isRightDock && isMinimizedBar ? (
+        {isSideDock && isMinimizedBar ? (
           <div
             className="ms-panel-right-minimized-rail"
             title="Click to restore Termis"
@@ -606,7 +622,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
                 restorePanel();
               }}
             >
-              <Icon name="chevron-left" size={15} />
+              <Icon name={isLeftDock ? 'chevron-right' : 'chevron-left'} size={15} />
             </button>
             <div className="ms-panel-right-rail-label">
               <Icon name={floatingIconName} size={14} />
@@ -631,7 +647,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
         <div
           className="ms-panel-content"
-          style={isRightDock && isMinimizedBar ? { display: 'none' } : undefined}
+          style={isSideDock && isMinimizedBar ? { display: 'none' } : undefined}
         >
           <div
             ref={headerRef}
@@ -906,7 +922,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
           </div>
         </div>
 
-        {isTopDock && resizerElement}
+        {(isTopDock || isLeftDock) && resizerElement}
 
         <Modal
           isOpen={confirmOpen}
