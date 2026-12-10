@@ -3,15 +3,40 @@
 import { useFilePickerStore, type PickerOptions } from '@/store/filePickerStore';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 
-export const createFilePickerAPI = () => ({
-  /**
-   * Shows a file or folder picker dialog to the user.
-   * @param {PickerOptions} options - Configuration for the picker (e.g., mode, title).
-   * @returns {Promise<string | null>} A promise that resolves to the selected path, or null if the user cancelled.
-   */
-  showOpenDialog: (options: PickerOptions): Promise<string | null> => {
+export const createFilePickerAPI = () => {
+  const showOpenDialog = (options: PickerOptions): Promise<string | null> => {
     return useFilePickerStore.getState().showPicker(options);
-  },
+  };
+
+  const showMultiPicker = (options?: Omit<PickerOptions, 'mode'>): Promise<string[] | null> => {
+    return useFilePickerStore.getState().showMultiPicker(options);
+  };
+
+  return {
+    /**
+     * Shows a file or folder picker dialog to the user.
+     * @param {PickerOptions} options - Configuration for the picker (e.g., mode, title).
+     * @returns {Promise<string | null>} A promise that resolves to the selected path, or null if the user cancelled.
+     */
+    showOpenDialog,
+
+    /**
+     * Shows a multi-file picker dialog returning all chosen paths or null.
+     */
+    showMultiPicker,
+
+    /**
+     * Alias supporting file, folder, saveAs, and multiFile picker modes.
+     */
+    showFilePicker: (
+      options: PickerOptions,
+    ): Promise<string | string[] | null> => {
+      if (options.mode === 'multiFile') {
+        const { mode: _mode, ...rest } = options;
+        return showMultiPicker(rest);
+      }
+      return showOpenDialog(options);
+    },
 
   // ────────────────────────────────────────────────────────
   // EVENT LISTENERS
@@ -33,8 +58,9 @@ export const createFilePickerAPI = () => ({
    */
   onDidCloseFilePicker: (handler: (selectedPath: string | null) => void) => {
     return { dispose: msEvents.on('onDidCloseFilePicker', handler) };
-  }
-});
+  },
+  };
+};
 
 
 

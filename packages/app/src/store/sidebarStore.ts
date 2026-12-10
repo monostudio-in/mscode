@@ -207,6 +207,17 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
         };
         set({ ...resolved, initialized: true });
         writeSidebarSnapshot(resolved);
+        if (
+          resolved.activePanel &&
+          typeof window !== 'undefined' &&
+          typeof window.dispatchEvent === 'function'
+        ) {
+          window.dispatchEvent(
+            new CustomEvent('ms-trigger-activation', {
+              detail: `onView:${resolved.activePanel}`,
+            }),
+          );
+        }
         return;
       }
       const { state, lastActiveState, activePanel, width } = get();

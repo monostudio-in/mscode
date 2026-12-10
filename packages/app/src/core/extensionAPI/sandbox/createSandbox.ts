@@ -36,13 +36,40 @@ const ALLOWED_MODULES: Record<string, unknown> = {
   'react/jsx-dev-runtime': getInterop(ReactJsxDevRuntime),
 };
 
-const createSafeRequire = (mscodeAPI: any, extId: string) => (mod: string): unknown => {
-  if (mod === '@mscode/api' || mod === 'mscode') return mscodeAPI;
-  if (mod === '@mscode/ui') return mscodeAPI.ui;
-  if (ALLOWED_MODULES[mod]) return ALLOWED_MODULES[mod];
+const createApiModuleInterop = (mscodeAPI: any) => {
+  if (!mscodeAPI || typeof mscodeAPI !== 'object') return mscodeAPI;
+  return new Proxy(mscodeAPI, {
+    get(target, prop, receiver) {
+      if (prop === '__esModule') return true;
+      if (prop === 'default' || prop === 'mscode') return target;
+      return Reflect.get(target, prop, receiver);
+    },
+    has(target, prop) {
+      if (prop === '__esModule' || prop === 'default' || prop === 'mscode') return true;
+      return Reflect.has(target, prop);
+    },
+    getOwnPropertyDescriptor(target, prop) {
+      if (prop === '__esModule') {
+        return { configurable: true, enumerable: false, value: true, writable: false };
+      }
+      if (prop === 'default' || prop === 'mscode') {
+        return { configurable: true, enumerable: true, value: target, writable: false };
+      }
+      return Reflect.getOwnPropertyDescriptor(target, prop);
+    },
+  });
+};
 
-  console.error(`[Sandbox] 🚨 BLOCKED module requirement: '${mod}' in [${extId}]`);
-  throw new Error(`[Sandbox] require('${mod}') is not permitted.`);
+const createSafeRequire = (mscodeAPI: any, extId: string) => {
+  const apiModule = createApiModuleInterop(mscodeAPI);
+  return (mod: string): unknown => {
+    if (mod === '@mscode/api' || mod === 'mscode') return apiModule;
+    if (mod === '@mscode/ui') return mscodeAPI.ui;
+    if (ALLOWED_MODULES[mod]) return ALLOWED_MODULES[mod];
+
+    console.error(`[Sandbox] 🚨 BLOCKED module requirement: '${mod}' in [${extId}]`);
+    throw new Error(`[Sandbox] require('${mod}') is not permitted.`);
+  };
 };
 
 function resolveExtensionAssetPath(storeDir: string, relativePath: string): string {
@@ -452,14 +479,13 @@ export function executeSandboxed(
   const executableCode = transpileEsmForSandbox(code);
 
   try {
-    const wrapper = new Function(
-      'mscode', 'require', 'module', 'exports', 'fetch', 'console', '__dirname', '__filename', 'process',
-      ...SHADOWED_KEYS,
-      `"use strict";\n${executableCode}\nreturn module.exports;`,
+    const outerWrapper = new Function(
+      'mscode',
+      `return function(require, module, exports, fetch, console, __dirname, __filename, process, ${SHADOWED_KEYS.join(', ')}) {\n"use strict";\n${executableCode}\nreturn module.exports;\n};`,
     );
+    const wrapper = outerWrapper(mscodeAPI);
 
     const exported = wrapper(
-      mscodeAPI,
       createSafeRequire(mscodeAPI, extId),
       moduleObj,
       moduleObj.exports,

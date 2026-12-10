@@ -14,6 +14,7 @@ import {
 } from './extensionLoader';
 import {
   clearSyncedLocalizationPacks,
+  formatExtensionIdFallback,
   getCachedManifestNlsChain,
   loadRuntimeBundlesForExtension,
   resolveNlsValue,
@@ -84,7 +85,21 @@ async function resolveContributionData(storeDir: string, data: any, extId?: stri
   return {};
 }
 
-export const syncExtensionConfigurations = async (
+let syncQueue: Promise<void> = Promise.resolve();
+
+export const syncExtensionConfigurations = (
+  allExtensions: Extension[],
+  records: Record<string, ExtensionRecord>,
+  options?: { silentL10n?: boolean; wakeUpCommand?: (event: string) => Promise<void> },
+): Promise<void> => {
+  const run = syncQueue.then(() =>
+    syncExtensionConfigurationsInternal(allExtensions, records, options),
+  );
+  syncQueue = run.catch(() => {});
+  return run;
+};
+
+const syncExtensionConfigurationsInternal = async (
   allExtensions: Extension[],
   records: Record<string, ExtensionRecord>,
   options?: { silentL10n?: boolean; wakeUpCommand?: (event: string) => Promise<void> },
@@ -382,30 +397,49 @@ export const syncExtensionConfigurations = async (
 
       if (Array.isArray(activityBarItems) && activityBarItems.length > 0) {
         for (const abItem of activityBarItems) {
-          if (!abItem.id || !abItem.title) continue;
+          if (!abItem.id) continue;
+          const resolvedAbTitle =
+            !abItem.title || abItem.title === 'view.title' || /^%[^%\s]+%$/.test(String(abItem.title).trim())
+              ? (localizedExtName || formatExtensionIdFallback(ext.id))
+              : abItem.title;
 
           useActivityBarStore.getState().registerItem({
             id: abItem.id,
             icon: abItem.icon || 'extension',
-            label: abItem.title,
+            label: resolvedAbTitle,
             position: abItem.position || 'top',
             priority: abItem.priority || 60,
             openSidebarContent: true,
           });
           nextActivityBarIds.add(abItem.id);
 
-          if (!sidebarRegistry.getPanel(abItem.id)) {
+          const existingPanel = sidebarRegistry.getPanel(abItem.id) as any;
+          if (!existingPanel) {
             sidebarRegistry.registerPanel({
               activityBarId: abItem.id,
-              header: { title: abItem.title },
+              header: { title: resolvedAbTitle },
               sections: [],
-            });
+              _configSyncStub: true,
+            } as any);
             nextSidebarPanelIds.add(abItem.id);
-          } else if (trackedSidebarPanelIds.has(abItem.id)) {
-            nextSidebarPanelIds.add(abItem.id);
+          } else {
+            const isStub =
+              Boolean(existingPanel._configSyncStub) &&
+              !existingPanel._ownerId &&
+              (!existingPanel.sections || existingPanel.sections.length === 0);
+            if (isStub && existingPanel.header?.title !== resolvedAbTitle) {
+              sidebarRegistry.registerPanel({
+                ...existingPanel,
+                header: { ...existingPanel.header, title: resolvedAbTitle },
+                _configSyncStub: true,
+              } as any);
+            }
+            if (trackedSidebarPanelIds.has(abItem.id) || isStub) {
+              nextSidebarPanelIds.add(abItem.id);
+            }
           }
 
-          logSync(`      ✅ Activity Bar Item registered: '${abItem.title}'`);
+          logSync(`      ✅ Activity Bar Item registered: '${resolvedAbTitle}'`);
         }
       } else {
         logSync(`   No activity bar contributions in this extension.`);
@@ -600,7 +634,7 @@ export const syncExtensionConfigurations = async (
   nextActivityBarIds.forEach((id) => trackedActivityBarIds.add(id));
 
   for (const oldPanelId of Array.from(trackedSidebarPanelIds)) {
-    if (!nextSidebarPanelIds.has(oldPanelId)) {
+    if (!nextSidebarPanelIds.has(oldPanelId) && !nextActivityBarIds.has(oldPanelId)) {
       sidebarRegistry.unregisterPanel(oldPanelId);
       if (useSidebarStore.getState().activePanel === oldPanelId) {
         useSidebarStore.setState({ activePanel: 'explorer' });

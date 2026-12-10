@@ -18,6 +18,7 @@ import {
   isBuiltinStoreDir,
   getBuiltinExtension,
 } from '../builtin/builtinExtensions';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import type { Extension, ExtensionContributions } from '../types';
 
 interface ActiveExtension {
@@ -29,6 +30,7 @@ interface ActiveExtension {
 }
 
 const activeMap = new Map<string, ActiveExtension>();
+const pendingActivations = new Map<string, Promise<void>>();
 
 const LANGUAGE_ALIASES: Record<string, string> = {
   py: 'python',
@@ -111,6 +113,11 @@ export function detectLanguageIdFromFilePath(filePath?: string | null): string |
   const dot = base.lastIndexOf('.');
   if (dot < 0 || dot === base.length - 1) return null;
   const ext = base.slice(dot + 1);
+  if (ext === 'h') {
+    const pref = useSettingsStore.getState().settings?.['cpp.files.hLanguage'];
+    if (pref === 'cpp') return 'cpp';
+    if (pref === 'c') return 'c';
+  }
   return FILE_EXT_TO_LANG[ext] ?? ext;
 }
 
@@ -258,6 +265,20 @@ export function matchesActivationEvent(
     if (langMatch) return true;
   }
 
+  // Implicit activation via contributes.activityBar (sidebar panel view IDs)
+  if (target.startsWith('onView:') && contributes) {
+    const viewId = target.slice('onView:'.length).trim();
+    const contributedViews = Array.isArray((contributes as any).activityBar)
+      ? (contributes as any).activityBar
+      : [];
+    if (
+      viewId &&
+      contributedViews.some((view: any) => view && view.id === viewId)
+    ) {
+      return true;
+    }
+  }
+
   return false;
 }
 
@@ -272,135 +293,150 @@ export const ExtensionHost = {
       return;
     }
     if (activeMap.has(extId)) {
-      logHost(`[Warning] Already active: ${extId}`);
       return;
     }
+    const existingPending = pendingActivations.get(extId);
+    if (existingPending) {
+      return existingPending;
+    }
 
-    try {
-      const normalizedStoreDir = normalizeExtensionStoreDir(storeDir);
-      logHost(`Booting up extension: ${extId}`);
+    const activationPromise = (async () => {
+      try {
+        const normalizedStoreDir = normalizeExtensionStoreDir(storeDir);
+        logHost(`Booting up extension: ${extId}`);
 
-      // Bundled built-in extension (e.g. packages/extensions/ts)
-      if (isBuiltinStoreDir(normalizedStoreDir)) {
-        const builtin = getBuiltinExtension(normalizedStoreDir) ?? getBuiltinExtension(extId);
-        if (!builtin) {
-          throw new Error(`Built-in extension not found: ${extId}`);
+        // Bundled built-in extension (e.g. packages/extensions/ts)
+        if (isBuiltinStoreDir(normalizedStoreDir)) {
+          const builtin = getBuiltinExtension(normalizedStoreDir) ?? getBuiltinExtension(extId);
+          if (!builtin) {
+            throw new Error(`Built-in extension not found: ${extId}`);
+          }
+          const mscodeAPI = createMSCodeAPI(extId);
+          const context = {
+            subscriptions: [] as Array<{ dispose: () => void }>,
+            extensionId: extId,
+            extensionPath: builtin.storeDir,
+            secrets: mscodeAPI.secrets,
+            extension: {
+              id: extId,
+              extensionPath: builtin.storeDir,
+              isActive: true,
+              manifestJSON: builtin.manifest,
+            },
+          };
+          activeMap.set(extId, { ...context, manifest: builtin.manifest, deactivate: builtin.deactivate });
+          try {
+            await builtin.activate(context, mscodeAPI);
+          } catch (activationError) {
+            activeMap.delete(extId);
+            throw activationError;
+          }
+          logHost(`✅ Activated (Built-in): ${extId}`);
+          return;
         }
+
+        const manifest = await loadManifestSafely(normalizedStoreDir);
+        const extensionPath = resolveExtensionStoragePath(normalizedStoreDir);
+
+        // Data-only extensions (like themes or snippets) don't have a main script
+        if (!manifest.main && !manifest.source) {
+          activeMap.set(extId, {
+            subscriptions: [],
+            extensionId: extId,
+            extensionPath,
+            manifest,
+            deactivate: undefined,
+          });
+          logHost(`Activated (Data-only): ${extId}`);
+          return;
+        }
+
+        const mainEntry = (manifest.main || manifest.source).replace(/^\.\//, '');
+        let scriptPath = `${extensionPath}/${mainEntry}`;
+        let code: string;
+        try {
+          code = await fs.readFile(scriptPath);
+        } catch (mainErr) {
+          if (manifest.source && manifest.source !== manifest.main) {
+            scriptPath = `${extensionPath}/${String(manifest.source).replace(/^\.\//, '')}`;
+            code = await fs.readFile(scriptPath);
+          } else {
+            throw mainErr;
+          }
+        }
+
+        // Auto-inject companion CSS if present
+        if (typeof document !== 'undefined' && document.head?.appendChild) {
+          try {
+            const cssPath = scriptPath.replace(/\.(?:[mc]?js|jsx)$/, '.css');
+            const cssContent = await fs.readFile(cssPath);
+
+            if (cssContent) {
+              const styleId = `ms-ext-css-${extId}`;
+              const existing = document.getElementById(styleId);
+              if (existing) {
+                existing.textContent = cssContent;
+              } else {
+                const styleElement = document.createElement('style');
+                styleElement.id = styleId;
+                styleElement.textContent = cssContent;
+                document.head.appendChild(styleElement);
+              }
+              logHost(`🎨 Auto-injected CSS for: ${extId}`);
+            }
+          } catch {
+            // Not all extensions have a companion CSS file
+          }
+        }
+
+        const baseUrl = `${extensionPath}/`;
         const mscodeAPI = createMSCodeAPI(extId);
+
+        const { activate, deactivate } = executeSandboxed(
+          code,
+          mscodeAPI,
+          baseUrl,
+          normalizedStoreDir,
+          extId,
+        );
+
         const context = {
           subscriptions: [] as Array<{ dispose: () => void }>,
           extensionId: extId,
-          extensionPath: builtin.storeDir,
+          extensionPath,
+          secrets: mscodeAPI.secrets,
           extension: {
             id: extId,
-            extensionPath: builtin.storeDir,
+            extensionPath,
             isActive: true,
-            manifestJSON: builtin.manifest,
+            manifestJSON: manifest,
           },
         };
-        activeMap.set(extId, { ...context, manifest: builtin.manifest, deactivate: builtin.deactivate });
-        try {
-          await builtin.activate(context, mscodeAPI);
-        } catch (activationError) {
-          activeMap.delete(extId);
-          throw activationError;
-        }
-        logHost(`✅ Activated (Built-in): ${extId}`);
-        return;
-      }
 
-      const manifest = await loadManifestSafely(normalizedStoreDir);
-      const extensionPath = resolveExtensionStoragePath(normalizedStoreDir);
+        activeMap.set(extId, { ...context, manifest, deactivate });
 
-      // Data-only extensions (like themes or snippets) don't have a main script
-      if (!manifest.main && !manifest.source) {
-        activeMap.set(extId, {
-          subscriptions: [],
-          extensionId: extId,
-          extensionPath,
-          manifest,
-          deactivate: undefined,
-        });
-        logHost(`Activated (Data-only): ${extId}`);
-        return;
-      }
-
-      const mainEntry = (manifest.main || manifest.source).replace(/^\.\//, '');
-      let scriptPath = `${extensionPath}/${mainEntry}`;
-      let code: string;
-      try {
-        code = await fs.readFile(scriptPath);
-      } catch (mainErr) {
-        if (manifest.source && manifest.source !== manifest.main) {
-          scriptPath = `${extensionPath}/${String(manifest.source).replace(/^\.\//, '')}`;
-          code = await fs.readFile(scriptPath);
-        } else {
-          throw mainErr;
-        }
-      }
-
-      // Auto-inject companion CSS if present
-      if (typeof document !== 'undefined' && document.head?.appendChild) {
-        try {
-          const cssPath = scriptPath.replace(/\.(?:[mc]?js|jsx)$/, '.css');
-          const cssContent = await fs.readFile(cssPath);
-
-          if (cssContent) {
-            const styleId = `ms-ext-css-${extId}`;
-            const existing = document.getElementById(styleId);
-            if (existing) {
-              existing.textContent = cssContent;
-            } else {
-              const styleElement = document.createElement('style');
-              styleElement.id = styleId;
-              styleElement.textContent = cssContent;
-              document.head.appendChild(styleElement);
-            }
-            logHost(`🎨 Auto-injected CSS for: ${extId}`);
+        if (activate) {
+          try {
+            await (activate as (ctx: unknown, api?: unknown) => void | Promise<void>)(
+              context,
+              mscodeAPI,
+            );
+          } catch (activationError) {
+            activeMap.delete(extId);
+            cleanupSandboxDOM(extId);
+            throw activationError;
           }
-        } catch {
-          // Not all extensions have a companion CSS file
         }
+        logHost(`✅ Activated: ${extId}`);
+      } catch (err: any) {
+        logHost(`❌ Failed: ${extId} - ${err?.message || err}`, true);
+      } finally {
+        pendingActivations.delete(extId);
       }
+    })();
 
-      const baseUrl = `${extensionPath}/`;
-      const mscodeAPI = createMSCodeAPI(extId);
-
-      const { activate, deactivate } = executeSandboxed(
-        code,
-        mscodeAPI,
-        baseUrl,
-        normalizedStoreDir,
-        extId,
-      );
-
-      const context = {
-        subscriptions: [] as Array<{ dispose: () => void }>,
-        extensionId: extId,
-        extensionPath,
-        extension: {
-          id: extId,
-          extensionPath,
-          isActive: true,
-          manifestJSON: manifest,
-        },
-      };
-
-      activeMap.set(extId, { ...context, manifest, deactivate });
-
-      if (activate) {
-        try {
-          await activate(context);
-        } catch (activationError) {
-          activeMap.delete(extId);
-          cleanupSandboxDOM(extId);
-          throw activationError;
-        }
-      }
-      logHost(`✅ Activated: ${extId}`);
-    } catch (err: any) {
-      logHost(`❌ Failed: ${extId} - ${err?.message || err}`, true);
-    }
+    pendingActivations.set(extId, activationPromise);
+    return activationPromise;
   },
 
   /**

@@ -3,11 +3,17 @@
 import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import * as monaco from '@/core/mono';
 
 function inferLanguageFromPath(filePath?: string): string {
   const ext = (filePath || '').split('.').pop()?.toLowerCase() || '';
+  if (ext === 'h') {
+    const pref = useSettingsStore.getState().settings?.['cpp.files.hLanguage'];
+    if (pref === 'cpp') return 'cpp';
+    if (pref === 'c') return 'c';
+  }
   const map: Record<string, string> = {
     js: 'javascript', mjs: 'javascript', cjs: 'javascript',
     jsx: 'javascriptreact',
@@ -20,7 +26,7 @@ function inferLanguageFromPath(filePath?: string): string {
     yaml: 'yaml', yml: 'yaml',
     graphql: 'graphql', gql: 'graphql',
     vue: 'vue', svelte: 'svelte',
-    py: 'python', c: 'c', cpp: 'cpp', h: 'c', hpp: 'cpp',
+    py: 'python', c: 'c', cpp: 'cpp', h: 'c', hpp: 'cpp', hh: 'cpp', hxx: 'cpp', cc: 'cpp', cxx: 'cpp',
     java: 'java', kt: 'kotlin', rs: 'rust', go: 'go', sh: 'shellscript',
   };
   return map[ext] || 'plaintext';

@@ -5,7 +5,7 @@
 // On native CANNOT LINK / node failure → confirm switch to Alpine (proot).
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { LspServerConfig } from '@/core/extensionAPI/modules/lspModule';
+import { resolveLspServerCommand, type LspServerConfig } from '@/core/extensionAPI/modules/lspModule';
 import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useModalStore } from '@/store/modalStore';
@@ -214,10 +214,14 @@ class LspProcessManager {
       const packages = basePackages;
 
       // 1) checkCmd
-      if (config.checkCmd) {
-        this.log(channel, `> checkCmd (${execMode}): ${config.checkCmd}`);
+      const resolvedCheckCmd = resolveLspServerCommand(
+        config.checkCmd,
+        useSettingsStore.getState().settings || {},
+      );
+      if (resolvedCheckCmd) {
+        this.log(channel, `> checkCmd (${execMode}): ${resolvedCheckCmd}`);
         const check = taskManager.execute(
-          config.checkCmd,
+          resolvedCheckCmd,
           '/',
           (d) => this.log(channel, d),
           channel,
@@ -597,9 +601,13 @@ class LspProcessManager {
     // Spawn via native ProcessServer (WebSocket ↔ stdio bridge)
     // Plugin method is spawnLsp({ command, execType }) → { port }
     try {
-      this.log(channel, `spawnLsp command="${config.serverCmd}" execType=${execMode}`);
+      const resolvedServerCmd = resolveLspServerCommand(
+        config.serverCmd,
+        useSettingsStore.getState().settings || {},
+      );
+      this.log(channel, `spawnLsp command="${resolvedServerCmd}" execType=${execMode}`);
       const ret = await NativeTerminal.spawnLsp({
-        command: config.serverCmd,
+        command: resolvedServerCmd,
         execType: execMode,
       });
       const port = ret?.port ?? null;

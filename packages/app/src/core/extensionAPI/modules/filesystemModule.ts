@@ -13,6 +13,7 @@
 
 import { fs } from '@/core/fileSystem';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
+import { msEvents } from '@/core/extensionAPI/events/EventManager';
 
 // ─── Extra types exposed to extension authors ─────────────────────────────────
 
@@ -80,8 +81,9 @@ export const createFilesystemModule = (_extId: string) => ({
    * @example
    * await mscode.fs.writeFile('/sdcard/project/dist/bundle.js', compiledCode);
    */
-  writeFile: (path: string, content: string, _options?: WriteOptions): Promise<void> => {
-    return fs.writeFile(path, content);
+  writeFile: async (path: string, content: string, _options?: WriteOptions): Promise<void> => {
+    await fs.writeFile(path, content);
+    msEvents.emit('onDidChangeFiles', { type: 'changed', path });
   },
 
   /**
@@ -90,8 +92,9 @@ export const createFilesystemModule = (_extId: string) => ({
    * @example
    * await mscode.fs.writeJson('/sdcard/project/.myextrc', { theme: 'dark' });
    */
-  writeJson: (path: string, value: unknown, indent = 2): Promise<void> => {
-    return fs.writeFile(path, JSON.stringify(value, null, indent));
+  writeJson: async (path: string, value: unknown, indent = 2): Promise<void> => {
+    await fs.writeFile(path, JSON.stringify(value, null, indent));
+    msEvents.emit('onDidChangeFiles', { type: 'changed', path });
   },
 
   // ── DIRECTORY ─────────────────────────────────────────────────────────────
@@ -102,8 +105,9 @@ export const createFilesystemModule = (_extId: string) => ({
    * @example
    * await mscode.fs.mkdir('/sdcard/project/dist/assets');
    */
-  mkdir: (path: string): Promise<void> => {
-    return fs.mkdir(path);
+  mkdir: async (path: string): Promise<void> => {
+    await fs.mkdir(path);
+    msEvents.emit('onDidChangeFiles', { type: 'created', path });
   },
 
   // ── MOVE / COPY / DELETE ──────────────────────────────────────────────────
@@ -114,8 +118,9 @@ export const createFilesystemModule = (_extId: string) => ({
    * @example
    * await mscode.fs.rename('/sdcard/project/old.ts', '/sdcard/project/new.ts');
    */
-  rename: (oldPath: string, newPath: string): Promise<void> => {
-    return fs.rename(oldPath, newPath);
+  rename: async (oldPath: string, newPath: string): Promise<void> => {
+    await fs.rename(oldPath, newPath);
+    msEvents.emit('onDidChangeFiles', { type: 'renamed', path: newPath, oldPath });
   },
 
   /**
@@ -125,11 +130,12 @@ export const createFilesystemModule = (_extId: string) => ({
    * @example
    * await mscode.fs.copy('/sdcard/project/src', '/sdcard/project/src-backup');
    */
-  copy: (fromPath: string, toPath: string, _options?: CopyOptions): Promise<void> => {
+  copy: async (fromPath: string, toPath: string, _options?: CopyOptions): Promise<void> => {
     if (!fs.copy) {
       return Promise.reject(new Error('[mscode.fs] copy() is not supported on this platform'));
     }
-    return fs.copy(fromPath, toPath);
+    await fs.copy(fromPath, toPath);
+    msEvents.emit('onDidChangeFiles', { type: 'created', path: toPath });
   },
 
   /**
@@ -142,6 +148,7 @@ export const createFilesystemModule = (_extId: string) => ({
   delete: async (path: string): Promise<void> => {
     try {
       await fs.delete(path);
+      msEvents.emit('onDidChangeFiles', { type: 'deleted', path });
     } catch (e: any) {
       // "File does not exist" is not an error from the caller's perspective
       const msg: string = e?.message ?? '';

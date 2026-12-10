@@ -6,6 +6,7 @@ import vm from 'node:vm';
 mock.module('virtual:optional-builtin-extensions', () => ({
   OPTIONAL_TS_BUILTIN: null,
   OPTIONAL_HTML_CSS_BUILTIN: null,
+  OPTIONAL_CPP_BUILTIN: null,
 }));
 mock.module('virtual:ts-lsp-libs', () => ({
   TS_LSP_LIBS: {},

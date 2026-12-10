@@ -108,19 +108,41 @@ export function resolveNlsValue<T>(
   return value;
 }
 
-function isUnresolvedPlaceholderFallback(raw: unknown, resolved: unknown): boolean {
+export function isUnresolvedPlaceholderFallback(raw: unknown, resolved: unknown): boolean {
   if (typeof raw !== 'string' || typeof resolved !== 'string') return false;
   const m = /^%([^%\s]+)%$/.exec(raw.trim());
   return Boolean(m && m[1] === resolved.trim());
 }
 
-function formatExtensionIdFallback(id: unknown): string {
+export function formatExtensionIdFallback(id: unknown): string {
   const raw = typeof id === 'string' ? id.trim() : '';
   if (!raw) return 'Extension';
   const base = raw.includes('.') ? raw.split('.').pop() || raw : raw;
   return base
     .replace(/[-_]+/g, ' ')
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function applyActivityBarFallbacks(
+  rawContrib: any,
+  resolvedContrib: any,
+  fallbackTitle: string,
+): void {
+  if (!rawContrib || !resolvedContrib || typeof resolvedContrib !== 'object') return;
+  const rawList = Array.isArray(rawContrib.activityBar) ? rawContrib.activityBar : null;
+  const resList = Array.isArray(resolvedContrib.activityBar) ? resolvedContrib.activityBar : null;
+  if (!rawList || !resList) return;
+  for (let i = 0; i < resList.length; i++) {
+    const resItem = resList[i];
+    const rawItem = rawList[i];
+    if (!resItem || typeof resItem !== 'object') continue;
+    if (
+      (rawItem && isUnresolvedPlaceholderFallback(rawItem.title, resItem.title)) ||
+      resItem.title === 'view.title'
+    ) {
+      resItem.title = fallbackTitle;
+    }
+  }
 }
 
 /**
@@ -172,6 +194,11 @@ export function resolveManifestNls<T extends Record<string, unknown>>(
     cloned.description = '';
   }
 
+  const fallbackViewTitle =
+    (typeof cloned.displayName === 'string' && cloned.displayName.trim()) ||
+    (typeof cloned.name === 'string' && cloned.name.trim()) ||
+    formatExtensionIdFallback(rawManifest.id);
+
   if (cloned.contributes) {
     cloned.contributes = resolveNlsValue(
       cloned.contributes,
@@ -179,6 +206,7 @@ export function resolveManifestNls<T extends Record<string, unknown>>(
       chain.baseNls,
       chain.exactNls,
     );
+    applyActivityBarFallbacks(rawManifest.contributes, cloned.contributes, fallbackViewTitle);
   }
   if (cloned.contributions) {
     cloned.contributions = resolveNlsValue(
@@ -187,6 +215,7 @@ export function resolveManifestNls<T extends Record<string, unknown>>(
       chain.baseNls,
       chain.exactNls,
     );
+    applyActivityBarFallbacks(rawManifest.contributions, cloned.contributions, fallbackViewTitle);
   }
   return cloned as T;
 }

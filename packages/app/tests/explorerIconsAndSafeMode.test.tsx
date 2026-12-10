@@ -62,6 +62,7 @@ if (typeof g.localStorage === 'undefined') {
 mock.module('virtual:optional-builtin-extensions', () => ({
   OPTIONAL_TS_BUILTIN: null,
   OPTIONAL_HTML_CSS_BUILTIN: null,
+  OPTIONAL_CPP_BUILTIN: null,
 }));
 mock.module('@/features/lsp/workers/tsLsp.worker.ts?worker', () => ({
   default: class MockWorker {},
