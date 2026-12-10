@@ -316,7 +316,7 @@ export const ExtensionHost = {
             subscriptions: [] as Array<{ dispose: () => void }>,
             extensionId: extId,
             extensionPath: builtin.storeDir,
-            secrets: mscodeAPI.secrets,
+            // secrets: mscodeAPI.secrets,
             extension: {
               id: extId,
               extensionPath: builtin.storeDir,
@@ -404,7 +404,7 @@ export const ExtensionHost = {
           subscriptions: [] as Array<{ dispose: () => void }>,
           extensionId: extId,
           extensionPath,
-          secrets: mscodeAPI.secrets,
+          // secrets: mscodeAPI.secrets,
           extension: {
             id: extId,
             extensionPath,

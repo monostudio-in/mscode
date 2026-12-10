@@ -35,11 +35,8 @@ import { supabase } from '@/core/server/supabaseClient';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useThemeStore } from '@/core/theme/store/themeStore';
 import { useTabStore, type Tab } from '@/store/tabStore';
-import { useSidebarStore } from '@/store/sidebarStore';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { isSafeModeActive } from '@/core/services/safeModeService';
-
-let initExtensionsPromise: Promise<void> | null = null;
 
 const isNewerVersion = (oldVer: string, newVer: string): boolean =>
   oldVer.localeCompare(newVer, undefined, { numeric: true, sensitivity: 'base' }) < 0;
@@ -116,110 +113,97 @@ export const useExtensionStore = create<ExtensionStoreState>()(
 
         initExtensions: async () => {
           if (get().allExtensions.length > 0) return;
-          if (initExtensionsPromise) return initExtensionsPromise;
 
-          initExtensionsPromise = (async () => {
-            set({ isLoading: true, error: null });
+          set({ isLoading: true, error: null });
 
-            const persistedRecords: Record<string, ExtensionRecord> = { ...get().records };
-            const localExtensions: Extension[] = [];
-            const seenIds = new Set<string>();
+          const persistedRecords: Record<string, ExtensionRecord> = { ...get().records };
+          const localExtensions: Extension[] = [];
+          const seenIds = new Set<string>();
 
-            let recordsChanged = false;
-            for (const builtin of BUILTIN_EXTENSIONS) {
-              const existing = persistedRecords[builtin.id];
-              if (!existing) {
-                persistedRecords[builtin.id] = {
-                  state: 'installed-enabled',
-                  installedAt: Date.now(),
-                  version: builtin.manifest.version || '1.0.0',
-                  installedFrom: builtin.storeDir,
-                };
-                recordsChanged = true;
-              } else if (
-                isBuiltinStoreDir(existing.installedFrom) &&
-                existing.version !== builtin.manifest.version
-              ) {
-                persistedRecords[builtin.id] = {
-                  ...existing,
-                  version: builtin.manifest.version || existing.version,
-                  installedFrom: builtin.storeDir,
-                };
-                recordsChanged = true;
-              }
-
-              if (!existing || isBuiltinStoreDir(existing.installedFrom)) {
-                const baseModel = toBuiltinExtensionModel(builtin);
-                try {
-                  const loc = (await loadManifestSafely(builtin.storeDir)) as ExtensionManifest;
-                  localExtensions.push({
-                    ...baseModel,
-                    name: loc.name,
-                    description: loc.description,
-                    category: loc.category,
-                    contributes: (loc as any).contributes ?? baseModel.contributes,
-                  });
-                } catch {
-                  localExtensions.push(baseModel);
-                }
-                seenIds.add(builtin.id);
-              }
+          let recordsChanged = false;
+          for (const builtin of BUILTIN_EXTENSIONS) {
+            const existing = persistedRecords[builtin.id];
+            if (!existing) {
+              persistedRecords[builtin.id] = {
+                state: 'installed-enabled',
+                installedAt: Date.now(),
+                version: builtin.manifest.version || '1.0.0',
+                installedFrom: builtin.storeDir,
+              };
+              recordsChanged = true;
+            } else if (
+              isBuiltinStoreDir(existing.installedFrom) &&
+              existing.version !== builtin.manifest.version
+            ) {
+              persistedRecords[builtin.id] = {
+                ...existing,
+                version: builtin.manifest.version || existing.version,
+                installedFrom: builtin.storeDir,
+              };
+              recordsChanged = true;
             }
 
-            for (const [id, record] of Object.entries(persistedRecords)) {
-              if (seenIds.has(id)) continue;
-              if (isBuiltinStoreDir(record.installedFrom)) {
-                delete persistedRecords[id];
-                recordsChanged = true;
-                continue;
-              }
-              const normalizedDir = normalizeExtensionStoreDir(record.installedFrom);
-              if (normalizedDir && normalizedDir !== record.installedFrom) {
-                persistedRecords[id] = { ...record, installedFrom: normalizedDir };
-                recordsChanged = true;
-              }
+            if (!existing || isBuiltinStoreDir(existing.installedFrom)) {
+              const baseModel = toBuiltinExtensionModel(builtin);
               try {
-                const manifest = (await loadManifestSafely(normalizedDir)) as ExtensionManifest;
+                const loc = (await loadManifestSafely(builtin.storeDir)) as ExtensionManifest;
                 localExtensions.push({
-                  ...manifest,
-                  id,
-                  storeDir: normalizedDir,
-                  downloads: 0,
-                  rating: 0,
-                  isBuiltIn: false,
-                  isVerified: false,
-                  zipSize: isLinkedDevRecord(record) ? 'Linked' : 'Local',
+                  ...baseModel,
+                  name: loc.name,
+                  description: loc.description,
+                  category: loc.category,
+                  contributes: (loc as any).contributes ?? baseModel.contributes,
                 });
-              } catch (err) {
-                console.error(`[ExtensionStore] Failed to restore ${id}:`, err);
+              } catch {
+                localExtensions.push(baseModel);
               }
+              seenIds.add(builtin.id);
             }
+          }
 
-            set({
-              allExtensions: localExtensions,
-              ...(recordsChanged ? { records: persistedRecords } : {}),
-              isLoading: false,
-            });
-            await syncConfigs(localExtensions, persistedRecords);
-            if (!isSafeModeActive()) {
-              await ExtensionHost.initAllEnabledExtensions(persistedRecords, localExtensions);
-              const restoredPanel = useSidebarStore.getState().activePanel;
-              if (restoredPanel) {
-                void get().wakeUpByEvent(`onView:${restoredPanel}`);
-              }
-            } else {
-              console.info('[ExtensionStore] Safe Mode active — skipping ExtensionHost startup activation.');
+          for (const [id, record] of Object.entries(persistedRecords)) {
+            if (seenIds.has(id)) continue;
+            if (isBuiltinStoreDir(record.installedFrom)) {
+              delete persistedRecords[id];
+              recordsChanged = true;
+              continue;
             }
-
-            if (!isSafeModeActive()) {
-              void get().fetchMarketplace(0, true);
+            const normalizedDir = normalizeExtensionStoreDir(record.installedFrom);
+            if (normalizedDir && normalizedDir !== record.installedFrom) {
+              persistedRecords[id] = { ...record, installedFrom: normalizedDir };
+              recordsChanged = true;
             }
-          })();
+            try {
+              const manifest = (await loadManifestSafely(normalizedDir)) as ExtensionManifest;
+              localExtensions.push({
+                ...manifest,
+                id,
+                storeDir: normalizedDir,
+                downloads: 0,
+                rating: 0,
+                isBuiltIn: false,
+                isVerified: false,
+                zipSize: isLinkedDevRecord(record) ? 'Linked' : 'Local',
+              });
+            } catch (err) {
+              console.error(`[ExtensionStore] Failed to restore ${id}:`, err);
+            }
+          }
 
-          try {
-            await initExtensionsPromise;
-          } finally {
-            initExtensionsPromise = null;
+          set({
+            allExtensions: localExtensions,
+            ...(recordsChanged ? { records: persistedRecords } : {}),
+            isLoading: false,
+          });
+          await syncConfigs(localExtensions, persistedRecords);
+          if (!isSafeModeActive()) {
+            await ExtensionHost.initAllEnabledExtensions(persistedRecords, localExtensions);
+          } else {
+            console.info('[ExtensionStore] Safe Mode active — skipping ExtensionHost startup activation.');
+          }
+
+          if (!isSafeModeActive()) {
+            void get().fetchMarketplace(0, true);
           }
         },
 
@@ -905,9 +889,6 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         },
 
         refreshLocalizedManifests: async () => {
-          if (initExtensionsPromise) {
-            await initExtensionsPromise;
-          }
           const snapshotExts = get().allExtensions;
           if (snapshotExts.length === 0) return;
           const resolvedExts = await reResolveExtensionsForLocale(snapshotExts, (dir) =>

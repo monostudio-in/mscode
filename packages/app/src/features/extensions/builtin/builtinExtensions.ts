@@ -11,10 +11,8 @@ import WebLspWorker from '@/features/lsp/workers/webLsp.worker.ts?worker';
 import {
   OPTIONAL_TS_BUILTIN,
   OPTIONAL_HTML_CSS_BUILTIN,
-  OPTIONAL_CPP_BUILTIN,
   type OptionalTsBuiltinBundle,
   type OptionalHtmlCssBuiltinBundle,
-  type OptionalCppBuiltinBundle,
 } from 'virtual:optional-builtin-extensions';
 import { BUILTIN_LANGUAGE_PACKS } from './languagePacks';
 
@@ -601,51 +599,9 @@ function createHtmlCssBuiltinEntry(bundle: OptionalHtmlCssBuiltinBundle): Builti
   };
 }
 
-function createCppBuiltinEntry(bundle: OptionalCppBuiltinBundle): BuiltinExtensionEntry {
-  const {
-    manifest,
-    manifestNls,
-    bundleL10n,
-    cSnippets,
-    cppSnippets,
-    readme,
-    changelog,
-    license,
-    iconUrl,
-    activate,
-    deactivate,
-  } = bundle;
-
-  return {
-    id: manifest.id,
-    storeDir: `${BUILTIN_STORE_PREFIX}${manifest.id}`,
-    manifest,
-    iconUrl,
-    jsonFiles: {
-      'manifest.json': manifest,
-      'manifest.nls.json': manifestNls,
-      'l10n/bundle.l10n.json': bundleL10n,
-      'snippets/c.json': cSnippets,
-      'snippets/cpp.json': cppSnippets,
-    },
-    textFiles: {
-      'README.md': readme,
-      'CHANGELOG.md': changelog,
-      'LICENSE.txt': license || 'MIT License — MS Code C/C++ Extension.',
-    },
-    activate(context, api) {
-      return activate(context, api);
-    },
-    deactivate() {
-      return deactivate?.();
-    },
-  };
-}
-
 export const BUILTIN_EXTENSIONS: BuiltinExtensionEntry[] = [
   ...(OPTIONAL_TS_BUILTIN ? [createTsBuiltinEntry(OPTIONAL_TS_BUILTIN)] : []),
   ...(OPTIONAL_HTML_CSS_BUILTIN ? [createHtmlCssBuiltinEntry(OPTIONAL_HTML_CSS_BUILTIN)] : []),
-  ...(OPTIONAL_CPP_BUILTIN ? [createCppBuiltinEntry(OPTIONAL_CPP_BUILTIN)] : []),
   ...BUILTIN_LANGUAGE_PACKS,
 ];
 

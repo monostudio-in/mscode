@@ -90,7 +90,6 @@ export const ActivityBar: React.FC = () => {
     // Toggle sidebar panel if supported
     if (item.openSidebarContent) {
       clickActivityIcon(item.id);
-      void useExtensionStore.getState().wakeUpByEvent(`onView:${item.id}`);
     }
   };
 

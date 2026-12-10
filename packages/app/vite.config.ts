@@ -5,12 +5,9 @@ import fs from 'fs';
 
 const vscodeShim = path.resolve(__dirname, './src/shims/vscode.ts');
 const utilShim = path.resolve(__dirname, './src/shims/util.ts');
-const localTsLibDir = path.resolve(__dirname, './node_modules/typescript/lib');
-const rootTsLibDir = path.resolve(__dirname, '../../node_modules/typescript/lib');
-const tsLibDir = fs.existsSync(localTsLibDir) ? localTsLibDir : rootTsLibDir;
+const tsLibDir = path.resolve(__dirname, './node_modules/typescript/lib');
 const optionalTsExtDir = path.resolve(__dirname, '../extensions/ts');
 const optionalHtmlCssExtDir = path.resolve(__dirname, '../extensions/external/html-mscode');
-const optionalCppExtDir = path.resolve(__dirname, '../extensions/cpp_mscode');
 
 const TS_STDLIB_FILES = [
   'lib.es5.d.ts',
@@ -146,47 +143,6 @@ function optionalBuiltinExtensionsPlugin(): Plugin {
         );
       }
 
-      // 3. Optional C/C++ extension (packages/extensions/cpp_mscode)
-      const cppManifestPath = path.join(optionalCppExtDir, 'manifest.json');
-      const cppMainPath = path.join(optionalCppExtDir, 'src/main.ts');
-      if (!fs.existsSync(cppManifestPath) || !fs.existsSync(cppMainPath)) {
-        lines.push('export const OPTIONAL_CPP_BUILTIN = null;');
-      } else {
-        const toCppImport = (rel: string) =>
-          JSON.stringify(path.join(optionalCppExtDir, rel).replace(/\\/g, '/'));
-        const hasCppFile = (rel: string) => fs.existsSync(path.join(optionalCppExtDir, rel));
-
-        lines.push(
-          `import cppManifest from ${toCppImport('manifest.json')};`,
-          `import { activate as activateCpp, deactivate as deactivateCpp } from ${toCppImport('src/main.ts')};`,
-          hasCppFile('manifest.nls.json')
-            ? `import cppManifestNls from ${toCppImport('manifest.nls.json')};`
-            : 'const cppManifestNls = {};',
-          hasCppFile('l10n/bundle.l10n.json')
-            ? `import cppBundleL10n from ${toCppImport('l10n/bundle.l10n.json')};`
-            : 'const cppBundleL10n = {};',
-          hasCppFile('snippets/c.json')
-            ? `import cppCSnippets from ${toCppImport('snippets/c.json')};`
-            : 'const cppCSnippets = {};',
-          hasCppFile('snippets/cpp.json')
-            ? `import cppCppSnippets from ${toCppImport('snippets/cpp.json')};`
-            : 'const cppCppSnippets = {};',
-          hasCppFile('README.md')
-            ? `import cppReadme from ${JSON.stringify(path.join(optionalCppExtDir, 'README.md').replace(/\\/g, '/') + '?raw')};`
-            : 'const cppReadme = "";',
-          hasCppFile('CHANGELOG.md')
-            ? `import cppChangelog from ${JSON.stringify(path.join(optionalCppExtDir, 'CHANGELOG.md').replace(/\\/g, '/') + '?raw')};`
-            : 'const cppChangelog = "";',
-          hasCppFile('LICENSE.txt')
-            ? `import cppLicense from ${JSON.stringify(path.join(optionalCppExtDir, 'LICENSE.txt').replace(/\\/g, '/') + '?raw')};`
-            : 'const cppLicense = "";',
-          hasCppFile('image/icon.png')
-            ? `import cppIconUrl from ${toCppImport('image/icon.png')};`
-            : 'const cppIconUrl = "";',
-          'export const OPTIONAL_CPP_BUILTIN = { manifest: cppManifest, manifestNls: cppManifestNls, bundleL10n: cppBundleL10n, cSnippets: cppCSnippets, cppSnippets: cppCppSnippets, readme: cppReadme, changelog: cppChangelog, license: cppLicense, iconUrl: cppIconUrl, activate: activateCpp, deactivate: deactivateCpp };',
-        );
-      }
-
       return lines.join('\n');
     },
   };
@@ -197,10 +153,6 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@', replacement: path.resolve(__dirname, './src') },
-      { find: 'react/jsx-runtime', replacement: path.resolve(__dirname, './node_modules/react/jsx-runtime.js') },
-      { find: 'react/jsx-dev-runtime', replacement: path.resolve(__dirname, './node_modules/react/jsx-dev-runtime.js') },
-      { find: /^react$/, replacement: path.resolve(__dirname, './node_modules/react/index.js') },
-      { find: /^react-dom$/, replacement: path.resolve(__dirname, './node_modules/react-dom/index.js') },
       { find: '@mono/editor/preview', replacement: path.resolve(__dirname, '../mono-editor/src/preview/index.ts') },
       { find: '@mono/editor/react', replacement: path.resolve(__dirname, '../mono-editor/src/react/MonoEditor.tsx') },
       { find: '@mono/editor', replacement: path.resolve(__dirname, '../mono-editor/src/index.ts') },

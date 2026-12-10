@@ -21,7 +21,6 @@ import { createMediaPlayerModule } from './modules/mediaPlayerModule';
 import { createTerminalSwitchModule } from './modules/terminalSwitch';
 import { createAnalyticsModule } from './modules/analyticsModule';
 import { createL10nModule } from './modules/l10nModule';
-import { createSecretsModule, type SecretsModule } from './modules/secretsModule';
 
 
 export interface Disposable {
@@ -51,11 +50,6 @@ export interface ExtensionContext {
         manifestJSON: any;
         isActive: boolean;
     };
-
-    /**
-     * Scoped secret storage for API keys / auth tokens belonging to this extension.
-     */
-    secrets?: SecretsModule;
 }
 
 export const createMSCodeAPI = (extId: string) => ({
@@ -197,11 +191,6 @@ export const createMSCodeAPI = (extId: string) => ({
    * Exposes `t()`, live `locale`, and `onDidChangeLocale`.
    */
   l10n: createL10nModule(extId),
-
-  /**
-   * Extension-scoped secret storage (e.g. registry auth tokens).
-   */
-  secrets: createSecretsModule(extId),
 
 });
 

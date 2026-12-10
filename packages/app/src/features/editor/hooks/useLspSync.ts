@@ -18,7 +18,6 @@ import { useTabStore } from '@/store/tabStore';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { useProblemsStore } from '@/features/termis/components/problems/store/problemsStore';
 import { getBuiltinWorkerFactory } from '@/features/extensions/builtin/builtinExtensions';
-import { resolveLspServerCommand } from '@/core/extensionAPI/modules/lspModule';
 
 import type { ILspService } from '@/core/services/ILspService';
 import { lspProcessManager as realProcessManager } from '@/features/lsp/LspProcessManager';
@@ -82,22 +81,6 @@ let lastDiagnosticsWorkspace: string | null = null;
 const WORKSPACE_SYNC_TTL_MS = 8000;
 const lastWorkspaceSyncByFamily = new Map<string, { signature: string; at: number }>();
 const manuallyStoppedLangs = new Set<string>();
-const lastSpawnedServerCmdByLang = new Map<string, string>();
-
-const lspStateMap = new Map<string, {
-  languageId: string;
-  state: 'starting' | 'ready' | 'stopped' | 'error';
-  mode?: 'web-worker' | 'terminal' | 'fallback';
-  detail?: string;
-}>();
-
-export function getLspStateSnapshot(lang?: string) {
-  if (lang) return lspStateMap.get(lang);
-  const activeLang = activeLspService.languageId || activeProcessManager.getActiveLanguage?.();
-  if (activeLang && lspStateMap.has(activeLang)) return lspStateMap.get(activeLang);
-  const all = Array.from(lspStateMap.values());
-  return all[all.length - 1];
-}
 
 function emitLspStatusChanged(detail: {
   languageId: string;
@@ -105,7 +88,6 @@ function emitLspStatusChanged(detail: {
   mode?: 'web-worker' | 'terminal' | 'fallback';
   detail?: string;
 }): void {
-  lspStateMap.set(detail.languageId, detail);
   try {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('ms-lsp-status-changed', { detail }));
@@ -618,7 +600,6 @@ export function useLspSync(editorInstance: any, tabId: string) {
       if (langs.length > 0) {
         langs.forEach((l) => {
           manuallyStoppedLangs.add(l);
-          lastSpawnedServerCmdByLang.delete(l);
           activeProcessManager.stopServer(l);
           emitLspStatusChanged({ languageId: l, state: 'stopped', detail: 'Stopped by user' });
         });
@@ -626,11 +607,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
         const cur = activeLspService.languageId || activeProcessManager.getActiveLanguage?.();
         if (cur) {
           manuallyStoppedLangs.add(cur);
-          lastSpawnedServerCmdByLang.delete(cur);
           activeProcessManager.stopServer(cur);
           emitLspStatusChanged({ languageId: cur, state: 'stopped', detail: 'Stopped by user' });
         } else {
-          lastSpawnedServerCmdByLang.clear();
           activeProcessManager.stopServer();
         }
       }
@@ -875,25 +854,12 @@ export function useLspSync(editorInstance: any, tabId: string) {
     }
 
     const desiredMode = resolveServerMode(dynamicConfig, settings);
-    const resolvedDynamicCmd = dynamicConfig?.serverCmd
-      ? resolveLspServerCommand(dynamicConfig.serverCmd, settings)
-      : '';
-    const lastSpawnedCmd =
-      lastSpawnedServerCmdByLang.get(langId) ??
-      (currentLang ? lastSpawnedServerCmdByLang.get(currentLang) : undefined);
-    const serverCmdChanged =
-      desiredMode === 'terminal' &&
-      Boolean(resolvedDynamicCmd) &&
-      lastSpawnedCmd !== undefined &&
-      lastSpawnedCmd !== resolvedDynamicCmd;
     const modeChanged = activeLspService.isConnected && currentMode !== desiredMode;
 
-    // Mode or resolved CLI command changed in settings: cleanly tear down old server
-    if (modeChanged || serverCmdChanged) {
+    // Mode switched (e.g. web-worker ↔ terminal in settings): cleanly tear down old server
+    if (modeChanged) {
       activeLspService.disconnect();
       activeProcessManager.stopServer(currentLang ?? undefined);
-      if (currentLang) lastSpawnedServerCmdByLang.delete(currentLang);
-      lastSpawnedServerCmdByLang.delete(langId);
     }
 
     const buildLspOptions = (rootUri: string) => {
@@ -954,9 +920,6 @@ export function useLspSync(editorInstance: any, tabId: string) {
           key.startsWith('rust-analyzer.') ||
           key.startsWith('php.') ||
           key.startsWith('intelephense.') ||
-          key.startsWith('cpp.') ||
-          key.startsWith('c.') ||
-          key.startsWith('clangd.') ||
           key.startsWith('lsp.') ||
           key.startsWith('editor.inlayHints') ||
           key === 'editor.tabSize' ||
@@ -1005,10 +968,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
       return files.length;
     };
 
-    // Same language/family, same mode, same command, already connected or mid-handshake → fast path
+    // Same language/family, same mode, already connected or mid-handshake → fast path (no restart)
     if (
       !modeChanged &&
-      !serverCmdChanged &&
       sameFamily(currentLang, langId) &&
       (activeLspService.isConnected || activeLspService.isInitializing)
     ) {
@@ -1257,10 +1219,6 @@ export function useLspSync(editorInstance: any, tabId: string) {
         }
 
         const port = await realProcessManager.startServer(startKey, { notificationId: notifId });
-        if (resolvedDynamicCmd) {
-          lastSpawnedServerCmdByLang.set(startKey, resolvedDynamicCmd);
-          lastSpawnedServerCmdByLang.set(langId, resolvedDynamicCmd);
-        }
         if (!port) {
           try { nativeLogHandle?.remove(); } catch { /* ignore */ }
           bootingRef.current = false;
