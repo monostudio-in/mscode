@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">ms-code-editor</string>
-    <string name="title_activity_main">ms-code-editor</string>
+    <string name="app_name">Mono Studio Code</string>
+    <string name="title_activity_main">Mono Studio</string>
     <string name="package_name">com.editor.mscode</string>
     <string name="custom_url_scheme">com.editor.mscode</string>
     
@@ -11,6 +11,6 @@
     <string name="shortcut_safe_mode_short">Open as Safe Mode</string>
     <string name="shortcut_safe_mode_long">Open as Safe Mode</string>
 
-    <string name="splash_title">MScode Studio</string>
+    <string name="splash_title">Mono Studio</string>
     <string name="splash_subtitle">Loading IDE components…</string>
 </resources>
