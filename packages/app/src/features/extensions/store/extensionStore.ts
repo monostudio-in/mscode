@@ -3,7 +3,11 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 import type { Extension, ExtensionFilter, ExtensionRecord, ExtensionManifest } from '../types';
-import { fetchExtensionRegistry } from '../api/extensionApi';
+import {
+  fetchExtensionRegistry,
+  hydrateRemoteExtensionNls,
+  resolveMarketplaceExtensionSync,
+} from '../api/extensionApi';
 import { syncExtensionConfigurations } from '../services/extensionConfigSync';
 import {
   ExtensionHost,
@@ -27,6 +31,7 @@ import {
 } from '../services/extensionLoader';
 import {
   clearExtensionNlsState,
+  hasNlsPlaceholders,
   reResolveExtensionsForLocale,
 } from '../services/extensionNls';
 import { onDidChangeLocale, t } from '@/core/l10n';
@@ -52,6 +57,48 @@ const isLinkedDevRecord = (record?: ExtensionRecord): boolean => {
 
 const isEnabledRecord = (record?: ExtensionRecord): boolean =>
   Boolean(record && (record.state === 'installed-enabled' || record.state === 'installed-dev'));
+
+function mergeInstalledWithRemote(
+  existingExt: Extension,
+  remoteExt: Extension,
+  record?: ExtensionRecord,
+): Extension {
+  const preserveLocal = Boolean(record || existingExt.isBuiltIn);
+  const resolvedStoreDir = normalizeExtensionStoreDir(
+    record?.installedFrom || existingExt.storeDir || remoteExt.storeDir || remoteExt.id,
+  );
+  return {
+    ...existingExt,
+    ...remoteExt,
+    name:
+      preserveLocal && existingExt.name && !hasNlsPlaceholders(existingExt.name)
+        ? existingExt.name
+        : remoteExt.name,
+    description:
+      preserveLocal &&
+      typeof existingExt.description === 'string' &&
+      !hasNlsPlaceholders(existingExt.description)
+        ? existingExt.description
+        : remoteExt.description,
+    category:
+      preserveLocal && existingExt.category && !hasNlsPlaceholders(existingExt.category)
+        ? existingExt.category
+        : remoteExt.category,
+    activates:
+      preserveLocal && Array.isArray(existingExt.activates) && existingExt.activates.length > 0
+        ? existingExt.activates
+        : remoteExt.activates,
+    main: (preserveLocal && existingExt.main) || remoteExt.main,
+    contributes:
+      preserveLocal &&
+      existingExt.contributes &&
+      Object.keys(existingExt.contributes).length > 0 &&
+      !hasNlsPlaceholders(existingExt.contributes)
+        ? existingExt.contributes
+        : remoteExt.contributes,
+    storeDir: resolvedStoreDir,
+  };
+}
 
 interface ExtensionStoreState {
   allExtensions: Extension[];
@@ -98,6 +145,55 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           ...opts,
           wakeUpCommand: (event) => get().wakeUpByEvent(event),
         });
+
+      const hydrateUnresolvedMarketplace = async (candidates: Extension[]) => {
+        const persistedRecords = get().records;
+        const unresolved = candidates.filter(
+          (ext) =>
+            !persistedRecords[ext.id] &&
+            !ext.isBuiltIn &&
+            ext.fileUrl &&
+            (hasNlsPlaceholders(ext.name) ||
+              hasNlsPlaceholders(ext.description) ||
+              hasNlsPlaceholders(ext.contributes)),
+        );
+        if (unresolved.length === 0) return;
+
+        const hydratedEntries = await Promise.all(
+          unresolved.map(async (ext) => {
+            try {
+              return await hydrateRemoteExtensionNls(ext);
+            } catch {
+              return null;
+            }
+          }),
+        );
+
+        const resolvedById = new Map<string, Extension>();
+        for (const item of hydratedEntries) {
+          if (item) resolvedById.set(item.id, item);
+        }
+        if (resolvedById.size === 0) return;
+
+        const latest = get();
+        let changed = false;
+        const nextExts = latest.allExtensions.map((ext) => {
+          if (latest.records[ext.id]) return ext;
+          const hydrated = resolvedById.get(ext.id);
+          if (!hydrated) return ext;
+          changed = true;
+          return {
+            ...ext,
+            name: hydrated.name,
+            description: hydrated.description,
+            category: hydrated.category,
+            contributes: hydrated.contributes ?? ext.contributes,
+          };
+        });
+        if (changed) {
+          set({ allExtensions: nextExts });
+        }
+      };
 
       return {
         allExtensions: [],
@@ -224,28 +320,18 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               if (idx >= 0) {
                 const existingExt = mergedExts[idx];
                 const record = persistedRecords[remoteExt.id];
-                mergedExts[idx] = {
-                  ...existingExt,
-                  ...remoteExt,
-                  // Preserve locally extracted manifest fields (activates/main/contributes) when already installed
-                  activates:
-                    record && Array.isArray(existingExt.activates) && existingExt.activates.length > 0
-                      ? existingExt.activates
-                      : remoteExt.activates,
-                  main: (record && existingExt.main) || remoteExt.main,
-                  contributes:
-                    record && existingExt.contributes && Object.keys(existingExt.contributes).length > 0
-                      ? existingExt.contributes
-                      : remoteExt.contributes,
-                  storeDir: normalizeExtensionStoreDir(existingExt.storeDir || remoteExt.storeDir || remoteExt.id),
-                };
+                const merged = mergeInstalledWithRemote(existingExt, remoteExt, record);
+                mergedExts[idx] = merged;
 
                 if (forceRefresh && record && isNewerVersion(record.version, remoteExt.version)) {
                   updates[remoteExt.id] = remoteExt.version;
+                  const displayName = !hasNlsPlaceholders(merged.name)
+                    ? merged.name
+                    : remoteExt.name;
                   useNotificationStore.getState().addNotification({
                     type: 'info',
                     title: t('Update Available'),
-                    message: t('{0} has a new version.', remoteExt.name),
+                    message: t('{0} has a new version.', displayName),
                     source: t('Marketplace'),
                     iconUrl: remoteExt.icon,
                     actions: [
@@ -285,6 +371,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               isCheckingUpdates: false,
               isLoadingMore: false,
             });
+
+            void hydrateUnresolvedMarketplace(mergedExts);
           } catch (e: any) {
             set({ error: e.message, isCheckingUpdates: false, isLoadingMore: false });
           }
@@ -300,14 +388,23 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             const updates: Record<string, string> = {};
 
             for (const [id, record] of Object.entries(persistedRecords)) {
-              const remoteExt = data.find((e) => e.id === id);
+              const remoteIdx = mergedExts.findIndex((e) => e.id === id);
+              const remoteExt = remoteIdx >= 0 ? mergedExts[remoteIdx] : undefined;
+              const normalizedDir = normalizeExtensionStoreDir(record.installedFrom);
+
+              let localManifest: ExtensionManifest | null = null;
+              try {
+                localManifest = (await loadManifestSafely(normalizedDir)) as ExtensionManifest;
+              } catch (err) {
+                if (!remoteExt) {
+                  console.error(`[ExtensionStore] Failed to restore ${id}:`, err);
+                }
+              }
 
               if (!remoteExt) {
-                try {
-                  const normalizedDir = normalizeExtensionStoreDir(record.installedFrom);
-                  const manifest = (await loadManifestSafely(normalizedDir)) as ExtensionManifest;
+                if (localManifest) {
                   mergedExts.push({
-                    ...manifest,
+                    ...localManifest,
                     id,
                     storeDir: normalizedDir,
                     downloads: 0,
@@ -316,25 +413,45 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                     isVerified: false,
                     zipSize: isLinkedDevRecord(record) ? 'Linked' : 'Local',
                   });
-                } catch (err) {
-                  console.error(`[ExtensionStore] Failed to restore ${id}:`, err);
                 }
-              } else if (isNewerVersion(record.version, remoteExt.version)) {
-                updates[id] = remoteExt.version;
-                useNotificationStore.getState().addNotification({
-                  type: 'info',
-                  title: t('Update Available'),
-                  message: t('{0} has a new version (v{1}).', remoteExt.name, remoteExt.version),
-                  source: t('Marketplace'),
-                  iconUrl: remoteExt.icon,
-                  actions: [
-                    {
-                      label: t('Update Now'),
-                      variant: 'type1',
-                      onClick: () => get().updateExtension(id),
-                    },
-                  ],
-                });
+              } else {
+                if (localManifest) {
+                  mergedExts[remoteIdx] = {
+                    ...remoteExt,
+                    name: localManifest.name || remoteExt.name,
+                    description:
+                      typeof localManifest.description === 'string'
+                        ? localManifest.description
+                        : remoteExt.description,
+                    category: localManifest.category || remoteExt.category,
+                    activates:
+                      Array.isArray(localManifest.activates) && localManifest.activates.length > 0
+                        ? localManifest.activates
+                        : remoteExt.activates,
+                    main: localManifest.main || remoteExt.main,
+                    contributes: (localManifest as any).contributes ?? remoteExt.contributes,
+                    storeDir: normalizedDir || remoteExt.storeDir,
+                  };
+                }
+
+                if (isNewerVersion(record.version, remoteExt.version)) {
+                  updates[id] = remoteExt.version;
+                  const displayName = mergedExts[remoteIdx].name || remoteExt.name;
+                  useNotificationStore.getState().addNotification({
+                    type: 'info',
+                    title: t('Update Available'),
+                    message: t('{0} has a new version (v{1}).', displayName, remoteExt.version),
+                    source: t('Marketplace'),
+                    iconUrl: remoteExt.icon,
+                    actions: [
+                      {
+                        label: t('Update Now'),
+                        variant: 'type1',
+                        onClick: () => get().updateExtension(id),
+                      },
+                    ],
+                  });
+                }
               }
             }
 
@@ -361,6 +478,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               await ExtensionHost.initAllEnabledExtensions(finalRecords, mergedExts);
               await get().wakeUpForOpenTabs();
             }
+            void hydrateUnresolvedMarketplace(mergedExts);
           } catch {
             set({ isLoading: false, error: t('Failed to load extensions.') });
           }
@@ -520,7 +638,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             useNotificationStore.getState().addNotification({
               type: 'info',
               title: t('Update Successful'),
-              message: t('{0} updated to v{1}.', ext.name, ext.version),
+              message: t('{0} updated to v{1}.', updatedExt.name || ext.name, updatedExt.version || ext.version),
               source: t('System'),
             });
           } catch (err: any) {
@@ -891,9 +1009,34 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         refreshLocalizedManifests: async () => {
           const snapshotExts = get().allExtensions;
           if (snapshotExts.length === 0) return;
-          const resolvedExts = await reResolveExtensionsForLocale(snapshotExts, (dir) =>
-            loadManifestSafely(dir),
+
+          const recordsSnapshot = get().records;
+          const resolvedExts = await reResolveExtensionsForLocale<Extension>(
+            snapshotExts,
+            async (dir, ext) => {
+              const rec = recordsSnapshot[ext.id];
+              if (rec || ext.isBuiltIn) {
+                const localDir = normalizeExtensionStoreDir(rec?.installedFrom || dir);
+                try {
+                  return (await loadManifestSafely(localDir)) as Record<string, unknown>;
+                } catch {
+                  return null;
+                }
+              }
+              const syncResolved = resolveMarketplaceExtensionSync(ext);
+              if (
+                !hasNlsPlaceholders(syncResolved.name) &&
+                !hasNlsPlaceholders(syncResolved.description)
+              ) {
+                return syncResolved as unknown as Record<string, unknown>;
+              }
+              return (await hydrateRemoteExtensionNls(ext)) as unknown as Record<
+                string,
+                unknown
+              > | null;
+            },
           );
+
           const resolvedById = new Map(resolvedExts.map((ext) => [ext.id, ext]));
           const latestState = get();
           const mergedExts = latestState.allExtensions.map((ext) => {

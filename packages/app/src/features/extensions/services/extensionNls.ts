@@ -42,6 +42,10 @@ const runtimeBundleCache = new Map<
 >();
 const activeLocalizationSourceIds = new Set<string>();
 
+const REMOTE_NLS_STORAGE_KEY = 'mscode-remote-ext-nls-v1';
+const REMOTE_NLS_MAX_ENTRIES = 80;
+const remoteNlsMemoryCache = new Map<string, Record<string, NlsDictionary>>();
+
 function sanitizeDict(raw: unknown): NlsDictionary {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: NlsDictionary = {};
@@ -106,6 +110,31 @@ export function resolveNlsValue<T>(
     return out as T;
   }
   return value;
+}
+
+/**
+ * Returns `true` when any nested string contains an unresolved `%key%` NLS token.
+ */
+export function hasNlsPlaceholders(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return /%[^%\s]+%/.test(value);
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => hasNlsPlaceholders(item));
+  }
+  if (value && typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).some((v) => hasNlsPlaceholders(v));
+  }
+  return false;
+}
+
+export function hasAnyNlsEntries(chain: LoadedNlsChain | undefined | null): boolean {
+  if (!chain) return false;
+  return (
+    Object.keys(chain.defaultNls).length > 0 ||
+    Object.keys(chain.baseNls).length > 0 ||
+    Object.keys(chain.exactNls).length > 0
+  );
 }
 
 export function isUnresolvedPlaceholderFallback(raw: unknown, resolved: unknown): boolean {
@@ -218,6 +247,139 @@ export function resolveManifestNls<T extends Record<string, unknown>>(
     applyActivityBarFallbacks(rawManifest.contributions, cloned.contributions, fallbackViewTitle);
   }
   return cloned as T;
+}
+
+/**
+ * Normalizes a multi-locale or flat NLS bundle (from Supabase `manifest_nls` or extracted `.msxt`)
+ * into a `LoadedNlsChain` for the target locale.
+ */
+export function buildNlsChainFromMap(
+  rawBundle: unknown,
+  locale: string = getLocale(),
+): LoadedNlsChain {
+  if (!rawBundle || typeof rawBundle !== 'object' || Array.isArray(rawBundle)) {
+    return { defaultNls: {}, baseNls: {}, exactNls: {} };
+  }
+
+  const record = rawBundle as Record<string, unknown>;
+  const values = Object.values(record);
+  const looksFlat = values.some((v) => typeof v === 'string');
+  if (looksFlat) {
+    return { defaultNls: sanitizeDict(record), baseNls: {}, exactNls: {} };
+  }
+
+  const normalizedByTag = new Map<string, NlsDictionary>();
+  let defaultNls: NlsDictionary = {};
+
+  for (const [rawKey, rawVal] of Object.entries(record)) {
+    const dict = sanitizeDict(rawVal);
+    if (Object.keys(dict).length === 0) continue;
+
+    const lower = rawKey.trim().toLowerCase();
+    if (
+      lower === 'default' ||
+      lower === 'manifest.nls' ||
+      lower === 'manifest.nls.json' ||
+      lower === 'manifest.nls.jsonc'
+    ) {
+      defaultNls = dict;
+      continue;
+    }
+
+    const stripped = lower
+      .replace(/^manifest\.nls\./, '')
+      .replace(/\.jsonc?$/, '');
+    if (stripped) {
+      normalizedByTag.set(normalizeLocaleTag(stripped).toLowerCase(), dict);
+      normalizedByTag.set(stripped, dict);
+    }
+  }
+
+  if (Object.keys(defaultNls).length === 0) {
+    defaultNls = normalizedByTag.get('en') || {};
+  }
+
+  const norm = normalizeLocaleTag(locale);
+  if (norm === 'en' || norm === 'auto') {
+    return { defaultNls, baseNls: {}, exactNls: {} };
+  }
+
+  const exactTag = norm.toLowerCase();
+  const baseTag = getBaseLocale(norm).toLowerCase();
+  const exactNls = normalizedByTag.get(exactTag) || {};
+  const baseNls = baseTag && baseTag !== exactTag ? normalizedByTag.get(baseTag) || {} : {};
+
+  return { defaultNls, baseNls, exactNls };
+}
+
+function readRemoteNlsStorage(): Record<string, Record<string, NlsDictionary>> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(REMOTE_NLS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, Record<string, NlsDictionary>>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeRemoteNlsStorage(store: Record<string, Record<string, NlsDictionary>>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const keys = Object.keys(store);
+    if (keys.length > REMOTE_NLS_MAX_ENTRIES) {
+      const trimmed: Record<string, Record<string, NlsDictionary>> = {};
+      for (const k of keys.slice(keys.length - REMOTE_NLS_MAX_ENTRIES)) {
+        trimmed[k] = store[k];
+      }
+      localStorage.setItem(REMOTE_NLS_STORAGE_KEY, JSON.stringify(trimmed));
+      return;
+    }
+    localStorage.setItem(REMOTE_NLS_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    /* ignore storage quota / SSR errors */
+  }
+}
+
+export function cacheRemoteExtensionNls(
+  extId: string,
+  version: string,
+  nlsFiles: Record<string, NlsDictionary>,
+): void {
+  if (!extId || !nlsFiles || Object.keys(nlsFiles).length === 0) return;
+  const cacheKey = `${extId}@${version || 'latest'}`;
+  remoteNlsMemoryCache.set(cacheKey, nlsFiles);
+  const store = readRemoteNlsStorage();
+  store[cacheKey] = nlsFiles;
+  writeRemoteNlsStorage(store);
+}
+
+export function getCachedRemoteExtensionNls(
+  extId: string,
+  version?: string,
+): Record<string, NlsDictionary> | null {
+  if (!extId) return null;
+  const cacheKey = `${extId}@${version || 'latest'}`;
+  const mem = remoteNlsMemoryCache.get(cacheKey);
+  if (mem) return mem;
+
+  const store = readRemoteNlsStorage();
+  if (store[cacheKey]) {
+    remoteNlsMemoryCache.set(cacheKey, store[cacheKey]);
+    return store[cacheKey];
+  }
+
+  // Fallback to any cached version of the same extension if exact version wasn't cached yet
+  const prefix = `${extId}@`;
+  const fallbackKey = Object.keys(store).find((k) => k.startsWith(prefix));
+  if (fallbackKey && store[fallbackKey]) {
+    remoteNlsMemoryCache.set(fallbackKey, store[fallbackKey]);
+    return store[fallbackKey];
+  }
+  return null;
 }
 
 async function tryReadJsonWithJsonc(tryReadJson: TryJsonReader, baseName: string): Promise<NlsDictionary> {
@@ -449,13 +611,13 @@ export async function syncExtensionLocalizationPacks(
 
 export async function reResolveExtensionsForLocale<T extends { id: string; storeDir: string }>(
   extensions: T[],
-  loadLocalizedManifest: (storeDir: string) => Promise<Record<string, unknown> | null>,
+  loadLocalizedManifest: (storeDir: string, ext: T) => Promise<Record<string, unknown> | null>,
 ): Promise<T[]> {
   return Promise.all(
     extensions.map(async (ext) => {
       if (!ext.storeDir) return ext;
       try {
-        const localized = await loadLocalizedManifest(ext.storeDir);
+        const localized = await loadLocalizedManifest(ext.storeDir, ext);
         if (!localized || typeof localized !== 'object') return ext;
         const extObj = ext as Record<string, unknown>;
         return {
