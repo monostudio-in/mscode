@@ -80,6 +80,49 @@ async function readZipEntryText(
   return undefined;
 }
 
+async function downloadRemoteArchiveBuffer(fileUrl: string): Promise<ArrayBuffer | null> {
+  try {
+    const response = await fetch(fileUrl);
+    if (response.ok) {
+      return await response.arrayBuffer();
+    }
+  } catch {
+    /* fallback to Supabase Storage download below */
+  }
+
+  // Fallback for private/CORS-restricted Supabase Storage URLs
+  try {
+    const match = /\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+?)(?:\?.*)?$/i.exec(
+      fileUrl,
+    );
+    if (match) {
+      const bucket = decodeURIComponent(match[1]);
+      const objectPath = decodeURIComponent(match[2]);
+      const { data, error } = await supabase.storage.from(bucket).download(objectPath);
+      if (!error && data) {
+        return await data.arrayBuffer();
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function parseNlsEntryName(fileName: string): string | null {
+  const lower = fileName.toLowerCase();
+  if (
+    lower === 'manifest.nls.json' ||
+    lower === 'manifest.nls.jsonc' ||
+    lower === 'package.nls.json' ||
+    lower === 'package.nls.jsonc'
+  ) {
+    return 'default';
+  }
+  const match = /^(?:manifest|package)\.nls\.([^/]+)\.jsonc?$/i.exec(lower);
+  return match?.[1] || null;
+}
+
 async function fetchRemoteArchiveSnapshot(extension: Extension): Promise<RemoteArchiveSnapshot | null> {
   if (!extension.fileUrl) return null;
   const cacheKey = `${extension.id}@${extension.version || 'latest'}`;
@@ -91,11 +134,10 @@ async function fetchRemoteArchiveSnapshot(extension: Extension): Promise<RemoteA
 
   const task = (async (): Promise<RemoteArchiveSnapshot | null> => {
     try {
-      const response = await fetch(extension.fileUrl!);
-      if (!response.ok) return null;
+      const buffer = await downloadRemoteArchiveBuffer(extension.fileUrl!);
+      if (!buffer) return null;
 
-      const blob = await response.blob();
-      const zip = await JSZip.loadAsync(blob);
+      const zip = await JSZip.loadAsync(buffer);
       const found = findManifestEntry(zip);
       const stripPrefix = found?.stripPrefix || '';
 
@@ -105,19 +147,21 @@ async function fetchRemoteArchiveSnapshot(extension: Extension): Promise<RemoteA
         const norm = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
         const rel = stripPrefix && norm.startsWith(stripPrefix) ? norm.slice(stripPrefix.length) : norm;
         const cleanRel = rel.replace(/^\.\//, '').replace(/^\/+/, '');
-        if (!/^manifest\.nls(\.[^/]+)?\.jsonc?$/i.test(cleanRel)) continue;
+        const baseName = cleanRel.split('/').pop() || cleanRel;
+
+        const keyFromRel = parseNlsEntryName(cleanRel);
+        const keyFromBase = parseNlsEntryName(baseName);
+        const targetKey = keyFromRel || (!keyFromRel && keyFromBase ? keyFromBase : null);
+        if (!targetKey) continue;
 
         try {
           const text = await entry.async('string');
           const parsed = parseJSONC(text);
           const dict = toNlsDict(parsed);
           if (Object.keys(dict).length === 0) continue;
-          const lower = cleanRel.toLowerCase();
-          if (lower === 'manifest.nls.json' || lower === 'manifest.nls.jsonc') {
-            nlsFiles.default = dict;
-          } else {
-            const tag = lower.replace(/^manifest\.nls\./, '').replace(/\.jsonc?$/, '');
-            if (tag) nlsFiles[tag] = dict;
+          // Prefer root/stripPrefix-relative NLS entries over deeply nested copies
+          if (keyFromRel || !nlsFiles[targetKey]) {
+            nlsFiles[targetKey] = dict;
           }
         } catch {
           /* ignore malformed individual NLS file */
@@ -133,7 +177,7 @@ async function fetchRemoteArchiveSnapshot(extension: Extension): Promise<RemoteA
         try {
           const manifestText = await found.entry.async('string');
           const parsed = parseJSONC(manifestText);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
             rawManifest = parsed as Record<string, unknown>;
           }
         } catch {
@@ -240,17 +284,31 @@ export function resolveMarketplaceExtensionSync(
 
   const cachedRemoteNls = getCachedRemoteExtensionNls(ext.id, ext.version);
   const nlsSource = inlineNls || cachedRemoteNls;
-  if (!nlsSource) return ext;
+  if (!nlsSource) {
+    if (hasNlsPlaceholders(rawBase)) {
+      return resolveManifestNls(rawBase, {
+        defaultNls: {},
+        baseNls: {},
+        exactNls: {},
+      }) as unknown as Extension;
+    }
+    return ext;
+  }
 
   const chain = buildNlsChainFromMap(nlsSource, locale);
-  if (!hasAnyNlsEntries(chain)) return ext;
+  if (!hasAnyNlsEntries(chain)) {
+    if (hasNlsPlaceholders(rawBase)) {
+      return resolveManifestNls(rawBase, chain) as unknown as Extension;
+    }
+    return ext;
+  }
 
   setCachedManifestNlsChain(ext.id, chain);
   return resolveManifestNls(rawBase, chain) as unknown as Extension;
 }
 
 /**
- * Hydrates NLS translations for an uninstalled marketplace extension by inspecting
+ * Hydrates NLS translations for a marketplace (or fallback-installed) extension by inspecting
  * its `.msxt` package once and caching the `manifest.nls*.json` dictionaries locally.
  */
 export async function hydrateRemoteExtensionNls(
@@ -276,7 +334,26 @@ export async function hydrateRemoteExtensionNls(
   }
 
   const chain = buildNlsChainFromMap(snapshot.nlsFiles, locale);
-  if (!hasAnyNlsEntries(chain)) return null;
+  const baseForSnapshot = {
+    ...extension,
+    ...(snapshot.rawManifest || {}),
+    id: extension.id,
+    storeDir: extension.storeDir,
+    fileUrl: extension.fileUrl,
+    downloads: extension.downloads,
+    rating: extension.rating,
+    isBuiltIn: extension.isBuiltIn,
+    isVerified: extension.isVerified,
+    zipSize: extension.zipSize,
+  } as Record<string, unknown>;
+
+  if (!hasAnyNlsEntries(chain)) {
+    // Even if archive lacks manifest.nls.json, recover rawManifest fields safely without raw %...% leakage
+    if (snapshot.rawManifest) {
+      return resolveManifestNls(baseForSnapshot, chain) as unknown as Extension;
+    }
+    return null;
+  }
 
   setCachedManifestNlsChain(extension.id, chain);
   const baseForResolution = {
@@ -331,26 +408,26 @@ export const fetchExtensionRegistry = async (page: number = 0, limit: number = 1
 
       const rawMapped: Extension = {
         id: ext.id,
-        name: ext.name,
-        publisher: ext.publisher || 'Unknown',
-        description: ext.description || '',
+        name: typeof ext.name === 'string' ? ext.name : ext.id,
+        publisher: typeof ext.publisher === 'string' ? ext.publisher : 'Unknown',
+        description: typeof ext.description === 'string' ? ext.description : '',
         version: ext.version || '1.0.0',
         category: ext.category || 'Other',
-        tags: ext.tags || [],
+        tags: Array.isArray(ext.tags) ? ext.tags : [],
         icon: ext.icon,
         iconColor: ext.icon_color,
         iconLetter: ext.icon_letter,
         main: ext.main,
-        activates: ext.activates || [],
+        activates: Array.isArray(ext.activates) ? ext.activates : [],
         readme: ext.readme,
         changelog: ext.changelog,
         license: ext.license,
         contributes: ext.contributes || {},
         storeDir: `extensions/${ext.id}`,
-        isBuiltIn: ext.is_built_in || false,
-        isVerified: ext.is_verified || false,
-        downloads: ext.downloads || 0,
-        rating: ext.rating || 0,
+        isBuiltIn: Boolean(ext.is_built_in),
+        isVerified: Boolean(ext.is_verified),
+        downloads: typeof ext.downloads === 'number' ? ext.downloads : 0,
+        rating: typeof ext.rating === 'number' ? ext.rating : 0,
         zipSize: ext.zip_size,
         fileUrl: downloadUrl,
       };
@@ -433,9 +510,20 @@ export const fetchExtensionDetail = async (id: string): Promise<ExtensionDetail>
     console.log(`[ExtensionApi] Local manifest not found for ${id} (Probably not installed yet).`);
   }
 
-  // For uninstalled extensions (or store items whose contributes still contain `%key%` tokens),
-  // resolve `manifest.nls*.json` and external docs directly from the cached `.msxt` package.
-  if (!manifestData) {
+  const hasEmptyContribs = (c: unknown): boolean =>
+    !c || typeof c !== 'object' || Object.keys(c as Record<string, unknown>).length === 0;
+
+  const isRealMarkdownText = (text: string | undefined): text is string =>
+    typeof text === 'string' && text.length > 25 && text.includes(' ');
+
+  // Resolve from cached/remote `.msxt` NLS bundle when local files are absent, incomplete, or still contain `%...%`
+  if (
+    !manifestData ||
+    hasNlsPlaceholders(manifestData) ||
+    !manifestData.description ||
+    hasEmptyContribs(manifestData.contributes) ||
+    (!record && manifest.fileUrl && !isRealMarkdownText(manifest.readme))
+  ) {
     const cachedRemoteNls = getCachedRemoteExtensionNls(id, manifest.version);
     const activeLocale = getLocale();
     if (cachedRemoteNls) {
@@ -446,7 +534,12 @@ export const fetchExtensionDetail = async (id: string): Promise<ExtensionDetail>
         manifestData = resolveManifestNls({ ...manifest, ...rawBase }, chain);
       }
     }
-    if (!manifestData || hasNlsPlaceholders(manifestData) || !manifestData.contributes) {
+    if (
+      !manifestData ||
+      hasNlsPlaceholders(manifestData) ||
+      hasEmptyContribs(manifestData.contributes) ||
+      (!record && manifest.fileUrl && !isRealMarkdownText(manifest.readme))
+    ) {
       remoteSnapshot = await fetchRemoteArchiveSnapshot(manifest);
       if (remoteSnapshot) {
         if (remoteSnapshot.rawManifest) {
@@ -463,7 +556,13 @@ export const fetchExtensionDetail = async (id: string): Promise<ExtensionDetail>
             chain,
           );
         } else if (remoteSnapshot.rawManifest) {
-          manifestData = remoteSnapshot.rawManifest;
+          manifestData = resolveManifestNls(
+            {
+              ...manifest,
+              ...remoteSnapshot.rawManifest,
+            } as Record<string, unknown>,
+            chain,
+          );
         }
       }
     }
@@ -477,13 +576,21 @@ export const fetchExtensionDetail = async (id: string): Promise<ExtensionDetail>
             ? manifestData.name
             : manifest.name,
         description:
-          typeof manifestData.description === 'string'
+          typeof manifestData.description === 'string' && manifestData.description.trim()
             ? manifestData.description
             : manifest.description,
         category:
           typeof manifestData.category === 'string' && manifestData.category.trim()
             ? manifestData.category
             : manifest.category,
+        publisher:
+          typeof manifestData.publisher === 'string' && manifestData.publisher.trim()
+            ? manifestData.publisher
+            : manifest.publisher,
+        tags: Array.isArray(manifestData.tags) ? manifestData.tags : manifest.tags || [],
+        activates: Array.isArray(manifestData.activates)
+          ? manifestData.activates
+          : manifest.activates || [],
         contributes: manifestData.contributes ?? manifest.contributes,
         storeDir: candidateStoreDir || manifest.storeDir,
       }

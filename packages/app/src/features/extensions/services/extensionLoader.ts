@@ -9,6 +9,9 @@ import {
   loadBuiltinIcon,
 } from '../builtin/builtinExtensions';
 import {
+  buildNlsChainFromMap,
+  getCachedRemoteExtensionNls,
+  hasAnyNlsEntries,
   loadNlsChain,
   resolveManifestNls,
   setCachedManifestNlsChain,
@@ -99,7 +102,10 @@ export const tryLoadExtensionJson = async (
     const fileContent = await fs.readFile(targetPath);
     if (!fileContent || fileContent.trim() === '') return null;
     const parsed = parseJSONC(fileContent);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    if (!parsed || typeof parsed !== 'object' || Object.keys(parsed).length === 0) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -134,6 +140,18 @@ export const loadExtensionIconSafely = async (storeDir: string, iconPath: string
   }
 };
 
+function assertValidManifestPayload(data: unknown, storeDir: string): Record<string, any> {
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    Array.isArray(data) ||
+    (!('id' in data) && !('name' in data) && !('version' in data))
+  ) {
+    throw new Error(`Invalid or empty manifest in '${storeDir}'`);
+  }
+  return data as Record<string, any>;
+}
+
 export const loadRawManifestSafely = async (storeDir: string) => {
   if (isBuiltinStoreDir(storeDir)) {
     const dataJsonc = loadBuiltinJson(storeDir, 'manifest.jsonc');
@@ -142,9 +160,15 @@ export const loadRawManifestSafely = async (storeDir: string) => {
     if (data !== undefined) return data;
   }
   try {
-    return await loadExtensionJsonSafely(storeDir, 'manifest.jsonc');
+    return assertValidManifestPayload(
+      await loadExtensionJsonSafely(storeDir, 'manifest.jsonc'),
+      storeDir,
+    );
   } catch {
-    return await loadExtensionJsonSafely(storeDir, 'manifest.json');
+    return assertValidManifestPayload(
+      await loadExtensionJsonSafely(storeDir, 'manifest.json'),
+      storeDir,
+    );
   }
 };
 
@@ -163,15 +187,28 @@ export const loadManifestSafely = async (
   }
 
   const extId = typeof rawManifest.id === 'string' ? rawManifest.id : '';
+  const extVer = typeof rawManifest.version === 'string' ? rawManifest.version : undefined;
   if (extId) {
     setRawExtensionManifest(extId, rawManifest);
   }
 
   const activeLocale = options?.locale || getLocale();
-  const chain = await loadNlsChain(
+  let chain = await loadNlsChain(
     (fileName) => tryLoadExtensionJson(storeDir, fileName),
     activeLocale,
   );
+
+  // Fallback to cached remote/archive NLS dictionaries when local NLS files are absent
+  if (!hasAnyNlsEntries(chain) && extId) {
+    const cachedRemoteNls = getCachedRemoteExtensionNls(extId, extVer);
+    if (cachedRemoteNls) {
+      const remoteChain = buildNlsChainFromMap(cachedRemoteNls, activeLocale);
+      if (hasAnyNlsEntries(remoteChain)) {
+        chain = remoteChain;
+      }
+    }
+  }
+
   if (extId) {
     setCachedManifestNlsChain(extId, chain);
   }

@@ -31,6 +31,9 @@ import {
 } from '../services/extensionLoader';
 import {
   clearExtensionNlsState,
+  formatExtensionIdFallback,
+  getCachedRemoteExtensionNls,
+  getRawExtensionManifest,
   hasNlsPlaceholders,
   reResolveExtensionsForLocale,
 } from '../services/extensionNls';
@@ -58,6 +61,34 @@ const isLinkedDevRecord = (record?: ExtensionRecord): boolean => {
 const isEnabledRecord = (record?: ExtensionRecord): boolean =>
   Boolean(record && (record.state === 'installed-enabled' || record.state === 'installed-dev'));
 
+function normalizeExtensionModel(ext: Partial<Extension> & { id: string; storeDir: string }): Extension {
+  return {
+    ...(ext as Extension),
+    id: ext.id,
+    name: typeof ext.name === 'string' && ext.name.trim() ? ext.name : ext.id,
+    publisher: typeof ext.publisher === 'string' ? ext.publisher : '',
+    description: typeof ext.description === 'string' ? ext.description : '',
+    version: typeof ext.version === 'string' && ext.version.trim() ? ext.version : '1.0.0',
+    category: ext.category || 'Other',
+    tags: Array.isArray(ext.tags) ? ext.tags : [],
+    activates: Array.isArray(ext.activates) ? ext.activates : [],
+    storeDir: ext.storeDir,
+    isBuiltIn: Boolean(ext.isBuiltIn),
+    isVerified: Boolean(ext.isVerified),
+    downloads: typeof ext.downloads === 'number' ? ext.downloads : 0,
+    rating: typeof ext.rating === 'number' ? ext.rating : 0,
+  };
+}
+
+function isFallbackOnlyLocalExtension(ext: Extension): boolean {
+  const idFallback = formatExtensionIdFallback(ext.id);
+  return (
+    hasNlsPlaceholders(ext.name) ||
+    hasNlsPlaceholders(ext.description) ||
+    (ext.name === idFallback && !ext.description?.trim())
+  );
+}
+
 function mergeInstalledWithRemote(
   existingExt: Extension,
   remoteExt: Extension,
@@ -67,37 +98,53 @@ function mergeInstalledWithRemote(
   const resolvedStoreDir = normalizeExtensionStoreDir(
     record?.installedFrom || existingExt.storeDir || remoteExt.storeDir || remoteExt.id,
   );
-  return {
+  const idFallback = formatExtensionIdFallback(existingExt.id);
+
+  const localHasRealName =
+    preserveLocal &&
+    typeof existingExt.name === 'string' &&
+    existingExt.name.trim().length > 0 &&
+    !hasNlsPlaceholders(existingExt.name) &&
+    !(existingExt.name === idFallback && !hasNlsPlaceholders(remoteExt.name));
+
+  const localHasRealDesc =
+    preserveLocal &&
+    typeof existingExt.description === 'string' &&
+    existingExt.description.trim().length > 0 &&
+    !hasNlsPlaceholders(existingExt.description);
+
+  const localHasRealCategory =
+    preserveLocal &&
+    typeof existingExt.category === 'string' &&
+    existingExt.category.trim().length > 0 &&
+    !hasNlsPlaceholders(existingExt.category);
+
+  const localHasRealContribs =
+    preserveLocal &&
+    existingExt.contributes &&
+    Object.keys(existingExt.contributes).length > 0 &&
+    !hasNlsPlaceholders(existingExt.contributes);
+
+  return normalizeExtensionModel({
     ...existingExt,
     ...remoteExt,
-    name:
-      preserveLocal && existingExt.name && !hasNlsPlaceholders(existingExt.name)
-        ? existingExt.name
-        : remoteExt.name,
-    description:
-      preserveLocal &&
-      typeof existingExt.description === 'string' &&
-      !hasNlsPlaceholders(existingExt.description)
-        ? existingExt.description
-        : remoteExt.description,
-    category:
-      preserveLocal && existingExt.category && !hasNlsPlaceholders(existingExt.category)
-        ? existingExt.category
-        : remoteExt.category,
+    name: localHasRealName ? existingExt.name : remoteExt.name,
+    description: localHasRealDesc ? existingExt.description : remoteExt.description,
+    category: localHasRealCategory ? existingExt.category : remoteExt.category,
+    publisher:
+      (preserveLocal && existingExt.publisher) || remoteExt.publisher || '',
+    tags:
+      preserveLocal && Array.isArray(existingExt.tags) && existingExt.tags.length > 0
+        ? existingExt.tags
+        : remoteExt.tags || [],
     activates:
       preserveLocal && Array.isArray(existingExt.activates) && existingExt.activates.length > 0
         ? existingExt.activates
-        : remoteExt.activates,
+        : remoteExt.activates || [],
     main: (preserveLocal && existingExt.main) || remoteExt.main,
-    contributes:
-      preserveLocal &&
-      existingExt.contributes &&
-      Object.keys(existingExt.contributes).length > 0 &&
-      !hasNlsPlaceholders(existingExt.contributes)
-        ? existingExt.contributes
-        : remoteExt.contributes,
+    contributes: localHasRealContribs ? existingExt.contributes : remoteExt.contributes,
     storeDir: resolvedStoreDir,
-  };
+  });
 }
 
 interface ExtensionStoreState {
@@ -147,52 +194,74 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         });
 
       const hydrateUnresolvedMarketplace = async (candidates: Extension[]) => {
-        const persistedRecords = get().records;
-        const unresolved = candidates.filter(
+        const targets = candidates.filter(
           (ext) =>
-            !persistedRecords[ext.id] &&
             !ext.isBuiltIn &&
             ext.fileUrl &&
             (hasNlsPlaceholders(ext.name) ||
               hasNlsPlaceholders(ext.description) ||
-              hasNlsPlaceholders(ext.contributes)),
+              hasNlsPlaceholders(ext.contributes) ||
+              isFallbackOnlyLocalExtension(ext) ||
+              (hasNlsPlaceholders(getRawExtensionManifest(ext.id)) &&
+                !getCachedRemoteExtensionNls(ext.id, ext.version))),
         );
-        if (unresolved.length === 0) return;
+        if (targets.length === 0) return;
 
-        const hydratedEntries = await Promise.all(
-          unresolved.map(async (ext) => {
+        await Promise.all(
+          targets.map(async (ext) => {
             try {
-              return await hydrateRemoteExtensionNls(ext);
+              const hydrated = await hydrateRemoteExtensionNls(ext);
+              if (!hydrated) return;
+
+              const latest = get();
+              let updatedRecordContribs = false;
+              const nextExts = latest.allExtensions.map((cur) => {
+                if (cur.id !== hydrated.id) return cur;
+                const nextName =
+                  !hasNlsPlaceholders(hydrated.name) && hydrated.name
+                    ? hydrated.name
+                    : cur.name;
+                const nextDesc =
+                  !hasNlsPlaceholders(hydrated.description) && hydrated.description
+                    ? hydrated.description
+                    : cur.description;
+                const nextCat =
+                  !hasNlsPlaceholders(hydrated.category) && hydrated.category
+                    ? hydrated.category
+                    : cur.category;
+                const nextContribs =
+                  hydrated.contributes && !hasNlsPlaceholders(hydrated.contributes)
+                    ? hydrated.contributes
+                    : cur.contributes;
+
+                if (latest.records[cur.id] && nextContribs !== cur.contributes) {
+                  updatedRecordContribs = true;
+                }
+
+                return normalizeExtensionModel({
+                  ...cur,
+                  name: nextName,
+                  description: nextDesc,
+                  category: nextCat,
+                  publisher: hydrated.publisher || cur.publisher,
+                  tags: Array.isArray(hydrated.tags) && hydrated.tags.length > 0 ? hydrated.tags : cur.tags,
+                  activates:
+                    Array.isArray(hydrated.activates) && hydrated.activates.length > 0
+                      ? hydrated.activates
+                      : cur.activates,
+                  contributes: nextContribs,
+                });
+              });
+
+              set({ allExtensions: nextExts });
+              if (updatedRecordContribs) {
+                await syncConfigs(nextExts, latest.records, { silentL10n: true });
+              }
             } catch {
-              return null;
+              /* ignore per-extension hydration errors */
             }
           }),
         );
-
-        const resolvedById = new Map<string, Extension>();
-        for (const item of hydratedEntries) {
-          if (item) resolvedById.set(item.id, item);
-        }
-        if (resolvedById.size === 0) return;
-
-        const latest = get();
-        let changed = false;
-        const nextExts = latest.allExtensions.map((ext) => {
-          if (latest.records[ext.id]) return ext;
-          const hydrated = resolvedById.get(ext.id);
-          if (!hydrated) return ext;
-          changed = true;
-          return {
-            ...ext,
-            name: hydrated.name,
-            description: hydrated.description,
-            category: hydrated.category,
-            contributes: hydrated.contributes ?? ext.contributes,
-          };
-        });
-        if (changed) {
-          set({ allExtensions: nextExts });
-        }
       };
 
       return {
@@ -243,15 +312,17 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               const baseModel = toBuiltinExtensionModel(builtin);
               try {
                 const loc = (await loadManifestSafely(builtin.storeDir)) as ExtensionManifest;
-                localExtensions.push({
-                  ...baseModel,
-                  name: loc.name,
-                  description: loc.description,
-                  category: loc.category,
-                  contributes: (loc as any).contributes ?? baseModel.contributes,
-                });
+                localExtensions.push(
+                  normalizeExtensionModel({
+                    ...baseModel,
+                    name: loc.name,
+                    description: loc.description,
+                    category: loc.category,
+                    contributes: (loc as any).contributes ?? baseModel.contributes,
+                  }),
+                );
               } catch {
-                localExtensions.push(baseModel);
+                localExtensions.push(normalizeExtensionModel(baseModel));
               }
               seenIds.add(builtin.id);
             }
@@ -271,16 +342,18 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             }
             try {
               const manifest = (await loadManifestSafely(normalizedDir)) as ExtensionManifest;
-              localExtensions.push({
-                ...manifest,
-                id,
-                storeDir: normalizedDir,
-                downloads: 0,
-                rating: 0,
-                isBuiltIn: false,
-                isVerified: false,
-                zipSize: isLinkedDevRecord(record) ? 'Linked' : 'Local',
-              });
+              localExtensions.push(
+                normalizeExtensionModel({
+                  ...manifest,
+                  id,
+                  storeDir: normalizedDir,
+                  downloads: 0,
+                  rating: 0,
+                  isBuiltIn: false,
+                  isVerified: false,
+                  zipSize: isLinkedDevRecord(record) ? 'Linked' : 'Local',
+                }),
+              );
             } catch (err) {
               console.error(`[ExtensionStore] Failed to restore ${id}:`, err);
             }
@@ -315,36 +388,37 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             const persistedRecords = get().records;
 
             for (const remoteExt of data) {
-              const idx = mergedExts.findIndex((e) => e.id === remoteExt.id);
+              const normalizedRemote = normalizeExtensionModel(remoteExt);
+              const idx = mergedExts.findIndex((e) => e.id === normalizedRemote.id);
 
               if (idx >= 0) {
                 const existingExt = mergedExts[idx];
-                const record = persistedRecords[remoteExt.id];
-                const merged = mergeInstalledWithRemote(existingExt, remoteExt, record);
+                const record = persistedRecords[normalizedRemote.id];
+                const merged = mergeInstalledWithRemote(existingExt, normalizedRemote, record);
                 mergedExts[idx] = merged;
 
-                if (forceRefresh && record && isNewerVersion(record.version, remoteExt.version)) {
-                  updates[remoteExt.id] = remoteExt.version;
+                if (forceRefresh && record && isNewerVersion(record.version, normalizedRemote.version)) {
+                  updates[normalizedRemote.id] = normalizedRemote.version;
                   const displayName = !hasNlsPlaceholders(merged.name)
                     ? merged.name
-                    : remoteExt.name;
+                    : normalizedRemote.name;
                   useNotificationStore.getState().addNotification({
                     type: 'info',
                     title: t('Update Available'),
                     message: t('{0} has a new version.', displayName),
                     source: t('Marketplace'),
-                    iconUrl: remoteExt.icon,
+                    iconUrl: normalizedRemote.icon,
                     actions: [
                       {
                         label: t('Update'),
                         variant: 'type1',
-                        onClick: () => get().updateExtension(remoteExt.id),
+                        onClick: () => get().updateExtension(normalizedRemote.id),
                       },
                     ],
                   });
                 }
               } else {
-                mergedExts.push(remoteExt);
+                mergedExts.push(normalizedRemote);
               }
             }
 
@@ -382,7 +456,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           set({ isLoading: true, error: null });
           try {
             const data = await fetchExtensionRegistry();
-            const mergedExts = [...data];
+            const mergedExts = data.map((ext) => normalizeExtensionModel(ext));
             const persistedRecords = get().records;
             const builtInRecords: Record<string, ExtensionRecord> = {};
             const updates: Record<string, string> = {};
@@ -403,35 +477,27 @@ export const useExtensionStore = create<ExtensionStoreState>()(
 
               if (!remoteExt) {
                 if (localManifest) {
-                  mergedExts.push({
-                    ...localManifest,
-                    id,
-                    storeDir: normalizedDir,
-                    downloads: 0,
-                    rating: 0,
-                    isBuiltIn: false,
-                    isVerified: false,
-                    zipSize: isLinkedDevRecord(record) ? 'Linked' : 'Local',
-                  });
+                  mergedExts.push(
+                    normalizeExtensionModel({
+                      ...localManifest,
+                      id,
+                      storeDir: normalizedDir,
+                      downloads: 0,
+                      rating: 0,
+                      isBuiltIn: false,
+                      isVerified: false,
+                      zipSize: isLinkedDevRecord(record) ? 'Linked' : 'Local',
+                    }),
+                  );
                 }
               } else {
                 if (localManifest) {
-                  mergedExts[remoteIdx] = {
-                    ...remoteExt,
-                    name: localManifest.name || remoteExt.name,
-                    description:
-                      typeof localManifest.description === 'string'
-                        ? localManifest.description
-                        : remoteExt.description,
-                    category: localManifest.category || remoteExt.category,
-                    activates:
-                      Array.isArray(localManifest.activates) && localManifest.activates.length > 0
-                        ? localManifest.activates
-                        : remoteExt.activates,
-                    main: localManifest.main || remoteExt.main,
-                    contributes: (localManifest as any).contributes ?? remoteExt.contributes,
-                    storeDir: normalizedDir || remoteExt.storeDir,
-                  };
+                  const localExt = normalizeExtensionModel({
+                    ...localManifest,
+                    id,
+                    storeDir: normalizedDir,
+                  });
+                  mergedExts[remoteIdx] = mergeInstalledWithRemote(localExt, remoteExt, record);
                 }
 
                 if (isNewerVersion(record.version, remoteExt.version)) {
@@ -492,17 +558,30 @@ export const useExtensionStore = create<ExtensionStoreState>()(
 
             const { storeDir, manifest: archiveManifest } =
               await installExtensionFromCloudWithManifest(ext);
-            const updatedExt: Extension = {
+            const updatedExt = normalizeExtensionModel({
               ...ext,
               ...archiveManifest,
               id: ext.id,
               storeDir,
+              name:
+                archiveManifest.name &&
+                archiveManifest.name !== formatExtensionIdFallback(ext.id)
+                  ? archiveManifest.name
+                  : !hasNlsPlaceholders(ext.name)
+                    ? ext.name
+                    : archiveManifest.name,
+              description:
+                archiveManifest.description && archiveManifest.description.trim()
+                  ? archiveManifest.description
+                  : !hasNlsPlaceholders(ext.description)
+                    ? ext.description
+                    : archiveManifest.description,
               fileUrl: ext.fileUrl,
               downloads: ext.downloads,
               rating: ext.rating,
               isVerified: ext.isVerified,
               zipSize: ext.zipSize,
-            };
+            });
 
             const nextExts = get().allExtensions.map((e) => (e.id === id ? updatedExt : e));
             const nextRecords: Record<string, ExtensionRecord> = {
@@ -596,7 +675,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               }
             }
 
-            const updatedExt: Extension = {
+            const updatedExt = normalizeExtensionModel({
               ...ext,
               ...archiveManifest,
               id: ext.id,
@@ -606,7 +685,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               rating: ext.rating,
               isVerified: ext.isVerified,
               zipSize: ext.zipSize,
-            };
+            });
             const nextExts = get().allExtensions.map((e) => (e.id === id ? updatedExt : e));
             const nextRecords: Record<string, ExtensionRecord> = {
               ...get().records,
@@ -801,7 +880,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               clearExtensionNlsState(id);
 
               const freshManifest = (await loadManifestSafely(folderPath)) as ExtensionManifest;
-              const hydrated: Extension = {
+              const hydrated = normalizeExtensionModel({
                 ...freshManifest,
                 id,
                 storeDir: folderPath,
@@ -810,7 +889,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                 isBuiltIn: false,
                 isVerified: false,
                 zipSize: 'Linked',
-              };
+              });
 
               const idx = updatedExts.findIndex((e) => e.id === id);
               if (idx >= 0) updatedExts[idx] = hydrated;
@@ -869,7 +948,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           set({ isLoading: true, error: null });
           try {
             const { manifest, storeDir } = await installExtensionFromLocal(filePath);
-            const completeManifest = { ...manifest, storeDir };
+            const completeManifest = normalizeExtensionModel({ ...manifest, storeDir });
 
             const nextExts = [
               ...get().allExtensions.filter((e) => e.id !== completeManifest.id),
@@ -909,7 +988,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               throw new Error(t('Invalid extension directory: manifest.json is missing or malformed.'));
             }
 
-            const completeManifest: Extension = {
+            const completeManifest = normalizeExtensionModel({
               ...rawManifest,
               storeDir: folderPath,
               downloads: 0,
@@ -917,7 +996,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               isBuiltIn: false,
               isVerified: false,
               zipSize: 'Linked',
-            };
+            });
 
             const nextExts = [
               ...get().allExtensions.filter((e) => e.id !== completeManifest.id),
@@ -1020,7 +1099,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                 try {
                   return (await loadManifestSafely(localDir)) as Record<string, unknown>;
                 } catch {
-                  return null;
+                  // Fall through to remote/cached resolution if local mock FS fails
                 }
               }
               const syncResolved = resolveMarketplaceExtensionSync(ext);
@@ -1042,13 +1121,13 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           const mergedExts = latestState.allExtensions.map((ext) => {
             const loc = resolvedById.get(ext.id);
             if (!loc) return ext;
-            return {
+            return normalizeExtensionModel({
               ...ext,
               name: loc.name,
               description: loc.description,
               category: loc.category,
               contributes: loc.contributes,
-            };
+            });
           });
           set({ allExtensions: mergedExts });
           await syncConfigs(mergedExts, latestState.records, { silentL10n: true });

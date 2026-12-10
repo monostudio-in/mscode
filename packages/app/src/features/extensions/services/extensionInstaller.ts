@@ -12,11 +12,13 @@ import { getLocale, t } from '@/core/l10n';
 import type { Extension, ExtensionManifest } from '../types';
 import { parseJSONC } from '@/utils/jsoncUtils';
 import {
+  cacheRemoteExtensionNls,
   loadNlsChain,
   loadRuntimeBundlesForExtension,
   resolveManifestNls,
   setCachedManifestNlsChain,
   setRawExtensionManifest,
+  type NlsDictionary,
 } from './extensionNls';
 
 export interface ExtractArchiveOptions {
@@ -77,6 +79,65 @@ function createZipJsonReader(zip: JSZip, stripPrefix: string) {
       return null;
     }
   };
+}
+
+function toNlsDictionary(raw: unknown): NlsDictionary {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: NlsDictionary = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'string') {
+      out[k] = v;
+    } else if (v && typeof v === 'object' && typeof (v as { message?: unknown }).message === 'string') {
+      out[k] = (v as { message: string }).message;
+    }
+  }
+  return out;
+}
+
+function parseZipNlsKey(fileName: string): string | null {
+  const lower = fileName.toLowerCase();
+  if (
+    lower === 'manifest.nls.json' ||
+    lower === 'manifest.nls.jsonc' ||
+    lower === 'package.nls.json' ||
+    lower === 'package.nls.jsonc'
+  ) {
+    return 'default';
+  }
+  const match = /^(?:manifest|package)\.nls\.([^/]+)\.jsonc?$/i.exec(lower);
+  return match?.[1] || null;
+}
+
+async function extractAllNlsFromZip(
+  zip: JSZip,
+  stripPrefix: string,
+): Promise<Record<string, NlsDictionary>> {
+  const nlsFiles: Record<string, NlsDictionary> = {};
+  for (const [rawPath, entry] of Object.entries(zip.files)) {
+    if (entry.dir) continue;
+    const norm = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    const rel = stripPrefix && norm.startsWith(stripPrefix) ? norm.slice(stripPrefix.length) : norm;
+    const cleanRel = rel.replace(/^\.\//, '').replace(/^\/+/, '');
+    const baseName = cleanRel.split('/').pop() || cleanRel;
+
+    const keyFromRel = parseZipNlsKey(cleanRel);
+    const keyFromBase = parseZipNlsKey(baseName);
+    const targetKey = keyFromRel || keyFromBase;
+    if (!targetKey) continue;
+
+    try {
+      const content = await entry.async('string');
+      if (!content || !content.trim()) continue;
+      const dict = toNlsDictionary(parseJSONC(content));
+      if (Object.keys(dict).length === 0) continue;
+      if (keyFromRel || !nlsFiles[targetKey]) {
+        nlsFiles[targetKey] = dict;
+      }
+    } catch {
+      /* ignore malformed NLS file */
+    }
+  }
+  return nlsFiles;
 }
 
 function validateManifestMetadata(rawManifest: unknown, forcedId?: string): ExtensionManifest {
@@ -231,6 +292,10 @@ export async function extractAndCommitMsxtArchive(
   const zipReader = createZipJsonReader(zip, found.stripPrefix);
   const activeLocale = getLocale();
   const chain = await loadNlsChain(zipReader, activeLocale);
+  const allNlsDicts = await extractAllNlsFromZip(zip, found.stripPrefix);
+  if (Object.keys(allNlsDicts).length > 0) {
+    cacheRemoteExtensionNls(rawManifest.id, rawManifest.version, allNlsDicts);
+  }
   setRawExtensionManifest(rawManifest.id, rawManifest as unknown as Record<string, unknown>);
   setCachedManifestNlsChain(rawManifest.id, chain);
   await loadRuntimeBundlesForExtension(rawManifest.id, rawManifest.l10n, zipReader, activeLocale);
@@ -304,8 +369,8 @@ export const installExtensionFromCloudWithManifest = async (
       throw new Error(t('Failed to download from server. Status: {0}', response.status));
     }
 
-    const blob = await response.blob();
-    const zip = await JSZip.loadAsync(blob);
+    const buffer = await response.arrayBuffer();
+    const zip = await JSZip.loadAsync(buffer);
     const { storeDir, localizedManifest } = await extractAndCommitMsxtArchive(zip, {
       forceExtensionId: extension.id,
     });
