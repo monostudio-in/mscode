@@ -582,7 +582,11 @@ export function useAppPaletteProviders() {
             out.push(...recent);
           }
           out.push({ id: 'sep-quick', type: 'separator', label: t('Quick Actions') });
-          out.push(...buildHelpItems().slice(1, 7));
+          out.push(
+            ...buildHelpItems()
+              .slice(1, 7)
+              .map(({ leftIcon: _leftIcon, ...rest }) => rest),
+          );
           return out;
         }
 

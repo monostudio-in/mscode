@@ -1,5 +1,5 @@
 /* src/ui/components/CommandPalette/CommandPalette.css */
- .ms-palette-overlay {
+.ms-palette-overlay {
   position: fixed;
   top: 0;
   inset-inline-start: 0;
@@ -10,9 +10,9 @@
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: 5px; 
+  padding-top: 5px;
 }
- 
+
 .ms-palette-container {
   width: 88%;
   max-width: 600px;
@@ -27,18 +27,17 @@
   max-height: min(360px, 72vh);
 }
 
-/* Left Section (Icon + Label + Description) */
+/* Left Section (Icon + Label + Inline Symbol + Description) */
 .ms-palette-left {
   display: flex;
   align-items: center;
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  gap: 2px;
+  gap: 6px;
 }
 
 .ms-palette-icon-left {
-  margin-inline-end: 6px;
   opacity: 0.85;
   display: flex;
   align-items: center;
@@ -82,22 +81,30 @@
   justify-content: space-between;
   align-items: center;
   flex-direction: row;
-  padding: 4px 8px;
+  padding: 5px 8px;
   cursor: pointer;
   border-inline-start: 2px solid transparent;
   border-radius: 4px;
-  min-height: 27px;
+  min-height: 29px;
   box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: pan-y;
+  transition: background-color 110ms ease, transform 90ms ease;
 }
 
-/* Default Hover / Selection */
-.ms-palette-item:hover,
+/* Keyboard selection only (no sticky hover highlight) */
 .ms-palette-item.selected {
   background-color: var(--ms-menu-hover-bg, var(--ms-bg-surface));
+  border-inline-start-color: var(--ms-accent);
 }
 
-.ms-palette-item.selected {
-  border-inline-start-color: var(--ms-accent);
+/* Native Android touch press feedback */
+.ms-palette-item:active {
+  background-color: var(--ms-list-active-selection-bg, rgba(255, 255, 255, 0.1));
+  transform: scale(0.992);
 }
 
 /* Highlight Style */
@@ -105,11 +112,11 @@
   background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
 }
 
-.ms-palette-item.highlight:hover,
 .ms-palette-item.highlight.selected {
   background-color: var(--ms-menu-hover-bg);
 }
 
+/* Protect label first: flex-basis auto, never crushed by description (which has flex-basis 0) */
 .ms-palette-label {
   font-size: 13px;
   line-height: 1.35;
@@ -117,31 +124,95 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex-shrink: 1;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
-.ms-palette-item:hover .ms-palette-label,
-.ms-palette-item.selected .ms-palette-label {
+.ms-palette-item.selected .ms-palette-label,
+.ms-palette-item:active .ms-palette-label {
   color: var(--ms-text-bright);
 }
 
+/* Faded inline prefix symbols & hints (/, @, >, (type filename), @ or @:) — never wrap */
+.ms-palette-inline-detail {
+  color: var(--ms-text-faded);
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  opacity: 0.85;
+}
+
+.ms-palette-suffix {
+  color: var(--ms-text-faded);
+  font-style: italic;
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  opacity: 0.7;
+}
+
+/* Information / Description takes only leftover space after label & symbols */
+.ms-palette-description-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline-start: 6px;
+}
+
+.ms-palette-description-wrap.is-marquee {
+  justify-content: flex-start;
+  mask-image: linear-gradient(to right, transparent 0%, #000 8px, #000 calc(100% - 10px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 8px, #000 calc(100% - 10px), transparent 100%);
+}
+
 .ms-palette-description {
+  display: block;
+  max-width: 100%;
   font-size: 11px;
   line-height: 1.3;
   color: var(--ms-text-faded);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-inline-start: auto;
-  padding-inline-start: 10px;
-  flex-shrink: 2;
+}
+
+.ms-palette-description-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  animation-name: ms-palette-marquee-left;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.ms-palette-description-marquee-copy {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ms-text-faded);
+  white-space: nowrap;
+  padding-inline-end: 28px;
+}
+
+@keyframes ms-palette-marquee-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
 }
 
 /* Right Section (Shortcut or Action Icon) */
 .ms-palette-right {
   display: flex;
   align-items: center;
-  margin-inline-start: 10px;
+  margin-inline-start: 8px;
   flex-shrink: 0;
 }
 
@@ -153,6 +224,7 @@
   border-radius: 3px;
   border: 1px solid var(--ms-border-light);
   letter-spacing: 0.4px;
+  white-space: nowrap;
 }
 
 .ms-palette-icon-right {
@@ -163,7 +235,7 @@
   align-items: center;
 }
 
-.ms-palette-icon-right:hover {
+.ms-palette-icon-right:active {
   opacity: 1;
   background-color: var(--ms-icon-hover-bg);
 }

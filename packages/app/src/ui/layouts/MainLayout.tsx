@@ -15,7 +15,6 @@ import { Sidebar } from './components/SideBar/Sidebar';
 import { TopBar } from './components/TopBar/TopBar';
 
 import { ContextMenu } from '@/ui/components/ContextMenu';
-import { CommandPalette } from '@/ui/components/CommandPalette';
 import { NotificationUI } from '@/ui/components/Notification/NotificationUI';
 import { QuickKeyboardBar } from '@/ui/components/QuickKeyboard/QuickKeyboardBar';
 import { StatusBar, StatusBarController } from '@/features/statusbar/StatusBar';
@@ -451,7 +450,6 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
         />
       )}
       <BrowserOverlay />
-      <CommandPalette />
     </div>
   );
 };
