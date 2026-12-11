@@ -20,6 +20,25 @@ import {
   setRawExtensionManifest,
   type NlsDictionary,
 } from './extensionNls';
+import { APP_VERSION, PATHS } from '@/core/constants/paths';
+import {
+  downloadPackageArchiveBuffer,
+  fetchAuthoritativeVersionMetadata,
+  type AuthoritativeVersionMeta,
+} from '../api/extensionApi';
+import {
+  assertVersionInstallable,
+  compareAppSemver,
+  computeSha256Hex,
+  verifyPackageIntegrity,
+} from './extensionIntegrity';
+
+export {
+  assertVersionInstallable,
+  compareAppSemver,
+  computeSha256Hex,
+  verifyPackageIntegrity,
+};
 
 export interface ExtractArchiveOptions {
   /** Override manifest `id` (used for cloud installs whose catalog ID is authoritative). */
@@ -352,30 +371,70 @@ export const installExtensionFromLocal = async (
   }
 };
 
+// Integrity & installability helpers are implemented in ./extensionIntegrity.ts and re-exported above.
+
+export interface CloudInstallOptions {
+  currentAppVersion?: string;
+  fetchVersionMeta?: (id: string, version?: string) => Promise<AuthoritativeVersionMeta>;
+  downloadBuffer?: (downloadUrl: string, streamUrl?: string) => Promise<ArrayBuffer>;
+  fsAdapter?: ExtractArchiveOptions['fsAdapter'];
+}
+
 /**
- * Downloads, validates, and atomically installs a remote cloud `.msxt` package,
- * returning both the committed `storeDir` and the localized manifest extracted from the archive.
+ * Metadata-first cloud installation:
+ * 1. Fetches authoritative version metadata (sha256, size_bytes, min_app_version, status) over HTTPS.
+ * 2. Refuses yanked, removed, or incompatible versions before downloading.
+ * 3. Downloads through `/api/download/:id/:version` (Native Capacitor HTTP or Web CORS stream relay).
+ * 4. Verifies Web Crypto SHA-256 against the metadata digest BEFORE unzipping or touching storage.
+ * 5. Atomically extracts and preloads NLS + l10n bundles.
  */
 export const installExtensionFromCloudWithManifest = async (
   extension: Extension,
-): Promise<{ storeDir: string; manifest: ExtensionManifest }> => {
+  options: CloudInstallOptions = {},
+): Promise<{ storeDir: string; manifest: ExtensionManifest; sha256: string }> => {
   try {
-    if (!extension.fileUrl) {
-      throw new Error(t('Download URL is missing for this extension.'));
+    const requestedVersion = extension.version || 'latest';
+    let versionMeta: AuthoritativeVersionMeta;
+
+    if (options.fetchVersionMeta) {
+      versionMeta = await options.fetchVersionMeta(extension.id, requestedVersion);
+    } else {
+      try {
+        versionMeta = await fetchAuthoritativeVersionMetadata(extension.id, requestedVersion);
+      } catch (metaErr) {
+        // Fallback strictly when catalog row already supplied verified metadata (e.g. offline/dev test)
+        if (!extension.sha256 && !extension.fileUrl) {
+          throw metaErr;
+        }
+        versionMeta = {
+          id: extension.id,
+          version: requestedVersion,
+          status: extension.versionStatus || 'published',
+          yankedReason: extension.yankedReason ?? null,
+          sha256: extension.sha256 ?? null,
+          sizeBytes: extension.sizeBytes ?? null,
+          minAppVersion: extension.minAppVersion ?? null,
+          downloadUrl: extension.fileUrl || PATHS.API.DOWNLOAD_EXTENSION(extension.id, requestedVersion, false),
+          streamDownloadUrl: PATHS.API.DOWNLOAD_EXTENSION(extension.id, requestedVersion, true),
+        };
+      }
     }
 
-    const response = await fetch(extension.fileUrl);
-    if (!response.ok) {
-      throw new Error(t('Failed to download from server. Status: {0}', response.status));
-    }
+    assertVersionInstallable(versionMeta, options.currentAppVersion || APP_VERSION);
 
-    const buffer = await response.arrayBuffer();
+    const buffer = options.downloadBuffer
+      ? await options.downloadBuffer(versionMeta.downloadUrl, versionMeta.streamDownloadUrl)
+      : await downloadPackageArchiveBuffer(versionMeta.downloadUrl, versionMeta.streamDownloadUrl);
+
+    const actualSha256 = await verifyPackageIntegrity(buffer, versionMeta.sha256, versionMeta.sizeBytes);
+
     const zip = await JSZip.loadAsync(buffer);
     const { storeDir, localizedManifest } = await extractAndCommitMsxtArchive(zip, {
       forceExtensionId: extension.id,
+      fsAdapter: options.fsAdapter,
     });
 
-    return { storeDir, manifest: localizedManifest };
+    return { storeDir, manifest: localizedManifest, sha256: actualSha256 };
   } catch (error: any) {
     console.error('Cloud Installation Error:', error);
     throw new Error(t('Failed to install from cloud: {0}', error?.message || String(error)));
@@ -383,10 +442,13 @@ export const installExtensionFromCloudWithManifest = async (
 };
 
 /**
- * Downloads, validates, and atomically installs a remote cloud `.msxt` package,
+ * Downloads, verifies, and atomically installs a remote cloud `.msxt` package,
  * including immediate NLS and runtime l10n bundle preloading.
  */
-export const installExtensionFromCloud = async (extension: Extension): Promise<string> => {
-  const { storeDir } = await installExtensionFromCloudWithManifest(extension);
+export const installExtensionFromCloud = async (
+  extension: Extension,
+  options?: CloudInstallOptions,
+): Promise<string> => {
+  const { storeDir } = await installExtensionFromCloudWithManifest(extension, options);
   return storeDir;
 };

@@ -60,15 +60,40 @@ function sanitizeDict(raw: unknown): NlsDictionary {
   return out;
 }
 
-function getLookupOrder(exact: NlsDictionary, base: NlsDictionary, def: NlsDictionary, key: string): string {
+/**
+ * Converts an unresolved NLS key (e.g. `command.startServer`, `ext.name`) into
+ * clean human-readable text so raw `%...%` or dotted keys never leak in the UI.
+ */
+export function humanizeNlsKey(key: string, fallbackId?: string): string {
+  const trimmed = key.trim();
+  if ((trimmed === 'ext.name' || trimmed === 'displayName' || trimmed === 'name') && fallbackId) {
+    return formatExtensionIdFallback(fallbackId);
+  }
+  if (trimmed === 'ext.description' || trimmed === 'description') {
+    return '';
+  }
+  const tail = trimmed.includes('.') ? trimmed.split('.').pop() || trimmed : trimmed;
+  return tail
+    .replace(/[-_]+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .trim();
+}
+
+function getLookupOrder(
+  exact: NlsDictionary,
+  base: NlsDictionary,
+  def: NlsDictionary,
+  key: string,
+  fallbackId?: string,
+): string {
   const fromExact = exact[key];
   if (typeof fromExact === 'string' && fromExact.length > 0) return fromExact;
   const fromBase = base[key];
   if (typeof fromBase === 'string' && fromBase.length > 0) return fromBase;
   const fromDef = def[key];
   if (typeof fromDef === 'string' && fromDef.length > 0) return fromDef;
-  // Final fallback: key name itself (strips `%...%` wrapper)
-  return key;
+  return humanizeNlsKey(key, fallbackId);
 }
 
 /**
@@ -80,10 +105,11 @@ export function resolveNlsString(
   defaultNls: NlsDictionary,
   baseNls: NlsDictionary = {},
   exactNls: NlsDictionary = {},
+  fallbackId?: string,
 ): string {
   if (!input.includes('%')) return input;
   return input.replace(/%([^%\s]+)%/g, (_full, key: string) =>
-    getLookupOrder(exactNls, baseNls, defaultNls, key),
+    getLookupOrder(exactNls, baseNls, defaultNls, key, fallbackId),
   );
 }
 
@@ -95,21 +121,62 @@ export function resolveNlsValue<T>(
   defaultNls: NlsDictionary,
   baseNls: NlsDictionary = {},
   exactNls: NlsDictionary = {},
+  fallbackId?: string,
 ): T {
   if (typeof value === 'string') {
-    return resolveNlsString(value, defaultNls, baseNls, exactNls) as unknown as T;
+    return resolveNlsString(value, defaultNls, baseNls, exactNls, fallbackId) as unknown as T;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => resolveNlsValue(item, defaultNls, baseNls, exactNls)) as unknown as T;
+    return value.map((item) => resolveNlsValue(item, defaultNls, baseNls, exactNls, fallbackId)) as unknown as T;
   }
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = resolveNlsValue(v, defaultNls, baseNls, exactNls);
+      out[k] = resolveNlsValue(v, defaultNls, baseNls, exactNls, fallbackId);
     }
     return out as T;
   }
   return value;
+}
+
+/**
+ * Universal helper for UI components (Store cards, Detail hero, Contributions tab)
+ * to resolve any `%key%` string or object using cached/inline NLS maps + humanized fallback.
+ */
+export function resolveNlsForExtension<T>(
+  extId: string | undefined,
+  value: T,
+  inlineNlsMap?: unknown,
+  locale: string = getLocale(),
+): T {
+  if (!value) return value;
+  const cached = extId ? getCachedManifestNlsChain(extId) : undefined;
+  let chain: LoadedNlsChain = cached && hasAnyNlsEntries(cached)
+    ? cached
+    : { defaultNls: {}, baseNls: {}, exactNls: {} };
+
+  if (!hasAnyNlsEntries(chain) && inlineNlsMap && typeof inlineNlsMap === 'object') {
+    const map = inlineNlsMap as Record<string, unknown>;
+    const norm = normalizeLocaleTag(locale);
+    const base = getBaseLocale(norm);
+    const values = Object.values(map);
+    const isFlat = values.length > 0 && values.every((v) => typeof v === 'string');
+    if (isFlat) {
+      chain = { defaultNls: sanitizeDict(map), baseNls: {}, exactNls: {} };
+    } else {
+      const normalizedByLocale: Record<string, NlsDictionary> = {};
+      for (const [k, v] of Object.entries(map)) {
+        normalizedByLocale[k.toLowerCase().replace(/_/g, '-')] = sanitizeDict(v);
+      }
+      chain = {
+        defaultNls: normalizedByLocale.default || normalizedByLocale.en || {},
+        baseNls: normalizedByLocale[base] || {},
+        exactNls: normalizedByLocale[norm] || {},
+      };
+    }
+  }
+
+  return resolveNlsValue(value, chain.defaultNls, chain.baseNls, chain.exactNls, extId);
 }
 
 /**
@@ -140,7 +207,10 @@ export function hasAnyNlsEntries(chain: LoadedNlsChain | undefined | null): bool
 export function isUnresolvedPlaceholderFallback(raw: unknown, resolved: unknown): boolean {
   if (typeof raw !== 'string' || typeof resolved !== 'string') return false;
   const m = /^%([^%\s]+)%$/.exec(raw.trim());
-  return Boolean(m && m[1] === resolved.trim());
+  if (!m) return false;
+  const key = m[1];
+  const r = resolved.trim();
+  return r === '' || r === key || r === humanizeNlsKey(key);
 }
 
 export function formatExtensionIdFallback(id: unknown): string {
@@ -184,6 +254,7 @@ export function resolveManifestNls<T extends Record<string, unknown>>(
 ): T {
   if (!rawManifest || typeof rawManifest !== 'object') return rawManifest;
   const cloned = { ...rawManifest } as Record<string, unknown>;
+  const extIdForFallback = typeof rawManifest.id === 'string' ? rawManifest.id : undefined;
   for (const field of ['name', 'displayName', 'description', 'category'] as const) {
     if (typeof cloned[field] === 'string') {
       cloned[field] = resolveNlsString(
@@ -191,6 +262,7 @@ export function resolveManifestNls<T extends Record<string, unknown>>(
         chain.defaultNls,
         chain.baseNls,
         chain.exactNls,
+        extIdForFallback,
       );
     }
   }

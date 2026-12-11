@@ -32,6 +32,6 @@
   "include": [
     "src",
     "../mono-editor/src",
-    "../msce/shared/types/**/*.d.ts"
+    "../sdk/msce/shared/types/**/*.d.ts"
   ]
 }

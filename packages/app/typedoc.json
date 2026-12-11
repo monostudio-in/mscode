@@ -2,13 +2,13 @@
   "$schema": "https://typedoc.org/schema.json",
 
   "entryPoints": [
-    "../msce/shared/types"
+    "../sdk/msce/shared/types"
   ],
   "entryPointStrategy": "expand",
   
   // ── TypeDoc options ───────────────────────────────────────────────────────
 
-  "out": "../docs-site/docs/api",
+  "out": "../sdk/docs-site/docs/api/typedoc/mscode",
   "plugin": ["typedoc-plugin-markdown"],
   "theme":  "markdown",
 

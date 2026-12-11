@@ -7,8 +7,8 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "tsc -b && vite build",
     "docs:generate": "typedoc",
-    "docs:dev": "npm run docs:generate && cd ../docs-site && vercel dev",
-    "docs:build": "npm run docs:generate && npm run build --prefix ../docs-site",
+    "docs:dev": "npm run docs:generate && cd ../sdk/docs-site && vercel dev",
+    "docs:build": "npm run docs:generate && npm run build --prefix ../sdk/docs-site",
     "lint": "eslint .",
     "check:l10n": "node ../../scripts/check-l10n.mjs",
     "preview": "vite preview --port=3000 --host=0.0.0.0"

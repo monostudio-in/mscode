@@ -119,7 +119,29 @@ export interface Extension extends ExtensionManifest {
   /** Cloud payload binary source URL pointer used during extraction operations */
   fileUrl?:    string;
   /** Raw dynamic fallback contribution hook tracking configurations before static JSON parsing loops */
-  contributes?: any;     
+  contributes?: any;
+  /** Number of community reviews contributing to `rating` */
+  ratingCount?: number;
+  /** High-resolution 512px pinned CDN icon URL for detail pages */
+  iconUrlLarge?: string;
+  /** Authoritative SHA-256 hex digest of the published `.msxt` package */
+  sha256?: string;
+  /** Package size in bytes */
+  sizeBytes?: number;
+  /** Minimum Mono Studio app version required by this extension version */
+  minAppVersion?: string;
+  /** GitHub Release tag inside `registryRepo` */
+  releaseTag?: string;
+  /** Shardable GitHub registry repository (`owner/repo`) */
+  registryRepo?: string;
+  /** Lifecycle status of this version (`published`, `yanked`, etc.) */
+  versionStatus?: string;
+  /** Optional publisher/admin yank explanation */
+  yankedReason?: string;
+  /** Cached multi-locale `manifest.nls*.json` map from the registry */
+  manifestNls?: Record<string, Record<string, string>>;
+  /** Publisher user UUID (for identifying publisher replies) */
+  ownerId?: string;
 }
 
 /**
@@ -277,6 +299,18 @@ export interface ExtensionDetail {
   changelog:     string;
   /** Prepared governance text detailing legal restrictions, usage criteria, and ownership parameters */
   license:       string;
+  /** Published/yanked version history metadata from the registry */
+  versions?: Array<{
+    version: string;
+    status: string;
+    sha256?: string;
+    size_bytes?: number;
+    min_app_version?: string;
+    yanked_reason?: string;
+    published_at?: string;
+  }>;
+  /** Extension owner user ID for publisher badge detection */
+  ownerId?: string;
 }
 
 /**

@@ -51,7 +51,7 @@ export const ExtensionDetailPage: React.FC<ExtensionDetailPageProps> = ({ extens
     <div className="ms-ext-detail-container">
 
       {/* ── 1. Hero Section ── */}
-      <HeroSection manifest={data.manifest} />
+      <HeroSection manifest={data.manifest} contributions={data.contributions} />
 
       {/* ── 2. Tab Bar ── */}
       <div className="ms-ext-detail-tabs">
@@ -64,9 +64,11 @@ export const ExtensionDetailPage: React.FC<ExtensionDetailPageProps> = ({ extens
             {t(tab.label)}
             {tab.id === 'contributions' && (
               <span className="ms-ext-detail-tab-badge">
-                {(data.contributions.languages?.length ?? 0) + 
-                 (data.contributions.commands?.length ?? 0) + 
-                 Object.keys(data.contributions.configuration ?? {}).length}
+                {(Array.isArray(data.contributions.languages) ? data.contributions.languages.length : 0) +
+                 (Array.isArray(data.contributions.commands) ? data.contributions.commands.length : 0) +
+                 (data.contributions.configuration && typeof data.contributions.configuration === 'object'
+                   ? Object.keys(data.contributions.configuration).length
+                   : 0)}
               </span>
             )}
           </button>
@@ -76,9 +78,24 @@ export const ExtensionDetailPage: React.FC<ExtensionDetailPageProps> = ({ extens
       {/* ── 3. Tab Content Area ── */}
       <div className="ms-ext-detail-content">
         {activeTab === 'details'       && <DetailsTab       readme={data.readme} />}
-        {activeTab === 'contributions' && <ContributionsTab contributions={data.contributions} />}
+        {activeTab === 'contributions' && (
+          <ContributionsTab
+            extensionId={extensionId}
+            contributions={data.contributions}
+            manifestNls={data.manifest.manifestNls}
+          />
+        )}
         {activeTab === 'changelog'     && <DetailsTab       readme={data.changelog} />}
-        {activeTab === 'reviews'       && <ReviewTab        extensionId={extensionId} avgRating={data.manifest.rating} />}
+        {activeTab === 'reviews'       && (
+          <ReviewTab
+            extensionId={extensionId}
+            extensionVersion={data.manifest.version}
+            avgRating={data.manifest.rating}
+            ratingCount={data.manifest.ratingCount}
+            isPublisherVerified={data.manifest.isVerified}
+            ownerId={data.ownerId || data.manifest.ownerId}
+          />
+        )}
       </div>
 
     </div>

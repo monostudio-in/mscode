@@ -5,6 +5,7 @@ import { Button } from '@/ui/components/Button/Button';
 import type { Extension, ExtensionRecord } from '../types';
 import { formatDownloads } from '../store/selectors';
 import { ExtensionIcon } from './ExtensionIcon';
+import { resolveNlsForExtension } from '../services/extensionNls';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { t, useLocale } from '@/core/l10n';
 
@@ -26,6 +27,8 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
   useLocale();
   const state = record?.state ?? 'not-installed';
   const isDisabled = state === 'installed-disabled';
+  const displayName = resolveNlsForExtension(ext.id, ext.name, ext.manifestNls) || ext.id;
+  const displayDesc = resolveNlsForExtension(ext.id, ext.description, ext.manifestNls);
 
   return (
     <div className={`ms-ext-card ms-touch-item ${isDisabled ? 'ms-ext-card--disabled' : ''}`}
@@ -35,7 +38,7 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
       <ExtensionIcon 
         icon={ext.icon} 
         storeDir={ext.storeDir} 
-        name={ext.name} 
+        name={displayName} 
         iconColor={ext.iconColor} 
         iconLetter={ext.iconLetter} 
         size={42} 
@@ -44,7 +47,7 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
       {/* ── Body ── */}
       <div className="ms-ext-card__body">
         <div className="ms-ext-card__name-row">
-          <span className="ms-ext-card__name">{ext.name}</span>
+          <span className="ms-ext-card__name">{displayName}</span>
           {ext.isVerified && (
             <span className="ms-ext-card__badge ms-ext-card__badge--verified" title={t('Verified Publisher')}>
               <Icon name="check" size={10} />
@@ -55,7 +58,7 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
           {isDisabled && <span className="ms-ext-card__badge ms-ext-card__badge--disabled">{t('disabled')}</span>}
         </div>
 
-        <div className="ms-ext-card__desc">{ext.description}</div>
+        <div className="ms-ext-card__desc">{displayDesc}</div>
 
         <div className="ms-ext-card__meta">
           <span className="ms-ext-card__publisher">{ext.publisher}</span>

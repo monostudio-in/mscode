@@ -3,7 +3,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabasePublishableKey =
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 function createNoopQueryBuilder() {
   const result = Promise.resolve({ data: [], error: null, count: 0 });
@@ -62,12 +63,17 @@ function isValidHttpUrl(value: unknown): value is string {
 }
 
 function createSafeSupabaseClient(): SupabaseClient {
-  if (!isValidHttpUrl(supabaseUrl) || !supabaseAnonKey || !String(supabaseAnonKey).trim()) {
+  const key = supabasePublishableKey ? String(supabasePublishableKey).trim() : '';
+  if (!isValidHttpUrl(supabaseUrl) || !key) {
     console.warn("Supabase credentials are missing or invalid! Running with offline Supabase stub.");
     return createSupabaseStub();
   }
+  if (key.startsWith('sb_secret_')) {
+    console.error("Refusing to initialize browser Supabase client with a secret key (sb_secret_*). Use VITE_SUPABASE_PUBLISHABLE_KEY (sb_publishable_*).");
+    return createSupabaseStub();
+  }
   try {
-    return createClient(supabaseUrl.trim(), String(supabaseAnonKey).trim());
+    return createClient(supabaseUrl.trim(), key);
   } catch (err) {
     console.warn("Failed to initialize Supabase client; running with offline stub.", err);
     return createSupabaseStub();
