@@ -62,11 +62,17 @@ function isValidHttpUrl(value: unknown): value is string {
   }
 }
 
+function sanitizeEnvValue(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().replace(/^['"]+|['"]+$/g, '').trim();
+}
+
 let _isSupabaseConfigured = false;
 
 function createSafeSupabaseClient(): SupabaseClient {
-  const key = supabasePublishableKey ? String(supabasePublishableKey).trim() : '';
-  if (!isValidHttpUrl(supabaseUrl) || !key) {
+  const url = sanitizeEnvValue(supabaseUrl);
+  const key = sanitizeEnvValue(supabasePublishableKey);
+  if (!isValidHttpUrl(url) || !key) {
     console.warn("Supabase credentials are missing or invalid! Running with offline Supabase stub.");
     _isSupabaseConfigured = false;
     return createSupabaseStub();
@@ -78,7 +84,7 @@ function createSafeSupabaseClient(): SupabaseClient {
   }
   try {
     _isSupabaseConfigured = true;
-    return createClient(supabaseUrl.trim(), key, {
+    return createClient(url, key, {
       auth: {
         flowType: 'pkce',
         detectSessionInUrl: true,

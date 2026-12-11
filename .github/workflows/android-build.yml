@@ -50,19 +50,23 @@ jobs:
       working-directory: ./packages/app
       env:
         VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-        VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
       run: |
-        if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ]; then
-          echo "::error::Missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY! Add them under GitHub Settings -> Secrets and variables -> Actions -> Repository secrets (NOT Environment secrets)."
+        CLEAN_URL="$(printf '%s' "$VITE_SUPABASE_URL" | tr -d '\r\n"' | xargs)"
+        CLEAN_KEY="$(printf '%s' "$VITE_SUPABASE_PUBLISHABLE_KEY" | tr -d '\r\n"' | xargs)"
+        if [ -z "$CLEAN_URL" ] || [ -z "$CLEAN_KEY" ]; then
+          echo "::error::Missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY in Repository secrets (GitHub Settings -> Secrets and variables -> Actions -> Repository secrets)."
           exit 1
         fi
-        printf "VITE_SUPABASE_URL=%s\n" "$VITE_SUPABASE_URL" > .env
-        printf "VITE_SUPABASE_PUBLISHABLE_KEY=%s\n" "$VITE_SUPABASE_PUBLISHABLE_KEY" >> .env
+        HTTP_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -H "apikey: $CLEAN_KEY" "${CLEAN_URL%/}/auth/v1/settings")
+        if [ "$HTTP_CODE" != "200" ]; then
+          echo "::error::Supabase rejected VITE_SUPABASE_PUBLISHABLE_KEY for VITE_SUPABASE_URL (HTTP $HTTP_CODE). Verify both Repository secrets belong to the SAME active Supabase project and match Project Settings -> API Keys -> Publishable key (sb_publishable_...)."
+          exit 1
+        fi
+        printf "VITE_SUPABASE_URL=%s\n" "$CLEAN_URL" > .env
+        printf "VITE_SUPABASE_PUBLISHABLE_KEY=%s\n" "$CLEAN_KEY" >> .env
 
     - name: Build Web App
-      env:
-        VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-        VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
       run: npm run build --workspace=mscode-app
 
     - name: Capacitor Sync
