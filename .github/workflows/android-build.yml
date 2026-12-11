@@ -46,13 +46,23 @@ jobs:
     - name: Install Dependencies
       run: npm install
 
-    - name: Create .env file
+    - name: Create .env file & validate Supabase secrets
       working-directory: ./packages/app
+      env:
+        VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
       run: |
-        echo "VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL }}" >> .env
-        echo "VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY }}" >> .env
+        if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ]; then
+          echo "::error::Missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY! Add them under GitHub Settings -> Secrets and variables -> Actions -> Repository secrets (NOT Environment secrets)."
+          exit 1
+        fi
+        printf "VITE_SUPABASE_URL=%s\n" "$VITE_SUPABASE_URL" > .env
+        printf "VITE_SUPABASE_PUBLISHABLE_KEY=%s\n" "$VITE_SUPABASE_PUBLISHABLE_KEY" >> .env
 
     - name: Build Web App
+      env:
+        VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
       run: npm run build --workspace=mscode-app
 
     - name: Capacitor Sync
