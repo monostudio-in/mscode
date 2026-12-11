@@ -62,22 +62,36 @@ function isValidHttpUrl(value: unknown): value is string {
   }
 }
 
+let _isSupabaseConfigured = false;
+
 function createSafeSupabaseClient(): SupabaseClient {
   const key = supabasePublishableKey ? String(supabasePublishableKey).trim() : '';
   if (!isValidHttpUrl(supabaseUrl) || !key) {
     console.warn("Supabase credentials are missing or invalid! Running with offline Supabase stub.");
+    _isSupabaseConfigured = false;
     return createSupabaseStub();
   }
   if (key.startsWith('sb_secret_')) {
     console.error("Refusing to initialize browser Supabase client with a secret key (sb_secret_*). Use VITE_SUPABASE_PUBLISHABLE_KEY (sb_publishable_*).");
+    _isSupabaseConfigured = false;
     return createSupabaseStub();
   }
   try {
-    return createClient(supabaseUrl.trim(), key);
+    _isSupabaseConfigured = true;
+    return createClient(supabaseUrl.trim(), key, {
+      auth: {
+        flowType: 'pkce',
+        detectSessionInUrl: true,
+        persistSession: true,
+        autoRefreshToken: true,
+      },
+    });
   } catch (err) {
     console.warn("Failed to initialize Supabase client; running with offline stub.", err);
+    _isSupabaseConfigured = false;
     return createSupabaseStub();
   }
 }
 
 export const supabase: SupabaseClient = createSafeSupabaseClient();
+export const isSupabaseConfigured: boolean = _isSupabaseConfigured;

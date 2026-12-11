@@ -1,67 +1,161 @@
-// core/server/gitLinker.ts 
+// core/server/gitLinker.ts
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
+import { Capacitor } from '@capacitor/core';
 import { supabase } from '@/core/server/supabaseClient';
+import { mapSupabaseUserToGitHubUser, useGithubAuthStore } from '@/store/githubAuthStore';
+import { useNotificationStore } from '@/store/notificationStore';
+import { t } from '@/core/l10n';
 
-/**
- * Initializes the deep link listener for handling authentication callbacks.
- * * This function should be invoked once during the Matrix Studio app's initialization phase.
- * It listens for incoming deep links (e.g., OAuth redirects) and processes the authentication
- * payload using either the Implicit flow (hash fragments) or the PKCE flow (query parameters) 
- * to establish a Supabase session.
- * * @example
- * ```ts
- * // In your main entry file (e.g., App.tsx or main.ts)
- * setupAuthDeepLinkListener();
- * ```
- */
-export const setupAuthDeepLinkListener = () => {
-  App.addListener('appUrlOpen', async (event) => {
-    // Verify if the incoming URL matches the designated auth callback scheme
-    if (event.url.includes('mscode://auth/callback')) {
-      
-      // 1. Close the Capacitor in-app browser to return the user to the app interface
-      await Browser.close();
+let listenerRegistered = false;
+const handledCallbackUrls = new Set<string>();
 
-      // 2. Parse the URL to extract the authentication Token or Code
-      const hashIndex = event.url.indexOf('#');
-      const queryIndex = event.url.indexOf('?');
+async function safeCloseBrowser(): Promise<void> {
+  try {
+    // On Android, Chrome Custom Tabs do not support Browser.close() and throw
+    // "Not implemented on Android." Swallowing this prevents aborting OAuth code exchange!
+    await Browser.close();
+  } catch {
+    // Expected on Android & web; Custom Tab automatically returns to MainActivity via deep link.
+  }
+}
 
-      try {
-        // [Flow A] Implicit Flow: Tokens are returned in the URL Hash (#)
-        if (hashIndex !== -1) {
-          const hashFragment = event.url.substring(hashIndex + 1);
-          const hashParams = new URLSearchParams(hashFragment);
-          
-          const accessToken = hashParams.get('access_token');
-          const refreshToken = hashParams.get('refresh_token');
+export async function handleAuthCallbackUrl(rawUrl: string): Promise<void> {
+  if (!rawUrl || !rawUrl.includes('mscode://auth/callback')) return;
+  if (handledCallbackUrls.has(rawUrl)) return;
+  handledCallbackUrls.add(rawUrl);
 
-          if (accessToken && refreshToken) {
-            // Manually provision the Supabase session using the extracted tokens
-            const { error } = await supabase.auth.setSession({
-              access_token: accessToken,
-              refresh_token: refreshToken
-            });
-            if (error) throw error;
-            console.log('✅ Successfully logged in via Hash tokens!');
-          }
-        } 
-        // [Flow B] PKCE Flow: Auth code is returned in the URL Query (?) (Supabase v2 default)
-        else if (queryIndex !== -1) {
-          const queryFragment = event.url.substring(queryIndex + 1);
-          const queryParams = new URLSearchParams(queryFragment);
-          const code = queryParams.get('code');
+  await safeCloseBrowser();
 
-          if (code) {
-            // Exchange the authorization code for a secure session
-            const { error } = await supabase.auth.exchangeCodeForSession(code);
-            if (error) throw error;
-            console.log('✅ Successfully logged in via PKCE Code!');
-          }
-        }
-      } catch (error: any) {
-        console.error('❌ Supabase session setup failed:', error.message);
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch {
+    useGithubAuthStore.setState({ isAuthenticating: false });
+    return;
+  }
+
+  const hashFragment = parsedUrl.hash.startsWith('#') ? parsedUrl.hash.slice(1) : '';
+  const hashParams = new URLSearchParams(hashFragment);
+
+  const errorDesc =
+    parsedUrl.searchParams.get('error_description') ||
+    hashParams.get('error_description') ||
+    parsedUrl.searchParams.get('error') ||
+    hashParams.get('error');
+
+  if (errorDesc) {
+    useNotificationStore.getState().addNotification({
+      type: 'error',
+      title: t('Sign In Error'),
+      source: t('Auth'),
+      message: decodeURIComponent(errorDesc).replace(/\+/g, ' '),
+    });
+    useGithubAuthStore.setState({ isAuthenticating: false });
+    return;
+  }
+
+  try {
+    // [Flow A] PKCE Flow (Supabase v2 default): ?code=...
+    const code = parsedUrl.searchParams.get('code');
+    if (code) {
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error) {
+        throw error;
+      }
+      if (data?.session?.user) {
+        const mappedUser = mapSupabaseUserToGitHubUser(data.session.user);
+        const providerToken = data.session.provider_token || null;
+        await useGithubAuthStore.getState().setSession(mappedUser, providerToken);
+        useNotificationStore.getState().addNotification({
+          type: 'success',
+          title: t('Login Successful'),
+          source: t('Auth'),
+          message: providerToken
+            ? t('Signed in as {0} with repository access.', mappedUser.login)
+            : t('Signed in as {0}.', mappedUser.name || mappedUser.login),
+        });
+        return;
+      }
+      useGithubAuthStore.setState({ isAuthenticating: false });
+      return;
+    }
+
+    // [Flow B] Implicit Flow: #access_token=...&refresh_token=...
+    const accessToken = hashParams.get('access_token');
+    const refreshToken = hashParams.get('refresh_token');
+    if (accessToken && refreshToken) {
+      const { data, error } = await supabase.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+      if (error) {
+        throw error;
+      }
+      const sessionUser = data?.session?.user || (await supabase.auth.getUser()).data?.user;
+      const providerToken = hashParams.get('provider_token') || data?.session?.provider_token || null;
+      if (sessionUser) {
+        const mappedUser = mapSupabaseUserToGitHubUser(sessionUser);
+        await useGithubAuthStore.getState().setSession(mappedUser, providerToken);
+        useNotificationStore.getState().addNotification({
+          type: 'success',
+          title: t('Login Successful'),
+          source: t('Auth'),
+          message: providerToken
+            ? t('Signed in as {0} with repository access.', mappedUser.login)
+            : t('Signed in as {0}.', mappedUser.name || mappedUser.login),
+        });
+        return;
       }
     }
+
+    useGithubAuthStore.setState({ isAuthenticating: false });
+  } catch (error: any) {
+    console.error('[AuthDeepLink] Supabase session setup failed:', error);
+    useNotificationStore.getState().addNotification({
+      type: 'error',
+      title: t('Session Error'),
+      source: t('Auth'),
+      message: error?.message || t('Failed to complete sign-in.'),
+    });
+    useGithubAuthStore.setState({ isAuthenticating: false });
+  }
+}
+
+/**
+ * Initializes the single deep-link listener for OAuth callbacks (`mscode://auth/callback`).
+ * Safe to invoke multiple times — registers once per app lifecycle to avoid duplicate PKCE exchanges.
+ */
+export const setupAuthDeepLinkListener = () => {
+  if (listenerRegistered) return;
+  listenerRegistered = true;
+
+  if (!Capacitor.isNativePlatform()) {
+    return;
+  }
+
+  App.addListener('appUrlOpen', async (event) => {
+    if (event?.url && event.url.includes('mscode://auth/callback')) {
+      await handleAuthCallbackUrl(event.url);
+    }
   });
+
+  // Handle cold-start deep links if the app was killed while OAuth was in Chrome Custom Tab
+  App.getLaunchUrl()
+    .then((launch) => {
+      if (launch?.url && launch.url.includes('mscode://auth/callback')) {
+        void handleAuthCallbackUrl(launch.url);
+      }
+    })
+    .catch(() => {});
+
+  // If user cancels the Custom Tab manually without completing login, clear the spinner
+  Browser.addListener('browserFinished', () => {
+    setTimeout(() => {
+      const state = useGithubAuthStore.getState();
+      if (state.isAuthenticating && !state.isAuthenticated) {
+        useGithubAuthStore.setState({ isAuthenticating: false });
+      }
+    }, 1500);
+  }).catch(() => {});
 };

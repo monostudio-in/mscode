@@ -387,4 +387,28 @@ describe('5. SQL Migration RLS, Triggers, Dedupe Index & Admin Protections', () 
     expect(sql).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE public.extension_reviews');
     expect(sql).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE public.extension_replies');
   });
+
+  test('keeps Vercel Serverless Function count within Hobby plan limit (<= 12) and orders vercel.json functions properly', () => {
+    const apiDir = path.join(REPO_ROOT, 'packages/sdk/docs-site/api');
+    const collectFunctions = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith('_')) continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...collectFunctions(full));
+        else if (/\.(ts|js|mjs|cjs)$/.test(entry.name)) out.push(path.relative(apiDir, full));
+      }
+      return out;
+    };
+    const fnFiles = collectFunctions(apiDir).sort();
+    expect(fnFiles.length).toBeLessThanOrEqual(12);
+    expect(fnFiles.length).toBe(7);
+
+    const vercelConfig = JSON.parse(
+      fs.readFileSync(path.join(REPO_ROOT, 'packages/sdk/docs-site/vercel.json'), 'utf8'),
+    );
+    const fnKeys = Object.keys(vercelConfig.functions || {});
+    expect(fnKeys[fnKeys.length - 1]).toBe('api/**/*.ts');
+    expect(fs.existsSync(path.join(apiDir, '_README.md'))).toBe(true);
+  });
 });

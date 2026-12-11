@@ -1,96 +1,20 @@
 // src/store/githubAuthStore.ts
-import { create }               from 'zustand';
+import { create } from 'zustand';
+import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
-import { App }                  from '@capacitor/app';
-import { Browser }              from '@capacitor/browser';
+import { Browser } from '@capacitor/browser';
 import { useNotificationStore } from '@/store/notificationStore';
-// import { usePaletteStore }      from '@/store/paletteStore';
-import { taskManager }          from '@/core/extensionAPI/tasks/taskManager';
-import { supabase }             from '@/core/server/supabaseClient'; 
+import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
+import { isSupabaseConfigured, supabase } from '@/core/server/supabaseClient';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { t } from '@/core/l10n';
-
-
-
-App.addListener('appUrlOpen', async (event) => {
-  if (event.url.includes('mscode://auth/callback')) {
-    await Browser.close();
-    const url = new URL(event.url);
-    
-    // Error Check
-    const errorDesc = url.searchParams.get('error_description') || new URLSearchParams(url.hash.substring(1)).get('error_description');
-    if (errorDesc) {
-       useNotificationStore.getState().addNotification({ type: 'error', title: t('GitHub Auth Error'), source: t('Auth'), message: decodeURIComponent(errorDesc).replace(/\+/g, ' ') });
-       useGithubAuthStore.setState({ isAuthenticating: false });
-       return;
-    }
-
-    // Code Flow (PKCE)
-    const code = url.searchParams.get('code');
-    if (code) {
-       const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-       if (error) {
-          useNotificationStore.getState().addNotification({ type: 'error', title: t('Session Error'), source: t('Auth'), message: error.message });
-          useGithubAuthStore.setState({ isAuthenticating: false });
-          return;
-       }
-       if (data?.session?.provider_token) {
-          useGithubAuthStore.getState().setSession(data.session.user, data.session.provider_token);
-       }
-       return;
-    }
-
-    // Hash Flow (Implicit)
-    if (url.hash && url.hash.includes('access_token')) {
-      
-      // Supabase do it it's own job
-      window.location.hash = url.hash; 
-
-      // 1. token from hash
-      const hashParams = new URLSearchParams(url.hash.substring(1));
-      let providerToken = hashParams.get('provider_token');
-      
-      // 2. taken from session : fallback
-      if (!providerToken) {
-         console.log("⚠️ provider_token not in hash! Fetching from Supabase session...");
-         const { data: sessionData } = await supabase.auth.getSession();
-         providerToken = sessionData?.session?.provider_token || null;
-      }
-
-      if (providerToken) {
-        console.log("✅ Successfully got GitHub Provider Token!");
-        
-        // token save
-        const { data: { user } } = await supabase.auth.getUser();
-        useGithubAuthStore.getState().setSession(user, providerToken);
-        
-        // success 
-        useNotificationStore.getState().addNotification({
-           type: 'success', title: t('Login Successful'), source: t('Auth'), 
-           message: t('GitHub connected with Repository access!')
-        });
-      } else {
-        console.error("❌ Logged in, but provider_token is completely missing!");
-        useNotificationStore.getState().addNotification({
-           type: 'error', title: t('Token Missing'), source: t('Auth'), 
-           message: t('GitHub logged in, but no access token was provided. Please use PAT.')
-        });
-        useGithubAuthStore.setState({ isAuthenticating: false });
-      }
-      
-    } else {
-      useGithubAuthStore.setState({ isAuthenticating: false });
-    }
-    
-    
-  }
-});
 
 export interface GitHubUser {
   login:      string;
   name:       string;
-  email:      string;   
+  email:      string;
   avatar_url: string;
+  provider?:  string;
 }
 
 // Extension Security Schema
@@ -100,34 +24,132 @@ export interface ExtensionAccess {
   granted: boolean;
 }
 
+export function mapSupabaseUserToGitHubUser(sbUser: any): GitHubUser {
+  if (!sbUser) {
+    return { login: 'user', name: 'Mono Studio User', email: '', avatar_url: '' };
+  }
+  // Already normalized GitHubUser shape
+  if (typeof sbUser.login === 'string' && sbUser.login.trim() && !sbUser.user_metadata) {
+    return {
+      login: sbUser.login,
+      name: sbUser.name || sbUser.login,
+      email: sbUser.email || '',
+      avatar_url: sbUser.avatar_url || '',
+      provider: sbUser.provider,
+    };
+  }
+  const meta = sbUser.user_metadata || {};
+  const provider = sbUser.app_metadata?.provider || meta.provider || 'github';
+  const email = sbUser.email || meta.email || '';
+  const login =
+    meta.user_name ||
+    meta.preferred_username ||
+    (email ? email.split('@')[0] : '') ||
+    'monostudio-user';
+  const name = meta.full_name || meta.name || meta.user_name || login;
+  const avatar_url = meta.avatar_url || meta.picture || '';
+  return { login, name, email, avatar_url, provider };
+}
+
 interface GithubAuthState {
-  token:            string | null; 
+  token:            string | null;
   user:             GitHubUser | null;
   isAuthenticated:  boolean;
   isAuthenticating: boolean;
-  
+
   trustedExtensions: Record<string, ExtensionAccess>; // Gatekeeper Registry
 
   initAuth:         () => Promise<void>;
-  signInWithGitHub: () => Promise<void>; 
-  loginWithPAT:     (token: string, email: string) => Promise<boolean>; 
+  signInWithGitHub: () => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
+  loginWithPAT:     (token: string, email: string) => Promise<boolean>;
   logout:           () => Promise<void>;
 
   requestToken:          (extId: string, extName: string) => Promise<string | null>; // API
   toggleExtensionAccess: (extId: string) => Promise<void>; // API
-  setSession: (user: any, token: string) => Promise<void>;
+  setSession: (user: any, token: string | null) => Promise<void>;
 }
 
 const AUTH_FILE = 'storage/user/github_auth.json';
+let authListenerInitialized = false;
 
 async function applyGitConfig(name: string, email: string): Promise<void> {
   if (!name || !email) return;
   const q = (v: string) => `'${String(v).replace(/'/g, `'\\''`)}'`;
   const run = (cmd: string) => new Promise<void>(res => {
-      taskManager.execute(cmd, '/', () => {}).result.then(() => res()).catch(() => res());
+    taskManager.execute(cmd, '/', () => {}).result.then(() => res()).catch(() => res());
   });
   await run(`git config --global user.name ${q(name)}`);
   await run(`git config --global user.email ${q(email)}`);
+}
+
+async function startOAuthProvider(provider: 'github' | 'google'): Promise<void> {
+  const providerLabel = provider === 'github' ? 'GitHub' : 'Google';
+
+  if (!isSupabaseConfigured) {
+    useNotificationStore.getState().addNotification({
+      type: 'error',
+      title: t('{0} Sign In Unavailable', providerLabel),
+      source: t('Auth'),
+      message: t('Supabase credentials (VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY) are not configured in this build.'),
+    });
+    return;
+  }
+
+  useGithubAuthStore.setState({ isAuthenticating: true });
+
+  try {
+    await supabase.auth.signOut({ scope: 'local' });
+  } catch {
+    // Ignore local sign-out errors if no prior session existed
+  }
+
+  const isNative = Capacitor.isNativePlatform();
+  const redirectTo = isNative
+    ? 'mscode://auth/callback'
+    : `${window.location.origin}${window.location.pathname}`;
+
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider,
+    options: {
+      redirectTo,
+      skipBrowserRedirect: true,
+      ...(provider === 'github' ? { scopes: 'repo read:user' } : {}),
+    },
+  });
+
+  if (error) {
+    useGithubAuthStore.setState({ isAuthenticating: false });
+    useNotificationStore.getState().addNotification({
+      type: 'error',
+      title: t('{0} Sign In Failed', providerLabel),
+      source: t('Auth'),
+      message: error.message,
+    });
+    return;
+  }
+
+  if (!data?.url) {
+    useGithubAuthStore.setState({ isAuthenticating: false });
+    return;
+  }
+
+  try {
+    if (isNative) {
+      await Browser.open({ url: data.url });
+    } else {
+      // Standard top-level redirect in web browser; Supabase detectSessionInUrl completes PKCE on return
+      window.location.assign(data.url);
+    }
+  } catch (openErr: any) {
+    useGithubAuthStore.setState({ isAuthenticating: false });
+    useNotificationStore.getState().addNotification({
+      type: 'error',
+      title: t('{0} Sign In Failed', providerLabel),
+      source: t('Auth'),
+      message: openErr?.message || t('Unable to open authentication browser.'),
+    });
+  }
 }
 
 export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
@@ -143,70 +165,93 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
     let savedExtensions: Record<string, ExtensionAccess> = {};
 
     try {
+      // In web browser mode, if returning from OAuth with ?code=..., ensure Supabase finishes exchanging it
+      if (!Capacitor.isNativePlatform() && typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const code = params.get('code');
+        const errDesc = params.get('error_description') || params.get('error');
+        if (errDesc) {
+          useNotificationStore.getState().addNotification({
+            type: 'error',
+            title: t('Sign In Error'),
+            source: t('Auth'),
+            message: decodeURIComponent(errDesc).replace(/\+/g, ' '),
+          });
+          window.history.replaceState({}, document.title, window.location.pathname);
+        } else if (code && isSupabaseConfigured) {
+          try {
+            const { data } = await supabase.auth.exchangeCodeForSession(code);
+            if (data?.session?.provider_token) {
+              activeToken = data.session.provider_token;
+            }
+          } catch {
+            // detectSessionInUrl may have already exchanged the code
+          } finally {
+            window.history.replaceState({}, document.title, window.location.pathname);
+          }
+        }
+      }
+
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user) {
-        activeUser = {
-          login: session.user.user_metadata?.user_name || 'github-user',
-          name: session.user.user_metadata?.full_name || session.user.user_metadata?.user_name || 'MSCode User',
-          email: session.user.email || '',
-          avatar_url: session.user.user_metadata?.avatar_url || ''
-        };
+        activeUser = mapSupabaseUserToGitHubUser(session.user);
+        if (session.provider_token) {
+          activeToken = session.provider_token;
+        }
       }
 
       try {
         const contents = await Filesystem.readFile({ path: AUTH_FILE, directory: Directory.Data, encoding: Encoding.UTF8 });
         const data = JSON.parse(contents.data as string);
-        if (data?.token) {
+        if (data?.token && !activeToken) {
           activeToken = data.token;
-          if (!activeUser && data.user) activeUser = data.user;
         }
-        if (data?.trustedExtensions) savedExtensions = data.trustedExtensions; // Load trusted extensions
-      } catch { /* No PAT saved yet */ }
+        if (!activeUser && data?.user) {
+          activeUser = mapSupabaseUserToGitHubUser(data.user);
+        }
+        if (data?.trustedExtensions) savedExtensions = data.trustedExtensions;
+      } catch { /* No PAT or cached session saved yet */ }
 
       if (activeUser) {
-        set({ token: activeToken, user: activeUser, isAuthenticated: true, trustedExtensions: savedExtensions });
+        set({ token: activeToken, user: activeUser, isAuthenticated: true, isAuthenticating: false, trustedExtensions: savedExtensions });
         await applyGitConfig(activeUser.name || activeUser.login, activeUser.email);
       }
     } catch (error) {
       console.error("Auth initialization failed:", error);
     }
 
+    if (authListenerInitialized) return;
+    authListenerInitialized = true;
+
     supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === 'SIGNED_IN' && session?.user) {
-        const newUser: GitHubUser = {
-          login: session.user.user_metadata?.user_name || 'github-user',
-          name: session.user.user_metadata?.full_name || session.user.user_metadata?.user_name || 'MSCode User',
-          email: session.user.email || '',
-          avatar_url: session.user.user_metadata?.avatar_url || ''
-        };
-        set({ user: newUser, isAuthenticated: true, isAuthenticating: false });
-        await applyGitConfig(newUser.name, newUser.email);
+      if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user) {
+        const newUser = mapSupabaseUserToGitHubUser(session.user);
+        const nextToken = session.provider_token || get().token || null;
+        set({ user: newUser, token: nextToken, isAuthenticated: true, isAuthenticating: false });
+        if (session.provider_token) {
+          try {
+            await Filesystem.writeFile({
+              path: AUTH_FILE,
+              data: JSON.stringify({ token: nextToken, user: newUser, trustedExtensions: get().trustedExtensions }),
+              directory: Directory.Data,
+              encoding: Encoding.UTF8,
+              recursive: true,
+            });
+          } catch { /* ignore on web stub */ }
+        }
+        await applyGitConfig(newUser.name || newUser.login, newUser.email);
       } else if (event === 'SIGNED_OUT') {
-        if (!get().token) set({ user: null, isAuthenticated: false, trustedExtensions: {} });
+        if (!get().token) set({ user: null, isAuthenticated: false, isAuthenticating: false, trustedExtensions: {} });
       }
     });
   },
 
   signInWithGitHub: async () => {
-    set({ isAuthenticating: true });
-    
-    await supabase.auth.signOut();
-    
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: 'github', options: { 
-        redirectTo: 'mscode://auth/callback',
-        skipBrowserRedirect: true ,
-        scopes: 'repo read:user'
-      }
-    });
+    await startOAuthProvider('github');
+  },
 
-    if (error) {
-      set({ isAuthenticating: false });
-      useNotificationStore.getState().addNotification({ type: 'error', title: t('GitHub Sign In Failed'), source: t('Auth'), message: error.message });
-      return;
-    }
-    if (data?.url) await Browser.open({ url: data.url });
-    else set({ isAuthenticating: false });
+  signInWithGoogle: async () => {
+    await startOAuthProvider('google');
   },
 
   loginWithPAT: async (token, email) => {
@@ -216,9 +261,9 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
         headers: { Authorization: `token ${token}`, Accept: 'application/vnd.github.v3+json' },
       });
       if (!res.ok) throw new Error(res.status === 401 ? t('Invalid token.') : t('Token lacks required scopes.'));
-      
+
       const data = await res.json();
-      const user: GitHubUser = { login: data.login, name: data.name || data.login, email, avatar_url: data.avatar_url ?? '' };
+      const user: GitHubUser = { login: data.login, name: data.name || data.login, email, avatar_url: data.avatar_url ?? '', provider: 'github' };
       const trustedExtensions = get().trustedExtensions;
 
       await Filesystem.writeFile({
@@ -228,15 +273,15 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
       set({ token, user, isAuthenticated: true, isAuthenticating: false });
       await applyGitConfig(user.name, user.email);
       return true;
-    } catch (e: any) {
+    } catch {
       set({ isAuthenticating: false });
       return false;
     }
   },
 
   logout: async () => {
-    set({ token: null, user: null, isAuthenticated: false, trustedExtensions: {} });
-    await supabase.auth.signOut();
+    set({ token: null, user: null, isAuthenticated: false, isAuthenticating: false, trustedExtensions: {} });
+    try { await supabase.auth.signOut(); } catch {}
     try { await Filesystem.deleteFile({ path: AUTH_FILE, directory: Directory.Data }); } catch {}
   },
 
@@ -244,24 +289,24 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
   requestToken: async (extId, extName) => {
     return new Promise((resolve) => {
       const state = get();
-      
+
       if (!state.isAuthenticated) { return resolve(null); }
-      
+
       if (state.trustedExtensions[extId]?.granted === true) {
         if (!state.token) {
-          console.log(`[Gatekeeper] ⚠️ Permission is granted, but GitHub Token is missing!`);
-          return resolve(null); 
+          console.log(`[Gatekeeper] Permission is granted, but GitHub Token is missing.`);
+          return resolve(null);
         }
-        return resolve(state.token); 
+        return resolve(state.token);
       }
-      
+
       const isPreviouslyDenied = state.trustedExtensions[extId]?.granted === false;
 
       useNotificationStore.getState().addNotification({
         type: 'confirmation',
         title: isPreviouslyDenied ? t('Re-enable Access') : t('Extension Access Request'),
         source: t('Gatekeeper'),
-        message: isPreviouslyDenied 
+        message: isPreviouslyDenied
           ? t('You previously disabled access for "{0}". Do you want to allow it to access your GitHub account now?', extName)
           : t('The extension "{0}" wants to access your GitHub account.', extName),
         actions: [
@@ -269,16 +314,16 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
             label: t('Allow'), variant: 'type1', onClick: async () => {
               const newExts = { ...get().trustedExtensions, [extId]: { id: extId, name: extName, granted: true } };
               set({ trustedExtensions: newExts });
-              await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8 });
-              
-              resolve(get().token || null); 
+              await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true });
+
+              resolve(get().token || null);
             }
           },
           {
             label: t('Deny'), variant: 'type2', onClick: async () => {
               const newExts = { ...get().trustedExtensions, [extId]: { id: extId, name: extName, granted: false } };
               set({ trustedExtensions: newExts });
-              await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8 });
+              await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true });
               resolve(null);
             }
           }
@@ -286,32 +331,35 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
       });
     });
   },
-  
-  // The setSession implementation
+
   setSession: async (user, token) => {
-    set({ 
-      isAuthenticated: true, 
-      user: user, 
-      token: token, 
-      isAuthenticating: false 
+    const normalizedUser = mapSupabaseUserToGitHubUser(user);
+    const resolvedToken = token || get().token || null;
+
+    set({
+      isAuthenticated: true,
+      user: normalizedUser,
+      token: resolvedToken,
+      isAuthenticating: false,
     });
 
-    // Save the new session to device storage so it persists after app restart
+    await applyGitConfig(normalizedUser.name || normalizedUser.login, normalizedUser.email);
+
     try {
       const state = get();
-      await Filesystem.writeFile({ 
-        path: AUTH_FILE, 
-        data: JSON.stringify({ 
-          token: token, 
-          user: user, 
-          trustedExtensions: state.trustedExtensions 
-        }), 
-        directory: Directory.Data, 
-        encoding: Encoding.UTF8 
+      await Filesystem.writeFile({
+        path: AUTH_FILE,
+        data: JSON.stringify({
+          token: resolvedToken,
+          user: normalizedUser,
+          trustedExtensions: state.trustedExtensions,
+        }),
+        directory: Directory.Data,
+        encoding: Encoding.UTF8,
+        recursive: true,
       });
-      console.log("[AuthStore] ✅ Session saved successfully!");
     } catch (e) {
-      console.error("[AuthStore] ❌ Failed to save session to disk:", e);
+      console.error("[AuthStore] Failed to save session to disk:", e);
     }
   },
 
@@ -320,19 +368,16 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
     if (exts[extId]) {
       exts[extId].granted = !exts[extId].granted;
       set({ trustedExtensions: exts });
-      try { await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: exts }), directory: Directory.Data, encoding: Encoding.UTF8 }); } catch {}
+      try { await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: exts }), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true }); } catch {}
     }
-  } ,
-
-  
+  },
 }));
 
 useGithubAuthStore.subscribe((state, prevState) => {
   if (
-    state.isAuthenticated !== prevState.isAuthenticated || 
+    state.isAuthenticated !== prevState.isAuthenticated ||
     state.trustedExtensions !== prevState.trustedExtensions
   ) {
     msEvents.emit('onDidChangeAuthSession');
   }
 });
-  
