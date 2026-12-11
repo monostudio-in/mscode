@@ -1,6 +1,6 @@
 // src/features/settings/components/SettingItem.tsx
 
-import React, { memo, useState, useRef, useCallback, useMemo } from 'react';
+import React, { memo, useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import type { SettingDefinition } from '@/core/extensionAPI/registry/configurationRegistry';
 import { Checkbox } from '@/ui/components/Checkbox/Checkbox';
@@ -154,10 +154,35 @@ function defaultScrollToSetting(targetId: string): void {
 
 type SettingWithLegacyDefault = SettingDefinition & { default?: unknown };
 
+const SETTINGS_INTERACTIVE_SELECTOR =
+  'input, textarea, select, button, a, label, [contenteditable="true"], [role="button"], [role="combobox"], [role="listbox"], [role="option"], [role="radio"], [role="checkbox"], .ms-inputbox-wrapper, .ms-select-trigger, .ms-select-dropdown, .ms-checkbox-wrapper, .ms-modal-backdrop, .ms-theme-swatch-card, .ms-image-select-card, .ms-color-picker';
+
+const TEXT_INPUT_SELECTOR = 'input, textarea, [contenteditable="true"]';
+
+let lastSettingsScrollTs = 0;
+
+/** Called by SettingsView whenever the settings list scrolls so scroll-stop touches never fire long-press menus. */
+export function notifySettingsScrolled(): void {
+  lastSettingsScrollTs = Date.now();
+}
+
+function isInteractiveSettingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest(SETTINGS_INTERACTIVE_SELECTOR));
+}
+
+function isTextInputTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest(TEXT_INPUT_SELECTOR));
+}
+
 export const SettingItem: React.FC<SettingItemProps> = memo(
   ({ setting, highlighted = false, onLinkClick }) => {
     const localeKey = useLocale();
-    const defaultValue = setting.defaultValue ?? (setting as SettingWithLegacyDefault).default;
+    const defaultValue =
+      setting.defaultValue !== undefined
+        ? setting.defaultValue
+        : (setting as SettingWithLegacyDefault).default;
 
     const activeScope = useSettingsStore((state) => state.activeScope);
     const hasWorkspaceOverride = useSettingsStore(
@@ -176,7 +201,9 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
               ? state.userOverrides[setting.id]
               : defaultValue;
           }
-          return state.settings[setting.id] ?? defaultValue;
+          return Object.prototype.hasOwnProperty.call(state.settings, setting.id)
+            ? state.settings[setting.id]
+            : defaultValue;
         },
         [setting.id, defaultValue],
       ),
@@ -211,6 +238,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
 
     const [isModalOpen, setIsModalOpen] = useState(false);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
     const rootRef = useRef<HTMLDivElement>(null);
 
     const handleChange = useCallback(
@@ -326,33 +354,68 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
 
     const onContextMenu = useCallback(
       (e: React.MouseEvent) => {
+        if (isModalOpen || isTextInputTarget(e.target)) {
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         openContextMenu(e.clientX, e.clientY);
       },
-      [openContextMenu],
+      [isModalOpen, openContextMenu],
     );
 
     const clearLongPress = useCallback(() => {
+      touchStartPosRef.current = null;
       if (longPressTimer.current) {
         clearTimeout(longPressTimer.current);
         longPressTimer.current = null;
       }
     }, []);
 
+    useEffect(() => () => clearLongPress(), [clearLongPress]);
+
     const onTouchStart = useCallback(
       (e: React.TouchEvent) => {
         clearLongPress();
-        const t = e.touches[0];
-        if (!t) return;
-        const x = t.clientX;
-        const y = t.clientY;
+        if (isModalOpen || e.touches.length !== 1) return;
+        if (isInteractiveSettingTarget(e.target)) return;
+        const now = Date.now();
+        // Suppress long-press immediately after scrolling or stopping momentum scroll
+        if (now - lastSettingsScrollTs < 450) return;
+        const touch = e.touches[0];
+        if (!touch) return;
+        const x = touch.clientX;
+        const y = touch.clientY;
+        const scrollSnapshot = lastSettingsScrollTs;
+        touchStartPosRef.current = { x, y };
         longPressTimer.current = setTimeout(() => {
           longPressTimer.current = null;
+          touchStartPosRef.current = null;
+          if (lastSettingsScrollTs !== scrollSnapshot || Date.now() - lastSettingsScrollTs < 550) {
+            return;
+          }
           openContextMenu(x, y);
         }, 550);
       },
-      [clearLongPress, openContextMenu],
+      [clearLongPress, isModalOpen, openContextMenu],
+    );
+
+    const onTouchMove = useCallback(
+      (e: React.TouchEvent) => {
+        if (!longPressTimer.current) return;
+        const start = touchStartPosRef.current;
+        const touch = e.touches[0];
+        if (!start || !touch) {
+          clearLongPress();
+          return;
+        }
+        const dx = touch.clientX - start.x;
+        const dy = touch.clientY - start.y;
+        if (dx * dx + dy * dy > 36) {
+          clearLongPress();
+        }
+      },
+      [clearLongPress],
     );
 
     const renderControl = () => {
@@ -890,7 +953,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         onContextMenu={onContextMenu}
         onTouchStart={onTouchStart}
         onTouchEnd={clearLongPress}
-        onTouchMove={clearLongPress}
+        onTouchMove={onTouchMove}
         onTouchCancel={clearLongPress}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>

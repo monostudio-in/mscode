@@ -11,29 +11,83 @@ import { GitBackend }           from '../../core/GitBackend';
 import { gitAccess }            from '../../gitAccess'; 
 import { showGitAuthMenu }      from '../../utils/gitAuthMenu';
 import { handleGitAuthErrors }  from '../../utils/gitErrorHandler';
-import { getCwd, notifyError, assertNative } from '../_helpers';
+import { getCwd, getWorkspaceCwd, setActiveRepoCwd, normalizeGitPath, notifyError, assertNative } from '../_helpers';
+import { clearSessionParentOverride } from './gitStatusSlice';
 import type { GitState, RepoSlice } from '../../types';
 import { t } from '@/core/l10n';
+
+const nestedInitConfirmedWorkspaces = new Set<string>();
 
 export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, get) => ({
 
   /**
-   * Initializes a new Git repository in the current workspace directory.
-   * Automatically sets the default branch name based on user settings.
+   * Initializes a new Git repository in the currently opened workspace folder
+   * (never silently inside a parent repository). Prompts once if the opened
+   * folder is already nested inside a parent repository.
    */
   initRepo: async () => {
-    const cwd = getCwd(); if (!cwd || !assertNative('initRepo')) return;
-    const settings = useSettingsStore.getState().settings;
-    const defaultBranch = settings['git.defaultBranchName'] ?? 'main';
-
-    set({ isLoading: true });
-    try {
-      await (GitBackend as any).init(cwd, defaultBranch);
-      useNotificationStore.getState().addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Repository initialized with branch "{0}".', defaultBranch) });
-      await get().refresh();
-    } catch (e: any) {
-      set({ isLoading: false }); handleGitAuthErrors(e, t('Init Failed'));
+    const workspaceCwd = getWorkspaceCwd();
+    if (!workspaceCwd) {
+      notifyError(t('Initialize Repository'), t('Open a folder before initializing a Git repository.'));
+      return;
     }
+    if (!assertNative('initRepo')) return;
+
+    const normWs = normalizeGitPath(workspaceCwd);
+    const { detectedParentRepoPath, isParentRepo, hasLocalRepo, activeRepoRoot } = get();
+    const parentPath = detectedParentRepoPath || (isParentRepo && !hasLocalRepo ? activeRepoRoot : null);
+
+    const executeInit = async () => {
+      const settings = useSettingsStore.getState().settings;
+      const defaultBranch = settings['git.defaultBranchName'] ?? 'main';
+
+      set({ isLoading: true });
+      try {
+        await (GitBackend as any).init(workspaceCwd, defaultBranch);
+        clearSessionParentOverride(workspaceCwd);
+        setActiveRepoCwd(workspaceCwd);
+        useNotificationStore.getState().addNotification({
+          type: 'success',
+          title: t('Git'),
+          source: t('Git'),
+          message: t('Repository initialized with branch "{0}".', defaultBranch),
+        });
+        await get().refresh({ userInitiated: true });
+      } catch (e: any) {
+        set({ isLoading: false });
+        handleGitAuthErrors(e, t('Init Failed'));
+      }
+    };
+
+    if (parentPath && !nestedInitConfirmedWorkspaces.has(normWs)) {
+      const parentName = parentPath.split('/').pop() || parentPath;
+      const notif = useNotificationStore.getState();
+      const nid = notif.addNotification({
+        type: 'confirmation',
+        title: t('Initialize Nested Repository'),
+        source: t('Git'),
+        message: t('This folder is inside a parent Git repository ({0}). Initializing a new repository here will create a nested repository. Continue?', parentName),
+        actions: [
+          {
+            label: t('Initialize Here'),
+            variant: 'type1',
+            onClick: () => {
+              notif.removeNotification(nid);
+              nestedInitConfirmedWorkspaces.add(normWs);
+              void executeInit();
+            },
+          },
+          {
+            label: t('Cancel'),
+            variant: 'type2',
+            onClick: () => notif.removeNotification(nid),
+          },
+        ],
+      });
+      return;
+    }
+
+    await executeInit();
   },
 
   /**

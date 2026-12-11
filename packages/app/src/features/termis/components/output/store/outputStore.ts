@@ -1,5 +1,6 @@
 // src/features/termis/components/output/store/outputStore.ts
-// Output channels backed by Mono Editor text models (@mono/editor).
+// High-performance Output channels backed by bounded in-memory ring buffers
+// with lazy Mono Editor text model hydration (@mono/editor).
 
 import { create } from 'zustand';
 import {
@@ -13,23 +14,120 @@ import { Capacitor } from '@capacitor/core';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 
-// ─── Mono Model & Batching Registry ───────────────────────────────────────────
+// ─── Bounded Ring Buffer & Lazy Model Registry ────────────────────────────────
 
 const DEFAULT_MAX_LOG_LINES = 2000;
 const MIN_LOG_LINES = 200;
-const MAX_LOG_LINES = 50000;
-const FLUSH_INTERVAL_MS = 32;
+const MAX_LOG_LINES = 20000;
+const MAX_CHANNEL_CHARS = 300 * 1024; // 300 KB cap per channel keeps open/scroll instant
+const MAX_SINGLE_LINE_CHARS = 2000;   // Prevent huge single-line JSON-RPC/stack dumps from stalling layout
+const FLUSH_INTERVAL_MS = 64;
 const IMMEDIATE_FLUSH_CHUNKS = 256;
 const IMMEDIATE_FLUSH_CHARS = 128 * 1024;
 
+interface ChannelBuffer {
+  lines: string[];
+  totalChars: number;
+  modelDirty: boolean;
+}
+
+const channelBuffers = new Map<string, ChannelBuffer>();
 const channelModels = new Map<string, IStandaloneTextModel>();
 const pendingChunks = new Map<string, { chunks: string[]; chars: number }>();
+const activeViewers = new Map<string, number>();
+const channelListeners = new Map<string, Set<() => void>>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getMaxOutputLines(): number {
   const raw = Number(useSettingsStore.getState().settings['output.maxLogLines']);
   if (!Number.isFinite(raw)) return DEFAULT_MAX_LOG_LINES;
   return Math.max(MIN_LOG_LINES, Math.min(MAX_LOG_LINES, Math.floor(raw)));
+}
+
+function getOrCreateBuffer(channel: string): ChannelBuffer {
+  let buf = channelBuffers.get(channel);
+  if (!buf) {
+    buf = { lines: [], totalChars: 0, modelDirty: false };
+    channelBuffers.set(channel, buf);
+  }
+  return buf;
+}
+
+function sanitizeLine(line: string): string {
+  const cleaned = line.endsWith('\r') ? line.slice(0, -1) : line;
+  if (cleaned.length <= MAX_SINGLE_LINE_CHARS) return cleaned;
+  const omitted = cleaned.length - MAX_SINGLE_LINE_CHARS;
+  return `${cleaned.slice(0, MAX_SINGLE_LINE_CHARS)} … [truncated ${omitted} chars]`;
+}
+
+function trimBuffer(buf: ChannelBuffer, maxLines: number): boolean {
+  let dropped = false;
+  if (buf.lines.length > maxLines) {
+    const excess = buf.lines.length - maxLines;
+    for (let i = 0; i < excess; i++) {
+      buf.totalChars -= buf.lines[i]!.length + 1;
+    }
+    buf.lines.splice(0, excess);
+    dropped = true;
+  }
+
+  if (buf.totalChars > MAX_CHANNEL_CHARS && buf.lines.length > 1) {
+    let dropIdx = 0;
+    while (buf.totalChars > MAX_CHANNEL_CHARS && dropIdx < buf.lines.length - 1) {
+      buf.totalChars -= buf.lines[dropIdx]!.length + 1;
+      dropIdx++;
+    }
+    if (dropIdx > 0) {
+      buf.lines.splice(0, dropIdx);
+      dropped = true;
+    }
+  }
+
+  if (buf.totalChars < 0) {
+    buf.totalChars = buf.lines.reduce((acc, l) => acc + l.length + 1, 0);
+  }
+  return dropped;
+}
+
+function appendChunksToBuffer(buf: ChannelBuffer, chunks: string[]): string[] {
+  const appendedLines: string[] = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const raw = chunks[i];
+    if (!raw) continue;
+    const parts = raw.split('\n');
+    for (let j = 0; j < parts.length; j++) {
+      const part = parts[j]!;
+      // Skip trailing empty element caused by a chunk ending with '\n'
+      if (j === parts.length - 1 && part === '' && parts.length > 1) {
+        continue;
+      }
+      const safe = sanitizeLine(part);
+      buf.lines.push(safe);
+      buf.totalChars += safe.length + 1;
+      appendedLines.push(safe);
+    }
+  }
+  return appendedLines;
+}
+
+function notifyChannelListeners(channel: string): void {
+  const set = channelListeners.get(channel);
+  if (!set || set.size === 0) return;
+  for (const fn of set) {
+    try {
+      fn();
+    } catch {
+      /* ignore listener errors */
+    }
+  }
+}
+
+function syncModelFromBuffer(channel: string, model: IStandaloneTextModel, buf: ChannelBuffer): void {
+  const text = buf.lines.join('\n');
+  if (model.getValue() !== text) {
+    model.setValue(text);
+  }
+  buf.modelDirty = false;
 }
 
 function trimModelLines(
@@ -48,41 +146,98 @@ function trimModelLines(
   }
 }
 
+export function retainOutputChannelViewer(channel: string): () => void {
+  activeViewers.set(channel, (activeViewers.get(channel) ?? 0) + 1);
+  // Ensure any queued background logs are hydrated into the model once opened
+  flushChannel(channel);
+  const buf = channelBuffers.get(channel);
+  const model = channelModels.get(channel);
+  if (buf && model && buf.modelDirty) {
+    syncModelFromBuffer(channel, model, buf);
+  }
+  return () => {
+    const next = (activeViewers.get(channel) ?? 1) - 1;
+    if (next <= 0) {
+      activeViewers.delete(channel);
+    } else {
+      activeViewers.set(channel, next);
+    }
+  };
+}
+
+export function subscribeChannelUpdates(channel: string, listener: () => void): () => void {
+  let set = channelListeners.get(channel);
+  if (!set) {
+    set = new Set();
+    channelListeners.set(channel, set);
+  }
+  set.add(listener);
+  return () => {
+    set?.delete(listener);
+    if (set && set.size === 0) {
+      channelListeners.delete(channel);
+    }
+  };
+}
+
+export function getChannelText(channel: string, filterQuery?: string): string {
+  flushChannel(channel);
+  const buf = channelBuffers.get(channel);
+  if (!buf || buf.lines.length === 0) return '';
+  const trimmed = filterQuery?.trim().toLowerCase();
+  if (!trimmed) {
+    return buf.lines.join('\n');
+  }
+  const matched: string[] = [];
+  for (let i = 0; i < buf.lines.length; i++) {
+    const line = buf.lines[i]!;
+    if (line.toLowerCase().includes(trimmed)) {
+      matched.push(line);
+    }
+  }
+  return matched.join('\n');
+}
+
 export function flushChannel(channel: string): void {
   const entry = pendingChunks.get(channel);
   if (!entry || entry.chunks.length === 0) return;
   pendingChunks.delete(channel);
 
-  const model = getOrCreateModel(channel);
-  const lineCount = model.getLineCount();
-  const lastCol = model.getLineMaxColumn(lineCount);
-  const lastLineLen = model.getLineLength(lineCount);
+  const buf = getOrCreateBuffer(channel);
+  const maxLines = getMaxOutputLines();
+  const appendedLines = appendChunksToBuffer(buf, entry.chunks);
+  const dropped = trimBuffer(buf, maxLines);
 
-  let isEmptyModel = lineCount === 1 && lastLineLen === 0;
-  let endsWithNewline = isEmptyModel || lastLineLen === 0;
-  let combined = '';
+  if (appendedLines.length === 0 && !dropped) return;
 
-  for (let i = 0; i < entry.chunks.length; i++) {
-    const chunk = entry.chunks[i];
-    if (!chunk) continue;
-    if (!isEmptyModel && !endsWithNewline && !chunk.startsWith('\n')) {
-      combined += '\n';
+  const isViewed = (activeViewers.get(channel) ?? 0) > 0;
+  const existingModel = channelModels.get(channel);
+
+  // Lazy model update: only mutate the Mono editor model when this channel is actively viewed.
+  // Background channels (Extension Host, LSP, etc.) stay in the lightweight JS ring buffer
+  // so accumulating huge logs never stalls the editor or UI thread.
+  if (isViewed && existingModel) {
+    if (buf.modelDirty || dropped) {
+      syncModelFromBuffer(channel, existingModel, buf);
+    } else {
+      const lineCount = existingModel.getLineCount();
+      const lastCol = existingModel.getLineMaxColumn(lineCount);
+      const lastLineLen = existingModel.getLineLength(lineCount);
+      const isEmptyModel = lineCount === 1 && lastLineLen === 0;
+      const prefix = isEmptyModel ? '' : '\n';
+      existingModel.applyEdits([
+        {
+          range: new Range(lineCount, lastCol, lineCount, lastCol),
+          text: prefix + appendedLines.join('\n'),
+        },
+      ]);
+      trimModelLines(existingModel, maxLines, true);
     }
-    combined += chunk;
-    isEmptyModel = false;
-    endsWithNewline = chunk.endsWith('\n');
+  } else {
+    buf.modelDirty = true;
   }
 
-  if (combined.length === 0) return;
-
-  model.applyEdits([
-    {
-      range: new Range(lineCount, lastCol, lineCount, lastCol),
-      text: combined,
-    },
-  ]);
-
-  trimModelLines(model, getMaxOutputLines(), true);
+  notifyChannelListeners(channel);
 }
 
 function flushAllPending(): void {
@@ -108,21 +263,39 @@ useSettingsStore.subscribe((state) => {
   lastConfiguredMaxLines = next;
   if (!decreased) return;
   flushAllPending();
-  for (const model of channelModels.values()) {
-    trimModelLines(model, next, false);
+  for (const [ch, buf] of channelBuffers.entries()) {
+    const trimmed = trimBuffer(buf, next);
+    if (trimmed) {
+      const model = channelModels.get(ch);
+      if (model && (activeViewers.get(ch) ?? 0) > 0) {
+        syncModelFromBuffer(ch, model, buf);
+      } else {
+        buf.modelDirty = true;
+      }
+    }
   }
 });
 
 export const getOrCreateModel = (channel: string): IStandaloneTextModel => {
-  if (!channelModels.has(channel)) {
+  flushChannel(channel);
+  const buf = getOrCreateBuffer(channel);
+  let model = channelModels.get(channel);
+  if (!model) {
     const uri = Uri.parse(`output://channel/${encodeURIComponent(channel)}`);
-    channelModels.set(channel, monoEditor.createModel('', 'log', uri));
+    model = monoEditor.createModel(buf.lines.join('\n'), 'log', uri);
+    channelModels.set(channel, model);
+    buf.modelDirty = false;
+  } else if (buf.modelDirty) {
+    syncModelFromBuffer(channel, model, buf);
   }
-  return channelModels.get(channel)!;
+  return model;
 };
 
 export const destroyModel = (channel: string): void => {
   pendingChunks.delete(channel);
+  channelBuffers.delete(channel);
+  activeViewers.delete(channel);
+  channelListeners.delete(channel);
   channelModels.get(channel)?.dispose();
   channelModels.delete(channel);
 };
@@ -215,7 +388,17 @@ export const useOutputStore = create<OutputState>((set, get) => ({
 
   clearChannel: (channel) => {
     pendingChunks.delete(channel);
-    getOrCreateModel(channel).setValue('');
+    const buf = channelBuffers.get(channel);
+    if (buf) {
+      buf.lines = [];
+      buf.totalChars = 0;
+      buf.modelDirty = false;
+    }
+    const model = channelModels.get(channel);
+    if (model) {
+      model.setValue('');
+    }
+    notifyChannelListeners(channel);
   },
 
   registerKillHandler: (channel, handler) =>
@@ -238,8 +421,7 @@ export const useOutputStore = create<OutputState>((set, get) => ({
 
   saveLog: async (channel) => {
     const ch = channel ?? get().activeChannel;
-    flushChannel(ch);
-    const content = getOrCreateModel(ch).getValue();
+    const content = getChannelText(ch);
 
     if (!content.trim()) {
       const { useNotificationStore } = await import('@/store/notificationStore');
@@ -295,8 +477,7 @@ export const useOutputStore = create<OutputState>((set, get) => ({
 
   openInEditor: (channel) => {
     const ch = channel ?? get().activeChannel;
-    flushChannel(ch);
-    const content = getOrCreateModel(ch).getValue();
+    const content = getChannelText(ch);
     const virtualPath = `output://${ch.replace(/\s+/g, '_')}`;
 
     try {

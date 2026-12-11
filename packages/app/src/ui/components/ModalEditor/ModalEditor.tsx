@@ -28,10 +28,21 @@ export interface ModalEditorProps {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const formatJSON = (val: unknown, fallback: string): string => {
+  if (val === undefined) return fallback;
   if (typeof val === 'string') {
-    try { return JSON.stringify(JSON.parse(val), null, 2); } catch { return val; }
+    try {
+      const serialized = JSON.stringify(JSON.parse(val), null, 2);
+      return typeof serialized === 'string' ? serialized : fallback;
+    } catch {
+      return val;
+    }
   }
-  try { return JSON.stringify(val, null, 2); } catch { return fallback; }
+  try {
+    const serialized = JSON.stringify(val, null, 2);
+    return typeof serialized === 'string' ? serialized : fallback;
+  } catch {
+    return fallback;
+  }
 };
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -160,7 +171,8 @@ export const ModalEditor: React.FC<ModalEditorProps> = ({
       <div style={{
         display:         'flex',
         flexDirection:   'column',
-        height:          '480px',
+        height:          'min(440px, 60dvh, 60vh)',
+        minHeight:       '220px',
         width:           '100%',
         boxSizing:       'border-box',
         backgroundColor: 'var(--ms-bg-main)',
@@ -198,7 +210,7 @@ export const ModalEditor: React.FC<ModalEditorProps> = ({
           <MemoryCodeEditor
             instanceId={instanceId}
             language="json"
-            value={text}
+            value={typeof text === 'string' ? text : fallback}
             onChange={handleChange}
             onEditorMount={(ed) => { editorRef.current = ed; }}
             onMarkersChange={handleMarkersChange}

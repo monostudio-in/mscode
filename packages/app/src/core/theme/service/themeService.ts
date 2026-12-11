@@ -94,7 +94,7 @@ const OPTIONAL_UI_KEYS = new Set<string>([
  */
 class ThemeService {
   private registry = new Map<string, ThemeRegistryEntry>();
-  private activeId = 'mscode-dark';
+  private activeId = 'github-dark';
   private pendingThemeId: string | null = null; 
 
   constructor() {
@@ -131,7 +131,7 @@ class ThemeService {
           category: 'Workbench',
           subCategory: 'Appearance',
           type: 'select',
-          defaultValue: 'mscode-dark',
+          defaultValue: 'github-dark',
           markdownDescription: 'Specifies the color theme used in the workbench and editor.',
           options: this.getAllThemes().map(t => ({
             label: t.definition.name,
@@ -148,7 +148,7 @@ class ThemeService {
   public async init(): Promise<void> {
     this._updateSettingsOptions();
     const savedId = useSettingsStore.getState().settings['workbench.theme'];
-    const themeId = (savedId && this.registry.has(savedId)) ? savedId : 'mscode-dark';
+    const themeId = (savedId && this.registry.has(savedId)) ? savedId : 'github-dark';
     
     this.applyTheme(themeId, false);
   }
@@ -303,7 +303,7 @@ class ThemeService {
         this.registry.delete(def.id);
         this._updateSettingsOptions();
         if (this.activeId === def.id) {
-          this.applyTheme('mscode-dark', true);
+          this.applyTheme('github-dark', true);
         }
       },
     };
@@ -329,7 +329,7 @@ class ThemeService {
     this.registry.delete(id);
     this._updateSettingsOptions();
     if (this.activeId === id) {
-      this.applyTheme('mscode-dark', true);
+      this.applyTheme('github-dark', true);
     }
   }
 
@@ -346,7 +346,7 @@ class ThemeService {
     if (removedAny) {
       this._updateSettingsOptions();
       if (removedActive) {
-        this.applyTheme('mscode-dark', true);
+        this.applyTheme('github-dark', true);
       }
     }
   }

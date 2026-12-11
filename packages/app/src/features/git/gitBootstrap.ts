@@ -140,7 +140,7 @@ export function bootstrapGit() {
         }
     });
 
-    commands.registerCommand('git.refresh', () => useGitStore.getState().refresh(), { title: 'Refresh', category: 'Git', icon: 'refresh' });
+    commands.registerCommand('git.refresh', () => useGitStore.getState().refresh({ userInitiated: true }), { title: 'Refresh', category: 'Git', icon: 'refresh' });
     commands.registerCommand('git.stageAll', () => useGitStore.getState().stageAll(), { title: 'Stage All Changes', category: 'Git', icon: 'add' });
 
     commands.registerCommand('git.commit', async () => {

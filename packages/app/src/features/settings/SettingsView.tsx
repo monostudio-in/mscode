@@ -17,7 +17,7 @@ import {
   configRegistry,
   type SettingDefinition,
 } from '@/core/extensionAPI/registry/configurationRegistry';
-import { SettingItem } from './components/SettingItem';
+import { SettingItem, notifySettingsScrolled } from './components/SettingItem';
 import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { PanelErrorBoundary } from '@/ui/components/ErrorBoundary/ErrorBoundary';
@@ -656,6 +656,7 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
   }, []);
 
   const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    notifySettingsScrolled();
     setScrollTop(e.currentTarget.scrollTop);
   }, []);
 

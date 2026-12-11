@@ -1,20 +1,22 @@
 // src/features/git/core/modules/gitRunner.ts
 
+import { Capacitor }        from '@capacitor/core';
 import { taskManager }          from '@/core/extensionAPI/tasks/taskManager';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useOutputStore }       from '@/features/termis/components/output/store/outputStore';
 import { useTermisStore }       from '@/features/termis/store/termisStore';
 import { useSettingsStore }     from '@/features/settings/store/settingsStore';
+import { NativeTerminal }       from '@/features/termis/components/terminal/core/TerminalProcess';
 import { gitAccess }            from '../../gitAccess';
 import { GIT_CHANNEL, logGit, openGitPanel } from './gitLogger';
 
 export type GitExecMode = 'native' | 'proot';
 
-/** Cache mapping preferred backend -> verified executable backend (handles fallback). */
-const resolvedExecModes = new Map<GitExecMode, GitExecMode>();
+/** Set of backends where `git --version` has already succeeded in this session. */
+const verifiedExecModes = new Set<GitExecMode>();
 
-/** Mutex promise tracker to prevent concurrent background Git binary installations. */
-let installPromise: Promise<GitExecMode> | null = null;
+/** Mutex promise tracker to prevent concurrent Git installations per backend. */
+const installPromises = new Map<GitExecMode, Promise<GitExecMode>>();
 
 /** Active background Git process registry + abort epoch for Stop button. */
 let nextGitExecId = 1;
@@ -140,44 +142,184 @@ export function gitExecMode(): GitExecMode {
 }
 
 function getActiveGitExecMode(): GitExecMode {
+  return gitExecMode();
+}
+
+/**
+ * Passive non-intrusive check for whether Git is already available in the
+ * user's currently selected terminal backend (`proot` Alpine or `native`).
+ * Never triggers installation, never opens Output/Terminal, and NEVER switches backends.
+ */
+export async function isGitReadyPassive(): Promise<boolean> {
   const preferred = gitExecMode();
-  return resolvedExecModes.get(preferred) ?? preferred;
+  if (verifiedExecModes.has(preferred)) return true;
+
+  try {
+    if (preferred === 'proot' && Capacitor.isNativePlatform()) {
+      const setup = await NativeTerminal.checkSetup?.().catch(() => null);
+      if (setup && setup.isReady === false) {
+        return false;
+      }
+    }
+
+    const check = taskManager.execute('git --version', '/', () => {}, false, preferred);
+    const res = await check.result;
+    if (res.exitCode === 0) {
+      verifiedExecModes.add(preferred);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Runs a lightweight read-only git command without triggering installation or UI panels.
+ * Returns `{ exitCode, output }`. Always respects the user's selected terminal mode.
+ */
+export async function runPassive(
+  command: string,
+  cwd: string,
+): Promise<{ exitCode: number; output: string }> {
+  const preferred = gitExecMode();
+  const safeCwd = getSafeCwd(cwd);
+  let output = '';
+  try {
+    const res = await taskManager.execute(
+      `git -c safe.directory="*" ${command}`,
+      safeCwd,
+      (data) => {
+        output += data;
+      },
+      false,
+      preferred,
+    ).result;
+    const clean = output
+      .split('\n')
+      .filter((l) => !l.startsWith('warning:'))
+      .join('\n')
+      .trimEnd();
+    return { exitCode: res.exitCode, output: clean };
+  } catch (e: any) {
+    return { exitCode: 1, output: e?.message || '' };
+  }
+}
+
+async function ensurePreferredTerminalReady(preferred: GitExecMode): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  const notif = useNotificationStore.getState();
+
+  if (preferred === 'proot') {
+    const setup = await NativeTerminal.checkSetup?.().catch(() => null);
+    const needsSetup = setup ? !setup.isReady : false;
+    if (!needsSetup) {
+      // Ensure Alpine proot rootfs specifically exists
+      try {
+        await NativeTerminal.ensureProotRootfs?.({});
+      } catch {
+        // Proceed to check/install below
+      }
+      return;
+    }
+
+    const setupNotifId = notif.addNotification({
+      type: 'loading',
+      title: 'Alpine Linux Setup',
+      source: 'Git',
+      message: 'Alpine Linux is not installed yet. Setting up Alpine rootfs before installing Git…',
+    });
+
+    try {
+      await NativeTerminal.initSetup?.();
+      await NativeTerminal.ensureProotRootfs?.({});
+      notif.removeNotification(setupNotifId);
+      notif.addNotification({
+        type: 'success',
+        title: 'Alpine Linux Ready',
+        source: 'Git',
+        message: 'Alpine Linux setup finished. Continuing Git setup…',
+      });
+    } catch {
+      notif.removeNotification(setupNotifId);
+      // Open Alpine terminal so user can see/complete setup — NEVER switch to native
+      useTermisStore.getState().setActiveView('terminal');
+      notif.addNotification({
+        type: 'info',
+        title: 'Alpine Linux Required',
+        source: 'Git',
+        message: 'Alpine Linux terminal needs setup before Git can run. Complete setup in Terminal and retry.',
+      });
+      throw new Error('Alpine Linux terminal setup required');
+    }
+  } else {
+    const setup = await NativeTerminal.checkSetup?.().catch(() => null);
+    if (setup && !setup.isReady) {
+      const setupNotifId = notif.addNotification({
+        type: 'loading',
+        title: 'Terminal Setup',
+        source: 'Git',
+        message: 'Preparing native Android terminal environment…',
+      });
+      try {
+        await NativeTerminal.initSetup?.();
+        notif.removeNotification(setupNotifId);
+      } catch {
+        notif.removeNotification(setupNotifId);
+        useTermisStore.getState().setActiveView('terminal');
+        throw new Error('Native terminal setup required');
+      }
+    }
+  }
 }
 
 async function ensureGitInstalled(): Promise<GitExecMode> {
   const preferred = gitExecMode();
-  const cached = resolvedExecModes.get(preferred);
-  if (cached) return cached;
-  if (installPromise) return installPromise;
+  if (verifiedExecModes.has(preferred)) return preferred;
 
-  installPromise = (async () => {
+  const inflight = installPromises.get(preferred);
+  if (inflight) return inflight;
+
+  const promise = (async () => {
+    const notif = useNotificationStore.getState();
+    let loadingId: string | null = null;
     try {
-      // 1. Check the user-selected backend first (Settings default: 'proot')
+      // 1. Check the user-selected backend ONLY (never switch Alpine -> native or vice versa)
       const primaryCheck = taskManager.execute('git --version', '/', () => {}, false, preferred);
       const primaryRes = await primaryCheck.result;
       if (primaryRes.exitCode === 0) {
-        resolvedExecModes.set(preferred, preferred);
+        verifiedExecModes.add(preferred);
         return preferred;
       }
 
-      // 2. Try installing Git on the user-selected backend
-      useNotificationStore.getState().addNotification({
-        type: 'info',
-        title: 'Git',
+      // 2. Make sure the selected terminal backend itself is installed (e.g., Alpine rootfs)
+      await ensurePreferredTerminalReady(preferred);
+
+      // Re-check in case rootfs setup already included git
+      const postSetupCheck = taskManager.execute('git --version', '/', () => {}, false, preferred);
+      const postSetupRes = await postSetupCheck.result;
+      if (postSetupRes.exitCode === 0) {
+        verifiedExecModes.add(preferred);
+        return preferred;
+      }
+
+      // 3. Install Git strictly inside the selected backend
+      loadingId = notif.addNotification({
+        type: 'loading',
+        title: 'Git Setup',
         source: 'Git',
         message:
           preferred === 'proot'
-            ? 'Installing Git in Linux (Alpine) terminal…'
-            : 'Git is not installed. Installing in Android (native) terminal…',
+            ? 'Installing Git in Alpine Linux terminal…'
+            : 'Installing Git in Android (native) terminal…',
       });
 
       useOutputStore.getState().createChannel('Git Setup');
       useOutputStore.getState().setActiveChannel('Git Setup');
-      useTermisStore.getState().setActiveView('output');
 
       const installCmd =
         preferred === 'proot'
-          ? 'apk add --no-cache git ca-certificates; command -v git'
+          ? 'apk add --no-cache git ca-certificates && command -v git'
           : 'pkg install git; command -v git >/dev/null || ls "$PREFIX/bin/git"';
 
       const install = taskManager.execute(
@@ -189,62 +331,46 @@ async function ensureGitInstalled(): Promise<GitExecMode> {
       );
 
       const { exitCode: code } = await install.result;
+      if (loadingId) {
+        notif.removeNotification(loadingId);
+        loadingId = null;
+      }
+
       if (code === 0) {
-        resolvedExecModes.set(preferred, preferred);
-        useNotificationStore.getState().addNotification({
-          type: 'success', title: 'Git Setup', source: 'Git',
-          message: `Git installed successfully (${preferred})!`,
+        verifiedExecModes.add(preferred);
+        notif.addNotification({
+          type: 'success',
+          title: 'Git Setup',
+          source: 'Git',
+          message:
+            preferred === 'proot'
+              ? 'Git installed successfully in Alpine Linux!'
+              : 'Git installed successfully in native terminal!',
         });
         return preferred;
       }
 
-      // 3. Fallback: check if the other backend already has Git, or install there
-      const other: GitExecMode = preferred === 'proot' ? 'native' : 'proot';
-      const otherCheck = taskManager.execute('git --version', '/', () => {}, false, other);
-      const otherCheckRes = await otherCheck.result;
-      if (otherCheckRes.exitCode === 0) {
-        resolvedExecModes.set(preferred, other);
-        return other;
-      }
-
-      const altCmd =
-        other === 'proot'
-          ? 'apk add --no-cache git ca-certificates; command -v git'
-          : 'pkg install git; command -v git >/dev/null || ls "$PREFIX/bin/git"';
-      const alt = taskManager.execute(altCmd, '/', () => {}, 'Git Setup', other);
-      const altRes = await alt.result;
-      if (altRes.exitCode === 0) {
-        resolvedExecModes.set(preferred, other);
-        useNotificationStore.getState().addNotification({
-          type: 'success', title: 'Git Setup', source: 'Git',
-          message: `Git installed on ${other} backend.`,
-        });
-        return other;
-      }
-
-      useNotificationStore.getState().addNotification({
-        type: 'info',
-        title: 'Git',
+      const modeLabel = preferred === 'proot' ? 'Alpine Linux' : 'native';
+      notif.addNotification({
+        type: 'error',
+        title: 'Git Setup Failed',
         source: 'Git',
-        message: 'Open Terminal and finish setup, then try Git again.',
+        message: `Could not install Git in ${modeLabel} terminal. Check the "Git Setup" Output channel or run setup in Terminal.`,
       });
-      throw new Error('Git not ready — set up terminal first');
+      throw new Error(`Git is not installed in ${modeLabel} terminal`);
     } catch (e) {
-      if (!(e instanceof Error && e.message === 'Git not ready — set up terminal first')) {
-        useNotificationStore.getState().addNotification({
-          type: 'info',
-          title: 'Git',
-          source: 'Git',
-          message: 'Set up the terminal first, then use Git.',
-        });
+      if (loadingId) {
+        notif.removeNotification(loadingId);
+        loadingId = null;
       }
       throw e;
     } finally {
-      installPromise = null;
+      installPromises.delete(preferred);
     }
   })();
 
-  return installPromise;
+  installPromises.set(preferred, promise);
+  return promise;
 }
 
 /**

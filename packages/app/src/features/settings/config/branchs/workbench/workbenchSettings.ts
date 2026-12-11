@@ -39,9 +39,10 @@ export const workbenchSection: IConfigurationSection = {
       title: 'Color Theme',
       subCategory: 'Appearance',
       type: 'select',
-      defaultValue: 'mscode-dark',
+      defaultValue: 'github-dark',
       markdownDescription: 'Specifies the color theme used in the workbench and editor.',
       options: [
+        { label: 'GitHub Dark', value: 'github-dark' },
         { label: 'Mango Dark', value: 'mscode-dark' }
       ]
     },

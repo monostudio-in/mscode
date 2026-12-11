@@ -18,6 +18,8 @@ export interface BuiltinThemePaletteSpec {
   border: string;
   borderSubtle: string;
   accent: string;
+  statusBarBg?: string;
+  statusBarFg?: string;
   cursor: string;
   error: string;
   warning: string;
@@ -65,7 +67,9 @@ function hexToRgba(hex: string, alpha: number): string {
 
 export function createBuiltinTheme(p: BuiltinThemePaletteSpec): ThemeDefinition {
   const isLight = p.type === 'light';
-  const statusBarFg = isLightHex(p.accent) ? '#1e1e1e' : '#ffffff';
+  const statusBarBg = p.statusBarBg ?? p.accent;
+  const statusBarFg = p.statusBarFg ?? (isLightHex(statusBarBg) ? '#1e1e1e' : '#ffffff');
+  const lightTextOnStatusBar = isLightHex(statusBarFg);
   const [b1, b2, b3] = p.brackets ?? [p.syntax.type, p.syntax.control, p.syntax.fn];
   const shadow = isLight ? 'rgba(0, 0, 0, 0.14)' : 'rgba(0, 0, 0, 0.42)';
   const codeBg = isLight ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.08)';
@@ -117,14 +121,14 @@ export function createBuiltinTheme(p: BuiltinThemePaletteSpec): ThemeDefinition 
     'ms-statusbar-bg': p.bgSide,
     'ms-statusbar-text': p.fg,
 
-    // In-app status bar: text colour picked for contrast on the accent; error/warning match other items.
-    'ms-statusbar-bar-bg': p.accent,
+    // In-app status bar: text colour picked for contrast on the bar background; error/warning match other items.
+    'ms-statusbar-bar-bg': statusBarBg,
     'ms-statusbar-bar-fg': statusBarFg,
-    'ms-statusbar-item-hover-bg': statusBarFg === '#ffffff' ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.12)',
+    'ms-statusbar-item-hover-bg': lightTextOnStatusBar ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.12)',
     'ms-statusbar-error-fg': statusBarFg,
     'ms-statusbar-warning-fg': statusBarFg,
     'ms-statusbar-lsp-brace-fg':
-      statusBarFg === '#ffffff'
+      lightTextOnStatusBar
         ? `color-mix(in srgb, ${b1} 65%, #ffffff)`
         : `color-mix(in srgb, ${b1} 60%, #111111)`,
   };

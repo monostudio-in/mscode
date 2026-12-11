@@ -225,6 +225,8 @@ export const githubDarkTheme = createBuiltinTheme({
   border: '#30363d',
   borderSubtle: '#21262d',
   accent: '#58a6ff',
+  statusBarBg: '#053c6166',
+  statusBarFg: '#e6edf3',
   cursor: '#58a6ff',
   error: '#f85149',
   warning: '#d29922',

@@ -9,10 +9,25 @@ import { GIT_STATUS_META }      from '../types';
 import type { GitChangedFile }  from '../types';
 import { t }                    from '@/core/l10n';
 
-// ─── Workspace ────────────────────────────────────────────────────────────────
+// ─── Workspace / Active Repository Root ──────────────────────────────────────
 
-export const getCwd = (): string | null =>
+let activeRepoCwd: string | null = null;
+
+export const normalizeGitPath = (p: string): string =>
+  p.replace(/^\/sdcard(\/|$)/, '/storage/emulated/0$1').replace(/\/+$/, '') || '/';
+
+export const getWorkspaceCwd = (): string | null =>
   useExplorerStore.getState().workspacePath;
+
+export const setActiveRepoCwd = (repoPath: string | null): void => {
+  activeRepoCwd = repoPath;
+};
+
+export const getCwd = (): string | null => {
+  const workspace = useExplorerStore.getState().workspacePath;
+  if (!workspace) return null;
+  return activeRepoCwd || workspace;
+};
 
 // ─── Notifications ────────────────────────────────────────────────────────────
 

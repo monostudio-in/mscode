@@ -310,11 +310,14 @@ export const CommandPalette: React.FC = () => {
             <div className="ms-palette-list" ref={listRef}>
               {items.map((item, index) => {
                 if (item.type === 'separator') {
-                  return (
-                    <div key={item.id || index} className="ms-palette-separator">
-                      {item.label}
-                    </div>
-                  );
+                  if (item.label) {
+                    return (
+                      <div key={item.id || index} className="ms-palette-separator-header">
+                        {item.label}
+                      </div>
+                    );
+                  }
+                  return <div key={item.id || index} className="ms-palette-separator" />;
                 }
 
                 const isSelected = index === selectedIndex;

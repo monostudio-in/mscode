@@ -238,21 +238,191 @@ export function registerExplorerActions(): void {
 
   commands.registerCommand(
     'workbench.action.connectRemote',
-    () => {
-      usePaletteStore.getState().openQuickPick(
-        'Connect to Cloud Workspace...',
-        [
-          {
-            id: 'gh',
-            label: 'GitHub',
-            description: 'Open a remote GitHub repository',
-            leftIcon: 'extensions' as const,
-            onSelect: () => console.log('GitHub Connected'),
+    async () => {
+      const [{ useGithubAuthStore }, { useNotificationStore }, { createTerminalAPI }, { GitBackend }, { Capacitor }] = await Promise.all([
+        import('@/store/githubAuthStore'),
+        import('@/store/notificationStore'),
+        import('@/core/extensionAPI/modules/window/terminalAPI'),
+        import('@/features/git/core/GitBackend'),
+        import('@capacitor/core'),
+      ]);
+
+      const SSH_HISTORY_KEY = 'mscode.remote.recentSshHosts';
+      const readSshHistory = (): string[] => {
+        try {
+          const raw = localStorage.getItem(SSH_HISTORY_KEY);
+          const parsed = raw ? JSON.parse(raw) : [];
+          return Array.isArray(parsed) ? parsed.filter((h): h is string => typeof h === 'string' && h.trim().length > 0).slice(0, 5) : [];
+        } catch {
+          return [];
+        }
+      };
+      const saveSshHistory = (host: string) => {
+        try {
+          const next = [host, ...readSshHistory().filter(h => h !== host)].slice(0, 5);
+          localStorage.setItem(SSH_HISTORY_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+      };
+
+      const launchSshSession = (rawTarget: string) => {
+        const target = rawTarget.trim().replace(/^ssh\s+/i, '');
+        if (!target) return;
+        saveSshHistory(target);
+        const terminalApi = createTerminalAPI();
+        const term = terminalApi.createTerminal({
+          name: `SSH: ${target.split(/\s+/)[0]}`,
+          show: true,
+        });
+        term.sendText(`ssh ${target}`, true);
+      };
+
+      const cloneFromDirectUrl = async (rawUrl: string) => {
+        const url = rawUrl.trim();
+        if (!url) return;
+        if (!Capacitor.isNativePlatform()) {
+          useNotificationStore.getState().addNotification({
+            type: 'info',
+            title: 'Clone Repository',
+            source: 'Remote',
+            message: 'Git cloning is available on the native Android build.',
+          });
+          return;
+        }
+        const parentDir = await useFilePickerStore.getState().showPicker({
+          mode: 'folder',
+          title: 'Select Destination Folder',
+          buttonText: 'Clone Here',
+        });
+        if (!parentDir) return;
+
+        const notif = useNotificationStore.getState();
+        const loadingId = notif.addNotification({
+          type: 'loading',
+          title: 'Remote',
+          source: 'Git',
+          message: `Cloning ${url}…`,
+        });
+        try {
+          await GitBackend.clone(url, parentDir);
+          notif.removeNotification(loadingId);
+          let targetName = url.split('/').pop() || 'repo';
+          if (targetName.endsWith('.git')) targetName = targetName.slice(0, -4);
+          const finalPath = `${parentDir}/${targetName}`.replace(/\/+/g, '/');
+
+          const proceed = await applyFolderChangeTabs(finalPath, 'opening the cloned repository');
+          if (!proceed) return;
+          useExplorerStore.getState().setWorkspace(targetName, finalPath);
+          await syncWorkspaceContext(finalPath);
+          useExplorerStore.getState().triggerRefresh();
+          notif.addNotification({
+            type: 'success',
+            title: 'Remote',
+            source: 'Git',
+            message: `Repository cloned into ${targetName}.`,
+          });
+        } catch (err: any) {
+          notif.removeNotification(loadingId);
+          notif.addNotification({
+            type: 'error',
+            title: 'Clone Failed',
+            source: 'Git',
+            message: err?.message ?? 'Could not clone remote repository.',
+          });
+        }
+      };
+
+      const { isAuthenticated, user } = useGithubAuthStore.getState();
+      const recentSsh = readSshHistory();
+      const palette = usePaletteStore.getState();
+
+      const items: Array<{
+        id: string;
+        label: string;
+        description?: string;
+        leftIcon?: any;
+        kind?: 'separator';
+        onSelect?: () => void;
+      }> = [
+        { id: 'sep-cloud', label: 'Cloud Repositories', kind: 'separator' },
+        {
+          id: 'remote-github-repos',
+          label: 'Open / Clone GitHub Repository...',
+          description: isAuthenticated && user
+            ? `Signed in as @${user.login} — browse and clone repositories`
+            : 'Sign in to GitHub to browse and clone your repositories',
+          leftIcon: 'github',
+          onSelect: () => {
+            void commands.executeCommand('git.clone');
           },
-        ],
-        sel => sel.onSelect?.(),
+        },
+        {
+          id: 'remote-clone-url',
+          label: 'Clone Repository from Git URL...',
+          description: 'Clone any HTTPS or SSH repository directly into a workspace',
+          leftIcon: 'repo-clone',
+          onSelect: () => {
+            palette.openInputBox('Enter Git repository URL (HTTPS or SSH)...', (url) => {
+              void cloneFromDirectUrl(url);
+            });
+          },
+        },
+        { id: 'sep-ssh', label: 'Remote SSH', kind: 'separator' },
+        {
+          id: 'remote-ssh-connect',
+          label: 'Connect to Host via SSH...',
+          description: 'Open an interactive SSH terminal session (e.g. user@host)',
+          leftIcon: 'terminal',
+          onSelect: () => {
+            palette.openInputBox('Enter SSH target (e.g. user@hostname or user@host -p 2222)', (target) => {
+              launchSshSession(target);
+            });
+          },
+        },
+        ...recentSsh.map((host) => ({
+          id: `remote-ssh-recent-${host}`,
+          label: `SSH: ${host}`,
+          description: 'Reconnect to recent SSH host',
+          leftIcon: 'remote' as const,
+          onSelect: () => launchSshSession(host),
+        })),
+        { id: 'sep-workspace', label: 'Workspace & Account', kind: 'separator' },
+        {
+          id: 'remote-open-recent',
+          label: 'Open Recent Workspace...',
+          description: 'Switch to a recently opened project folder',
+          leftIcon: 'history',
+          onSelect: () => {
+            void commands.executeCommand('workbench.action.openRecent');
+          },
+        },
+        {
+          id: 'remote-open-folder',
+          label: 'Open Local Folder...',
+          description: 'Browse device storage for a workspace folder',
+          leftIcon: 'folder',
+          onSelect: () => {
+            void commands.executeCommand('workbench.action.files.openFolder');
+          },
+        },
+        {
+          id: 'remote-github-account',
+          label: isAuthenticated && user ? `Manage GitHub Account (@${user.login})` : 'Sign In to GitHub...',
+          description: isAuthenticated ? 'Switch account or update credentials' : 'Connect GitHub for private repos and sync',
+          leftIcon: isAuthenticated ? 'account' : 'key',
+          onSelect: () => {
+            void commands.executeCommand('github.signIn');
+          },
+        },
+      ];
+
+      palette.openQuickPick(
+        'Connect to Cloud or Remote Workspace...',
+        items,
+        (sel) => sel.onSelect?.(),
       );
     },
-    { title: 'Remote: Connect to Cloud...', category: 'Remote' },
+    { title: 'Remote: Connect to Cloud...', category: 'Remote', icon: 'remote' },
   );
 }

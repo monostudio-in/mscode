@@ -4,6 +4,11 @@ import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 import { supabase } from '@/core/server/supabaseClient';
 import { mapSupabaseUserToGitHubUser, useGithubAuthStore } from '@/store/githubAuthStore';
+import {
+  mapSupabaseUserToGoogleUser,
+  resolveSupabaseProvider,
+  useGoogleAuthStore,
+} from '@/store/googleAuthStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { t } from '@/core/l10n';
 
@@ -20,6 +25,45 @@ async function safeCloseBrowser(): Promise<void> {
   }
 }
 
+function clearAuthenticatingSpinners(): void {
+  useGithubAuthStore.setState({ isAuthenticating: false });
+  useGoogleAuthStore.setState({ isAuthenticating: false });
+}
+
+async function applyResolvedOAuthSession(rawUser: any, providerToken: string | null): Promise<void> {
+  const provider = resolveSupabaseProvider(rawUser);
+
+  if (provider === 'google') {
+    await useGoogleAuthStore.getState().setSession(rawUser);
+    useGithubAuthStore.setState({ isAuthenticating: false });
+    const googleUser = mapSupabaseUserToGoogleUser(rawUser);
+    useNotificationStore.getState().addNotification({
+      type: 'success',
+      title: t('Login Successful'),
+      source: t('Auth'),
+      message: t('Signed in with Google as {0}.', googleUser.name || googleUser.email),
+    });
+    return;
+  }
+
+  if (provider === 'github') {
+    const mappedUser = mapSupabaseUserToGitHubUser(rawUser);
+    await useGithubAuthStore.getState().setSession(mappedUser, providerToken);
+    useGoogleAuthStore.setState({ isAuthenticating: false });
+    useNotificationStore.getState().addNotification({
+      type: 'success',
+      title: t('Login Successful'),
+      source: t('Auth'),
+      message: providerToken
+        ? t('Signed in as {0} with repository access.', mappedUser.login)
+        : t('Signed in as {0}.', mappedUser.name || mappedUser.login),
+    });
+    return;
+  }
+
+  clearAuthenticatingSpinners();
+}
+
 export async function handleAuthCallbackUrl(rawUrl: string): Promise<void> {
   if (!rawUrl || !rawUrl.includes('mscode://auth/callback')) return;
   if (handledCallbackUrls.has(rawUrl)) return;
@@ -31,7 +75,7 @@ export async function handleAuthCallbackUrl(rawUrl: string): Promise<void> {
   try {
     parsedUrl = new URL(rawUrl);
   } catch {
-    useGithubAuthStore.setState({ isAuthenticating: false });
+    clearAuthenticatingSpinners();
     return;
   }
 
@@ -51,7 +95,7 @@ export async function handleAuthCallbackUrl(rawUrl: string): Promise<void> {
       source: t('Auth'),
       message: decodeURIComponent(errorDesc).replace(/\+/g, ' '),
     });
-    useGithubAuthStore.setState({ isAuthenticating: false });
+    clearAuthenticatingSpinners();
     return;
   }
 
@@ -64,20 +108,11 @@ export async function handleAuthCallbackUrl(rawUrl: string): Promise<void> {
         throw error;
       }
       if (data?.session?.user) {
-        const mappedUser = mapSupabaseUserToGitHubUser(data.session.user);
         const providerToken = data.session.provider_token || null;
-        await useGithubAuthStore.getState().setSession(mappedUser, providerToken);
-        useNotificationStore.getState().addNotification({
-          type: 'success',
-          title: t('Login Successful'),
-          source: t('Auth'),
-          message: providerToken
-            ? t('Signed in as {0} with repository access.', mappedUser.login)
-            : t('Signed in as {0}.', mappedUser.name || mappedUser.login),
-        });
+        await applyResolvedOAuthSession(data.session.user, providerToken);
         return;
       }
-      useGithubAuthStore.setState({ isAuthenticating: false });
+      clearAuthenticatingSpinners();
       return;
     }
 
@@ -95,21 +130,12 @@ export async function handleAuthCallbackUrl(rawUrl: string): Promise<void> {
       const sessionUser = data?.session?.user || (await supabase.auth.getUser()).data?.user;
       const providerToken = hashParams.get('provider_token') || data?.session?.provider_token || null;
       if (sessionUser) {
-        const mappedUser = mapSupabaseUserToGitHubUser(sessionUser);
-        await useGithubAuthStore.getState().setSession(mappedUser, providerToken);
-        useNotificationStore.getState().addNotification({
-          type: 'success',
-          title: t('Login Successful'),
-          source: t('Auth'),
-          message: providerToken
-            ? t('Signed in as {0} with repository access.', mappedUser.login)
-            : t('Signed in as {0}.', mappedUser.name || mappedUser.login),
-        });
+        await applyResolvedOAuthSession(sessionUser, providerToken);
         return;
       }
     }
 
-    useGithubAuthStore.setState({ isAuthenticating: false });
+    clearAuthenticatingSpinners();
   } catch (error: any) {
     console.error('[AuthDeepLink] Supabase session setup failed:', error);
     useNotificationStore.getState().addNotification({
@@ -118,7 +144,7 @@ export async function handleAuthCallbackUrl(rawUrl: string): Promise<void> {
       source: t('Auth'),
       message: error?.message || t('Failed to complete sign-in.'),
     });
-    useGithubAuthStore.setState({ isAuthenticating: false });
+    clearAuthenticatingSpinners();
   }
 }
 
@@ -152,9 +178,13 @@ export const setupAuthDeepLinkListener = () => {
   // If user cancels the Custom Tab manually without completing login, clear the spinner
   Browser.addListener('browserFinished', () => {
     setTimeout(() => {
-      const state = useGithubAuthStore.getState();
-      if (state.isAuthenticating && !state.isAuthenticated) {
+      const ghState = useGithubAuthStore.getState();
+      if (ghState.isAuthenticating && !ghState.isAuthenticated) {
         useGithubAuthStore.setState({ isAuthenticating: false });
+      }
+      const gState = useGoogleAuthStore.getState();
+      if (gState.isAuthenticating && !gState.isAuthenticated) {
+        useGoogleAuthStore.setState({ isAuthenticating: false });
       }
     }, 1500);
   }).catch(() => {});

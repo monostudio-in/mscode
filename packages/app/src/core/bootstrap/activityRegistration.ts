@@ -21,6 +21,7 @@ import { SearchPanel }          from '@/features/search/SearchPanel';
 import { bootstrapExtensions }  from '@/features/extensions/extensionsBootstrap';
 import { bootstrapGit }         from '@/features/git/gitBootstrap';
 import { useGithubAuthStore }   from '@/store/githubAuthStore';
+import { ENABLE_GOOGLE_ACCOUNT_MENU, useGoogleAuthStore } from '@/store/googleAuthStore';
 import { t }                    from '@/core/l10n';
 
 export function bootstrapActivity() {
@@ -64,24 +65,32 @@ function _handleAccountClick(e?: MouseEvent) {
   const x = e?.clientX ?? 60;
   const y = e?.clientY ?? window.innerHeight - 150;
 
-  const { isAuthenticated, user, signInWithGitHub, signInWithGoogle } = useGithubAuthStore.getState();
+  const { isAuthenticated, user, signInWithGitHub } = useGithubAuthStore.getState();
+  const isGitHubSession = isAuthenticated && user && (!user.provider || user.provider === 'github');
 
   // Activity-bar bottom items → grow upward from bottom-left
-  if (isAuthenticated && user) {
-    const providerName = user.provider === 'google' ? 'Google' : 'GitHub';
+  if (isGitHubSession) {
     const displayLabel = user.login || user.name || user.email || 'Account';
     useMenuStore.getState().openMenu('activitybar/account', x, y, [
-      { id: 'acc-user', label: `${displayLabel} (${providerName})`, icon: user.provider === 'google' ? 'account' : 'github', disabled: true },
+      { id: 'acc-user', label: `${displayLabel} (GitHub)`, icon: 'github', disabled: true },
       { type: 'separator', id: 'sep1' },
       { id: 'acc-manage', label: t('Manage Trusted Extensions'), icon: 'shield', onClick: () => _manageTrustedExtensions() },
       { type: 'separator', id: 'sep2' },
       { id: 'acc-logout', label: t('Sign Out'), icon: 'sign-out', onClick: () => commands.executeCommand('github.signOut') }
     ], 'bottom-left');
   } else {
-    useMenuStore.getState().openMenu('activitybar/account', x, y, [
+    const items = [
       { id: 'acc-login-github', label: t('Sign in with GitHub'), icon: 'github', onClick: () => signInWithGitHub() },
-      { id: 'acc-login-google', label: t('Sign in with Google'), icon: 'account', onClick: () => signInWithGoogle() },
-    ], 'bottom-left');
+    ];
+    if (ENABLE_GOOGLE_ACCOUNT_MENU) {
+      items.push({
+        id: 'acc-login-google',
+        label: t('Sign in with Google'),
+        icon: 'account',
+        onClick: () => useGoogleAuthStore.getState().signInWithGoogle(),
+      });
+    }
+    useMenuStore.getState().openMenu('activitybar/account', x, y, items, 'bottom-left');
   }
 }
 

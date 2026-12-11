@@ -45,7 +45,7 @@ export const useThemeStore = create<ThemeState>((set) => {
   });
 
   return {
-    activeThemeId: 'mscode-dark',
+    activeThemeId: 'github-dark',
     themes:        [],
 
     sync: () => set({

@@ -52,12 +52,14 @@ export interface GitStash {
 }
 
 export interface GitRepository {
-  id:     string;
-  name:   string;
-  path:   string;
-  branch: string;
-  ahead:  number;
-  behind: number;
+  id:        string;
+  name:      string;
+  path:      string;
+  branch:    string;
+  ahead:     number;
+  behind:    number;
+  isParent?: boolean;
+  isActive?: boolean;
 }
 
 export type GitSortMode = 'discovery' | 'name' | 'path' | 'status';
@@ -101,24 +103,30 @@ export interface UISlice {
 }
 
 export interface StatusSlice {
-  isGitRepo:     boolean;
-  isLoading:     boolean;
-  isRebasing:    boolean;
-  isMerging:     boolean;
-  hasConflicts:  boolean;
-  ahead:         number;
-  behind:        number;
-  upstream?:     string;
-  error:         string | null;
-  stagedFiles:   GitChangedFile[];
-  unstagedFiles: GitChangedFile[];
-  hasUpstream:   boolean;
-  repositories:  GitRepository[];
-  stashes:       GitStash[];
-  tags:          string[];
-  showPartiallyStaged: boolean;
+  isGitRepo:              boolean;
+  isLoading:              boolean;
+  isRebasing:             boolean;
+  isMerging:              boolean;
+  hasConflicts:           boolean;
+  ahead:                  number;
+  behind:                 number;
+  upstream?:              string;
+  error:                  string | null;
+  stagedFiles:            GitChangedFile[];
+  unstagedFiles:          GitChangedFile[];
+  hasUpstream:            boolean;
+  repositories:           GitRepository[];
+  stashes:                GitStash[];
+  tags:                   string[];
+  showPartiallyStaged:    boolean;
+  activeRepoRoot:         string | null;
+  isParentRepo:           boolean;
+  detectedParentRepoPath: string | null;
+  hasLocalRepo:           boolean;
 
-  refresh:      () => Promise<void>;
+  refresh:                  (opts?: { userInitiated?: boolean }) => Promise<void>;
+  openParentRepoForSession: (parentPath?: string) => Promise<void>;
+  selectRepository:         (repoPath: string) => Promise<void>;
 
   stageFile:    (path: string) => Promise<void>;
   unstageFile:  (path: string) => Promise<void>;

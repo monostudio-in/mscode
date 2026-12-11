@@ -11,16 +11,25 @@ import { t, useLocale } from '@/core/l10n';
 
 // ─── Single repo row ──────────────────────────────────────────────────────────
 
-const RepoItem: React.FC<{ repo: GitRepository }> = ({ repo }) => {
+const RepoItem: React.FC<{ repo: GitRepository; multiRepo: boolean }> = ({ repo, multiRepo }) => {
   useLocale();
   const [hovered, setHovered] = useState(false);
-  const { refresh, isLoading, openBranchPalette } = useGitStore();
+  const { refresh, isLoading, openBranchPalette, selectRepository } = useGitStore();
+
+  const handleRowClick = () => {
+    if (multiRepo && !repo.isActive) {
+      void selectRepository(repo.path);
+    } else {
+      openBranchPalette();
+    }
+  };
 
   return (
     <div
+      title={repo.path}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      onClick={openBranchPalette}
+      onClick={handleRowClick}
       style={{
         display:         'flex',
         alignItems:      'center',
@@ -29,22 +38,43 @@ const RepoItem: React.FC<{ repo: GitRepository }> = ({ repo }) => {
         minHeight:       '28px',
         cursor:          'pointer',
         userSelect:      'none',
-        backgroundColor: hovered ? 'var(--ms-menu-hover-bg)' : 'transparent',
+        backgroundColor: hovered
+          ? 'var(--ms-menu-hover-bg)'
+          : (multiRepo && repo.isActive ? 'var(--ms-list-inactive-selection-bg, rgba(255,255,255,0.05))' : 'transparent'),
       }}
     >
-      <Icon name="repo" size={14} style={{ flexShrink: 0, opacity: 0.7 }} />
+      <Icon name="repo" size={14} style={{ flexShrink: 0, opacity: repo.isActive ? 0.95 : 0.65 }} />
 
-      <span style={{
+      <div style={{
         flex:         1,
-        fontSize:     '13px',
-        fontWeight:   500,
-        overflow:     'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace:   'nowrap',
-        color:        'var(--ms-text-bright)',
+        minWidth:     0,
+        display:      'flex',
+        alignItems:   'center',
+        gap:          '6px',
       }}>
-        {repo.name}
-      </span>
+        <span style={{
+          fontSize:     '13px',
+          fontWeight:   repo.isActive ? 600 : 500,
+          overflow:     'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace:   'nowrap',
+          color:        'var(--ms-text-bright)',
+        }}>
+          {repo.name}
+        </span>
+
+        {repo.isParent && (
+          <span style={{
+            flexShrink:   0,
+            fontSize:     '10px',
+            fontWeight:   500,
+            color:        'var(--ms-text-faded)',
+            opacity:      0.85,
+          }}>
+            ({t('parent')})
+          </span>
+        )}
+      </div>
 
       {/* Branch + ahead/behind */}
       <div style={{
@@ -75,7 +105,7 @@ const RepoItem: React.FC<{ repo: GitRepository }> = ({ repo }) => {
       {/* Refresh — visible on hover */}
       <span
         title={t('Refresh')}
-        onClick={e => { e.stopPropagation(); refresh(); }}
+        onClick={e => { e.stopPropagation(); void refresh({ userInitiated: true }); }}
         style={{
           display:    'flex',
           alignItems: 'center',
@@ -96,9 +126,9 @@ const RepoItem: React.FC<{ repo: GitRepository }> = ({ repo }) => {
 
 export const GitRepositoriesSection: React.FC = () => {
   useLocale();
-  const { repositories, sortMode, setSortMode } = useGitStore();
+  const { repositories, sortMode, setSortMode, isParentRepo, hasLocalRepo, initRepo } = useGitStore();
 
-  //  Sync sort actions with the menu so ticks update instantly inside SidebarEngine
+  // Sync sort actions with the menu so ticks update instantly inside SidebarEngine
   useEffect(() => {
     sidebarRegistry.updateSection('git', 'repositories', {
       actions: [
@@ -138,9 +168,33 @@ export const GitRepositoriesSection: React.FC = () => {
     );
   }
 
+  const multiRepo = sorted.length > 1;
+
   return (
     <>
-      {sorted.map(repo => <RepoItem key={repo.id} repo={repo} />)}
+      {sorted.map(repo => <RepoItem key={repo.id} repo={repo} multiRepo={multiRepo} />)}
+      {isParentRepo && !hasLocalRepo && (
+        <div
+          onClick={() => void initRepo()}
+          title={t('Initialize a separate Git repository inside the currently opened folder')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '5px 12px 5px 16px',
+            fontSize: '12px',
+            color: 'var(--ms-accent, #58a6ff)',
+            cursor: 'pointer',
+            userSelect: 'none',
+            borderTop: '1px solid var(--ms-border-subtle, rgba(255,255,255,0.06))',
+          }}
+        >
+          <Icon name="add" size={13} style={{ flexShrink: 0 }} />
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {t('Initialize Repository in Current Folder')}
+          </span>
+        </div>
+      )}
     </>
   );
 };

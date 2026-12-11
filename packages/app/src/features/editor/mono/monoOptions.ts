@@ -64,7 +64,7 @@ function resolveLineHeight(rawLineHeight: unknown, fontSize: number): number | u
 export function buildMonoEditorOptions(
   settings: Record<string, unknown> = {},
 ): Partial<MonoEditorOptions> {
-  const fontSize = Math.max(6, Math.min(100, num(settings['editor.fontSize'], 13)));
+  const fontSize = Math.max(6, Math.min(100, num(settings['editor.fontSize'], 10)));
   const fontFamily =
     (typeof settings['editor.fontFamily'] === 'string' && settings['editor.fontFamily'].trim()) ||
     "'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji'";

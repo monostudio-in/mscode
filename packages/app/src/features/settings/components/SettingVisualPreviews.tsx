@@ -33,7 +33,7 @@ const SVG_ACCENT = 'var(--ms-accent, #007acc)';
 // ─── Live Line Height SVG Preview ───────────────────────────────────────────
 
 export const LineHeightLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
-  const fontSize = Number(useSettingsStore((s) => s.settings['editor.fontSize']) ?? 13) || 13;
+  const fontSize = Number(useSettingsStore((s) => s.settings['editor.fontSize']) ?? 10) || 10;
   const rawLh = Number(value);
 
   const effectivePx = useMemo(() => {
@@ -185,7 +185,7 @@ export const EditorFontSizeLivePreview: React.FC<{ fontSize?: unknown; fontFamil
   const storeFontWeight = useSettingsStore((s) => s.settings['editor.fontWeight']);
   const storeLigatures = useSettingsStore((s) => s.settings['editor.fontLigatures']);
 
-  const resolvedSize = Math.max(8, Math.min(36, Number(fontSize ?? storeFontSize) || 13));
+  const resolvedSize = Math.max(8, Math.min(36, Number(fontSize ?? storeFontSize) || 10));
   const resolvedFamily =
     (typeof (fontFamily ?? storeFontFamily) === 'string' && String(fontFamily ?? storeFontFamily).trim()) ||
     "'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
@@ -973,7 +973,7 @@ export const ErrorLensMaxLengthLivePreview: React.FC<{ value: unknown }> = ({ va
 
 export const InlayHintsLivePreview: React.FC = () => {
   const enabled = useSettingsStore((s) => s.settings['editor.inlayHints.enabled']) !== 'off';
-  const editorFontSize = Number(useSettingsStore((s) => s.settings['editor.fontSize']) ?? 13) || 13;
+  const editorFontSize = Number(useSettingsStore((s) => s.settings['editor.fontSize']) ?? 10) || 10;
   const hintFontSetting = Number(useSettingsStore((s) => s.settings['editor.inlayHints.fontSize']) ?? 0);
   const hintPadding = Boolean(useSettingsStore((s) => s.settings['editor.inlayHints.padding']));
   const rawHintFontFamily = useSettingsStore((s) => s.settings['editor.inlayHints.fontFamily']);
@@ -1047,7 +1047,7 @@ export const InlayHintsLivePreview: React.FC = () => {
 
 export const CodeLensLivePreview: React.FC = () => {
   const enabled = useSettingsStore((s) => s.settings['editor.codeLens']) !== false;
-  const editorFontSize = Number(useSettingsStore((s) => s.settings['editor.fontSize']) ?? 13) || 13;
+  const editorFontSize = Number(useSettingsStore((s) => s.settings['editor.fontSize']) ?? 10) || 10;
   const lensFontSetting = Number(useSettingsStore((s) => s.settings['editor.codeLensFontSize']) ?? 0);
   const lensFontSize =
     lensFontSetting > 0 ? Math.max(8, Math.min(26, lensFontSetting)) : Math.max(9, Math.round(editorFontSize * 0.85));

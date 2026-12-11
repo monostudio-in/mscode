@@ -6,12 +6,12 @@ export const fontProperties: IConfigurationSection['properties'] = {
     title: 'Font Size',
     type: 'number',
     subCategory: 'Font',
-    defaultValue: 13,
+    defaultValue: 10,
     minimum: 6,
     maximum: 100,
     order: 1,
     tags: ['font', 'mono'],
-    markdownDescription: 'Controls the font size in pixels. For example: `14`, `16`, `18`.',
+    markdownDescription: 'Controls the font size in pixels. For example: `10`, `12`, `14`, `16`.',
   },
 
   'editor.fontFamily': {

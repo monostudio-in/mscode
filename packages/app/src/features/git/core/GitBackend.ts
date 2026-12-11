@@ -1,6 +1,13 @@
 // src/features/git/core/GitBackend.ts
 
-import { run }                                                    from './modules/gitRunner';
+import {
+  run,
+  runPassive,
+  isGitReadyPassive,
+  runShellOutput,
+  shellQuote,
+  getSafeCwd,
+}                                                                 from './modules/gitRunner';
 import { getConfig, setConfig, getUserIdentity }                  from './modules/gitConfig';
 import {
   getStatus,
@@ -39,6 +46,11 @@ import { getFileBlame }                                           from './module
 
 export const GitBackend = {
   run,
+  runPassive,
+  isGitReadyPassive,
+  runShellOutput,
+  shellQuote,
+  getSafeCwd,
 
   // Config & Identity
   getConfig,

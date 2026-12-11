@@ -8,6 +8,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 12px;
+  box-sizing: border-box;
   background: color-mix(in srgb, var(--ms-bg-main, #1e1e1e) 35%, rgba(0, 0, 0, 0.55));
   opacity: 0;
   will-change: opacity;
@@ -46,9 +48,9 @@
   background: var(--ms-bg-main);
   border: 1px solid var(--ms-border-light);
   border-radius: 12px;
-  width: 90%;
-  max-width: 500px;
-  max-height: 88vh;
+  width: min(94vw, 540px);
+  max-width: 100%;
+  max-height: min(88dvh, 88vh);
   box-shadow: 0 12px 40px var(--ms-shadow, rgba(0, 0, 0, 0.45));
   display: flex;
   flex-direction: column;
@@ -187,7 +189,7 @@
 
 .ms-modal-dialog .ms-modal-body {
   min-height: 120px;
-  max-height: calc(80vh - 100px);
+  max-height: calc(min(84dvh, 84vh) - 104px);
 }
 
 .ms-modal-footer {

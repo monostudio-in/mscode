@@ -1,5 +1,6 @@
 // src/ui/components/Modal/Modal.tsx
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from '../Icon/IconRegistry';
 import type { IconName } from '../Icon/IconRegistry';
 import './Modal.css';
@@ -52,6 +53,7 @@ const DIALOG_EXIT_MS = 180;
 
 /**
  * Native MS Code Modal / Page overlay.
+ * Portaled into `document.body` so ancestor transforms/containment never trap `position: fixed`.
  * Uses theme CSS variables (`--ms-bg-main`, `--ms-border-light`, …).
  */
 export const Modal: React.FC<ModalProps> = ({
@@ -98,7 +100,11 @@ export const Modal: React.FC<ModalProps> = ({
     ? `ms-modal-page${closing ? ' ms-modal-page--closing' : ''} ${className}`.trim()
     : `ms-modal-dialog${closing ? ' ms-modal-dialog--closing' : ''} ${className}`.trim();
 
-  return (
+  const stopBubble = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
+
+  const modalNode = (
     <div
       className={[
         'ms-modal-backdrop',
@@ -108,9 +114,16 @@ export const Modal: React.FC<ModalProps> = ({
         .filter(Boolean)
         .join(' ')}
       onMouseDown={(e) => {
+        e.stopPropagation();
         // click outside closes only for dialog mode
         if (!isPage && e.target === e.currentTarget && !closing) onClose();
       }}
+      onClick={stopBubble}
+      onTouchStart={stopBubble}
+      onTouchMove={stopBubble}
+      onTouchEnd={stopBubble}
+      onTouchCancel={stopBubble}
+      onContextMenu={stopBubble}
     >
       <div
         className={shellClass}
@@ -135,4 +148,9 @@ export const Modal: React.FC<ModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 };

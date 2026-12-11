@@ -1,17 +1,34 @@
 // src/features/termis/components/output/components/OutputPanel.tsx
 //
-// Uses MemoryCodeEditor (patched Monaco) in read-only mode.
-// Menu: Copy + Select All only.
+// Uses MemoryCodeEditor (patched Mono Editor) in read-only mode.
+// Optimized for large background logs: stable editor instance, lazy channel
+// hydration, wordWrap off by default (toggleable), and debounced log filtering.
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { editor as monoEditor, Uri, type IStandaloneTextModel } from '@mono/editor';
 import type * as Monaco from '@/core/mono';
 import { MemoryCodeEditor } from '@/features/editor/MemoryCodeEditor';
-import { useOutputStore, getOrCreateModel, flushChannel } from '../store/outputStore';
+import {
+  useOutputStore,
+  getOrCreateModel,
+  getChannelText,
+  retainOutputChannelViewer,
+  subscribeChannelUpdates,
+} from '../store/outputStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Select } from '@/ui/components/Select/Select';
 import { InputBox } from '@/ui/components/InputBox/InputBox';
 import { useMenuStore } from '@/store/menuStore';
 import './OutputPanel.css';
+
+const FILTER_MODEL_URI = Uri.parse('output://filtered-preview');
+
+function getOrCreateFilterModel(): IStandaloneTextModel {
+  return (
+    monoEditor.getModel(FILTER_MODEL_URI) ??
+    monoEditor.createModel('', 'log', FILTER_MODEL_URI)
+  );
+}
 
 export const OutputPanel: React.FC = () => {
   const {
@@ -27,13 +44,40 @@ export const OutputPanel: React.FC = () => {
 
   const { openMenu } = useMenuStore();
   const [filter, setFilter] = useState('');
+  const [debouncedFilter, setDebouncedFilter] = useState('');
+  const [wordWrap, setWordWrap] = useState(false);
+
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const autoScrollRef = useRef(true);
   const scrollDisposableRef = useRef<{ dispose(): void } | null>(null);
   const contentDisposableRef = useRef<{ dispose(): void } | null>(null);
   const scrollRafRef = useRef<number | null>(null);
+  const activeChannelRef = useRef(activeChannel);
+  const debouncedFilterRef = useRef(debouncedFilter);
 
-  const channelOptions = channels.map(ch => ({ value: ch, label: ch }));
+  activeChannelRef.current = activeChannel;
+  debouncedFilterRef.current = debouncedFilter;
+
+  const channelOptions = useMemo(
+    () => channels.map((ch) => ({ value: ch, label: ch })),
+    [channels],
+  );
+
+  // Debounce filter typing so filtering large logs never lags keystrokes
+  useEffect(() => {
+    const trimmed = filter.trim();
+    if (!trimmed) {
+      setDebouncedFilter('');
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedFilter(trimmed), 140);
+    return () => clearTimeout(timer);
+  }, [filter]);
+
+  // Retain active viewer on the currently visible channel so background channels stay zero-cost
+  useEffect(() => {
+    return retainOutputChannelViewer(activeChannel);
+  }, [activeChannel]);
 
   const scheduleRevealBottom = useCallback(() => {
     if (!autoScrollRef.current || scrollRafRef.current !== null) return;
@@ -46,12 +90,20 @@ export const OutputPanel: React.FC = () => {
   }, []);
 
   const attachChannelModel = useCallback(
-    (editor: Monaco.editor.IStandaloneCodeEditor, ch: string) => {
+    (editor: Monaco.editor.IStandaloneCodeEditor, ch: string, query: string) => {
       contentDisposableRef.current?.dispose();
       contentDisposableRef.current = null;
-      flushChannel(ch);
+
+      if (query) {
+        const filterModel = getOrCreateFilterModel();
+        filterModel.setValue(getChannelText(ch, query));
+        editor.setModel(filterModel as unknown as Monaco.editor.ITextModel);
+        if (autoScrollRef.current) editor.revealLine(filterModel.getLineCount());
+        return;
+      }
+
       const model = getOrCreateModel(ch);
-      editor.setModel(model);
+      editor.setModel(model as unknown as Monaco.editor.ITextModel);
       if (autoScrollRef.current) editor.revealLine(model.getLineCount());
       contentDisposableRef.current = model.onDidChangeContent(scheduleRevealBottom);
     },
@@ -62,21 +114,46 @@ export const OutputPanel: React.FC = () => {
     (editor: Monaco.editor.IStandaloneCodeEditor) => {
       editorRef.current = editor;
       scrollDisposableRef.current?.dispose();
-      scrollDisposableRef.current = editor.onDidScrollChange(e => {
+      scrollDisposableRef.current = editor.onDidScrollChange((e) => {
         const total = editor.getScrollHeight();
         const bot = e.scrollTop + editor.getLayoutInfo().height;
         autoScrollRef.current = total - bot < 50;
       });
-      attachChannelModel(editor, useOutputStore.getState().activeChannel);
+      attachChannelModel(editor, activeChannelRef.current, debouncedFilterRef.current);
     },
     [attachChannelModel],
   );
 
+  // Switch model cleanly on channel or filter change (without remounting the editor)
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
-    attachChannelModel(editor, activeChannel);
-  }, [activeChannel, attachChannelModel]);
+    attachChannelModel(editor, activeChannel, debouncedFilter);
+  }, [activeChannel, debouncedFilter, attachChannelModel]);
+
+  // Keep filtered model live-updated when new logs arrive on the active channel
+  useEffect(() => {
+    if (!debouncedFilter) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = subscribeChannelUpdates(activeChannel, () => {
+      if (timer !== null) return;
+      timer = setTimeout(() => {
+        timer = null;
+        const editor = editorRef.current;
+        if (!editor) return;
+        const filterModel = getOrCreateFilterModel();
+        const nextText = getChannelText(activeChannel, debouncedFilter);
+        if (filterModel.getValue() !== nextText) {
+          filterModel.setValue(nextText);
+          scheduleRevealBottom();
+        }
+      }, 180);
+    });
+    return () => {
+      unsubscribe();
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [activeChannel, debouncedFilter, scheduleRevealBottom]);
 
   useEffect(() => {
     return () => {
@@ -91,10 +168,32 @@ export const OutputPanel: React.FC = () => {
     };
   }, []);
 
+  const editorOptions = useMemo(
+    () => ({
+      lineNumbers: 'off' as const,
+      minimap: { enabled: false },
+      wordWrap: (wordWrap ? 'on' : 'off') as 'on' | 'off',
+      folding: false,
+      renderLineHighlight: 'none' as const,
+      fontSize: 12,
+      fontFamily: "'Fira Code', 'Cascadia Code', Consolas, monospace",
+      scrollBeyondLastLine: false,
+      maxTokenizationLineLength: 1000,
+      contextMenu: { enabled: true },
+    }),
+    [wordWrap],
+  );
+
   const handleMoreClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const items: any[] = [
+      {
+        id: 'toggle-wrap',
+        label: wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap',
+        icon: 'word-wrap',
+        onClick: () => setWordWrap((w) => !w),
+      },
       {
         id: 'open-editor',
         label: 'Open Log in Editor',
@@ -150,6 +249,13 @@ export const OutputPanel: React.FC = () => {
               <span>Stop</span>
             </button>
           )}
+          <button
+            title={wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap'}
+            onClick={() => setWordWrap((w) => !w)}
+            style={wordWrap ? { color: 'var(--ms-accent)' } : undefined}
+          >
+            <Icon name="word-wrap" size={14} />
+          </button>
           <button title="Clear Output" onClick={() => clearChannel(activeChannel)}>
             <Icon name="clear-all" size={14} />
           </button>
@@ -164,7 +270,7 @@ export const OutputPanel: React.FC = () => {
 
       <div className="ms-output-editor-container">
         <MemoryCodeEditor
-          instanceId={`output-${activeChannel}`}
+          instanceId="output-panel-viewer"
           language="log"
           value=""
           onChange={() => {}}
@@ -173,17 +279,7 @@ export const OutputPanel: React.FC = () => {
           allowedMenuIds={['copy', 'selectAll']}
           teardrops={false}
           theme="log-color-theme"
-          options={{
-            lineNumbers: 'off',
-            minimap: { enabled: false },
-            wordWrap: 'on',
-            folding: false,
-            renderLineHighlight: 'none',
-            fontSize: 12,
-            fontFamily: "'Fira Code', 'Cascadia Code', Consolas, monospace",
-            scrollBeyondLastLine: false,
-            contextMenu: { enabled: true },
-          }}
+          options={editorOptions}
           onEditorMount={onEditorMount}
         />
       </div>

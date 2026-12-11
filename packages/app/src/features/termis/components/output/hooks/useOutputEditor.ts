@@ -11,7 +11,11 @@ import {
   registerBuiltinThemes,
   type IMonoEditor,
 } from '@mono/editor';
-import { useOutputStore, getOrCreateModel } from '../store/outputStore';
+import {
+  useOutputStore,
+  getOrCreateModel,
+  retainOutputChannelViewer,
+} from '../store/outputStore';
 
 let logLanguageRegistered = false;
 
@@ -63,15 +67,16 @@ export function useOutputEditor(containerRef: React.RefObject<HTMLDivElement | n
       lineNumbers: 'off',
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
-      wordWrap: 'on',
+      wordWrap: 'off',
       folding: false,
       renderLineHighlight: 'none',
       fontSize: 12,
       fontFamily: "'Fira Code', 'Cascadia Code', Consolas, monospace",
       links: true,
+      maxTokenizationLineLength: 1000,
       scrollbar: {
         vertical: 'visible',
-        horizontal: 'hidden',
+        horizontal: 'auto',
       },
     });
 
@@ -95,13 +100,16 @@ export function useOutputEditor(containerRef: React.RefObject<HTMLDivElement | n
   }, []);
 
   useEffect(() => {
+    const release = retainOutputChannelViewer(activeChannel);
     const editor = editorRef.current;
-    if (!editor) return;
-    const model = getOrCreateModel(activeChannel);
-    editor.setModel(model);
-    if (autoScrollRef.current) {
-      editor.revealLine(model.getLineCount());
+    if (editor) {
+      const model = getOrCreateModel(activeChannel);
+      editor.setModel(model);
+      if (autoScrollRef.current) {
+        editor.revealLine(model.getLineCount());
+      }
     }
+    return release;
   }, [activeChannel]);
 
   useEffect(() => {

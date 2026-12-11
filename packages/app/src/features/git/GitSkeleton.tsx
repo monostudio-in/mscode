@@ -49,7 +49,12 @@ const TagsTitle: React.FC = () => {
 };
 
 export function bootstrapGitPanel() {
-  const registerSidebarView = (isGitRepo: boolean) => {
+  const registerSidebarView = (
+    isGitRepo: boolean,
+    isParentRepo: boolean,
+    activeRepoRoot: string | null,
+    hasLocalRepo: boolean,
+  ) => {
     const settings = useSettingsStore.getState().settings;
     const isEnabled = settings['git.enabled'] ?? true;
 
@@ -70,19 +75,37 @@ export function bootstrapGitPanel() {
       return;
     }
 
+    const parentRepoName = isParentRepo && activeRepoRoot
+      ? (activeRepoRoot.split('/').pop() || activeRepoRoot)
+      : null;
+    const headerTitle = parentRepoName
+      ? `Source Control: ${parentRepoName} (parent)`
+      : 'Source Control';
+
     sidebarRegistry.registerPanel({
       activityBarId: 'git',
       header: {
-        title: 'Source Control',
+        title: headerTitle,
         maxOverflow: 2,
-        actions: isEnabled ? () => [
-          {
-            id: 'git-refresh',
-            icon: 'refresh',
-            label: 'Refresh',
-            onClick: () => useGitStore.getState().refresh(),
-          },
-        ] : [],
+        actions: isEnabled ? () => {
+          const actions = [
+            {
+              id: 'git-refresh',
+              icon: 'refresh',
+              label: 'Refresh',
+              onClick: () => useGitStore.getState().refresh({ userInitiated: true }),
+            },
+          ];
+          if (!hasLocalRepo) {
+            actions.push({
+              id: 'git-init-local',
+              icon: 'repo',
+              label: 'Initialize Repository in Current Folder',
+              onClick: () => useGitStore.getState().initRepo(),
+            });
+          }
+          return actions;
+        } : [],
       },
       sections: isEnabled ? [
         {
@@ -228,11 +251,26 @@ export function bootstrapGitPanel() {
   };
 
   const initialState = useGitStore.getState();
-  registerSidebarView(initialState.isGitRepo);
+  registerSidebarView(
+    initialState.isGitRepo,
+    initialState.isParentRepo,
+    initialState.activeRepoRoot,
+    initialState.hasLocalRepo,
+  );
 
   useGitStore.subscribe((state, prevState) => {
-    if (state.isGitRepo !== prevState.isGitRepo) {
-      registerSidebarView(state.isGitRepo);
+    if (
+      state.isGitRepo !== prevState.isGitRepo ||
+      state.isParentRepo !== prevState.isParentRepo ||
+      state.activeRepoRoot !== prevState.activeRepoRoot ||
+      state.hasLocalRepo !== prevState.hasLocalRepo
+    ) {
+      registerSidebarView(
+        state.isGitRepo,
+        state.isParentRepo,
+        state.activeRepoRoot,
+        state.hasLocalRepo,
+      );
       return;
     }
     if (!state.isGitRepo) return;

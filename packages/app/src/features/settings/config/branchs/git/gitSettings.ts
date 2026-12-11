@@ -57,6 +57,37 @@ export const gitSection: IConfigurationSection = {
         'The maximum number of changes that Git will show. If exceeded, a warning is shown.',
     },
 
+    'git.openRepositoryInParentFolders': {
+      title:            'Open Repository in Parent Folders',
+      subCategory:      'General',
+      type:             'select',
+      defaultValue:     'prompt',
+      order:            5,
+      tags:             ['git', 'repository', 'parent'],
+      markdownDescription:
+        'Controls whether a Git repository in a parent folder should be opened when the currently opened folder does not contain its own `.git` directory.',
+      enum:             ['prompt', 'always', 'never'],
+      enumItemLabels:   ['Prompt (Default)', 'Always', 'Never'],
+      enumDescriptions: [
+        'Ask once per folder/session before opening a Git repository found in a parent folder.',
+        'Automatically open a Git repository found in a parent folder.',
+        'Never open repositories from parent folders; only use repositories inside the opened folder.',
+      ],
+    },
+
+    'git.repositoryScanMaxDepth': {
+      title:            'Repository Scan Max Depth',
+      subCategory:      'General',
+      type:             'number',
+      defaultValue:     1,
+      minimum:          0,
+      maximum:          10,
+      order:            6,
+      tags:             ['git', 'repository', 'scan', 'nested'],
+      markdownDescription:
+        'Controls how many subfolder levels deep Source Control scans for nested Git repositories when opening a folder (default `1`). Set to `0` to disable subfolder scanning.',
+    },
+
     // ══════════════════════════════════════════════════════════════
     // COMMIT
     // ══════════════════════════════════════════════════════════════
