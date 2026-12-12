@@ -86,7 +86,7 @@ export const MarketplaceSection: React.FC = () => {
       )}
 
       {/* ── Safety Fallback Button ── */}
-      {!store.isLoadingMore && store.hasMore && !store.filter.query && marketplace.length >= 10 && (
+      {!store.isLoadingMore && store.hasMore && !store.filter.query && (
          <div style={{ textAlign: 'center', padding: '10px 0 20px 0' }}>
             <button 
               onClick={() => store.fetchMarketplace(store.storePage + 1)}

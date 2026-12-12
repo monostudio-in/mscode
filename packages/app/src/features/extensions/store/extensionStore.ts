@@ -55,6 +55,8 @@ export interface ExtensionInstallProgress {
 
 const installAbortControllers = new Map<string, AbortController>();
 
+const MARKETPLACE_PAGE_SIZE = 100;
+
 const isNewerVersion = (oldVer: string, newVer: string): boolean =>
   oldVer.localeCompare(newVer, undefined, { numeric: true, sensitivity: 'base' }) < 0;
 
@@ -393,11 +395,12 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           else set({ isLoadingMore: true, error: null });
 
           try {
-            const data = await fetchExtensionRegistry(page, 10);
+            const data = await fetchExtensionRegistry(page, MARKETPLACE_PAGE_SIZE);
             const currentExts = get().allExtensions;
             const mergedExts = [...currentExts];
             const updates = { ...get().updatesAvailable };
             const persistedRecords = get().records;
+            let addedCount = 0;
 
             for (const remoteExt of data) {
               const normalizedRemote = normalizeExtensionModel(remoteExt);
@@ -431,6 +434,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                 }
               } else {
                 mergedExts.push(normalizedRemote);
+                addedCount++;
               }
             }
 
@@ -452,7 +456,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             set({
               allExtensions: mergedExts,
               storePage: page,
-              hasMore: data.length === 10,
+              hasMore: data.length >= MARKETPLACE_PAGE_SIZE && (page === 0 || addedCount > 0),
               updatesAvailable: updates,
               isCheckingUpdates: false,
               isLoadingMore: false,
@@ -467,7 +471,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         loadExtensions: async () => {
           set({ isLoading: true, error: null });
           try {
-            const data = await fetchExtensionRegistry();
+            const data = await fetchExtensionRegistry(0, MARKETPLACE_PAGE_SIZE);
             const mergedExts = data.map((ext) => normalizeExtensionModel(ext));
             const persistedRecords = get().records;
             const builtInRecords: Record<string, ExtensionRecord> = {};
@@ -547,6 +551,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             const finalRecords = { ...builtInRecords, ...persistedRecords };
             set({
               allExtensions: mergedExts,
+              storePage: 0,
+              hasMore: data.length >= MARKETPLACE_PAGE_SIZE,
               isLoading: false,
               records: finalRecords,
               updatesAvailable: updates,

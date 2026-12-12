@@ -735,7 +735,7 @@ function readOfflineCatalogCache(): Extension[] {
  */
 export const fetchExtensionRegistry = async (
   page: number = 0,
-  limit: number = 20,
+  limit: number = 100,
   cursor?: { downloads: number; id: string },
 ): Promise<Extension[]> => {
   const activeLocale = getLocale();
@@ -745,16 +745,21 @@ export const fetchExtensionRegistry = async (
       p_limit: limit,
       p_sort: 'popular',
     };
+    const loadedRemote =
+      page > 0
+        ? useExtensionStore
+            .getState()
+            .allExtensions.filter((e) => !e.isBuiltIn)
+            .sort((a, b) => (b.downloads || 0) - (a.downloads || 0) || a.id.localeCompare(b.id))
+        : [];
+    const loadedRemoteIds = new Set(loadedRemote.map((e) => e.id));
+
     if (cursor) {
       rpcParams.p_cursor_downloads = cursor.downloads;
       rpcParams.p_cursor_id = cursor.id;
     } else if (page > 0) {
       // Derive keyset cursor from already-loaded remote extensions when caller passes page index
-      const loaded = useExtensionStore
-        .getState()
-        .allExtensions.filter((e) => !e.isBuiltIn)
-        .sort((a, b) => (b.downloads || 0) - (a.downloads || 0) || a.id.localeCompare(b.id));
-      const last = loaded[loaded.length - 1];
+      const last = loadedRemote[loadedRemote.length - 1];
       if (last) {
         rpcParams.p_cursor_downloads = last.downloads || 0;
         rpcParams.p_cursor_id = last.id;
@@ -765,13 +770,20 @@ export const fetchExtensionRegistry = async (
 
     if (!error && Array.isArray(data)) {
       const mapped = data.map((row: any) => mapSlimCatalogRow(row, activeLocale));
-      if (page === 0 && mapped.length > 0) {
-        saveOfflineCatalogCache(mapped);
+      // Guard against older remote RPCs whose tuple `<` cursor reversed `id ASC` ordering and
+      // re-returned already-loaded extensions instead of subsequent pages.
+      const hasCursorOverlap =
+        page > 0 && mapped.length > 0 && mapped.some((ext) => loadedRemoteIds.has(ext.id));
+
+      if (!hasCursorOverlap) {
+        if (page === 0 && mapped.length > 0) {
+          saveOfflineCatalogCache(mapped);
+        }
+        return mapped;
       }
-      return mapped;
     }
 
-    // Fallback to explicit slim column list (never select('*')) if RPC is not yet deployed
+    // Fallback to explicit slim column list (never select('*')) if RPC is unavailable or cursor overlaps
     const from = page * limit;
     const to = from + limit - 1;
     const { data: slimRows, error: slimErr } = await supabase
@@ -780,6 +792,7 @@ export const fetchExtensionRegistry = async (
         'id, publisher, name, short_description, category, tags, latest_version, icon_url, icon_url_large, icon_color, icon_letter, downloads_total, rating_avg, rating_count, is_verified, status, updated_at',
       )
       .eq('status', 'active')
+      .not('latest_version', 'is', null)
       .order('downloads_total', { ascending: false })
       .order('id', { ascending: true })
       .range(from, to);

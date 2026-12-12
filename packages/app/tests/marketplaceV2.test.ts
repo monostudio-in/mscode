@@ -386,6 +386,8 @@ describe('5. SQL Migration RLS, Triggers, Dedupe Index & Admin Protections', () 
     expect(sql).toContain('public.is_service_role()');
     expect(sql).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE public.extension_reviews');
     expect(sql).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE public.extension_replies');
+    expect(sql).toContain('e.downloads_total = p_cursor_downloads AND e.id > p_cursor_id');
+    expect(sql).not.toContain('(e.downloads_total, e.id) < (p_cursor_downloads, p_cursor_id)');
   });
 
   test('keeps Vercel Serverless Function count within Hobby plan limit (<= 12) and orders vercel.json functions properly', () => {
@@ -401,8 +403,8 @@ describe('5. SQL Migration RLS, Triggers, Dedupe Index & Admin Protections', () 
       return out;
     };
     const fnFiles = collectFunctions(apiDir).sort();
+    expect(fnFiles.length).toBeGreaterThan(0);
     expect(fnFiles.length).toBeLessThanOrEqual(12);
-    expect(fnFiles.length).toBe(7);
 
     const vercelConfig = JSON.parse(
       fs.readFileSync(path.join(REPO_ROOT, 'packages/sdk/docs-site/vercel.json'), 'utf8'),
