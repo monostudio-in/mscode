@@ -40,7 +40,7 @@ public final class PrefixWrappersFragment {
         sb.append("  elif [ -f \"$PREFIX/bin/npm\" ]; then\n");
         sb.append("    elf \"$PREFIX/bin/npm\" \"$@\"\n");
         sb.append("  else\n");
-        sb.append("    echo 'npm not installed — run: pkg install nodejs' >&2; return 127\n");
+        sb.append("    echo 'npm not installed — run: pkg install npm' >&2; return 127\n");
         sb.append("  fi\n");
         sb.append("}\n");
         sb.append("npx() {\n");
@@ -49,7 +49,7 @@ public final class PrefixWrappersFragment {
         sb.append("  elif [ -f \"$PREFIX/bin/npx\" ]; then\n");
         sb.append("    elf \"$PREFIX/bin/npx\" \"$@\"\n");
         sb.append("  else\n");
-        sb.append("    echo 'npx not installed — run: pkg install nodejs' >&2; return 127\n");
+        sb.append("    echo 'npx not installed — run: pkg install npm' >&2; return 127\n");
         sb.append("  fi\n");
         sb.append("}\n");
         // git: prefer native via LD_PRELOAD=libtermux-exec.so; fall back to _mscode_proot only if opted in

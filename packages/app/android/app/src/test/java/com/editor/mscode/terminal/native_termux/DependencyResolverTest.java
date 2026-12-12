@@ -53,10 +53,10 @@ public class DependencyResolverTest {
 
         PackagesIndexParser.PackagesIndex index = PackagesIndexParser.parse(rawIndex);
 
-        // Request via alias "npm" -> normalized to "nodejs"
+        // Request via alias "node" -> normalized to "nodejs"
         DependencyResolver.ResolutionPlan plan = DependencyResolver.resolve(
             index,
-            Collections.singletonList("npm"),
+            Collections.singletonList("node"),
             Collections.emptyMap(),
             false
         );
@@ -64,6 +64,31 @@ public class DependencyResolverTest {
         List<String> order = namesOf(plan.installOrder);
         assertEquals(Arrays.asList("libc++", "zlib", "openssl", "nodejs"), order);
         assertTrue(plan.brokenCycles.isEmpty());
+    }
+
+    @Test
+    public void realNpmPackageInIndexIsInstalledAlongsideNodejs() throws Exception {
+        String rawIndex =
+            "Package: nodejs\n" +
+            "Version: 26.14.0\n" +
+            "Filename: pool/nodejs_26.14.0.deb\n" +
+            "SHA256: 01\n\n" +
+            "Package: npm\n" +
+            "Version: 12.2.3\n" +
+            "Depends: nodejs | nodejs-lts\n" +
+            "Filename: pool/npm_12.2.3_all.deb\n" +
+            "SHA256: 02\n";
+
+        PackagesIndexParser.PackagesIndex index = PackagesIndexParser.parse(rawIndex);
+
+        DependencyResolver.ResolutionPlan plan = DependencyResolver.resolve(
+            index,
+            Arrays.asList("nodejs", "npm"),
+            Collections.emptyMap(),
+            false
+        );
+
+        assertEquals(Arrays.asList("nodejs", "npm"), namesOf(plan.installOrder));
     }
 
     @Test

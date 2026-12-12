@@ -297,9 +297,10 @@ public class PkgInstaller {
         switch (pkg) {
             case "nodejs":
             case "nodejs-lts":
-                return new File(prefix, "bin/node").isFile()
-                        && (new File(prefix, "lib/node_modules/npm/bin/npm-cli.js").isFile()
-                            || new File(prefix, "bin/npm").exists());
+                return new File(prefix, "bin/node").isFile();
+            case "npm":
+                return new File(prefix, "lib/node_modules/npm/bin/npm-cli.js").isFile()
+                        || new File(prefix, "bin/npm").exists();
             case "python":
                 return new File(prefix, "bin/python").isFile()
                         || new File(prefix, "bin/python3").isFile();

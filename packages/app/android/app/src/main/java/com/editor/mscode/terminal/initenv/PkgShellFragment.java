@@ -251,7 +251,8 @@ public final class PkgShellFragment {
         sb.append("\n");
         sb.append("_pkg_alias() {\n");
         sb.append("  case \"$1\" in\n");
-        sb.append("    npm|npx|node|nodejs-npm) echo nodejs ;;\n");
+        sb.append("    node) echo nodejs ;;\n");
+        sb.append("    npx|nodejs-npm) echo npm ;;\n");
         sb.append("    python3) echo python ;;\n");
         sb.append("    pip|pip3) echo python-pip ;;\n");
         sb.append("    sqlite3) echo sqlite ;;\n");

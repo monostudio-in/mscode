@@ -188,7 +188,7 @@ public final class ToolchainDoctor {
         File npmBin = new File(rootfs.getPrefixPath(), "bin/npm");
         if (!npmCli.isFile() && !npmBin.exists()) {
             return makeMissingReport("js-ts", "$PREFIX/lib/node_modules/npm/bin/npm-cli.js",
-                    "npm is missing from $PREFIX — reinstall nodejs via pkg install nodejs");
+                    "npm is missing from $PREFIX — run: pkg install npm");
         }
         // Ensure global Node.js Android/Termux child_process preload exists before testing execSync
         NodePreloadWriter.write(rootfs.getPrefixPath());

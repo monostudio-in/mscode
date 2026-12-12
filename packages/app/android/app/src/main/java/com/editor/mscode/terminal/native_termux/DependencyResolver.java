@@ -41,10 +41,9 @@ public final class DependencyResolver {
     private static final Map<String, String> PACKAGE_ALIASES;
     static {
         Map<String, String> m = new HashMap<>();
-        m.put("npm", "nodejs");
-        m.put("npx", "nodejs");
+        m.put("npx", "npm");
         m.put("node", "nodejs");
-        m.put("nodejs-npm", "nodejs");
+        m.put("nodejs-npm", "npm");
         m.put("python3", "python");
         m.put("pip", "python-pip");
         m.put("pip3", "python-pip");
@@ -125,7 +124,10 @@ public final class DependencyResolver {
         Set<String> roots = new LinkedHashSet<>();
         for (String raw : requestedNames) {
             if (raw == null) continue;
-            String normalized = normalizePackageAlias(raw);
+            String trimmed = raw.trim();
+            if (trimmed.isEmpty()) continue;
+            // Never alias a name that already exists as a concrete package in the active index
+            String normalized = index.contains(trimmed) ? trimmed : normalizePackageAlias(trimmed);
             if (!normalized.isEmpty()) {
                 roots.add(normalized);
             }

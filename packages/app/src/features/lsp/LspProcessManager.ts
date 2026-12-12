@@ -467,8 +467,8 @@ class LspProcessManager {
     // Attempt one snapshot-synced core-lib repair (primary suspect: stale libc++_shared.so)
     if (report && (report.failureCode === 'LINKER_FAIL' || report.failureCode === 'MISSING_PACKAGE')) {
       const repairPkgs = runtimeId === 'js-ts'
-        ? ['libc++', 'nodejs']
-        : ['libc++', ...packages.filter((p) => p !== 'npm')];
+        ? ['libc++', 'nodejs', 'npm']
+        : ['libc++', ...packages];
       this.log(channel, `[doctor] ${runtimeId} failed (${report.failureCode}) — attempting snapshot-synced repair: ${repairPkgs.join(', ')}`);
       try {
         await NativeTerminal.pkgInstall({ packages: repairPkgs, forceReinstall: true });
