@@ -10,6 +10,7 @@ import React, {
   useCallback,
   useDeferredValue,
   useLayoutEffect,
+  useSyncExternalStore,
 } from 'react';
 import { haptic } from '@mono/editor';
 import { ClearDataModal } from '@/features/termis/components/terminal/components/ClearDataModal';
@@ -293,6 +294,10 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
   const { openMenu } = useMenuStore();
   const localeKey = useLocale();
   const extRecords = useExtensionStore((state) => state.records);
+  const configVersion = useSyncExternalStore(
+    (cb) => configRegistry.subscribe(cb),
+    () => configRegistry.getVersion(),
+  );
   const activeScope = useSettingsStore((state) => state.activeScope);
   const setActiveScope = useSettingsStore((state) => state.setActiveScope);
   const updateSetting = useSettingsStore((state) => state.updateSetting);
@@ -376,10 +381,11 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
     };
   }, []);
 
-  // Pre-index all settings ONCE per extension-set or locale change (< 1ms)
+  // Pre-index all settings ONCE per extension-set, registry mutation, or locale change (< 1ms)
   const indexedSettings = useMemo<IndexedSetting[]>(() => {
     void extRecords;
     void localeKey;
+    void configVersion;
     const all = configRegistry.getAllSettings();
     return all.map((def) => {
       const idLower = (def.id || '').toLowerCase();
@@ -416,7 +422,7 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
         topSubCategory,
       };
     });
-  }, [extRecords, localeKey]);
+  }, [extRecords, localeKey, configVersion]);
 
   // Build hierarchical Category -> Subcategory menu nodes
   const categoryMenu = useMemo<CategoryMenuNode[]>(() => {

@@ -77,7 +77,7 @@ export const ExtensionDetailPage: React.FC<ExtensionDetailPageProps> = ({ extens
 
       {/* ── 3. Tab Content Area ── */}
       <div className="ms-ext-detail-content">
-        {activeTab === 'details'       && <DetailsTab       readme={data.readme} />}
+        {activeTab === 'details'       && <DetailsTab readme={data.readme} manifest={data.manifest} license={data.license} />}
         {activeTab === 'contributions' && (
           <ContributionsTab
             extensionId={extensionId}
@@ -85,7 +85,7 @@ export const ExtensionDetailPage: React.FC<ExtensionDetailPageProps> = ({ extens
             manifestNls={data.manifest.manifestNls}
           />
         )}
-        {activeTab === 'changelog'     && <DetailsTab       readme={data.changelog} />}
+        {activeTab === 'changelog'     && <DetailsTab readme={data.changelog} />}
         {activeTab === 'reviews'       && (
           <ReviewTab
             extensionId={extensionId}

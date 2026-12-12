@@ -155,7 +155,7 @@ function defaultScrollToSetting(targetId: string): void {
 type SettingWithLegacyDefault = SettingDefinition & { default?: unknown };
 
 const SETTINGS_INTERACTIVE_SELECTOR =
-  'input, textarea, select, button, a, label, [contenteditable="true"], [role="button"], [role="combobox"], [role="listbox"], [role="option"], [role="radio"], [role="checkbox"], .ms-inputbox-wrapper, .ms-select-trigger, .ms-select-dropdown, .ms-checkbox-wrapper, .ms-modal-backdrop, .ms-theme-swatch-card, .ms-image-select-card, .ms-color-picker';
+  'input, textarea, select, button, a, label, [contenteditable="true"], [role="button"], [role="combobox"], [role="listbox"], [role="option"], [role="radio"], [role="checkbox"], .ms-inputbox-wrapper, .ms-select-trigger, .ms-select-dropdown, .ms-checkbox-wrapper, .ms-modal-backdrop, .ms-theme-swatch-card, .ms-image-select-card, .ms-color-picker, .ms-rt-copy-btn';
 
 const TEXT_INPUT_SELECTOR = 'input, textarea, [contenteditable="true"]';
 
@@ -540,7 +540,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                     flex: 1,
                   }}
                 >
-                  <RichText text={displayDescription} onLinkClick={handleLinkClick} />
+                  <RichText text={displayDescription} onLinkClick={handleLinkClick} enableCodeCopy />
                 </div>
               </div>
             </div>
@@ -580,7 +580,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                   <span style={{ marginTop: '2px', minWidth: '14px', display: 'flex' }}>
                     <Icon name="info" size={14} />
                   </span>
-                  <RichText text={optionDescription} onLinkClick={handleLinkClick} />
+                  <RichText text={optionDescription} onLinkClick={handleLinkClick} enableCodeCopy />
                 </div>
               )}
             </div>
@@ -617,7 +617,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                     <span style={{ marginTop: '2px', minWidth: '14px', display: 'flex' }}>
                       <Icon name="info" size={14} />
                     </span>
-                    <RichText text={optionDescription} onLinkClick={handleLinkClick} />
+                    <RichText text={optionDescription} onLinkClick={handleLinkClick} enableCodeCopy />
                   </div>
                 )}
               </div>
@@ -648,7 +648,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                     <span style={{ marginTop: '2px', minWidth: '14px', display: 'flex' }}>
                       <Icon name="info" size={14} />
                     </span>
-                    <RichText text={optionDescription} onLinkClick={handleLinkClick} />
+                    <RichText text={optionDescription} onLinkClick={handleLinkClick} enableCodeCopy />
                   </div>
                 )}
               </div>
@@ -857,7 +857,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                     </div>
                   </div>
                 ))}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <Button
                     variant="type1"
                     onClick={addCustomItem}
@@ -1012,7 +1012,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         </div>
         {setting.type !== 'boolean' && displayDescription && (
           <div style={{ color: 'var(--ms-settings-desc-color)', fontSize: '13px', marginTop: '4px' }}>
-            <RichText text={displayDescription} onLinkClick={handleLinkClick} />
+            <RichText text={displayDescription} onLinkClick={handleLinkClick} enableCodeCopy />
           </div>
         )}
       </div>

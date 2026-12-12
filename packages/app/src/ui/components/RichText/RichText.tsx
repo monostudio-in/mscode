@@ -1,7 +1,8 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useMemo, useState, useEffect, useRef, useContext, createContext } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
+import { Icon } from '@/ui/components/Icon/IconRegistry';
 import './RichText.css';
 
 /**
@@ -14,10 +15,109 @@ export interface RichTextProps {
   onLinkClick?: (target: string) => void;
   /** Custom CSS class names to append to the outer markdown container. */
   className?: string;
+  /** When true, non-empty code blocks and inline code show a small copy button on hover. */
+  enableCodeCopy?: boolean;
 }
 
 const REMARK_PLUGINS = [remarkGfm];
 const REHYPE_PLUGINS = [rehypeRaw];
+
+const InsidePreOrLinkContext = createContext(false);
+
+async function copyCodeText(text: string): Promise<void> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    /* fallback below */
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+  } finally {
+    document.body.removeChild(ta);
+  }
+}
+
+function extractPlainText(node: React.ReactNode): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractPlainText).join('');
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractPlainText(node.props.children);
+  }
+  return '';
+}
+
+const CopyCodeButton: React.FC<{ text: string; inline?: boolean }> = memo(({ text, inline = false }) => {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleCopy = (e: React.MouseEvent | React.TouchEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    void copyCodeText(text);
+    setCopied(true);
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      setCopied(false);
+      timerRef.current = null;
+    }, 1500);
+  };
+
+  return (
+    <button
+      type="button"
+      className={`ms-rt-copy-btn${inline ? ' ms-rt-copy-btn--inline' : ''}${copied ? ' is-copied' : ''}`}
+      onClick={handleCopy}
+      onMouseDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      title={copied ? 'Copied' : 'Copy'}
+      aria-label={copied ? 'Copied' : 'Copy code'}
+    >
+      <Icon name={copied ? 'check' : 'copy'} size={inline ? 10 : 12} />
+    </button>
+  );
+});
+
+const MarkdownCodeElement: React.FC<{
+  enableCodeCopy: boolean;
+  children?: React.ReactNode;
+  [key: string]: any;
+}> = ({ enableCodeCopy, children, ...props }) => {
+  const insidePreOrLink = useContext(InsidePreOrLinkContext);
+  const trimmed = enableCodeCopy && !insidePreOrLink ? extractPlainText(children).trim() : '';
+
+  if (trimmed.length > 0) {
+    return (
+      <span className="ms-rt-code-wrap">
+        <code className="ms-richtext-code" {...props}>
+          {children}
+        </code>
+        <CopyCodeButton text={trimmed} inline />
+      </span>
+    );
+  }
+
+  return (
+    <code className="ms-richtext-code" {...props}>
+      {children}
+    </code>
+  );
+};
 
 /**
  * Detects whether text requires full ReactMarkdown parsing (multiline blocks, tables,
@@ -36,6 +136,7 @@ const SIMPLE_INLINE_TOKEN_RE =
 function renderSimpleInline(
   text: string,
   onLinkClick?: (target: string) => void,
+  enableCodeCopy = false,
 ): React.ReactNode {
   if (!/[`#*]/.test(text)) {
     return text;
@@ -68,11 +169,22 @@ function renderSimpleInline(
         </a>,
       );
     } else if (match[2] !== undefined) {
-      nodes.push(
-        <code key={keyIdx++} className="ms-richtext-code">
-          {match[2]}
-        </code>,
-      );
+      const codeText = match[2];
+      const trimmed = codeText.trim();
+      if (enableCodeCopy && trimmed.length > 0) {
+        nodes.push(
+          <span key={keyIdx++} className="ms-rt-code-wrap">
+            <code className="ms-richtext-code">{codeText}</code>
+            <CopyCodeButton text={trimmed} inline />
+          </span>,
+        );
+      } else {
+        nodes.push(
+          <code key={keyIdx++} className="ms-richtext-code">
+            {codeText}
+          </code>,
+        );
+      }
     } else if (match[3] !== undefined) {
       nodes.push(<strong key={keyIdx++}>{match[3]}</strong>);
     } else if (match[4] !== undefined) {
@@ -95,35 +207,55 @@ function renderSimpleInline(
  * ReactMarkdown + GFM only when rich block markdown is actually present.
  */
 export const RichText: React.FC<RichTextProps> = memo(
-  ({ text = '', onLinkClick, className = '' }) => {
+  ({ text = '', onLinkClick, className = '', enableCodeCopy = false }) => {
     const isComplex = text.length > 0 && COMPLEX_MD_RE.test(text);
 
     const components = useMemo(() => {
       if (!isComplex) return undefined;
       return {
+        pre({ children, ...props }: any) {
+          const trimmed = enableCodeCopy ? extractPlainText(children).trim() : '';
+          if (trimmed.length > 0) {
+            return (
+              <div className="ms-rt-pre-wrap">
+                <InsidePreOrLinkContext.Provider value={true}>
+                  <pre {...props}>{children}</pre>
+                </InsidePreOrLinkContext.Provider>
+                <CopyCodeButton text={trimmed} />
+              </div>
+            );
+          }
+          return (
+            <InsidePreOrLinkContext.Provider value={true}>
+              <pre {...props}>{children}</pre>
+            </InsidePreOrLinkContext.Provider>
+          );
+        },
         code({ children, ...props }: any) {
           return (
-            <code className="ms-richtext-code" {...props}>
+            <MarkdownCodeElement enableCodeCopy={enableCodeCopy} {...props}>
               {children}
-            </code>
+            </MarkdownCodeElement>
           );
         },
         a({ href, children, ...props }: any) {
           const isInternal = href?.startsWith('#');
           return (
-            <a
-              href={href}
-              className="ms-richtext-link"
-              onClick={(e) => {
-                if (isInternal) {
-                  e.preventDefault();
-                  if (onLinkClick && href) onLinkClick(href.replace('#', ''));
-                }
-              }}
-              {...props}
-            >
-              {children}
-            </a>
+            <InsidePreOrLinkContext.Provider value={true}>
+              <a
+                href={href}
+                className="ms-richtext-link"
+                onClick={(e) => {
+                  if (isInternal) {
+                    e.preventDefault();
+                    if (onLinkClick && href) onLinkClick(href.replace('#', ''));
+                  }
+                }}
+                {...props}
+              >
+                {children}
+              </a>
+            </InsidePreOrLinkContext.Provider>
           );
         },
         p({ children }: any) {
@@ -186,14 +318,14 @@ export const RichText: React.FC<RichTextProps> = memo(
           );
         },
       };
-    }, [isComplex, onLinkClick]);
+    }, [isComplex, onLinkClick, enableCodeCopy]);
 
     if (!text) return null;
 
     if (!isComplex) {
       return (
         <div className={`ms-richtext markdown-body ${className}`.trim()}>
-          {renderSimpleInline(text, onLinkClick)}
+          {renderSimpleInline(text, onLinkClick, enableCodeCopy)}
         </div>
       );
     }

@@ -303,15 +303,27 @@ export const useTabStore = create<TabState>((set, get) => ({
     try {
       const data = await loadWorkspaceState(workspacePath);
       if (data && typeof data === 'object') {
+        // Never restore transient extension detail tabs across restart
         const safeTabs = Array.isArray(data.tabs)
-          ? data.tabs.filter((t: any): t is Tab => Boolean(t && typeof t === 'object' && typeof t.id === 'string' && typeof t.type === 'string'))
+          ? data.tabs.filter(
+              (t: any): t is Tab =>
+                Boolean(
+                  t &&
+                    typeof t === 'object' &&
+                    typeof t.id === 'string' &&
+                    typeof t.type === 'string' &&
+                    t.type !== 'extension',
+                ),
+            )
           : [];
+        const validIds = new Set(safeTabs.map((t) => t.id));
         const safeRecent = Array.isArray(data.recentTabIds)
-          ? data.recentTabIds.filter((id: any): id is string => typeof id === 'string')
+          ? data.recentTabIds.filter((id: any): id is string => typeof id === 'string' && validIds.has(id))
           : [];
-        const safeActive = typeof data.activeTabId === 'string' && safeTabs.some((t) => t.id === data.activeTabId)
-          ? data.activeTabId
-          : (safeTabs[0]?.id ?? null);
+        const safeActive =
+          typeof data.activeTabId === 'string' && validIds.has(data.activeTabId)
+            ? data.activeTabId
+            : (safeRecent[0] ?? safeTabs[0]?.id ?? null);
         const fsSavedAt = typeof data.savedAt === 'number' ? data.savedAt : 0;
         const fsScrollLeft =
           typeof data.tabBarScrollLeft === 'number' && Number.isFinite(data.tabBarScrollLeft)
@@ -349,10 +361,17 @@ export const useTabStore = create<TabState>((set, get) => ({
     const { tabs, activeTabId, recentTabIds, tabBarScrollLeft, currentWorkspacePath } = get();
     const savedAt = Date.now();
     writeTabScrollSnapshot(currentWorkspacePath, tabBarScrollLeft, savedAt);
+    const persistableTabs = tabs.filter((t) => t.type !== 'extension');
+    const persistableIds = new Set(persistableTabs.map((t) => t.id));
+    const persistableRecent = recentTabIds.filter((id) => persistableIds.has(id));
+    const persistableActive =
+      activeTabId && persistableIds.has(activeTabId)
+        ? activeTabId
+        : (persistableRecent[0] ?? persistableTabs[0]?.id ?? null);
     await saveWorkspaceState(currentWorkspacePath, {
-      tabs,
-      activeTabId,
-      recentTabIds,
+      tabs: persistableTabs,
+      activeTabId: persistableActive,
+      recentTabIds: persistableRecent,
       tabBarScrollLeft,
       savedAt,
     });

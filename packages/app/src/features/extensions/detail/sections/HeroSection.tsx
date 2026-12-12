@@ -35,7 +35,7 @@ const formatDownloads = (n: number) => {
 
 export const HeroSection: React.FC<HeroSectionProps> = ({ manifest, contributions }) => {
   useLocale();
-  const { records, install, uninstall, enable, disable } = useExtensionStore();
+  const { records, installingMap, updatesAvailable, install, cancelInstall, updateExtension, uninstall, enable, disable } = useExtensionStore();
   const setTheme = useThemeStore((s) => s.setTheme);
   const activeThemeId = useThemeStore((s) => s.activeThemeId);
   const [showThemePicker, setShowThemePicker] = useState(false);
@@ -43,6 +43,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ manifest, contribution
   const record = records[manifest.id];
   const state = record?.state ?? 'not-installed';
   const isInstalledEnabled = state === 'installed-enabled' || state === 'installed-dev';
+  const installProgress = installingMap[manifest.id];
+  const isInstalling = Boolean(installProgress);
+  const hasUpdate = Boolean(updatesAvailable[manifest.id]);
 
   const displayName = resolveNlsForExtension(manifest.id, manifest.name, manifest.manifestNls) || manifest.id;
   const displayDesc = resolveNlsForExtension(manifest.id, manifest.description, manifest.manifestNls);
@@ -52,13 +55,6 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ manifest, contribution
     manifest.minAppVersion && compareAppSemver(APP_VERSION, manifest.minAppVersion) < 0,
   );
   const installBlocked = isYanked || isIncompatible;
-
-  const hasConfigSettings = useMemo(() => {
-    const cfg = contributions?.configuration;
-    if (!cfg) return false;
-    if (typeof cfg === 'string') return true;
-    return Object.keys(cfg).length > 0;
-  }, [contributions]);
 
   // Discover all themes registered or contributed by this extension
   const themeChoices = useMemo<ThemeChoice[]>(() => {
@@ -304,136 +300,181 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ manifest, contribution
           </div>
         )}
 
-        {/* ── Action Bar (Install / Disable / Uninstall / Apply Theme / Settings Icon) ── */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: 'auto', position: 'relative' }}>
-          {state === 'not-installed' && (
-            <Button
-              variant="type1"
-              disabled={installBlocked}
-              onClick={() => install(manifest.id)}
-            >
-              {isYanked ? t('Yanked') : isIncompatible ? t('Incompatible') : t('Install')}
-            </Button>
-          )}
-
-          {isInstalledEnabled && themeChoices.length > 0 && (
-            <div style={{ position: 'relative' }}>
-              <Button variant="type1" onClick={handleApplyThemeClick}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <Icon name="symbol-color" size={14} />
-                  {applyThemeButtonLabel}
-                </span>
-              </Button>
-              {showThemePicker && themeChoices.length > 1 && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 'calc(100% + 6px)',
-                    left: 0,
-                    zIndex: 40,
-                    minWidth: '220px',
-                    background: 'var(--ms-bg-sidebar, #252526)',
-                    border: '1px solid var(--ms-border, #3e3e3e)',
-                    borderRadius: '6px',
-                    padding: '4px',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '2px',
-                  }}
-                >
-                  {themeChoices.map((choice) => (
-                    <button
-                      key={`${choice.kind}:${choice.id}`}
-                      type="button"
-                      onClick={() => applyThemeChoice(choice)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '10px',
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '7px 10px',
-                        borderRadius: '4px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        fontSize: '12px',
-                        background: activeThemeId === choice.id ? 'var(--ms-bg-active)' : 'transparent',
-                        color: 'var(--ms-text-bright)',
-                      }}
-                    >
-                      <span>{choice.label}</span>
-                      <span style={{ fontSize: '10px', color: 'var(--ms-text-faded)' }}>
-                        {choice.kind === 'color' ? t('Color') : choice.kind === 'file-icon' ? t('File Icons') : t('UI Icons')}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {isInstalledEnabled && !manifest.isBuiltIn && (
-            <>
-              <Button variant="type2" onClick={() => disable(manifest.id)}>
-                {t('Disable')}
-              </Button>
-              <Button variant="type2" onClick={() => uninstall(manifest.id)} customStyle={{ color: '#ff4d4d' }}>
-                {t('Uninstall')}
-              </Button>
-            </>
-          )}
-
-          {isInstalledEnabled && manifest.isBuiltIn && (
-            <span
-              style={{
-                fontSize: '12px',
-                color: 'var(--ms-text-faded)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <Icon name="info" size={12} /> {t('Built-in extension')}
-            </span>
-          )}
-
-          {state === 'installed-disabled' && (
-            <>
-              <Button variant="type1" onClick={() => enable(manifest.id)}>
-                {t('Enable')}
-              </Button>
-              {!manifest.isBuiltIn && (
-                <Button variant="type2" onClick={() => uninstall(manifest.id)} customStyle={{ color: '#ff4d4d' }}>
-                  {t('Uninstall')}
+        {/* ── Action Bar (Install / Installing + Cancel / Disable / Uninstall / Apply Theme / Settings Icon) ── */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', position: 'relative' }}>
+            {isInstalling && installProgress ? (
+              <>
+                <Button variant="type1" disabled>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <Icon name="refresh" size={13} className="ms-ext-spin" />
+                    {installProgress.mode === 'update' ? t('Updating...') : t('Installing...')} ({installProgress.progress}%)
+                  </span>
                 </Button>
-              )}
-            </>
-          )}
+                <Button
+                  variant="type2"
+                  onClick={() => cancelInstall(manifest.id)}
+                  customStyle={{ color: '#f48771' }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <span aria-hidden="true">⊗</span>
+                    {t('Cancel')}
+                  </span>
+                </Button>
+              </>
+            ) : (
+              <>
+                {state === 'not-installed' && (
+                  <Button
+                    variant="type1"
+                    disabled={installBlocked}
+                    onClick={() => install(manifest.id)}
+                  >
+                    {isYanked ? t('Yanked') : isIncompatible ? t('Incompatible') : t('Install')}
+                  </Button>
+                )}
 
-          {/* Settings Gear Icon Button — always available for installed extensions (or extensions contributing settings) */}
-          {(isInstalledEnabled || state === 'installed-disabled' || hasConfigSettings) && (
-            <button
-              type="button"
-              onClick={handleOpenSettings}
-              title={t('Extension Settings')}
-              aria-label={t('Extension Settings')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '32px',
-                height: '32px',
-                borderRadius: '6px',
-                border: '1px solid var(--ms-border, rgba(128,128,128,0.28))',
-                background: 'var(--ms-bg-sidebar, transparent)',
-                color: 'var(--ms-text-main)',
-                cursor: 'pointer',
-              }}
-            >
-              <Icon name="settings-gear" size={15} />
-            </button>
+                {hasUpdate && state !== 'not-installed' && (
+                  <Button variant="type1" onClick={() => updateExtension(manifest.id)}>
+                    {t('Update')}
+                  </Button>
+                )}
+
+                {isInstalledEnabled && themeChoices.length > 0 && (
+                  <div style={{ position: 'relative' }}>
+                    <Button variant="type1" onClick={handleApplyThemeClick}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <Icon name="symbol-color" size={14} />
+                        {applyThemeButtonLabel}
+                      </span>
+                    </Button>
+                    {showThemePicker && themeChoices.length > 1 && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: 'calc(100% + 6px)',
+                          left: 0,
+                          zIndex: 40,
+                          minWidth: '220px',
+                          background: 'var(--ms-bg-sidebar, #252526)',
+                          border: '1px solid var(--ms-border, #3e3e3e)',
+                          borderRadius: '6px',
+                          padding: '4px',
+                          boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '2px',
+                        }}
+                      >
+                        {themeChoices.map((choice) => (
+                          <button
+                            key={`${choice.kind}:${choice.id}`}
+                            type="button"
+                            onClick={() => applyThemeChoice(choice)}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              width: '100%',
+                              textAlign: 'left',
+                              padding: '7px 10px',
+                              borderRadius: '4px',
+                              border: 'none',
+                              cursor: 'pointer',
+                              fontSize: '12px',
+                              background: activeThemeId === choice.id ? 'var(--ms-bg-active)' : 'transparent',
+                              color: 'var(--ms-text-bright)',
+                            }}
+                          >
+                            <span>{choice.label}</span>
+                            <span style={{ fontSize: '10px', color: 'var(--ms-text-faded)' }}>
+                              {choice.kind === 'color' ? t('Color') : choice.kind === 'file-icon' ? t('File Icons') : t('UI Icons')}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {isInstalledEnabled && !manifest.isBuiltIn && (
+                  <>
+                    <Button variant="type2" onClick={() => disable(manifest.id)}>
+                      {t('Disable')}
+                    </Button>
+                    <Button variant="type2" onClick={() => uninstall(manifest.id)} customStyle={{ color: '#ff4d4d' }}>
+                      {t('Uninstall')}
+                    </Button>
+                  </>
+                )}
+
+                {isInstalledEnabled && manifest.isBuiltIn && (
+                  <span
+                    style={{
+                      fontSize: '12px',
+                      color: 'var(--ms-text-faded)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <Icon name="info" size={12} /> {t('Built-in extension')}
+                  </span>
+                )}
+
+                {state === 'installed-disabled' && (
+                  <>
+                    <Button variant="type1" onClick={() => enable(manifest.id)}>
+                      {t('Enable')}
+                    </Button>
+                    {!manifest.isBuiltIn && (
+                      <Button variant="type2" onClick={() => uninstall(manifest.id)} customStyle={{ color: '#ff4d4d' }}>
+                        {t('Uninstall')}
+                      </Button>
+                    )}
+                  </>
+                )}
+
+                {/* Settings Gear Icon Button — strictly shown ONLY when extension is installed */}
+                {(isInstalledEnabled || state === 'installed-disabled') && (
+                  <button
+                    type="button"
+                    onClick={handleOpenSettings}
+                    title={t('Extension Settings')}
+                    aria-label={t('Extension Settings')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--ms-text-main)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Icon name="settings-gear" size={15} />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+
+          {isInstalling && installProgress && (
+            <div className="ms-ext-hero-progress">
+              <div className="ms-ext-hero-progress__track">
+                <div
+                  className="ms-ext-hero-progress__fill"
+                  style={{ width: `${Math.max(8, Math.min(100, installProgress.progress))}%` }}
+                />
+              </div>
+              <span className="ms-ext-hero-progress__meta">
+                {installProgress.stage} · {installProgress.progress}%
+              </span>
+            </div>
           )}
         </div>
       </div>

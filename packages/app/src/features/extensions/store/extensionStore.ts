@@ -41,10 +41,19 @@ import { onDidChangeLocale, t } from '@/core/l10n';
 import { fs } from '@/core/fileSystem';
 import { supabase } from '@/core/server/supabaseClient';
 import { useNotificationStore } from '@/store/notificationStore';
+import { useModalStore } from '@/store/modalStore';
 import { useThemeStore } from '@/core/theme/store/themeStore';
 import { useTabStore, type Tab } from '@/store/tabStore';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { isSafeModeActive } from '@/core/services/safeModeService';
+
+export interface ExtensionInstallProgress {
+  progress: number;
+  stage: string;
+  mode: 'install' | 'update';
+}
+
+const installAbortControllers = new Map<string, AbortController>();
 
 const isNewerVersion = (oldVer: string, newVer: string): boolean =>
   oldVer.localeCompare(newVer, undefined, { numeric: true, sensitivity: 'base' }) < 0;
@@ -151,6 +160,7 @@ interface ExtensionStoreState {
   allExtensions: Extension[];
   records: Record<string, ExtensionRecord>;
   updatesAvailable: Record<string, string>;
+  installingMap: Record<string, ExtensionInstallProgress>;
 
   isLoading: boolean;
   error: string | null;
@@ -164,7 +174,8 @@ interface ExtensionStoreState {
   fetchMarketplace: (page?: number, forceRefresh?: boolean) => Promise<void>;
   loadExtensions: () => Promise<void>;
   install: (id: string) => Promise<void>;
-  uninstall: (id: string) => Promise<void>;
+  cancelInstall: (id: string) => void;
+  uninstall: (id: string, options?: { skipConfirm?: boolean }) => Promise<void>;
   enable: (id: string) => Promise<void>;
   disable: (id: string) => Promise<void>;
   enableAll: () => Promise<number>;
@@ -268,6 +279,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         allExtensions: [],
         records: {},
         updatesAvailable: {},
+        installingMap: {},
         filter: { query: '', category: 'All' },
         isLoading: false,
         error: null,
@@ -550,14 +562,75 @@ export const useExtensionStore = create<ExtensionStoreState>()(
           }
         },
 
+        cancelInstall: (id) => {
+          const controller = installAbortControllers.get(id);
+          if (controller) {
+            controller.abort();
+            installAbortControllers.delete(id);
+          }
+          set((prev) => {
+            if (!prev.installingMap[id]) return prev;
+            const nextMap = { ...prev.installingMap };
+            delete nextMap[id];
+            return {
+              installingMap: nextMap,
+              isLoading: Object.keys(nextMap).length > 0 ? prev.isLoading : false,
+            };
+          });
+        },
+
         install: async (id) => {
-          set({ isLoading: true, error: null });
+          if (get().installingMap[id]) return;
+          const controller = new AbortController();
+          installAbortControllers.set(id, controller);
+
+          const updateProgress = (progress: number, stage: string) => {
+            if (controller.signal.aborted) return;
+            set((prev) => ({
+              installingMap: {
+                ...prev.installingMap,
+                [id]: { progress, stage, mode: 'install' },
+              },
+            }));
+          };
+
+          const clearInstalling = (errorMsg?: string) => {
+            installAbortControllers.delete(id);
+            set((prev) => {
+              const nextMap = { ...prev.installingMap };
+              delete nextMap[id];
+              return {
+                installingMap: nextMap,
+                isLoading: Object.keys(nextMap).length > 0,
+                ...(errorMsg !== undefined ? { error: errorMsg } : {}),
+              };
+            });
+          };
+
+          set((prev) => ({
+            isLoading: true,
+            error: null,
+            installingMap: {
+              ...prev.installingMap,
+              [id]: { progress: 4, stage: t('Starting...'), mode: 'install' },
+            },
+          }));
+
           try {
             const ext = get().allExtensions.find((e) => e.id === id);
             if (!ext) throw new Error(t('Extension not found.'));
 
-            const { storeDir, manifest: archiveManifest } =
-              await installExtensionFromCloudWithManifest(ext);
+            const { storeDir, manifest: archiveManifest, manifestNls } =
+              await installExtensionFromCloudWithManifest(ext, {
+                signal: controller.signal,
+                onProgress: updateProgress,
+              });
+
+            if (controller.signal.aborted) {
+              clearInstalling();
+              return;
+            }
+
             const updatedExt = normalizeExtensionModel({
               ...ext,
               ...archiveManifest,
@@ -576,6 +649,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                   : !hasNlsPlaceholders(ext.description)
                     ? ext.description
                     : archiveManifest.description,
+              manifestNls: manifestNls || ext.manifestNls,
               fileUrl: ext.fileUrl,
               downloads: ext.downloads,
               rating: ext.rating,
@@ -594,7 +668,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               },
             };
 
-            set({ allExtensions: nextExts, records: nextRecords, isLoading: false });
+            set({ allExtensions: nextExts, records: nextRecords });
             await syncConfigs(nextExts, nextRecords);
             if (!isSafeModeActive()) {
               if (shouldActivateOnStartup(updatedExt.activates)) {
@@ -603,6 +677,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                 await get().wakeUpForOpenTabs();
               }
             }
+
+            clearInstalling();
 
             (async () => {
               try {
@@ -616,14 +692,31 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               }
             })();
           } catch (err: any) {
-            set({ isLoading: false, error: err.message });
+            if (err?.name === 'AbortError' || controller.signal.aborted) {
+              clearInstalling();
+              return;
+            }
+            clearInstalling(err?.message || String(err));
           }
         },
 
-        uninstall: async (id) => {
+        uninstall: async (id, options) => {
           const ext = get().allExtensions.find((e) => e.id === id);
           const record = get().records[id];
           if (!ext || ext.isBuiltIn) return;
+
+          if (!options?.skipConfirm) {
+            const confirmLabel = t('Uninstall');
+            const cancelLabel = t('Cancel');
+            const displayName = !hasNlsPlaceholders(ext.name) && ext.name ? ext.name : ext.id;
+            const choice = await useModalStore.getState().showModal({
+              title: t('Uninstall Extension'),
+              message: t('Are you sure you want to uninstall "{0}"?', displayName),
+              iconName: 'trash',
+              buttons: [confirmLabel, cancelLabel],
+            });
+            if (choice !== confirmLabel) return;
+          }
 
           await ExtensionHost.deactivateExtension(id);
           clearExtensionNlsState(id);
@@ -648,17 +741,60 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         },
 
         updateExtension: async (id) => {
-          set({ isLoading: true, error: null });
+          if (get().installingMap[id]) return;
+          const controller = new AbortController();
+          installAbortControllers.set(id, controller);
+
+          const updateProgress = (progress: number, stage: string) => {
+            if (controller.signal.aborted) return;
+            set((prev) => ({
+              installingMap: {
+                ...prev.installingMap,
+                [id]: { progress, stage, mode: 'update' },
+              },
+            }));
+          };
+
+          const clearInstalling = (errorMsg?: string) => {
+            installAbortControllers.delete(id);
+            set((prev) => {
+              const nextMap = { ...prev.installingMap };
+              delete nextMap[id];
+              return {
+                installingMap: nextMap,
+                isLoading: Object.keys(nextMap).length > 0,
+                ...(errorMsg !== undefined ? { error: errorMsg } : {}),
+              };
+            });
+          };
+
+          set((prev) => ({
+            isLoading: true,
+            error: null,
+            installingMap: {
+              ...prev.installingMap,
+              [id]: { progress: 4, stage: t('Updating...'), mode: 'update' },
+            },
+          }));
+
           try {
             const ext = get().allExtensions.find((e) => e.id === id);
             const oldRecord = get().records[id];
             if (!ext || !oldRecord) throw new Error(t('Update data missing.'));
 
+            const { storeDir: newStoreDir, manifest: archiveManifest, manifestNls } =
+              await installExtensionFromCloudWithManifest(ext, {
+                signal: controller.signal,
+                onProgress: updateProgress,
+              });
+
+            if (controller.signal.aborted) {
+              clearInstalling();
+              return;
+            }
+
             await ExtensionHost.deactivateExtension(id);
             clearExtensionNlsState(id);
-
-            const { storeDir: newStoreDir, manifest: archiveManifest } =
-              await installExtensionFromCloudWithManifest(ext);
 
             const normalizedOldDir = normalizeExtensionStoreDir(oldRecord.installedFrom);
             // Only delete old directory if it differs from the newly committed directory
@@ -680,6 +816,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               ...archiveManifest,
               id: ext.id,
               storeDir: newStoreDir,
+              manifestNls: manifestNls || ext.manifestNls,
               fileUrl: ext.fileUrl,
               downloads: ext.downloads,
               rating: ext.rating,
@@ -702,7 +839,6 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               allExtensions: nextExts,
               records: nextRecords,
               updatesAvailable: nextUpdates,
-              isLoading: false,
             });
             await syncConfigs(nextExts, nextRecords);
 
@@ -714,6 +850,8 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               }
             }
 
+            clearInstalling();
+
             useNotificationStore.getState().addNotification({
               type: 'info',
               title: t('Update Successful'),
@@ -721,7 +859,11 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               source: t('System'),
             });
           } catch (err: any) {
-            set({ isLoading: false, error: err.message });
+            if (err?.name === 'AbortError' || controller.signal.aborted) {
+              clearInstalling();
+              return;
+            }
+            clearInstalling(err?.message || String(err));
           }
         },
 

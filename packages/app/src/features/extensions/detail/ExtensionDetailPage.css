@@ -45,12 +45,17 @@
 /* ── Interactive View Switcher / Tab Bar ── */
 .ms-ext-detail-tabs {
   display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
   border-bottom: 1px solid var(--ms-border-light);
   margin-top: 24px;
   margin-bottom: 16px;
-  white-space: nowrap; 
-  flex-wrap: nowrap; 
-  /* overflow-x: scroll; */
+  white-space: nowrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch; /* High-performance inertia scroll tracing for touch overlays */
   scrollbar-width: none; /* Hide standard system scroll tracks across Gecko layouts */
 }
@@ -63,16 +68,17 @@
   background: transparent;
   border: none;
   color: var(--ms-text-faded);
-  padding: 10px 16px;
-  font-size: 9px;
+  padding: 10px 14px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   border-bottom: 2px solid transparent;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  white-space: nowrap;
   transition: color 0.2s, border-color 0.2s;
   flex-shrink: 0; /* Guard item boundaries against layout compression in high element count sets */
 }
@@ -89,15 +95,148 @@
 .ms-ext-detail-tab-badge {
   background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
   color: var(--ms-text-main);
-  font-size: 11px;
+  font-size: 10px;
   padding: 2px 6px;
   border-radius: 10px;
+}
+
+/* ── Hero Live Install Progress Bar ── */
+.ms-ext-hero-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 320px;
+}
+
+.ms-ext-hero-progress__track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ms-bg-surface, rgba(128, 128, 128, 0.2));
+  overflow: hidden;
+}
+
+.ms-ext-hero-progress__fill {
+  height: 100%;
+  background: var(--ms-accent);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.ms-ext-hero-progress__meta {
+  font-size: 11px;
+  color: var(--ms-text-faded);
 }
 
 /* ── Primary View Panel Canvas ── */
 .ms-ext-detail-content {
   flex: 1;
+  min-width: 0;
   padding-bottom: 40px;
+}
+
+/* ── Post-Description Metadata Divider & Grid ── */
+.ms-ext-detail-divider {
+  border: none;
+  border-top: 1px solid var(--ms-border-light);
+  margin: 28px 0 20px;
+}
+
+.ms-ext-detail-metadata {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ms-ext-detail-metadata__title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ms-text-faded);
+}
+
+.ms-ext-detail-metadata__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px 20px;
+  margin: 0;
+}
+
+.ms-ext-detail-metadata__row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ms-ext-detail-metadata__row--wide {
+  grid-column: 1 / -1;
+}
+
+.ms-ext-detail-metadata__row dt {
+  font-size: 11px;
+  color: var(--ms-text-faded);
+  font-weight: 500;
+}
+
+.ms-ext-detail-metadata__row dd {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ms-text-bright);
+  word-break: break-word;
+}
+
+.ms-ext-detail-metadata__mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+.ms-ext-detail-metadata__sha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ms-ext-detail-metadata__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-surface, transparent);
+  color: var(--ms-text-main);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ms-ext-detail-metadata__copy:hover {
+  color: var(--ms-text-bright);
+  border-color: var(--ms-accent);
+}
+
+.ms-ext-detail-metadata__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.ms-ext-detail-metadata__code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--ms-code-bg, rgba(128, 128, 128, 0.14));
+  color: var(--ms-code-fg, var(--ms-text-main));
+}
+
+.ms-ext-detail-metadata__more {
+  font-size: 11px;
+  color: var(--ms-text-faded);
 }
 
 /* ── Markdown Document Asset Presentation Overrides ── */

@@ -348,7 +348,71 @@
 .ms-ext-card__installed-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+}
+
+.ms-ext-card__progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+  width: 100%;
+}
+
+.ms-ext-card__progress-track {
+  position: relative;
+  width: 100%;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--ms-bg-surface, rgba(128, 128, 128, 0.16));
+  border: 1px solid var(--ms-border-light);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ms-ext-card__progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--ms-accent);
+  opacity: 0.35;
+  transition: width 0.2s ease;
+}
+
+.ms-ext-card__progress-cancel {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  color: var(--ms-text-bright);
+  font-size: 13px;
+  line-height: 1;
+  width: 22px;
+  height: 18px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 999px;
+  transition: color 0.15s ease, transform 0.15s ease, background-color 0.15s ease;
+}
+
+.ms-ext-card__progress-cancel:hover {
+  color: #f48771;
+  background: rgba(244, 135, 113, 0.18);
+  transform: scale(1.08);
+}
+
+.ms-ext-card__progress-label {
+  font-size: 10px;
+  color: var(--ms-text-faded);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ms-ext-action-icon {

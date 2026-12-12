@@ -47,3 +47,88 @@
   max-width: 100%;
   border-radius: 4px;
 }
+
+.ms-rt-pre-wrap {
+  position: relative;
+  margin: 6px 0;
+}
+
+.ms-rt-pre-wrap > pre {
+  margin: 0;
+  padding: 10px 32px 10px 12px;
+  border-radius: 6px;
+  background-color: var(--ms-code-bg, rgba(127, 127, 127, 0.14));
+  overflow-x: auto;
+}
+
+.ms-rt-pre-wrap > pre > code {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
+.ms-rt-code-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  vertical-align: baseline;
+}
+
+.ms-rt-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--ms-border-light, rgba(128, 128, 128, 0.25));
+  border-radius: 4px;
+  background-color: var(--ms-bg-main, rgba(24, 24, 24, 0.88));
+  color: var(--ms-text-faded);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.ms-rt-pre-wrap > .ms-rt-copy-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.ms-rt-copy-btn--inline {
+  width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  flex-shrink: 0;
+}
+
+.ms-rt-pre-wrap:hover > .ms-rt-copy-btn,
+.ms-rt-pre-wrap:focus-within > .ms-rt-copy-btn,
+.ms-rt-code-wrap:hover > .ms-rt-copy-btn,
+.ms-rt-code-wrap:focus-within > .ms-rt-copy-btn,
+.ms-rt-copy-btn.is-copied {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ms-rt-copy-btn:hover {
+  color: var(--ms-text-main);
+  border-color: var(--ms-accent, #007acc);
+}
+
+.ms-rt-copy-btn.is-copied {
+  color: #3fb950;
+  border-color: rgba(63, 185, 80, 0.5);
+}
+
+@media (hover: none) {
+  .ms-rt-pre-wrap > .ms-rt-copy-btn {
+    opacity: 0.72;
+    pointer-events: auto;
+  }
+}
+

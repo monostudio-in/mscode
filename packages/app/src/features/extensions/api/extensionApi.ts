@@ -12,11 +12,13 @@ import {
 import {
   buildNlsChainFromMap,
   cacheRemoteExtensionNls,
+  formatExtensionIdFallback,
   getCachedManifestNlsChain,
   getCachedRemoteExtensionNls,
   getRawExtensionManifest,
   hasAnyNlsEntries,
   hasNlsPlaceholders,
+  lookupNlsKeyInChain,
   resolveManifestNls,
   resolveNlsForExtension,
   resolveNlsValue,
@@ -103,6 +105,18 @@ function base64ToArrayBuffer(b64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+function createAbortError(): Error {
+  const err = new Error('Installation cancelled');
+  err.name = 'AbortError';
+  return err;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+}
+
 /**
  * Downloads a `.msxt` binary through the counted `/api/download/:id/:version` gateway.
  * - On Android/iOS Capacitor Native: uses `CapacitorHttp` against the 302 endpoint (bypasses WebView CORS on GitHub Releases).
@@ -115,8 +129,11 @@ export async function downloadPackageArchiveBuffer(
     deviceId?: string;
     appVersion?: string;
     fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
+    onProgress?: (fraction: number) => void;
   },
 ): Promise<ArrayBuffer> {
+  throwIfAborted(options?.signal);
   const deviceId = options?.deviceId || getOrCreateInstallDeviceId();
   const appVersion = options?.appVersion || APP_VERSION;
   const headers: Record<string, string> = {
@@ -127,12 +144,15 @@ export async function downloadPackageArchiveBuffer(
   // Native Capacitor path bypasses browser WebView CORS restrictions on GitHub 302 redirects
   if (!options?.fetchImpl && Capacitor.isNativePlatform()) {
     try {
+      options?.onProgress?.(0.15);
       const nativeRes = await CapacitorHttp.get({
         url: downloadUrl,
         headers,
         responseType: 'arraybuffer',
       });
+      throwIfAborted(options?.signal);
       if (nativeRes.status >= 200 && nativeRes.status < 300 && nativeRes.data) {
+        options?.onProgress?.(1);
         if (nativeRes.data instanceof ArrayBuffer) return nativeRes.data;
         if (typeof nativeRes.data === 'string') return base64ToArrayBuffer(nativeRes.data);
       }
@@ -144,6 +164,7 @@ export async function downloadPackageArchiveBuffer(
         throw new Error(msg);
       }
     } catch (nativeErr: any) {
+      if (nativeErr?.name === 'AbortError') throw nativeErr;
       if (nativeErr?.message && (nativeErr.message.includes('yanked') || nativeErr.message.includes('requires Mono Studio'))) {
         throw nativeErr;
       }
@@ -151,9 +172,10 @@ export async function downloadPackageArchiveBuffer(
     }
   }
 
+  throwIfAborted(options?.signal);
   const fetchFn = options?.fetchImpl ?? fetch;
   const targetUrl = streamDownloadUrl || downloadUrl;
-  const response = await fetchFn(targetUrl, { headers });
+  const response = await fetchFn(targetUrl, { headers, signal: options?.signal });
   if (!response.ok) {
     let reason = `HTTP ${response.status}`;
     try {
@@ -166,7 +188,54 @@ export async function downloadPackageArchiveBuffer(
     }
     throw new Error(`Failed to download package: ${reason}`);
   }
-  return response.arrayBuffer();
+
+  // Stream chunks when ReadableStream is available so UI receives live download progress and fast cancel
+  if (response.body && typeof response.body.getReader === 'function' && options?.onProgress) {
+    const contentLength = Number(response.headers.get('content-length') || 0);
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+
+    try {
+      while (true) {
+        throwIfAborted(options.signal);
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          received += value.byteLength;
+          if (contentLength > 0) {
+            options.onProgress(Math.min(1, received / contentLength));
+          } else {
+            // Smooth indeterminate progress curve up to 92% when content-length is omitted
+            options.onProgress(Math.min(0.92, 1 - Math.exp(-received / 250000)));
+          }
+        }
+      }
+    } catch (err) {
+      try {
+        await reader.cancel();
+      } catch {
+        /* ignore */
+      }
+      throw err;
+    }
+
+    throwIfAborted(options.signal);
+    options.onProgress(1);
+    const merged = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return merged.buffer;
+  }
+
+  const buf = await response.arrayBuffer();
+  throwIfAborted(options?.signal);
+  options?.onProgress?.(1);
+  return buf;
 }
 
 /**
@@ -177,11 +246,13 @@ export async function fetchAuthoritativeVersionMetadata(
   extId: string,
   version: string = 'latest',
   fetchImpl?: typeof fetch,
+  signal?: AbortSignal,
 ): Promise<AuthoritativeVersionMeta> {
+  throwIfAborted(signal);
   const fetchFn = fetchImpl ?? fetch;
   const metaUrl = PATHS.API.VERSION_METADATA(extId, version);
   try {
-    const res = await fetchFn(metaUrl, { headers: { Accept: 'application/json' } });
+    const res = await fetchFn(metaUrl, { headers: { Accept: 'application/json' }, signal });
     if (res.ok) {
       const data = await res.json();
       return {
@@ -198,7 +269,10 @@ export async function fetchAuthoritativeVersionMetadata(
         streamDownloadUrl: data.streamDownloadUrl || PATHS.API.DOWNLOAD_EXTENSION(extId, data.version || version, true),
       };
     }
-  } catch {
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || signal?.aborted) {
+      throw createAbortError();
+    }
     /* fallback to direct Supabase detail RPC below */
   }
 
@@ -309,11 +383,15 @@ async function fetchRemoteArchiveSnapshot(extension: Extension): Promise<RemoteA
       const stripPrefix = found?.stripPrefix || '';
 
       const nlsFiles: Record<string, NlsDictionary> = {};
+      const nlsPriority: Record<string, number> = {};
       for (const [rawPath, entry] of Object.entries(zip.files)) {
         if (entry.dir) continue;
         const norm = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
         const rel = stripPrefix && norm.startsWith(stripPrefix) ? norm.slice(stripPrefix.length) : norm;
         const cleanRel = rel.replace(/^\.\//, '').replace(/^\/+/, '');
+        if (/^(?:node_modules|tests?|__tests__|fixtures?)\//i.test(cleanRel) || cleanRel.includes('/node_modules/')) {
+          continue;
+        }
         const baseName = cleanRel.split('/').pop() || cleanRel;
 
         const keyFromRel = parseNlsEntryName(cleanRel);
@@ -321,14 +399,18 @@ async function fetchRemoteArchiveSnapshot(extension: Extension): Promise<RemoteA
         const targetKey = keyFromRel || (!keyFromRel && keyFromBase ? keyFromBase : null);
         if (!targetKey) continue;
 
+        const isRootManifestNls = Boolean(keyFromRel && cleanRel.toLowerCase().startsWith('manifest.nls'));
+        const isRootPackageNls = Boolean(keyFromRel && cleanRel.toLowerCase().startsWith('package.nls'));
+        const priority = isRootManifestNls ? 3 : isRootPackageNls ? 2 : 1;
+        if ((nlsPriority[targetKey] ?? 0) >= priority) continue;
+
         try {
           const text = await entry.async('string');
           const parsed = parseJSONC(text);
           const dict = toNlsDict(parsed);
           if (Object.keys(dict).length === 0) continue;
-          if (keyFromRel || !nlsFiles[targetKey]) {
-            nlsFiles[targetKey] = dict;
-          }
+          nlsFiles[targetKey] = dict;
+          nlsPriority[targetKey] = priority;
         } catch {
           /* ignore malformed individual NLS file */
         }
@@ -493,13 +575,25 @@ export async function hydrateRemoteExtensionNls(
       const chain = buildNlsChainFromMap(detail.manifest_nls, locale);
       if (hasAnyNlsEntries(chain)) {
         setCachedManifestNlsChain(extension.id, chain);
+        const remoteRawManifest = (detail.manifest && typeof detail.manifest === 'object' ? detail.manifest : {}) as Record<string, unknown>;
+        if (hasNlsPlaceholders(remoteRawManifest)) {
+          setRawExtensionManifest(extension.id, remoteRawManifest);
+        }
+        const preferredName =
+          (typeof remoteRawManifest.name === 'string' && remoteRawManifest.name.trim()) ||
+          detail.name ||
+          extension.name;
+        const preferredDesc =
+          (typeof remoteRawManifest.description === 'string' && remoteRawManifest.description.trim()) ||
+          detail.short_description ||
+          extension.description;
         return resolveManifestNls(
           {
             ...extension,
-            ...(detail.manifest || {}),
+            ...remoteRawManifest,
             id: extension.id,
-            name: detail.name || extension.name,
-            description: detail.short_description || extension.description,
+            name: preferredName,
+            description: preferredDesc,
             manifestNls: detail.manifest_nls,
           } as Record<string, unknown>,
           chain,
@@ -581,6 +675,28 @@ function mapSlimCatalogRow(ext: any, activeLocale: string): Extension {
   const inlineNls = ext.manifest_nls || ext.nls;
   if (inlineNls && typeof inlineNls === 'object') {
     cacheRemoteExtensionNls(ext.id, version, inlineNls as Record<string, NlsDictionary>);
+    const nlsChain = buildNlsChainFromMap(inlineNls, activeLocale);
+    const idFallback = formatExtensionIdFallback(ext.id);
+    if (
+      (!rawMapped.name ||
+        rawMapped.name === ext.id ||
+        rawMapped.name.toLowerCase() === idFallback.toLowerCase()) &&
+      (lookupNlsKeyInChain(nlsChain, 'ext.name') || lookupNlsKeyInChain(nlsChain, 'displayName'))
+    ) {
+      rawMapped.name =
+        lookupNlsKeyInChain(nlsChain, 'ext.name') ||
+        lookupNlsKeyInChain(nlsChain, 'displayName') ||
+        rawMapped.name;
+    }
+    if (
+      !rawMapped.description.trim() &&
+      (lookupNlsKeyInChain(nlsChain, 'ext.description') || lookupNlsKeyInChain(nlsChain, 'description'))
+    ) {
+      rawMapped.description =
+        lookupNlsKeyInChain(nlsChain, 'ext.description') ||
+        lookupNlsKeyInChain(nlsChain, 'description') ||
+        rawMapped.description;
+    }
   }
 
   return resolveMarketplaceExtensionSync(rawMapped, inlineNls, activeLocale);
@@ -765,8 +881,17 @@ export const fetchExtensionDetail = async (id: string): Promise<ExtensionDetail>
   const inlineNls = remoteDetail?.manifest_nls || baseManifest.manifestNls || getCachedRemoteExtensionNls(id, baseManifest.version);
 
   // Merge remote version manifest when not installed locally or when local manifest lacks contributions
+  if (remoteDetail?.manifest && typeof remoteDetail.manifest === 'object' && hasNlsPlaceholders(remoteDetail.manifest)) {
+    setRawExtensionManifest(id, remoteDetail.manifest as Record<string, unknown>);
+  }
   if (!manifestData && remoteDetail?.manifest) {
-    manifestData = resolveNlsForExtension(id, remoteDetail.manifest, inlineNls, activeLocale);
+    const chain = inlineNls
+      ? buildNlsChainFromMap(inlineNls, activeLocale)
+      : getCachedManifestNlsChain(id);
+    manifestData = resolveManifestNls(
+      { ...baseManifest, ...remoteDetail.manifest, id } as Record<string, unknown>,
+      chain,
+    );
   }
 
   const hasEmptyContribs = (c: unknown): boolean =>
@@ -784,8 +909,9 @@ export const fetchExtensionDetail = async (id: string): Promise<ExtensionDetail>
       }
       const rawBase = {
         ...baseManifest,
-        ...(remoteDetail?.manifest || {}),
         ...(manifestData || {}),
+        ...(remoteDetail?.manifest || {}),
+        id,
       } as Record<string, unknown>;
       manifestData = resolveManifestNls(rawBase, chain);
     } else if (!record && !remoteDetail?.readme) {
@@ -804,18 +930,38 @@ export const fetchExtensionDetail = async (id: string): Promise<ExtensionDetail>
     }
   }
 
+  const resolvedNlsChain = inlineNls
+    ? buildNlsChainFromMap(inlineNls, activeLocale)
+    : getCachedManifestNlsChain(id);
+  const idFallbackName = formatExtensionIdFallback(id);
+  const pickBestName = (): string => {
+    const candidates = [
+      typeof manifestData?.name === 'string' ? manifestData.name.trim() : '',
+      lookupNlsKeyInChain(resolvedNlsChain, 'ext.name') || lookupNlsKeyInChain(resolvedNlsChain, 'displayName') || '',
+      typeof remoteDetail?.name === 'string' ? remoteDetail.name.trim() : '',
+      typeof baseManifest.name === 'string' ? baseManifest.name.trim() : '',
+    ].filter(Boolean);
+    const nonFallback = candidates.find(
+      (c) => !hasNlsPlaceholders(c) && c.toLowerCase() !== idFallbackName.toLowerCase() && c.toLowerCase() !== id.toLowerCase(),
+    );
+    return nonFallback || candidates[0] || idFallbackName;
+  };
+  const pickBestDescription = (): string => {
+    const candidates = [
+      typeof manifestData?.description === 'string' ? manifestData.description.trim() : '',
+      lookupNlsKeyInChain(resolvedNlsChain, 'ext.description') || lookupNlsKeyInChain(resolvedNlsChain, 'description') || '',
+      typeof remoteDetail?.short_description === 'string' ? remoteDetail.short_description.trim() : '',
+      typeof baseManifest.description === 'string' ? baseManifest.description.trim() : '',
+    ].filter((c) => Boolean(c) && !hasNlsPlaceholders(c));
+    return candidates[0] || '';
+  };
+
   const effectiveManifest: Extension = resolveNlsForExtension(
     id,
     {
       ...baseManifest,
-      name:
-        (typeof manifestData?.name === 'string' && manifestData.name.trim()) ||
-        (typeof remoteDetail?.name === 'string' && remoteDetail.name.trim()) ||
-        baseManifest.name,
-      description:
-        (typeof manifestData?.description === 'string' && manifestData.description.trim()) ||
-        (typeof remoteDetail?.short_description === 'string' && remoteDetail.short_description.trim()) ||
-        baseManifest.description,
+      name: pickBestName(),
+      description: pickBestDescription(),
       category:
         (typeof manifestData?.category === 'string' && manifestData.category.trim()) ||
         remoteDetail?.category ||

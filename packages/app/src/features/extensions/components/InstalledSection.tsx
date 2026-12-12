@@ -19,9 +19,14 @@ export const InstalledSection: React.FC = () => {
     if (ext) addTab({ id: 'ms-ext-detail', type: 'extension' as any, title: ext.name, filePath: id, icon: 'extensions' });
   };
 
-  const cardActions = { 
-    onInstall: store.install, onUninstall: store.uninstall, onEnable: store.enable, 
-    onDisable: store.disable, onUpdate: store.updateExtension, onOpenDetail: handleOpenDetail 
+  const cardActions = {
+    onInstall: store.install,
+    onCancelInstall: store.cancelInstall,
+    onUninstall: store.uninstall,
+    onEnable: store.enable,
+    onDisable: store.disable,
+    onUpdate: store.updateExtension,
+    onOpenDetail: handleOpenDetail,
   };
 
   return (
@@ -39,7 +44,14 @@ export const InstalledSection: React.FC = () => {
         <div className="ms-ext-empty">{t('No installed extensions.')}</div>
       ) : (
         installed.map(ext => (
-          <ExtensionCard key={ext.id} ext={ext} record={store.records[ext.id]} hasUpdate={!!store.updatesAvailable[ext.id]} {...cardActions} />
+          <ExtensionCard
+            key={ext.id}
+            ext={ext}
+            record={store.records[ext.id]}
+            installProgress={store.installingMap[ext.id]}
+            hasUpdate={!!store.updatesAvailable[ext.id]}
+            {...cardActions}
+          />
         ))
       )}
     </div>

@@ -148,6 +148,30 @@ export interface SettingOption {
 class ConfigurationRegistry {
   private _settings: Map<string, SettingDefinition> = new Map();
   private _registrationOrder: string[] = [];
+  private _listeners: Set<() => void> = new Set();
+  private _version = 0;
+
+  subscribe(listener: () => void): () => void {
+    this._listeners.add(listener);
+    return () => {
+      this._listeners.delete(listener);
+    };
+  }
+
+  getVersion(): number {
+    return this._version;
+  }
+
+  private _notify(): void {
+    this._version += 1;
+    this._listeners.forEach((listener) => {
+      try {
+        listener();
+      } catch {
+        // Ignore subscriber errors so registry updates never fail
+      }
+    });
+  }
 
   /**
    * Registers or dynamically updates a structural group section profile within memory maps.
@@ -212,6 +236,10 @@ class ConfigurationRegistry {
         this._registrationOrder.push(key);
       }
     });
+
+    if (Object.keys(section.properties).length > 0) {
+      this._notify();
+    }
   }
 
   // ─── Query & Aggregation Accessors ─────────────────────────────────────────
@@ -262,6 +290,9 @@ class ConfigurationRegistry {
       const i = this._registrationOrder.indexOf(k);
       if (i !== -1) this._registrationOrder.splice(i, 1);
     });
+    if (toRemove.length > 0) {
+      this._notify();
+    }
   }
   
   removeSettingsByTag(tag: string): void {
@@ -274,6 +305,9 @@ class ConfigurationRegistry {
       const i = this._registrationOrder.indexOf(k);
       if (i !== -1) this._registrationOrder.splice(i, 1);
     });
+    if (toRemove.length > 0) {
+      this._notify();
+    }
   }
 }
 

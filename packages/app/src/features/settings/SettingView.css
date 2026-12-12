@@ -3,6 +3,7 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  border: none;
   background-color: var(--ms-settings-bg);
   -webkit-tap-highlight-color: transparent;
 }
@@ -85,7 +86,7 @@
 .ms-settings-scope-tabs {
   display: flex;
   align-items: stretch;
-  gap: 4px;
+  gap: 8px;
 }
 
 .ms-settings-scope-tab {
@@ -113,7 +114,7 @@
 .ms-settings-scope-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   margin-inline-start: auto;
 }
 
@@ -123,7 +124,7 @@
   background: var(--ms-bg-surface, rgba(127, 127, 127, 0.14));
   border-radius: 8px;
   padding: 2px;
-  gap: 2px;
+  gap: 6px;
 }
 
 .ms-settings-layout-btn {
@@ -402,7 +403,7 @@
 .ms-settings-subnav {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   padding: 8px 14px;
   overflow-x: auto;
   white-space: nowrap;

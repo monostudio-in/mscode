@@ -45,6 +45,22 @@ export interface ExtractArchiveOptions {
   forceExtensionId?: string;
   /** Optional filesystem adapter override for deterministic unit testing. */
   fsAdapter?: Pick<typeof fs, 'writeFile' | 'delete' | 'rename' | 'copy' | 'mkdir' | 'stat'>;
+  /** Optional abort signal to cancel extraction and roll back staging directory. */
+  signal?: AbortSignal;
+  /** Optional progress callback (0..100). */
+  onProgress?: (progress: number, stage: string) => void;
+}
+
+function createAbortError(): Error {
+  const err = new Error('Installation cancelled');
+  err.name = 'AbortError';
+  return err;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
 }
 
 /**
@@ -132,11 +148,15 @@ async function extractAllNlsFromZip(
   stripPrefix: string,
 ): Promise<Record<string, NlsDictionary>> {
   const nlsFiles: Record<string, NlsDictionary> = {};
+  const nlsPriority: Record<string, number> = {};
   for (const [rawPath, entry] of Object.entries(zip.files)) {
     if (entry.dir) continue;
     const norm = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
     const rel = stripPrefix && norm.startsWith(stripPrefix) ? norm.slice(stripPrefix.length) : norm;
     const cleanRel = rel.replace(/^\.\//, '').replace(/^\/+/, '');
+    if (/^(?:node_modules|tests?|__tests__|fixtures?)\//i.test(cleanRel) || cleanRel.includes('/node_modules/')) {
+      continue;
+    }
     const baseName = cleanRel.split('/').pop() || cleanRel;
 
     const keyFromRel = parseZipNlsKey(cleanRel);
@@ -144,14 +164,18 @@ async function extractAllNlsFromZip(
     const targetKey = keyFromRel || keyFromBase;
     if (!targetKey) continue;
 
+    const isRootManifestNls = Boolean(keyFromRel && cleanRel.toLowerCase().startsWith('manifest.nls'));
+    const isRootPackageNls = Boolean(keyFromRel && cleanRel.toLowerCase().startsWith('package.nls'));
+    const priority = isRootManifestNls ? 3 : isRootPackageNls ? 2 : 1;
+    if ((nlsPriority[targetKey] ?? 0) >= priority) continue;
+
     try {
       const content = await entry.async('string');
       if (!content || !content.trim()) continue;
       const dict = toNlsDictionary(parseJSONC(content));
       if (Object.keys(dict).length === 0) continue;
-      if (keyFromRel || !nlsFiles[targetKey]) {
-        nlsFiles[targetKey] = dict;
-      }
+      nlsFiles[targetKey] = dict;
+      nlsPriority[targetKey] = priority;
     } catch {
       /* ignore malformed NLS file */
     }
@@ -243,7 +267,9 @@ export async function extractAndCommitMsxtArchive(
   localizedManifest: ExtensionManifest;
   storeDir: string;
   extractedCount: number;
+  manifestNls?: Record<string, NlsDictionary>;
 }> {
+  throwIfAborted(options.signal);
   const adapter = options.fsAdapter ?? fs;
   const found = findManifestEntry(zip);
   if (!found) {
@@ -279,7 +305,10 @@ export async function extractAndCommitMsxtArchive(
   const extractedFiles: Array<{ relativePath: string; content: string }> = [];
 
   try {
-    for (const { relativePath, zipEntry } of entriesToExtract) {
+    const totalEntries = Math.max(1, entriesToExtract.length);
+    for (let i = 0; i < entriesToExtract.length; i++) {
+      throwIfAborted(options.signal);
+      const { relativePath, zipEntry } = entriesToExtract[i];
       const binary = isBinaryFilePath(relativePath);
       let fileContent = await zipEntry.async(binary ? 'base64' : 'string');
 
@@ -298,8 +327,13 @@ export async function extractAndCommitMsxtArchive(
 
       await adapter.writeFile(`${stagingBasePath}/${relativePath}`, fileContent ?? '');
       extractedFiles.push({ relativePath, content: fileContent ?? '' });
+      if (options.onProgress) {
+        const pct = Math.round(80 + ((i + 1) / totalEntries) * 16);
+        options.onProgress(pct, t('Extracting...'));
+      }
     }
 
+    throwIfAborted(options.signal);
     await moveDirectoryAtomically(adapter, stagingBasePath, targetBasePath, extractedFiles);
   } catch (extractErr) {
     // Atomic rollback: remove staging directory so no partial/corrupt files remain
@@ -328,6 +362,7 @@ export async function extractAndCommitMsxtArchive(
     localizedManifest,
     storeDir,
     extractedCount: extractedFiles.length,
+    manifestNls: Object.keys(allNlsDicts).length > 0 ? allNlsDicts : undefined,
   };
 }
 
@@ -353,7 +388,7 @@ export const installExtensionFromLocal = async (
         : base64Data;
 
     const zip = await JSZip.loadAsync(stripped, { base64: true });
-    const { localizedManifest, storeDir } = await extractAndCommitMsxtArchive(zip);
+    const { localizedManifest, storeDir, manifestNls } = await extractAndCommitMsxtArchive(zip);
 
     const completeExtension: Extension = {
       ...localizedManifest,
@@ -363,6 +398,7 @@ export const installExtensionFromLocal = async (
       isBuiltIn: false,
       isVerified: false,
       zipSize: 'Local',
+      ...(manifestNls ? { manifestNls } : {}),
     };
 
     return { manifest: completeExtension, storeDir };
@@ -378,6 +414,8 @@ export interface CloudInstallOptions {
   fetchVersionMeta?: (id: string, version?: string) => Promise<AuthoritativeVersionMeta>;
   downloadBuffer?: (downloadUrl: string, streamUrl?: string) => Promise<ArrayBuffer>;
   fsAdapter?: ExtractArchiveOptions['fsAdapter'];
+  signal?: AbortSignal;
+  onProgress?: (progress: number, stage: string) => void;
 }
 
 /**
@@ -391,8 +429,15 @@ export interface CloudInstallOptions {
 export const installExtensionFromCloudWithManifest = async (
   extension: Extension,
   options: CloudInstallOptions = {},
-): Promise<{ storeDir: string; manifest: ExtensionManifest; sha256: string }> => {
+): Promise<{
+  storeDir: string;
+  manifest: ExtensionManifest;
+  sha256: string;
+  manifestNls?: Record<string, NlsDictionary>;
+}> => {
   try {
+    throwIfAborted(options.signal);
+    options.onProgress?.(6, t('Checking package...'));
     const requestedVersion = extension.version || 'latest';
     let versionMeta: AuthoritativeVersionMeta;
 
@@ -400,8 +445,16 @@ export const installExtensionFromCloudWithManifest = async (
       versionMeta = await options.fetchVersionMeta(extension.id, requestedVersion);
     } else {
       try {
-        versionMeta = await fetchAuthoritativeVersionMetadata(extension.id, requestedVersion);
-      } catch (metaErr) {
+        versionMeta = await fetchAuthoritativeVersionMetadata(
+          extension.id,
+          requestedVersion,
+          undefined,
+          options.signal,
+        );
+      } catch (metaErr: any) {
+        if (metaErr?.name === 'AbortError' || options.signal?.aborted) {
+          throw createAbortError();
+        }
         // Fallback strictly when catalog row already supplied verified metadata (e.g. offline/dev test)
         if (!extension.sha256 && !extension.fileUrl) {
           throw metaErr;
@@ -420,22 +473,40 @@ export const installExtensionFromCloudWithManifest = async (
       }
     }
 
+    throwIfAborted(options.signal);
     assertVersionInstallable(versionMeta, options.currentAppVersion || APP_VERSION);
 
+    options.onProgress?.(14, t('Downloading...'));
     const buffer = options.downloadBuffer
       ? await options.downloadBuffer(versionMeta.downloadUrl, versionMeta.streamDownloadUrl)
-      : await downloadPackageArchiveBuffer(versionMeta.downloadUrl, versionMeta.streamDownloadUrl);
+      : await downloadPackageArchiveBuffer(versionMeta.downloadUrl, versionMeta.streamDownloadUrl, {
+          signal: options.signal,
+          onProgress: (fraction) => {
+            const pct = Math.round(14 + Math.max(0, Math.min(1, fraction)) * 58);
+            options.onProgress?.(pct, t('Downloading...'));
+          },
+        });
 
+    throwIfAborted(options.signal);
+    options.onProgress?.(76, t('Verifying integrity...'));
     const actualSha256 = await verifyPackageIntegrity(buffer, versionMeta.sha256, versionMeta.sizeBytes);
 
+    throwIfAborted(options.signal);
+    options.onProgress?.(80, t('Extracting...'));
     const zip = await JSZip.loadAsync(buffer);
-    const { storeDir, localizedManifest } = await extractAndCommitMsxtArchive(zip, {
+    const { storeDir, localizedManifest, manifestNls } = await extractAndCommitMsxtArchive(zip, {
       forceExtensionId: extension.id,
       fsAdapter: options.fsAdapter,
+      signal: options.signal,
+      onProgress: options.onProgress,
     });
 
-    return { storeDir, manifest: localizedManifest, sha256: actualSha256 };
+    options.onProgress?.(98, t('Finalizing...'));
+    return { storeDir, manifest: localizedManifest, sha256: actualSha256, manifestNls };
   } catch (error: any) {
+    if (error?.name === 'AbortError' || options.signal?.aborted) {
+      throw createAbortError();
+    }
     console.error('Cloud Installation Error:', error);
     throw new Error(t('Failed to install from cloud: {0}', error?.message || String(error)));
   }

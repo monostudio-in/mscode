@@ -140,6 +140,27 @@ export function resolveNlsValue<T>(
 }
 
 /**
+ * Looks up a single NLS key in exact -> base -> default order without humanizing fallback.
+ */
+export function lookupNlsKeyInChain(chain: LoadedNlsChain, key: string): string | undefined {
+  const fromExact = chain.exactNls[key];
+  if (typeof fromExact === 'string' && fromExact.trim().length > 0) return fromExact;
+  const fromBase = chain.baseNls[key];
+  if (typeof fromBase === 'string' && fromBase.trim().length > 0) return fromBase;
+  const fromDef = chain.defaultNls[key];
+  if (typeof fromDef === 'string' && fromDef.trim().length > 0) return fromDef;
+  return undefined;
+}
+
+function mergeNlsChains(primary: LoadedNlsChain, secondary: LoadedNlsChain): LoadedNlsChain {
+  return {
+    defaultNls: { ...secondary.defaultNls, ...primary.defaultNls },
+    baseNls: { ...secondary.baseNls, ...primary.baseNls },
+    exactNls: { ...secondary.exactNls, ...primary.exactNls },
+  };
+}
+
+/**
  * Universal helper for UI components (Store cards, Detail hero, Contributions tab)
  * to resolve any `%key%` string or object using cached/inline NLS maps + humanized fallback.
  */
@@ -151,29 +172,19 @@ export function resolveNlsForExtension<T>(
 ): T {
   if (!value) return value;
   const cached = extId ? getCachedManifestNlsChain(extId) : undefined;
-  let chain: LoadedNlsChain = cached && hasAnyNlsEntries(cached)
-    ? cached
-    : { defaultNls: {}, baseNls: {}, exactNls: {} };
+  const inlineChain = inlineNlsMap ? buildNlsChainFromMap(inlineNlsMap, locale) : undefined;
+  const remoteCached = extId ? getCachedRemoteExtensionNls(extId) : null;
+  const remoteChain = remoteCached ? buildNlsChainFromMap(remoteCached, locale) : undefined;
 
-  if (!hasAnyNlsEntries(chain) && inlineNlsMap && typeof inlineNlsMap === 'object') {
-    const map = inlineNlsMap as Record<string, unknown>;
-    const norm = normalizeLocaleTag(locale);
-    const base = getBaseLocale(norm);
-    const values = Object.values(map);
-    const isFlat = values.length > 0 && values.every((v) => typeof v === 'string');
-    if (isFlat) {
-      chain = { defaultNls: sanitizeDict(map), baseNls: {}, exactNls: {} };
-    } else {
-      const normalizedByLocale: Record<string, NlsDictionary> = {};
-      for (const [k, v] of Object.entries(map)) {
-        normalizedByLocale[k.toLowerCase().replace(/_/g, '-')] = sanitizeDict(v);
-      }
-      chain = {
-        defaultNls: normalizedByLocale.default || normalizedByLocale.en || {},
-        baseNls: normalizedByLocale[base] || {},
-        exactNls: normalizedByLocale[norm] || {},
-      };
-    }
+  let chain: LoadedNlsChain = { defaultNls: {}, baseNls: {}, exactNls: {} };
+  if (remoteChain && hasAnyNlsEntries(remoteChain)) {
+    chain = mergeNlsChains(remoteChain, chain);
+  }
+  if (inlineChain && hasAnyNlsEntries(inlineChain)) {
+    chain = mergeNlsChains(inlineChain, chain);
+  }
+  if (cached && hasAnyNlsEntries(cached)) {
+    chain = mergeNlsChains(cached, chain);
   }
 
   return resolveNlsValue(value, chain.defaultNls, chain.baseNls, chain.exactNls, extId);
@@ -295,6 +306,34 @@ export function resolveManifestNls<T extends Record<string, unknown>>(
     cloned.description = '';
   }
 
+  // Also upgrade catalog fallback names (e.g. "Cpp" from id "language-support.cpp") or empty descriptions
+  // when the NLS chain explicitly defines standard extension name/description keys.
+  if (hasAnyNlsEntries(chain)) {
+    const idFallback = formatExtensionIdFallback(rawManifest.id);
+    const currentName = typeof cloned.name === 'string' ? cloned.name.trim() : '';
+    const nlsName =
+      lookupNlsKeyInChain(chain, 'ext.name') ||
+      lookupNlsKeyInChain(chain, 'displayName') ||
+      lookupNlsKeyInChain(chain, 'extension.name');
+    if (
+      nlsName &&
+      (!currentName ||
+        currentName.toLowerCase() === idFallback.toLowerCase() ||
+        currentName.toLowerCase() === String(rawManifest.id || '').toLowerCase())
+    ) {
+      cloned.name = nlsName;
+    }
+
+    const currentDesc = typeof cloned.description === 'string' ? cloned.description.trim() : '';
+    const nlsDesc =
+      lookupNlsKeyInChain(chain, 'ext.description') ||
+      lookupNlsKeyInChain(chain, 'description') ||
+      lookupNlsKeyInChain(chain, 'extension.description');
+    if (nlsDesc && !currentDesc) {
+      cloned.description = nlsDesc;
+    }
+  }
+
   const fallbackViewTitle =
     (typeof cloned.displayName === 'string' && cloned.displayName.trim()) ||
     (typeof cloned.name === 'string' && cloned.name.trim()) ||
@@ -352,14 +391,19 @@ export function buildNlsChainFromMap(
       lower === 'default' ||
       lower === 'manifest.nls' ||
       lower === 'manifest.nls.json' ||
-      lower === 'manifest.nls.jsonc'
+      lower === 'manifest.nls.jsonc' ||
+      lower === 'package.nls' ||
+      lower === 'package.nls.json' ||
+      lower === 'package.nls.jsonc'
     ) {
-      defaultNls = dict;
+      if (lower.startsWith('manifest.nls') || lower === 'default' || Object.keys(defaultNls).length === 0) {
+        defaultNls = dict;
+      }
       continue;
     }
 
     const stripped = lower
-      .replace(/^manifest\.nls\./, '')
+      .replace(/^(?:manifest|package)\.nls\./, '')
       .replace(/\.jsonc?$/, '');
     if (stripped) {
       normalizedByTag.set(normalizeLocaleTag(stripped).toLowerCase(), dict);
@@ -466,8 +510,12 @@ async function tryReadLocaleNls(tryReadJson: TryJsonReader, localeTag: string): 
   const norm = normalizeLocaleTag(localeTag);
   const candidates = Array.from(new Set([norm, norm.toLowerCase()]));
   for (const tag of candidates) {
-    const dict = await tryReadJsonWithJsonc(tryReadJson, `manifest.nls.${tag}`);
-    if (Object.keys(dict).length > 0) return dict;
+    const manifestDict = await tryReadJsonWithJsonc(tryReadJson, `manifest.nls.${tag}`);
+    if (Object.keys(manifestDict).length > 0) return manifestDict;
+  }
+  for (const tag of candidates) {
+    const pkgDict = await tryReadJsonWithJsonc(tryReadJson, `package.nls.${tag}`);
+    if (Object.keys(pkgDict).length > 0) return pkgDict;
   }
   return {};
 }
@@ -478,7 +526,10 @@ export async function loadNlsChain(
 ): Promise<LoadedNlsChain> {
   const norm = normalizeLocaleTag(locale);
   const base = getBaseLocale(norm);
-  const defaultNls = await tryReadJsonWithJsonc(tryReadJson, 'manifest.nls');
+  let defaultNls = await tryReadJsonWithJsonc(tryReadJson, 'manifest.nls');
+  if (Object.keys(defaultNls).length === 0) {
+    defaultNls = await tryReadJsonWithJsonc(tryReadJson, 'package.nls');
+  }
 
   if (norm === 'en' || norm === 'auto') {
     return { defaultNls, baseNls: {}, exactNls: {} };
