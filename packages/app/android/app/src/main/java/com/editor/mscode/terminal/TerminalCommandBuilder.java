@@ -120,10 +120,10 @@ public class TerminalCommandBuilder {
         w.append("export PREFIX='").append(safePrefix).append("'; ");
         w.append("export TERMUX_PREFIX='").append(safePrefix).append("'; ");
         w.append("export TOYBOX='").append(safeToybox).append("'; ");
-        w.append("export PATH=\"/system/bin:/system/xbin:")
+        w.append("export PATH=\"")
          .append(safePrefix).append("/bin:")
          .append(safePrefix).append("/bin/applets:")
-         .append(safeLib).append("\"; ");
+         .append(safeLib).append(":/system/bin:/system/xbin\"; ");
         w.append("export LD_LIBRARY_PATH=\"")
          .append(safePrefix).append("/lib:")
          .append(safeLib).append("\"; ");
@@ -138,11 +138,11 @@ public class TerminalCommandBuilder {
         w.append("export MSCODE_LINKER; ");
         // Source shared env so zip()/elf/pkg/mscode_wrap exist
         w.append("[ -f '").append(safeEnv).append("' ] && . '").append(safeEnv).append("'; ");
-        // Re-assert PATH after env
-        w.append("export PATH=\"/system/bin:/system/xbin:")
+        // Re-assert PATH after env ($PREFIX/bin strictly ahead of /system/bin)
+        w.append("export PATH=\"")
          .append(safePrefix).append("/bin:")
          .append(safePrefix).append("/bin/applets:")
-         .append(safeLib).append("\"; ");
+         .append(safeLib).append(":/system/bin:/system/xbin\"; ");
         // Clear any leftover busybox functions; keep only toybox + PREFIX tools
         w.append("for _c in ls cat cp mv rm mkdir rmdir grep find head tail wc uname ");
         w.append("chmod chown sed sort cut tr uniq basename dirname pwd echo printf sleep date touch ");
@@ -287,11 +287,24 @@ public class TerminalCommandBuilder {
      * Used for clang/tcc/gcc only — interactive shell stays pure native.
      */
     public String wrapWithProot(String guestCmd) {
+        return wrapWithProot(guestCmd, false);
+    }
+
+    /**
+     * Build a shell snippet that runs {@code guestCmd} under proot with host root (-r /).
+     * Prefix bind-mount (`/data/data/com.termux/files/usr`) is strictly opt-in per package
+     * via {@code bindPrefix} to avoid unnecessary ptrace overhead by default.
+     */
+    public String wrapWithProot(String guestCmd, boolean bindPrefix) {
         String termuxTmp = "/data/data/com.termux/files/usr/tmp";
+        String prefixBind = bindPrefix
+            ? (" -b " + prefixPath + ":/data/data/com.termux/files/usr")
+            : "";
         return "( unset LD_PRELOAD; export PROOT_IGNORE_MISSING_BINDINGS=1; \"" + prootPath + "\""
             + " --link2symlink --kill-on-exit -L -0 -r /"
             + " -b /system -b /data -b /dev -b /proc -b /sys"
             + " -b /storage -b /sdcard -b /apex"
+            + prefixBind
             + " -b " + tmpPath + ":" + termuxTmp
             + " -b " + tmpPath + ":/tmp"
             + " -w \"$PWD\""

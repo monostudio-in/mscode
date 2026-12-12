@@ -27,3 +27,8 @@ target_compile_options(pty_helper PRIVATE
     -Wextra
     -O2
 )
+
+# Android 15+ 16KB ELF page alignment compliance
+target_link_options(pty_helper PRIVATE
+    "-Wl,-z,max-page-size=16384"
+)

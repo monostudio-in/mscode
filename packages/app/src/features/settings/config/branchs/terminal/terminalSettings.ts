@@ -393,6 +393,32 @@ export const terminalSection: IConfigurationSection = {
         'Permanently wipe the **Android bionic** `$PREFIX` bootstrap (installed packages), or remove selected packages.\n\nThe next native terminal will reinstall bootstrap as needed.\n\nUse only when you want a full reset.',
     },
 
+    'terminal.resetFallbacks': {
+      title: 'Reset Runtime Fallbacks',
+      type: 'button',
+      subCategory: 'Backend',
+      defaultValue: null,
+      order: 54,
+      tags: ['terminal', 'backend', 'fallback', 'native', 'proot', 'reset'],
+      buttonLabel: 'Reset fallbacks',
+      buttonAction: 'terminal.resetFallbacks',
+      markdownDescription:
+        'Clear all saved **per-runtime Alpine fallback overrides** so every toolchain (JS/TS, Python, SQL, C/C++, Java/Kotlin, Android) re-tests native bionic execution on next launch.\n\nOverrides also reset automatically after each app update.',
+    },
+
+    'terminal.runDoctor': {
+      title: 'Run Toolchain Doctor',
+      type: 'button',
+      subCategory: 'Backend',
+      defaultValue: null,
+      order: 55,
+      tags: ['terminal', 'doctor', 'diagnostics', 'native', 'libc++'],
+      buttonLabel: 'Run Doctor',
+      buttonAction: 'terminal.runDoctor',
+      markdownDescription:
+        'Run the **4-step Native Toolchain Doctor** (binary + `readelf -d`/`LD_DEBUG=libs`, version probe, hello-world execution, and child-process `exec` test) across all developer toolchains.',
+    },
+
     'terminal.confirmBeforeKill': {
       title: 'Confirm Before Exclusive Kill',
       type: 'boolean',

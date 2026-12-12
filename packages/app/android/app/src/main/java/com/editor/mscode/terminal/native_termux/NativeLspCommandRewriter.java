@@ -1,0 +1,271 @@
+package com.editor.mscode.terminal.native_termux;
+
+/**
+ * Rewrites Language Server CLI invocations for Android Native Termux ($PREFIX) execution.
+ *
+ * Keeps all Termux/bionic LSP launch scripts (pyright, typescript-language-server with
+ * linker64 child_process preload, vscode-langservers-extracted HTML/CSS/JSON, clangd,
+ * and jdtls-mscode) isolated from TerminalForegroundService and Alpine proot code.
+ */
+public final class NativeLspCommandRewriter {
+
+    private NativeLspCommandRewriter() {}
+
+    public static String rewrite(String shellCommand, String prefix) {
+        if (shellCommand == null) return "";
+        String s = shellCommand.trim();
+
+        // 1) pyright (npm global under $PREFIX)
+        if (s.startsWith("pyright-langserver") || s.contains("pyright-langserver")) {
+            String js = prefix + "/lib/node_modules/pyright/dist/pyright-langserver.js";
+            return "if [ -f \"" + js + "\" ]; then "
+                 + "node \"" + js + "\" --stdio; "
+                 + "else "
+                 + "node \"$(npm root -g 2>/dev/null)/pyright/dist/pyright-langserver.js\" --stdio; "
+                 + "fi";
+        }
+
+        // 2) typescript-language-server (classic TS 5.x tsserver.js + linker64 fork preload)
+        if (s.startsWith("typescript-language-server") || s.contains("typescript-language-server")) {
+            return buildTypeScriptLspScript(prefix);
+        }
+
+        // 3) vscode-html-language-server
+        if (s.startsWith("vscode-html-language-server") || s.contains("vscode-html-language-server")) {
+            return buildHtmlLspScript(prefix);
+        }
+
+        // 4) vscode-css-language-server
+        if (s.startsWith("vscode-css-language-server") || s.contains("vscode-css-language-server")) {
+            return buildExtractedWebLspScript(
+                prefix,
+                "vscode-css-language-server",
+                "lib/css-language-server/node/cssServerMain.js",
+                "css"
+            );
+        }
+
+        // 5) vscode-json-language-server
+        if (s.startsWith("vscode-json-language-server") || s.contains("vscode-json-language-server")) {
+            return buildExtractedWebLspScript(
+                prefix,
+                "vscode-json-language-server",
+                "lib/json-language-server/node/jsonServerMain.js",
+                "json"
+            );
+        }
+
+        // 6) clangd — real ELF under $PREFIX/bin; must run via linker (targetSdk > 28)
+        if (s.startsWith("clangd") || s.matches("(?s).*\\bclangd\\b.*")) {
+            String clangd = prefix + "/bin/clangd";
+            String flags = s.replaceFirst("^clangd\\s*", "").trim();
+            return "if [ -n \"$MSCODE_LINKER\" ] && [ -f \"" + clangd + "\" ]; then "
+                 + "\"$MSCODE_LINKER\" \"" + clangd + "\" " + flags + "; "
+                 + "else "
+                 + "clangd " + flags + "; "
+                 + "fi";
+        }
+
+        // 7) Eclipse JDT LS — wrapper at $PREFIX/bin/jdtls-mscode
+        if (s.contains("jdtls-mscode") || s.contains("jdtls")) {
+            String wrap = prefix + "/bin/jdtls-mscode";
+            return "export PREFIX=\"" + prefix + "\"; "
+                 + "if [ -z \"$MSCODE_LINKER\" ]; then "
+                 + "  MSCODE_LINKER=/system/bin/linker64; "
+                 + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
+                 + "  export MSCODE_LINKER; "
+                 + "fi; "
+                 + "if [ -f \"" + wrap + "\" ]; then "
+                 + "  sh \"" + wrap + "\"; "
+                 + "else "
+                 + "  echo \"[LSP] jdtls-mscode missing at " + wrap + " — open a .java file to trigger install\" >&2; "
+                 + "  exit 1; "
+                 + "fi";
+        }
+
+        return s;
+    }
+
+    private static String buildTypeScriptLspScript(String prefix) {
+        String jsMjs = prefix + "/lib/node_modules/typescript-language-server/lib/cli.mjs";
+        String jsJs  = prefix + "/lib/node_modules/typescript-language-server/lib/cli.js";
+        String nodeBin = prefix + "/bin/node";
+        String wrapJs = "mscode_ts_fork_fix.cjs";
+        return "resolve_ts() { "
+             + "  TS=\"\"; "
+             + "  for c in "
+             + "    \"$PREFIX/lib/node_modules/typescript/lib/tsserver.js\" "
+             + "    \"$PREFIX/node_modules/typescript/lib/tsserver.js\" "
+             + "    \"$(npm root -g 2>/dev/null)/typescript/lib/tsserver.js\"; do "
+             + "    [ -f \"$c\" ] && TS=\"$c\" && break; "
+             + "  done; "
+             + "  if [ -z \"$TS\" ]; then "
+             + "    TS=\"$(find \"$PREFIX\" -path '*/typescript/lib/tsserver.js' 2>/dev/null | head -1)\"; "
+             + "  fi; "
+             + "}; "
+             + "resolve_ts; "
+             + "echo \"[LSP] resolved tsserver=$TS exists=$([ -n \"$TS\" ] && [ -f \"$TS\" ] && echo yes || echo no)\" >&2; "
+             + "if [ -z \"$TS\" ] || [ ! -f \"$TS\" ]; then "
+             + "  echo \"[LSP] installing typescript@5.8.3 + typescript-language-server@4.3.3\" >&2; "
+             + "  npm uninstall -g --prefix \"$PREFIX\" typescript 2>/dev/null; "
+             + "  npm install -g --prefix \"$PREFIX\" "
+             + "    typescript@5.8.3 "
+             + "    typescript-language-server@4.3.3 >&2; "
+             + "  resolve_ts; "
+             + "fi; "
+             + "if [ -z \"$TS\" ] || [ ! -f \"$TS\" ]; then "
+             + "  echo \"[LSP] STILL no tsserver.js\" >&2; exit 1; "
+             + "fi; "
+             + "unset -f node 2>/dev/null; "
+             + "NODE_BIN=\"" + nodeBin + "\"; "
+             + "if [ ! -f \"$NODE_BIN\" ]; then echo \"[LSP] node missing $NODE_BIN\" >&2; exit 1; fi; "
+             + "if [ -z \"$MSCODE_LINKER\" ]; then "
+             + "  MSCODE_LINKER=/system/bin/linker64; "
+             + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
+             + "  export MSCODE_LINKER; "
+             + "fi; "
+             + "TEXEC=\"\"; OLDIFS=\"$IFS\"; IFS=\":\"; "
+             + "for _d in $LD_LIBRARY_PATH; do "
+             + "  [ -f \"$_d/libtermux-exec.so\" ] && TEXEC=\"$_d/libtermux-exec.so\" && break; "
+             + "done; IFS=\"$OLDIFS\"; "
+             + "if [ -n \"$TEXEC\" ]; then "
+             + "  export LD_PRELOAD=\"$TEXEC${LD_PRELOAD:+:$LD_PRELOAD}\"; "
+             + "  echo \"[LSP] LD_PRELOAD=$LD_PRELOAD\" >&2; "
+             + "else "
+             + "  echo \"[LSP] WARN: libtermux-exec.so not found\" >&2; "
+             + "fi; "
+             + "WRAP=\"$TMPDIR/" + wrapJs + "\"; "
+             + "cat > \"$WRAP\" << 'MSCODE_FORK_EOF'\n"
+             + "'use strict';\n"
+             + "const cp = require('child_process');\n"
+             + "const fs = require('fs');\n"
+             + "const NODE_BIN = process.env.MSCODE_NODE_BIN || process.execPath;\n"
+             + "const LINKER = process.env.MSCODE_LINKER || '';\n"
+             + "try { Object.defineProperty(process, 'execPath', { value: NODE_BIN, configurable: true }); } catch (_) { process.execPath = NODE_BIN; }\n"
+             + "function needsLinker(file) {\n"
+             + "  if (!LINKER || !file) return false;\n"
+             + "  if (file.indexOf('/linker') !== -1) return false;\n"
+             + "  if (file.indexOf('/data/user/') !== -1 || file.indexOf('/data/data/') !== -1) return true;\n"
+             + "  try { fs.accessSync(file, fs.constants.X_OK); return false; } catch (_) { return true; }\n"
+             + "}\n"
+             + "function wrapArgs(file, args) {\n"
+             + "  args = args ? Array.from(args) : [];\n"
+             + "  if (!needsLinker(file)) return { cmd: file, args: args };\n"
+             + "  return { cmd: LINKER, args: [file].concat(args) };\n"
+             + "}\n"
+             + "const _spawn = cp.spawn;\n"
+             + "const _spawnSync = cp.spawnSync;\n"
+             + "const _fork = cp.fork;\n"
+             + "cp.spawn = function(file, args, options) {\n"
+             + "  if (Array.isArray(file)) { options = args; args = file; file = process.execPath; }\n"
+             + "  const w = wrapArgs(file, args);\n"
+             + "  if (w.cmd !== file) console.error('[LSP-fork] spawn via linker:', w.cmd, w.args[0]);\n"
+             + "  return _spawn.call(cp, w.cmd, w.args, options);\n"
+             + "};\n"
+             + "cp.spawnSync = function(file, args, options) {\n"
+             + "  if (Array.isArray(file)) { options = args; args = file; file = process.execPath; }\n"
+             + "  const w = wrapArgs(file, args);\n"
+             + "  return _spawnSync.call(cp, w.cmd, w.args, options);\n"
+             + "};\n"
+             + "cp.fork = function(modulePath, args, options) {\n"
+             + "  if (typeof args === 'object' && args !== null && !Array.isArray(args)) { options = args; args = []; }\n"
+             + "  args = args ? Array.from(args) : [];\n"
+             + "  options = options ? Object.assign({}, options) : {};\n"
+             + "  const execPath = options.execPath || NODE_BIN;\n"
+             + "  if (needsLinker(execPath)) {\n"
+             + "    console.error('[LSP-fork] fork via linker:', LINKER, execPath, modulePath);\n"
+             + "    const silent = options.silent;\n"
+             + "    const stdio = options.stdio || (silent ? ['pipe','pipe','pipe','ipc'] : ['inherit','inherit','inherit','ipc']);\n"
+             + "    const env = Object.assign({}, process.env, options.env || {});\n"
+             + "    return _spawn.call(cp, LINKER, [execPath, modulePath].concat(args), Object.assign({}, options, { stdio: stdio, env: env }));\n"
+             + "  }\n"
+             + "  options.execPath = execPath;\n"
+             + "  return _fork.call(cp, modulePath, args, options);\n"
+             + "};\n"
+             + "console.error('[LSP-fork] preload active NODE_BIN=' + NODE_BIN + ' LINKER=' + LINKER);\n"
+             + "MSCODE_FORK_EOF\n"
+             + "export MSCODE_NODE_BIN=\"$NODE_BIN\"; "
+             + "export MSCODE_LINKER; "
+             + "echo \"[LSP] node=$NODE_BIN linker=$MSCODE_LINKER wrap=$WRAP\" >&2; "
+             + "\"$MSCODE_LINKER\" \"$NODE_BIN\" -e \"console.error('[LSP] node ok', process.version)\" >&2 "
+             + "  || { echo \"[LSP] node via linker failed\" >&2; exit 1; }; "
+             + "CLI=\"" + jsMjs + "\"; "
+             + "[ -f \"$CLI\" ] || CLI=\"" + jsJs + "\"; "
+             + "if [ ! -f \"$CLI\" ]; then CLI=\"$(npm root -g 2>/dev/null)/typescript-language-server/lib/cli.mjs\"; fi; "
+             + "echo \"[LSP] starting TLS $CLI\" >&2; "
+             + "exec \"$MSCODE_LINKER\" \"$NODE_BIN\" --require \"$WRAP\" \"$CLI\" --stdio";
+    }
+
+    private static String buildHtmlLspScript(String prefix) {
+        String js = prefix + "/lib/node_modules/vscode-langservers-extracted/lib/html-language-server/node/htmlServerMain.js";
+        String nodeBin = prefix + "/bin/node";
+        return "echo \"[LSP] html rewrite start\" >&2; "
+             + "JS=\"" + js + "\"; "
+             + "PKG=\"$PREFIX/lib/node_modules/vscode-langservers-extracted\"; "
+             + "CORE_OK=0; "
+             + "if [ -f \"$PKG/node_modules/core-js/internals/to-string-tag-support.js\" ] "
+             + "   || [ -f \"$PREFIX/lib/node_modules/core-js/internals/to-string-tag-support.js\" ]; then "
+             + "  CORE_OK=1; "
+             + "fi; "
+             + "if [ ! -f \"$JS\" ] || [ \"$CORE_OK\" = \"0\" ]; then "
+             + "  echo \"[LSP] repairing vscode-langservers-extracted (--ignore-scripts)…\" >&2; "
+             + "  npm uninstall -g --prefix \"$PREFIX\" vscode-langservers-extracted 2>/dev/null; "
+             + "  rm -rf \"$PKG\" 2>/dev/null; "
+             + "  npm install -g --prefix \"$PREFIX\" --ignore-scripts vscode-langservers-extracted >&2; "
+             + "  if [ -d \"$PKG\" ]; then "
+             + "    (cd \"$PKG\" && npm install --omit=dev --ignore-scripts) >&2 || true; "
+             + "    (cd \"$PKG\" && npm install core-js@3 --no-save --ignore-scripts) >&2 || true; "
+             + "  fi; "
+             + "  JS=\"" + js + "\"; "
+             + "  if [ ! -f \"$JS\" ]; then "
+             + "    JS=\"$(find \"$PKG\" -name htmlServerMain.js 2>/dev/null | head -1)\"; "
+             + "  fi; "
+             + "fi; "
+             + "if [ -z \"$JS\" ] || [ ! -f \"$JS\" ]; then "
+             + "  echo \"[LSP] htmlServerMain.js missing after install\" >&2; "
+             + "  ls -la \"$PKG\" 2>&1 | head -20 >&2; "
+             + "  exit 1; "
+             + "fi; "
+             + "NODE_BIN=\"" + nodeBin + "\"; "
+             + "if [ ! -f \"$NODE_BIN\" ]; then "
+             + "  NODE_BIN=\"$(command -v node 2>/dev/null || true)\"; "
+             + "fi; "
+             + "if [ -z \"$NODE_BIN\" ] || [ ! -f \"$NODE_BIN\" ]; then "
+             + "  echo \"[LSP] node binary missing\" >&2; exit 1; "
+             + "fi; "
+             + "if [ -z \"$MSCODE_LINKER\" ]; then "
+             + "  MSCODE_LINKER=/system/bin/linker64; "
+             + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
+             + "  export MSCODE_LINKER; "
+             + "fi; "
+             + "echo \"[LSP] html JS=$JS\" >&2; "
+             + "echo \"[LSP] html NODE=$NODE_BIN LINKER=$MSCODE_LINKER\" >&2; "
+             + "\"$MSCODE_LINKER\" \"$NODE_BIN\" -e \"console.error('[LSP] node ok', process.version)\" >&2 "
+             + "  || { echo \"[LSP] node via linker failed\" >&2; exit 1; }; "
+             + "PKG_ROOT=\"$(dirname \"$(dirname \"$(dirname \"$JS\")\")\")\"; "
+             + "echo \"[LSP] html PKG_ROOT=$PKG_ROOT\" >&2; "
+             + "cd \"$PKG_ROOT\" 2>/dev/null || true; "
+             + "echo \"[LSP] html spawning server…\" >&2; "
+             + "exec \"$MSCODE_LINKER\" \"$NODE_BIN\" \"$JS\" --stdio";
+    }
+
+    private static String buildExtractedWebLspScript(
+            String prefix, String binName, String mainRelPath, String label) {
+        String bin = prefix + "/lib/node_modules/vscode-langservers-extracted/bin/" + binName;
+        String js  = prefix + "/lib/node_modules/vscode-langservers-extracted/" + mainRelPath;
+        return "BIN=\"" + bin + "\"; JS=\"" + js + "\"; "
+             + "if [ ! -f \"$BIN\" ] && [ ! -f \"$JS\" ]; then "
+             + "  echo \"[LSP] installing vscode-langservers-extracted…\" >&2; "
+             + "  npm install -g --prefix \"$PREFIX\" vscode-langservers-extracted >&2; "
+             + "fi; "
+             + "if [ -f \"$BIN\" ]; then "
+             + "  echo \"[LSP] " + label + " via bin=$BIN\" >&2; "
+             + "  node \"$BIN\" --stdio; "
+             + "elif [ -f \"$JS\" ]; then "
+             + "  echo \"[LSP] " + label + " via js=$JS\" >&2; "
+             + "  node \"$JS\" --stdio; "
+             + "else "
+             + "  echo \"[LSP] " + label + " server entry missing\" >&2; exit 1; "
+             + "fi";
+    }
+}

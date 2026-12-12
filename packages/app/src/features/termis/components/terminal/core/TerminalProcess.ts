@@ -77,7 +77,33 @@ interface NativeTerminalPlugin {
    * @param options Subprocess command parameter execution variables.
    * @returns Target connection endpoint configuration tracking values.
    */
-  spawnLsp(options: { command: string }): Promise<{ port: number }>;
+  spawnLsp(options: { command: string; execType?: 'native' | 'proot' }): Promise<{ port: number }>;
+
+  pkgInstall?(options: { packages: string[]; forceReinstall?: boolean }): Promise<{ summary?: string; prefix?: string }>;
+  runToolchainDoctor?(options?: { toolchain?: string }): Promise<{ report?: any; reports?: any[] }>;
+  getRuntimeOverrides?(): Promise<{
+    appVersionCode: number;
+    appVersionName: string;
+    overrides: Record<string, {
+      runtimeId: string;
+      backend: 'native' | 'proot';
+      appVersionCode: number;
+      appVersionName: string;
+      failureCode: string;
+      diagnosticSummary: string;
+      updatedAt: number;
+    }>;
+  }>;
+  setRuntimeOverride?(options: {
+    runtimeId: string;
+    backend: 'native' | 'proot';
+    failureCode?: string;
+    diagnosticSummary?: string;
+  }): Promise<any>;
+  clearRuntimeOverride?(options: { runtimeId: string }): Promise<{ removed: boolean }>;
+  resetRuntimeOverrides?(): Promise<{ clearedCount: number }>;
+  getProotBindOptIn?(): Promise<{ packages: string[] }>;
+  setProotBindOptIn?(options: { packageName: string; enabled: boolean }): Promise<{ packageName: string; enabled: boolean }>;
   
   /**
    * Binds transactional tracking observers to catch asynchronous data packets arriving across operational ports.

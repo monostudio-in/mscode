@@ -14,7 +14,9 @@ import com.editor.mscode.terminal.TerminalSession;
 import com.editor.mscode.terminal.ProotCommandBuilder;
 import com.editor.mscode.terminal.TerminalCommandBuilder;
 import com.editor.mscode.terminal.RootfsManager;
-
+import com.editor.mscode.terminal.common.RuntimeOverrideStore;
+import com.editor.mscode.terminal.native_termux.ProotBindPolicy;
+import com.editor.mscode.terminal.native_termux.ToolchainDoctor;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -22,6 +24,9 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.List;
@@ -44,9 +49,25 @@ public class NativeTerminalPlugin extends Plugin {
     private native int  nativeWaitForChild(int pid);
     private native void nativeSendSignal(int pid, int signal);
 
-    // ─── Service Connection ───────────────────────────────────────────────────
+    // ─── Service Connection & Stores ──────────────────────────────────────────
     private TerminalForegroundService terminalService;
     private boolean isBound = false;
+    private RuntimeOverrideStore overrideStore;
+    private ProotBindPolicy prootBindPolicy;
+
+    private synchronized RuntimeOverrideStore getOverrideStore() {
+        if (overrideStore == null) {
+            overrideStore = new RuntimeOverrideStore(getContext());
+        }
+        return overrideStore;
+    }
+
+    private synchronized ProotBindPolicy getProotBindPolicy() {
+        if (prootBindPolicy == null) {
+            prootBindPolicy = new ProotBindPolicy(getContext());
+        }
+        return prootBindPolicy;
+    }
     
     // Latch Declare
     private CountDownLatch bindLatch = new CountDownLatch(1);
@@ -198,9 +219,10 @@ public class NativeTerminalPlugin extends Plugin {
             return;
         }
 
+        final boolean forceReinstall = Boolean.TRUE.equals(call.getBoolean("forceReinstall", false));
         new Thread(() -> {
             try {
-                String summary = terminalService.pkgInstall(pkgs, arch);
+                String summary = terminalService.pkgInstall(pkgs, arch, forceReinstall);
                 JSObject ret = new JSObject();
                 ret.put("summary", summary);
                 ret.put("prefix", terminalService.getPrefixPath());
@@ -728,5 +750,137 @@ public class NativeTerminalPlugin extends Plugin {
         } catch (IOException e) {
             call.reject("setHostname failed: " + e.getMessage());
         }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    //  PLUGIN METHODS — 4-STEP TOOLCHAIN DOCTOR & PER-RUNTIME OVERRIDES
+    // ═════════════════════════════════════════════════════════════════════════
+
+    /**
+     * runToolchainDoctor({ toolchain?: "js-ts" | "python" | "sql" | "cpp" | "java-kotlin" | "android-build" | "all" })
+     * Runs the 4-step native verification (binary/linker readelf+LD_DEBUG, version,
+     * hello-world, child-process exec) and returns structured reports.
+     */
+    @PluginMethod
+    public void runToolchainDoctor(PluginCall call) {
+        String toolchain = call.getString("toolchain", "all");
+        new Thread(() -> {
+            try {
+                RootfsManager rootfsMgr = new RootfsManager(getContext());
+                String nativeLibDir = getContext().getApplicationInfo().nativeLibraryDir;
+                ToolchainDoctor doctor = new ToolchainDoctor(rootfsMgr, nativeLibDir);
+
+                JSObject ret = new JSObject();
+                if ("all".equalsIgnoreCase(toolchain)) {
+                    List<ToolchainDoctor.DoctorReport> list = doctor.checkAll();
+                    JSONArray arr = new JSONArray();
+                    for (ToolchainDoctor.DoctorReport r : list) {
+                        arr.put(r.toJson());
+                    }
+                    ret.put("reports", JSArray.from(arr));
+                } else {
+                    ToolchainDoctor.DoctorReport r = doctor.checkToolchain(toolchain);
+                    JSONArray arr = new JSONArray();
+                    arr.put(r.toJson());
+                    ret.put("report", JSObject.fromJSONObject(r.toJson()));
+                    ret.put("reports", JSArray.from(arr));
+                }
+                call.resolve(ret);
+            } catch (Exception e) {
+                Log.e(TAG, "runToolchainDoctor failed", e);
+                call.reject("runToolchainDoctor failed: " + e.getMessage(), e);
+            }
+        }, "toolchain-doctor").start();
+    }
+
+    /** getRuntimeOverrides() -> { appVersionCode, appVersionName, overrides: { [runtimeId]: ... } } */
+    @PluginMethod
+    public void getRuntimeOverrides(PluginCall call) {
+        try {
+            RuntimeOverrideStore store = getOverrideStore();
+            Map<String, RuntimeOverrideStore.RuntimeOverride> active = store.getAllActiveOverrides();
+            JSONObject overridesJson = new JSONObject();
+            for (Map.Entry<String, RuntimeOverrideStore.RuntimeOverride> e : active.entrySet()) {
+                overridesJson.put(e.getKey(), e.getValue().toJson());
+            }
+            JSObject ret = new JSObject();
+            ret.put("appVersionCode", store.getCurrentVersionCode());
+            ret.put("appVersionName", store.getCurrentVersionName());
+            ret.put("overrides", JSObject.fromJSONObject(overridesJson));
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("getRuntimeOverrides failed: " + e.getMessage(), e);
+        }
+    }
+
+    /** setRuntimeOverride({ runtimeId, backend, failureCode?, diagnosticSummary? }) */
+    @PluginMethod
+    public void setRuntimeOverride(PluginCall call) {
+        String runtimeId = call.getString("runtimeId");
+        String backend = call.getString("backend", "proot");
+        String failureCode = call.getString("failureCode", "");
+        String diag = call.getString("diagnosticSummary", "");
+        if (runtimeId == null || runtimeId.trim().isEmpty()) {
+            call.reject("runtimeId is required");
+            return;
+        }
+        try {
+            RuntimeOverrideStore.RuntimeOverride saved =
+                getOverrideStore().setOverride(runtimeId, backend, failureCode, diag);
+            call.resolve(JSObject.fromJSONObject(saved.toJson()));
+        } catch (Exception e) {
+            call.reject("setRuntimeOverride failed: " + e.getMessage(), e);
+        }
+    }
+
+    /** clearRuntimeOverride({ runtimeId }) */
+    @PluginMethod
+    public void clearRuntimeOverride(PluginCall call) {
+        String runtimeId = call.getString("runtimeId");
+        if (runtimeId == null || runtimeId.trim().isEmpty()) {
+            call.reject("runtimeId is required");
+            return;
+        }
+        boolean removed = getOverrideStore().clearOverride(runtimeId);
+        JSObject ret = new JSObject();
+        ret.put("removed", removed);
+        call.resolve(ret);
+    }
+
+    /** resetRuntimeOverrides() -> { clearedCount } ("Reset fallbacks" setting) */
+    @PluginMethod
+    public void resetRuntimeOverrides(PluginCall call) {
+        int cleared = getOverrideStore().resetAllOverrides();
+        JSObject ret = new JSObject();
+        ret.put("clearedCount", cleared);
+        call.resolve(ret);
+    }
+
+    /** getProotBindOptIn() -> { packages: string[] } */
+    @PluginMethod
+    public void getProotBindOptIn(PluginCall call) {
+        JSArray arr = new JSArray();
+        for (String pkg : getProotBindPolicy().getOptInPackages()) {
+            arr.put(pkg);
+        }
+        JSObject ret = new JSObject();
+        ret.put("packages", arr);
+        call.resolve(ret);
+    }
+
+    /** setProotBindOptIn({ packageName, enabled }) */
+    @PluginMethod
+    public void setProotBindOptIn(PluginCall call) {
+        String pkg = call.getString("packageName");
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        if (pkg == null || pkg.trim().isEmpty()) {
+            call.reject("packageName is required");
+            return;
+        }
+        getProotBindPolicy().setOptIn(pkg, enabled);
+        JSObject ret = new JSObject();
+        ret.put("packageName", pkg);
+        ret.put("enabled", enabled);
+        call.resolve(ret);
     }
 }

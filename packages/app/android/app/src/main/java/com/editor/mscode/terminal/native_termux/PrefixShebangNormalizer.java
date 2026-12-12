@@ -1,0 +1,233 @@
+package com.editor.mscode.terminal.native_termux;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Pure-Java post-extract prefix and shebang normalizer for Termux packages installed
+ * under com.editor.mscode ($PREFIX instead of /data/data/com.termux/files/usr).
+ *
+ * Rules:
+ *  - Never modifies ELF binaries (0x7F 'E' 'L' 'F') or binary files containing NUL bytes.
+ *  - Rewrites `#!/data/data/com.termux/files/usr/...` shebangs to `#!<prefix>/...`
+ *    (preserving arguments, including `#!/.../bin/env <tool>`).
+ *  - Rewrites embedded `/data/data/com.termux/files/usr` references inside safe text
+ *    scripts and build configs (bin/* scripts, .sh, .pc, .cmake, .la, .py, .js, .cjs,
+ *    .mjs, .cfg, .conf, .ini, Makefile, gradle/kotlinc launchers).
+ *  - Creates standard compatibility symlinks (`nodejs` -> `node`, `python3` -> `python`)
+ *    when the target binary is present.
+ */
+public final class PrefixShebangNormalizer {
+
+    public static final String TERMUX_PREFIX = "/data/data/com.termux/files/usr";
+    public static final String TERMUX_HOME   = "/data/data/com.termux/files/home";
+
+    /** Maximum file size eligible for text prefix scanning (2 MB). */
+    private static final long MAX_TEXT_BYTES = 2L * 1024L * 1024L;
+
+    private static final Set<String> TEXT_EXTENSIONS = new HashSet<>(Arrays.asList(
+            ".sh", ".bash", ".zsh", ".pc", ".cmake", ".la", ".py", ".js", ".cjs", ".mjs",
+            ".pl", ".rb", ".awk", ".sed", ".cfg", ".conf", ".ini", ".properties", ".xml",
+            ".json", ".txt", ".mk", ".in", ".m4", ".ac", ".am", ".h", ".hpp", ".tcl"
+    ));
+
+    private PrefixShebangNormalizer() {}
+
+    /**
+     * Walk an extracted staging directory (representing $PREFIX) and normalize all
+     * eligible shebangs and text scripts to targetPrefix.
+     *
+     * @return number of files rewritten
+     */
+    public static int normalizeTree(File stagedPrefixRoot, String targetPrefix) throws IOException {
+        if (stagedPrefixRoot == null || !stagedPrefixRoot.isDirectory()) return 0;
+        String cleanPrefix = stripTrailingSlash(targetPrefix);
+        if (TERMUX_PREFIX.equals(cleanPrefix)) return 0;
+        return walkAndNormalize(stagedPrefixRoot, stagedPrefixRoot, cleanPrefix);
+    }
+
+    private static int walkAndNormalize(File root, File current, String targetPrefix) throws IOException {
+        Path path = current.toPath();
+        if (Files.isSymbolicLink(path)) {
+            return normalizeSymlinkTarget(path, targetPrefix) ? 1 : 0;
+        }
+        if (current.isDirectory()) {
+            File[] kids = current.listFiles();
+            if (kids == null) return 0;
+            int count = 0;
+            for (File kid : kids) {
+                count += walkAndNormalize(root, kid, targetPrefix);
+            }
+            return count;
+        }
+        if (current.isFile()) {
+            return normalizeFile(root, current, targetPrefix) ? 1 : 0;
+        }
+        return 0;
+    }
+
+    /** Rewrite absolute symlinks pointing into /data/data/com.termux/files/usr to targetPrefix. */
+    public static boolean normalizeSymlinkTarget(Path linkPath, String targetPrefix) throws IOException {
+        Path rawTarget = Files.readSymbolicLink(linkPath);
+        String targetStr = rawTarget.toString();
+        if (!targetStr.startsWith(TERMUX_PREFIX)) {
+            return false;
+        }
+        String rewritten = targetPrefix + targetStr.substring(TERMUX_PREFIX.length());
+        Files.delete(linkPath);
+        Files.createSymbolicLink(linkPath, new File(rewritten).toPath());
+        return true;
+    }
+
+    /**
+     * Normalize a single file if it is a text script/config containing TERMUX_PREFIX.
+     * Returns true if the file was modified.
+     */
+    public static boolean normalizeFile(File root, File file, String targetPrefix) throws IOException {
+        long len = file.length();
+        if (len <= 0 || len > MAX_TEXT_BYTES) return false;
+
+        byte[] bytes = readAllBytes(file);
+        if (isElfBinary(bytes) || containsNulByte(bytes)) {
+            return false;
+        }
+
+        boolean isShebang = bytes.length >= 2 && bytes[0] == '#' && bytes[1] == '!';
+        if (!isShebang && !isEligibleTextPath(root, file)) {
+            return false;
+        }
+
+        String original = new String(bytes, StandardCharsets.UTF_8);
+        String rewritten = rewriteTextContent(original, targetPrefix);
+        if (rewritten.equals(original)) {
+            return false;
+        }
+
+        boolean wasExecutable = file.canExecute();
+        try (FileOutputStream fos = new FileOutputStream(file)) {
+            fos.write(rewritten.getBytes(StandardCharsets.UTF_8));
+        }
+        if (wasExecutable || isShebang) {
+            //noinspection ResultOfMethodCallIgnored
+            file.setExecutable(true, false);
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.setReadable(true, false);
+        return true;
+    }
+
+    /** Pure string transformation used by both file normalization and JUnit tests. */
+    public static String rewriteTextContent(String content, String targetPrefix) {
+        if (content == null || content.isEmpty()) return content;
+        String cleanPrefix = stripTrailingSlash(targetPrefix);
+        String cleanHome = deriveHomeFromPrefix(cleanPrefix);
+
+        if (!content.contains(TERMUX_PREFIX) && !content.contains(TERMUX_HOME)) {
+            return content;
+        }
+
+        String out = content.replace(TERMUX_PREFIX, cleanPrefix);
+        if (cleanHome != null) {
+            out = out.replace(TERMUX_HOME, cleanHome);
+        }
+        return out;
+    }
+
+    /**
+     * Create helpful compatibility symlinks inside $PREFIX/bin after commit
+     * (e.g. `nodejs` -> `node` so `nodejs --version` works after `pkg install nodejs`).
+     */
+    public static void ensureCompatibilitySymlinks(File prefixDir) {
+        File binDir = new File(prefixDir, "bin");
+        if (!binDir.isDirectory()) return;
+
+        ensureSymlinkIfTargetExists(binDir, "nodejs", "node");
+        ensureSymlinkIfTargetExists(binDir, "python3", "python");
+        ensureSymlinkIfTargetExists(binDir, "pip3", "pip");
+    }
+
+    private static void ensureSymlinkIfTargetExists(File binDir, String aliasName, String targetName) {
+        File target = new File(binDir, targetName);
+        File alias = new File(binDir, aliasName);
+        if (!target.exists() && !Files.isSymbolicLink(target.toPath())) return;
+        if (alias.exists() || Files.isSymbolicLink(alias.toPath())) return;
+        try {
+            Files.createSymbolicLink(alias.toPath(), new File(targetName).toPath());
+        } catch (Exception ignored) {
+            // Non-fatal on filesystems disallowing symlinks
+        }
+    }
+
+    public static boolean isElfBinary(byte[] bytes) {
+        return bytes != null
+                && bytes.length >= 4
+                && bytes[0] == 0x7f
+                && bytes[1] == 'E'
+                && bytes[2] == 'L'
+                && bytes[3] == 'F';
+    }
+
+    private static boolean containsNulByte(byte[] bytes) {
+        int checkLen = Math.min(bytes.length, 8192);
+        for (int i = 0; i < checkLen; i++) {
+            if (bytes[i] == 0) return true;
+        }
+        return false;
+    }
+
+    private static boolean isEligibleTextPath(File root, File file) {
+        String rel = root != null
+                ? root.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+                : file.getName();
+        String lowerName = file.getName().toLowerCase(Locale.ROOT);
+
+        if (rel.startsWith("bin/") || rel.startsWith("libexec/")
+                || rel.startsWith("lib/pkgconfig/") || rel.startsWith("share/pkgconfig/")
+                || rel.contains("/cmake/") || rel.startsWith("etc/")) {
+            return true;
+        }
+        for (String ext : TEXT_EXTENSIONS) {
+            if (lowerName.endsWith(ext)) return true;
+        }
+        return false;
+    }
+
+    private static byte[] readAllBytes(File file) throws IOException {
+        int size = (int) file.length();
+        byte[] buf = new byte[size];
+        int offset = 0;
+        try (FileInputStream fis = new FileInputStream(file)) {
+            while (offset < size) {
+                int r = fis.read(buf, offset, size - offset);
+                if (r < 0) break;
+                offset += r;
+            }
+        }
+        if (offset == size) return buf;
+        return Arrays.copyOf(buf, offset);
+    }
+
+    private static String stripTrailingSlash(String s) {
+        if (s == null) return "";
+        while (s.length() > 1 && s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s;
+    }
+
+    private static String deriveHomeFromPrefix(String cleanPrefix) {
+        if (cleanPrefix.endsWith("/usr")) {
+            return cleanPrefix.substring(0, cleanPrefix.length() - 4) + "/home";
+        }
+        return null;
+    }
+}

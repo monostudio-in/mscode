@@ -29,12 +29,12 @@ public final class PrefixWrappersFragment {
                 String safePath = ShellNameUtil.shellSingleQuote(binFile.getAbsolutePath());
                 sb.append(name).append("() { elf '").append(safePath).append("' \"$@\"; }\n");
                 wrapped++;
-                if (wrapped > 400) break;
             }
             sb.append("# wrapped ").append(String.valueOf(wrapped)).append(" PREFIX tools\n");
         }
-        // git spawns child helpers (git-remote-https, git-index-pack, ssh, hooks) via execve();
-        // running git under _mscode_proot allows child execve calls on targetSdk>28.
+        // Compatibility alias: Termux provides `node` (not `nodejs`) inside nodejs package
+        sb.append("nodejs() { if [ -f \"$PREFIX/bin/node\" ]; then elf \"$PREFIX/bin/node\" \"$@\"; else echo 'nodejs not installed — run: pkg install nodejs' >&2; return 127; fi; }\n");
+        // git: prefer native via LD_PRELOAD=libtermux-exec.so; fall back to _mscode_proot only if opted in
         sb.append("git() {\n");
         sb.append("  if [ ! -f \"$PREFIX/bin/git\" ]; then\n");
         sb.append("    echo 'git not installed — run: pkg install git' >&2\n");
@@ -45,6 +45,37 @@ public final class PrefixWrappersFragment {
         sb.append("  else\n");
         sb.append("    elf \"$PREFIX/bin/git\" \"$@\"\n");
         sb.append("  fi\n");
+        sb.append("}\n");
+        // Interactive 4-step doctor helper for quick terminal forensics (readelf -d + LD_DEBUG=libs + hello + child-exec)
+        sb.append("mscode-doctor() {\n");
+        sb.append("  _t=\"${1:-js}\"\n");
+        sb.append("  case \"$_t\" in\n");
+        sb.append("    js|node|nodejs|ts)\n");
+        sb.append("      echo '=== [mscode-doctor] JS/TS (node) ==='\n");
+        sb.append("      [ -f \"$PREFIX/bin/node\" ] || { echo '[MISSING_PACKAGE] node not installed'; return 127; }\n");
+        sb.append("      echo '-- Step 1a: readelf -d node --'\n");
+        sb.append("      (readelf -d \"$PREFIX/bin/node\" 2>&1 || llvm-readelf -d \"$PREFIX/bin/node\" 2>&1) | grep -E 'NEEDED|RPATH|RUNPATH' || true\n");
+        sb.append("      echo '-- Step 1b: LD_DEBUG=libs node --version (libc++) --'\n");
+        sb.append("      LD_DEBUG=libs \"$PREFIX/bin/node\" --version 2>&1 | grep -E 'libc\\+\\+|CANNOT LINK|cannot locate' | head -n 20\n");
+        sb.append("      echo '-- Step 2: Version --'\n");
+        sb.append("      \"$PREFIX/bin/node\" --version || return 1\n");
+        sb.append("      echo '-- Step 3: Hello-World --'\n");
+        sb.append("      \"$PREFIX/bin/node\" -e \"console.log('MSCODE_OK_' + (21*2))\" || return 1\n");
+        sb.append("      echo '-- Step 4: Child-Process execSync --'\n");
+        sb.append("      \"$PREFIX/bin/node\" -e \"const {execSync}=require('child_process'); console.log('CHILD_' + execSync('node -e \\\"console.log(42)\\\"').toString().trim())\" || return 1\n");
+        sb.append("      ;;\n");
+        sb.append("    py|python)\n");
+        sb.append("      echo '=== [mscode-doctor] Python ==='\n");
+        sb.append("      \"$PREFIX/bin/python\" --version && \"$PREFIX/bin/python\" -c \"import subprocess,sys; print('CHILD_'+subprocess.check_output([sys.executable,'-c','print(42)'],text=True).strip())\"\n");
+        sb.append("      ;;\n");
+        sb.append("    sql|sqlite)\n");
+        sb.append("      echo '=== [mscode-doctor] SQLite ==='\n");
+        sb.append("      \"$PREFIX/bin/sqlite3\" --version && \"$PREFIX/bin/sqlite3\" :memory: \"SELECT 'MSCODE_OK_42';\"\n");
+        sb.append("      ;;\n");
+        sb.append("    *)\n");
+        sb.append("      echo 'usage: mscode-doctor [js|python|sql]'\n");
+        sb.append("      ;;\n");
+        sb.append("  esac\n");
         sb.append("}\n");
         // Dynamic wrap ONLY after pkg install (same-session). Do NOT call at session
         // start — shell "for f in $PREFIX/bin/*; eval …" is 10–30s (see ai old fix).

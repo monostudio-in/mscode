@@ -295,15 +295,21 @@ class LspProcessManager {
           this.log(channel, `> pkgInstall: ${packages.join(', ')}`);
           reportInstallChunk(`pkg install ${packages.join(' ')}\n`, 14, 50, true);
           try {
-            await NativeTerminal.pkgInstall({ packages });
-            this.log(channel, '[pkg] already installed / install done');
-            reportInstallChunk('[pkg] dependencies ready\n', 55, 60, true);
+            const installRes = await NativeTerminal.pkgInstall({ packages });
+            const summary = installRes?.summary || 'dependencies ready';
+            this.log(channel, `[pkg] ${summary}`);
+            reportInstallChunk(`[pkg] ${summary}\n`, 55, 60, true);
           } catch (e: any) {
-            this.log(channel, `[pkg] install error: ${e?.message || e}`);
-            reportInstallChunk(`[pkg] install error: ${e?.message || e}\n`, 55, 60, true);
+            const msg = String(e?.message || e);
+            this.log(channel, `[pkg] install failed: ${msg}`);
+            reportInstallChunk(`[pkg] install failed: ${msg}\n`, 55, 60, true);
+            const err = new Error(msg);
+            (err as any).failureCode = this.extractFailureCode(msg);
+            (err as any).output = logTail;
+            throw err;
           }
-          // Probe node — many devices have broken Termux node (libc++ symbol mismatch)
-          await this.ensureNativeNodeWorks(channel);
+          // Verify runtime via 4-step Toolchain Doctor (readelf/LD_DEBUG, version, hello-world, child-exec)
+          await this.verifyNativeRuntimeWithDoctor(lang, packages, channel);
         } else {
           // Alpine: refresh apk index if empty, then install
           const apk = `apk update || true; apk add --no-cache ${packages.join(' ')}`;
@@ -378,77 +384,145 @@ class LspProcessManager {
     }
   }
 
+  private mapLangToRuntimeId(lang: string, packages?: string[]): string {
+    const l = (lang || '').toLowerCase();
+    if (['javascript', 'typescript', 'javascriptreact', 'typescriptreact', 'jsx', 'tsx', 'json', 'html', 'css', 'scss', 'vue', 'svelte'].includes(l)) {
+      return 'js-ts';
+    }
+    if (['python', 'py'].includes(l)) return 'python';
+    if (['sql', 'sqlite', 'postgresql', 'mysql'].includes(l)) return 'sql';
+    if (['c', 'cpp', 'c++', 'objc', 'cmake'].includes(l)) return 'cpp';
+    if (['java', 'kotlin', 'kt', 'groovy'].includes(l)) return 'java-kotlin';
+    if (['android', 'gradle', 'smali'].includes(l)) return 'android-build';
+    if (packages?.some((p) => /node|npm/i.test(p))) return 'js-ts';
+    if (packages?.some((p) => /python/i.test(p))) return 'python';
+    return 'js-ts';
+  }
+
+  private runtimeLabel(runtimeId: string): string {
+    switch (runtimeId) {
+      case 'js-ts': return 'JS / TS (Node.js)';
+      case 'python': return 'Python';
+      case 'sql': return 'SQL / SQLite';
+      case 'cpp': return 'C / C++ (Clang)';
+      case 'java-kotlin': return 'Java / Kotlin';
+      case 'android-build': return 'Android Build Tools';
+      default: return runtimeId;
+    }
+  }
+
+  private extractFailureCode(text: string): string {
+    const m = /\[(LINKER_FAIL|CHILD_EXEC_FAIL|MISSING_PACKAGE|MISSING_DEPENDENCY|SHA256_MISMATCH|NETWORK_ERROR|PATH_MISMATCH|W_XOR_X_BLOCKED)\]/.exec(text);
+    if (m) return m[1];
+    if (/CANNOT LINK EXECUTABLE|cannot locate symbol|LINKER_FAIL/i.test(text)) return 'LINKER_FAIL';
+    if (/SHA256_MISMATCH/i.test(text)) return 'SHA256_MISMATCH';
+    if (/Permission denied|EACCES/i.test(text)) return 'W_XOR_X_BLOCKED';
+    if (/HTTP \d+|NETWORK_ERROR|Unable to resolve host/i.test(text)) return 'NETWORK_ERROR';
+    return 'UNKNOWN_FAIL';
+  }
+
+  private async resolveEffectiveExecMode(lang: string, defaultMode: ExecMode): Promise<ExecMode> {
+    if (defaultMode === 'proot' || !Capacitor.isNativePlatform()) {
+      return defaultMode;
+    }
+    if (typeof NativeTerminal.getRuntimeOverrides !== 'function') {
+      return defaultMode;
+    }
+    try {
+      const runtimeId = this.mapLangToRuntimeId(lang);
+      const res = await NativeTerminal.getRuntimeOverrides();
+      const ov = res?.overrides?.[runtimeId];
+      if (ov && ov.backend === 'proot') {
+        return 'proot';
+      }
+    } catch { /* fallback to defaultMode */ }
+    return defaultMode;
+  }
+
   /**
-   * Verify native $PREFIX node runs. On CANNOT LINK, try libc++ + reinstall nodejs once.
+   * Verify native runtime via 4-step Toolchain Doctor (readelf -d + LD_DEBUG=libs,
+   * version, hello-world, child-process exec). On LINKER_FAIL / MISSING_PACKAGE,
+   * attempts ONE snapshot-synced core-lib + package reinstall before failing.
    */
-  private async ensureNativeNodeWorks(channel: string): Promise<void> {
-    const probe = async (): Promise<{ code: number; out: string }> => {
-      let out = '';
-      const job = taskManager.execute(
-        'node -v 2>&1 || true',
-        '/',
-        (d) => { out += d; this.log(channel, d); },
-        channel,
-        'native',
-      );
-      const { exitCode } = await job.result;
-      return { code: exitCode, out };
+  private async verifyNativeRuntimeWithDoctor(
+    lang: string,
+    packages: string[],
+    channel: string,
+  ): Promise<void> {
+    const runtimeId = this.mapLangToRuntimeId(lang, packages);
+    const runDoctor = async () => {
+      if (typeof NativeTerminal.runToolchainDoctor === 'function') {
+        const res = await NativeTerminal.runToolchainDoctor({ toolchain: runtimeId });
+        return res?.report || res?.reports?.[0] || null;
+      }
+      return null;
     };
 
-    let r = await probe();
-    const broken = (s: string) =>
-      /CANNOT LINK EXECUTABLE/i.test(s) || /cannot locate symbol/i.test(s);
-
-    if (r.code === 0 && !broken(r.out) && /v\d+/i.test(r.out)) {
-      this.log(channel, `[native] node OK: ${r.out.trim()}`);
+    let report = await runDoctor();
+    if (report && report.healthy) {
+      this.log(channel, `[doctor] ${runtimeId} passed all 4 native checks`);
       return;
     }
 
-    this.log(channel, '[native] node broken or missing — trying libc++ + nodejs reinstall');
-    try {
-      await NativeTerminal.pkgInstall({ packages: ['libc++', 'nodejs', 'npm'] });
-    } catch (e: any) {
-      this.log(channel, `[native] pkgInstall libc++/nodejs: ${e?.message || e}`);
+    // Attempt one snapshot-synced core-lib repair (primary suspect: stale libc++_shared.so)
+    if (report && (report.failureCode === 'LINKER_FAIL' || report.failureCode === 'MISSING_PACKAGE')) {
+      const repairPkgs = runtimeId === 'js-ts'
+        ? ['libc++', 'nodejs']
+        : ['libc++', ...packages.filter((p) => p !== 'npm')];
+      this.log(channel, `[doctor] ${runtimeId} failed (${report.failureCode}) — attempting snapshot-synced repair: ${repairPkgs.join(', ')}`);
+      try {
+        await NativeTerminal.pkgInstall({ packages: repairPkgs, forceReinstall: true });
+      } catch (e: any) {
+        this.log(channel, `[doctor] repair install error: ${e?.message || e}`);
+      }
+      report = await runDoctor();
+      if (report && report.healthy) {
+        this.log(channel, `[doctor] ${runtimeId} recovered natively after snapshot repair`);
+        return;
+      }
     }
 
-    r = await probe();
-    if (r.code === 0 && !broken(r.out) && /v\d+/i.test(r.out)) {
-      this.log(channel, `[native] node recovered: ${r.out.trim()}`);
-      return;
+    if (report) {
+      const ldSample = report.forensicCapture?.ldDebugLibs
+        ? `\nLD_DEBUG=libs:\n${String(report.forensicCapture.ldDebugLibs).slice(0, 400)}`
+        : '';
+      const readelfSample = report.forensicCapture?.readelfDynamic
+        ? `\nreadelf -d:\n${String(report.forensicCapture.readelfDynamic).slice(0, 300)}`
+        : '';
+      const detail = `[${report.failureCode}] ${report.summary}${readelfSample}${ldSample}`;
+      this.log(channel, `[doctor] FAIL ${detail}`);
+      const err = new Error(`${report.failureCode}: ${report.summary}`);
+      (err as any).failureCode = report.failureCode;
+      (err as any).linkerFail = report.prootRecommended || report.failureCode === 'LINKER_FAIL' || report.failureCode === 'CHILD_EXEC_FAIL' || report.failureCode === 'W_XOR_X_BLOCKED';
+      (err as any).runtimeId = runtimeId;
+      (err as any).output = detail;
+      throw err;
     }
-
-    const err = new Error('LINKER_FAIL: native node cannot run (libc++ / NDK mismatch)');
-    (err as any).linkerFail = true;
-    (err as any).output = r.out;
-    throw err;
   }
 
   /**
-   * Ask user to switch terminal backend to Alpine (proot) after native failure.
+   * Ask user to enable Alpine (proot) ONLY for the failing runtime — never flipping
+   * the global terminal backend. Persisted on Java side keyed by app version.
    */
-  private async confirmSwitchToAlpine(detail: string): Promise<boolean> {
+  private async confirmPerRuntimeAlpine(
+    runtimeId: string,
+    failureCode: string,
+    detail: string,
+  ): Promise<boolean> {
+    const label = this.runtimeLabel(runtimeId);
     const choice = await useModalStore.getState().showModal({
-      title: 'Native terminal failed',
+      title: `Native ${label} failed (${failureCode})`,
       message:
-        'Node/Python tools could not run in the Android (native) terminal.\n\n' +
-        'This usually means Termux node cannot load the right C++ libraries on this device.\n\n' +
-        'Switch to Linux Alpine (proot) terminal?\n' +
-        '• If Alpine is not set up yet, setup will run first.\n' +
-        '• Then LSP install will retry inside Alpine.\n\n' +
-        detail.slice(0, 280),
+        `${label} failed the native 4-step health check.\n\n` +
+        `Use Linux Alpine (proot) ONLY for ${label}?\n` +
+        `• Other toolchains (Python, C/C++, SQL, etc.) stay Native.\n` +
+        `• Native execution will be automatically re-tested after the next app update.\n` +
+        `• You can reset overrides anytime in Settings → Terminal → Reset fallbacks.\n\n` +
+        detail.slice(0, 360),
       iconName: 'warning',
-      buttons: ['Switch to Alpine', 'Stay on Native'],
+      buttons: [`Use Alpine for ${label}`, 'Stay on Native'],
     });
-    return choice === 'Switch to Alpine';
-  }
-
-  private async setDefaultExecMode(mode: ExecMode): Promise<void> {
-    try {
-      const store = useSettingsStore.getState();
-      if (typeof store.updateSetting === 'function') {
-        store.updateSetting('terminal.defaultExecMode', mode);
-      }
-    } catch { /* best effort */ }
+    return choice === `Use Alpine for ${label}`;
   }
 
   /**
@@ -493,7 +567,7 @@ class LspProcessManager {
       return null;
     }
 
-    const preferredMode = this.preferredExecMode();
+    const preferredMode = await this.resolveEffectiveExecMode(lang, this.preferredExecMode());
     const cached = this.ports[lang];
     if (cached && cached.port > 0 && cached.execMode === preferredMode) {
       this.activeLanguage = lang;
@@ -524,7 +598,7 @@ class LspProcessManager {
     useOutputStore.getState().createChannel(channel);
 
     let execMode = initialMode;
-    this.log(channel, `Starting ${lang} (preferred backend: ${execMode})`);
+    this.log(channel, `Starting ${lang} (effective backend: ${execMode})`);
 
     try {
       await this.ensureInstalled(lang, config, execMode, channel, options);
@@ -534,19 +608,37 @@ class LspProcessManager {
         return null;
       }
 
-      const linkerFail = !!(e?.linkerFail || /LINKER_FAIL|CANNOT LINK/i.test(String(e?.message)));
-      this.log(channel, `[ERROR] ${e?.message || e}`);
+      const failureCode = String(e?.failureCode || this.extractFailureCode(String(e?.message || '')));
+      const runtimeId = String(e?.runtimeId || this.mapLangToRuntimeId(lang));
+      const fallbackEligible = !!(
+        e?.linkerFail ||
+        failureCode === 'LINKER_FAIL' ||
+        failureCode === 'CHILD_EXEC_FAIL' ||
+        failureCode === 'W_XOR_X_BLOCKED'
+      );
+      this.log(channel, `[ERROR] [${failureCode}] ${e?.message || e}`);
 
-      if (execMode === 'native' && linkerFail) {
-        this.log(channel, '[native] Node linker broken on this device — offering Alpine (proot)');
-        const ok = await this.confirmSwitchToAlpine(String(e?.output || e?.message || ''));
+      if (execMode === 'native' && fallbackEligible) {
+        this.log(channel, `[native] ${runtimeId} failed (${failureCode}) — offering per-runtime Alpine fallback`);
+        const ok = await this.confirmPerRuntimeAlpine(
+          runtimeId,
+          failureCode,
+          String(e?.output || e?.message || ''),
+        );
         if (ok) {
-          await this.setDefaultExecMode('proot');
+          if (typeof NativeTerminal.setRuntimeOverride === 'function') {
+            await NativeTerminal.setRuntimeOverride({
+              runtimeId,
+              backend: 'proot',
+              failureCode,
+              diagnosticSummary: String(e?.output || e?.message || '').slice(0, 400),
+            });
+          }
           useNotificationStore.getState().addNotification({
             type: 'info',
-            title: 'Terminal backend',
+            title: `Alpine enabled for ${this.runtimeLabel(runtimeId)}`,
             source: 'LSP',
-            message: 'Switched to Linux Alpine (proot). Native node cannot run on this device.',
+            message: `Using Linux Alpine (proot) for ${this.runtimeLabel(runtimeId)} only. Other toolchains stay native.`,
           });
           await this.ensureAlpineReady(channel);
           execMode = 'proot';
@@ -555,11 +647,11 @@ class LspProcessManager {
           useNotificationStore.getState().addNotification({
             id: notifId,
             type: 'error',
-            title: 'Native node broken',
+            title: `Native ${this.runtimeLabel(runtimeId)} failed (${failureCode})`,
             source: 'LSP',
             progress: undefined,
-            message:
-              'Termux node fails with CANNOT LINK (libc++). Use Settings → Terminal → Linux Alpine (proot), or reinstall nodejs/libc++.',
+            fullMessage: e?.output ? String(e.output) : undefined,
+            message: `${failureCode}: Native check failed. Run Settings → Terminal → Run Doctor to inspect diagnostics.`,
           });
           throw e;
         }

@@ -14,6 +14,9 @@ import React, {
 } from 'react';
 import { haptic } from '@mono/editor';
 import { ClearDataModal } from '@/features/termis/components/terminal/components/ClearDataModal';
+import { NativeTerminal } from '@/features/termis/components/terminal/core/TerminalProcess';
+import { useNotificationStore } from '@/store/notificationStore';
+import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import {
   configRegistry,
   type SettingDefinition,
@@ -364,6 +367,75 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
       const action = (e as CustomEvent).detail?.action as string | undefined;
       if (action === 'terminal.clearData.proot') setClearDataTarget('proot');
       if (action === 'terminal.clearData.native') setClearDataTarget('native');
+      if (action === 'terminal.resetFallbacks') {
+        void (async () => {
+          try {
+            const res = await NativeTerminal.resetRuntimeOverrides?.();
+            const count = res?.clearedCount ?? 0;
+            useNotificationStore.getState().addNotification({
+              type: 'info',
+              title: 'Runtime fallbacks reset',
+              source: 'Terminal',
+              message: count > 0
+                ? `Cleared ${count} per-runtime Alpine override(s). Native bionic execution will be re-tested.`
+                : 'No active per-runtime Alpine overrides were saved.',
+            });
+          } catch (err: any) {
+            useNotificationStore.getState().addNotification({
+              type: 'error',
+              title: 'Reset fallbacks failed',
+              source: 'Terminal',
+              message: String(err?.message || err),
+            });
+          }
+        })();
+      }
+      if (action === 'terminal.runDoctor') {
+        void (async () => {
+          const channel = 'Toolchain Doctor';
+          const outStore = useOutputStore.getState();
+          outStore.createChannel(channel);
+          outStore.setActiveChannel?.(channel);
+          outStore.appendLog(channel, 'Running 4-step Native Toolchain Doctor across all tiers…\n');
+          try {
+            const res = await NativeTerminal.runToolchainDoctor?.({ toolchain: 'all' });
+            const reports = Array.isArray(res?.reports) ? res.reports : [];
+            let healthyCount = 0;
+            for (const r of reports) {
+              if (r?.healthy) healthyCount++;
+              outStore.appendLog(
+                channel,
+                `\n=== ${r?.toolchain} [${r?.healthy ? 'PASS' : r?.failureCode}] ===\n${r?.summary || ''}\n`,
+              );
+              if (r?.forensicCapture?.readelfDynamic) {
+                outStore.appendLog(channel, `readelf -d:\n${r.forensicCapture.readelfDynamic}\n`);
+              }
+              if (r?.forensicCapture?.ldDebugLibs) {
+                outStore.appendLog(channel, `LD_DEBUG=libs:\n${r.forensicCapture.ldDebugLibs}\n`);
+              }
+              if (Array.isArray(r?.steps)) {
+                for (const s of r.steps) {
+                  outStore.appendLog(channel, `  [${s.passed ? 'OK' : 'FAIL'}] ${s.name} (exit=${s.exitCode})\n`);
+                }
+              }
+            }
+            useNotificationStore.getState().addNotification({
+              type: healthyCount === reports.length ? 'info' : 'warning',
+              title: 'Toolchain Doctor finished',
+              source: 'Terminal',
+              message: `${healthyCount}/${reports.length} toolchains healthy. See Output → Toolchain Doctor for full 4-step diagnostics.`,
+            });
+          } catch (err: any) {
+            outStore.appendLog(channel, `[ERROR] ${err?.message || err}\n`);
+            useNotificationStore.getState().addNotification({
+              type: 'error',
+              title: 'Toolchain Doctor failed',
+              source: 'Terminal',
+              message: String(err?.message || err),
+            });
+          }
+        })();
+      }
     };
     document.addEventListener('ms-settings-button', handleSettingsButton);
     return () => {
