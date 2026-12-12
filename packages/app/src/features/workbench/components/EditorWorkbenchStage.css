@@ -1,0 +1,481 @@
+/* src/features/workbench/components/EditorWorkbenchStage.css */
+
+.ms-workbench-stage-root {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ms-bg-main);
+}
+
+/* Layer A: Group chrome & split grid (can re-render freely) */
+.ms-group-chrome-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Layer B: Fixed append-only editor host (editors NEVER move in DOM) */
+.ms-editor-host-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ms-editor-host-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  overflow: hidden;
+  will-change: transform;
+}
+
+/* ── Grid Tree ─────────────────────────────────────────────────────────── */
+.ms-grid-branch {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ms-grid-branch--h {
+  flex-direction: row;
+}
+
+.ms-grid-branch--v {
+  flex-direction: column;
+}
+
+.ms-grid-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Draggable Splitters (28px touch hit area around 1px visible border) ── */
+.ms-grid-splitter {
+  position: relative;
+  flex-shrink: 0;
+  background: var(--ms-border-light);
+  z-index: 5;
+  touch-action: none;
+  user-select: none;
+  transition: background-color 0.14s ease;
+}
+
+.ms-grid-splitter--h {
+  width: 1px;
+  cursor: col-resize;
+}
+
+.ms-grid-splitter--v {
+  height: 1px;
+  cursor: row-resize;
+}
+
+.ms-grid-splitter::before {
+  content: '';
+  position: absolute;
+  z-index: 6;
+}
+
+.ms-grid-splitter--h::before {
+  top: 0;
+  bottom: 0;
+  left: -13px;
+  right: -14px;
+}
+
+.ms-grid-splitter--v::before {
+  left: 0;
+  right: 0;
+  top: -13px;
+  bottom: -14px;
+}
+
+.ms-grid-splitter:hover,
+.ms-grid-splitter.is-dragging {
+  background: var(--ms-accent);
+}
+
+.ms-grid-splitter.is-dragging::after {
+  content: '';
+  position: absolute;
+  background: var(--ms-accent);
+  opacity: 0.35;
+}
+
+.ms-grid-splitter--h.is-dragging::after {
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  right: -1px;
+}
+
+.ms-grid-splitter--v.is-dragging::after {
+  left: 0;
+  right: 0;
+  top: -1px;
+  bottom: -1px;
+}
+
+/* ── Group Container & Slot ────────────────────────────────────────────── */
+.ms-editor-group-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ms-bg-main);
+}
+
+.ms-editor-group-slot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ms-group-empty-surface {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--ms-text-faded);
+  font-size: 12px;
+  user-select: none;
+}
+
+.ms-group-empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ms-group-empty-btn {
+  padding: 5px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
+  color: var(--ms-text-main);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ms-group-empty-btn:hover {
+  border-color: var(--ms-accent);
+}
+
+/* ── Per-Group Tab Header ──────────────────────────────────────────────── */
+.ms-group-header {
+  display: flex;
+  align-items: stretch;
+  min-height: 34px;
+  background: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-light);
+  border-top: 2px solid transparent;
+  flex-shrink: 0;
+  user-select: none;
+  z-index: 4;
+}
+
+.ms-group-header.is-active {
+  border-top-color: var(--ms-accent);
+}
+
+.ms-group-header.is-compact-height {
+  min-height: 28px;
+}
+
+.ms-group-header.is-wrapped .ms-group-tab-strip {
+  flex-wrap: wrap;
+  overflow-x: hidden;
+}
+
+.ms-group-tab-strip {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  min-width: 0;
+  scrollbar-width: none;
+}
+
+.ms-group-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.ms-group-empty-label {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  font-size: 11px;
+  color: var(--ms-text-faded);
+}
+
+.ms-group-tab {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 0 10px;
+  min-width: 72px;
+  max-width: 190px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--ms-text-faded);
+  background: transparent;
+  border-right: 1px solid var(--ms-border-light);
+  cursor: pointer;
+  position: relative;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.ms-group-tab:hover {
+  background: var(--ms-icon-hover-bg);
+  color: var(--ms-text-main);
+}
+
+.ms-group-tab.is-active {
+  background: var(--ms-bg-main);
+  color: var(--ms-text-main);
+}
+
+.ms-group-tab.is-pinned {
+  min-width: 60px;
+}
+
+.ms-group-tab.is-dirty-highlight {
+  box-shadow: inset 0 -2px 0 var(--ms-accent);
+}
+
+.ms-group-tab-pin {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ms-accent);
+  flex-shrink: 0;
+}
+
+.ms-group-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.ms-group-tab-disambig {
+  font-size: 10px;
+  color: var(--ms-text-faded);
+  opacity: 0.72;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ms-group-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+
+.ms-group-tab-close:hover {
+  background: var(--ms-icon-hover-bg);
+  opacity: 1;
+}
+
+.ms-group-tab-dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ms-text-main);
+}
+
+.ms-group-actions {
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  gap: 2px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--ms-border-light);
+}
+
+.ms-group-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ms-text-faded);
+  cursor: pointer;
+}
+
+.ms-group-action-btn:hover {
+  background: var(--ms-icon-hover-bg);
+  color: var(--ms-text-main);
+}
+
+.ms-group-action-btn.is-toggled {
+  color: var(--ms-accent);
+}
+
+/* ── Compact Mode: Collapsed Keyboard Focus Strip & Paged Bar ──────────── */
+.ms-group-collapsed-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  background: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-light);
+  color: var(--ms-text-main);
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ms-group-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--ms-icon-hover-bg);
+  color: var(--ms-text-main);
+}
+
+.ms-group-collapsed-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-group-collapsed-hint {
+  font-size: 10px;
+  color: var(--ms-text-faded);
+}
+
+.ms-compact-pager-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  min-height: 36px;
+  background: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-light);
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ms-compact-pager-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.ms-compact-pager-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--ms-border-light);
+  background: transparent;
+  color: var(--ms-text-faded);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ms-compact-pager-item.is-active {
+  background: var(--ms-bg-main);
+  border-color: var(--ms-accent);
+  color: var(--ms-text-main);
+  font-weight: 600;
+}
+
+/* ── 5-Zone Drag-to-Split Drop Overlay ─────────────────────────────────── */
+.ms-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+}
+
+.ms-drop-zone-preview {
+  position: absolute;
+  background: color-mix(in srgb, var(--ms-accent) 22%, transparent);
+  border: 2px solid var(--ms-accent);
+  border-radius: 3px;
+  transition: all 0.1s ease;
+}
+
+.ms-drag-tab-ghost {
+  position: fixed;
+  z-index: 99999;
+  pointer-events: none;
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: var(--ms-bg-side);
+  border: 1px solid var(--ms-accent);
+  color: var(--ms-text-main);
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+/* ── Zen Mode Floating Exit Pill ───────────────────────────────────────── */
+.ms-zen-exit-btn {
+  position: fixed;
+  top: 8px;
+  right: 10px;
+  z-index: 12000;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
+  color: var(--ms-text-main);
+  font-size: 11px;
+  opacity: 0.65;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.ms-zen-exit-btn:hover {
+  opacity: 1;
+  border-color: var(--ms-accent);
+}

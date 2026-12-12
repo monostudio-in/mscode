@@ -40,11 +40,16 @@ import {
   useExternalConflictStore,
 } from '@/core/services/externalFileSyncService';
 import { saveTabById } from '@/core/services/fileSaveService';
+import { useEditorPartStore } from '@/features/workbench/editorPartStore';
+import { DEFAULT_GROUP_ID } from '@/features/workbench/types';
+import { msEvents } from '@/core/extensionAPI/events/EventManager';
+import { getTextEditorSnapshotForView } from '@/core/extensionAPI/modules/window/editorAPI';
 import './CodeEditor.css';
 
 interface CodeEditorProps {
   tabId: string;
   filePath: string;
+  groupId?: string;
   tab?: { showBreadcrumb?: boolean; showStatusBar?: boolean; showQuickBar?: boolean };
 }
 
@@ -89,12 +94,20 @@ function guessLanguage(filePath: string): string {
   return 'plaintext';
 }
 
-export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) => {
+export const CodeEditor: React.FC<CodeEditorProps> = ({
+  tabId,
+  filePath,
+  groupId = DEFAULT_GROUP_ID,
+  tab,
+}) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<IMonoEditor | null>(null);
+  const isSyncingSiblingRef = useRef(false);
   const [paletteHost, setPaletteHost] = useState<IMonoEditor | null>(null);
   const settings = useSettingsStore((s) => s.settings);
   const activeTabId = useTabStore((s) => s.activeTabId);
+  const activeGroupId = useEditorPartStore((s) => s.activeGroupId);
+  const isFocusedView = activeGroupId === groupId && activeTabId === tabId;
   const tabReadOnly = useTabStore(
     (s) => Boolean(s.tabs.find((t) => t.id === tabId)?.readOnly),
   );
@@ -104,7 +117,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
   const [bannerDismissedAt, setBannerDismissedAt] = useState<number>(0);
 
   useTerminalBoot();
-  useMonoPaletteProviders(activeTabId === tabId ? paletteHost : null);
+  useMonoPaletteProviders(isFocusedView ? paletteHost : null);
   useMonoEditorBridge({
     editor: paletteHost,
     tabId,
@@ -120,18 +133,18 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
 
   const language = useMemo(() => guessLanguage(filePath), [filePath]);
 
-  // Keep active editor store synced when tab becomes active
+  // Keep active editor store synced when this group+tab becomes active
   useEffect(() => {
-    if (activeTabId === tabId && editorRef.current) {
-      useActiveEditorStore.getState().setActiveEditor(editorRef.current, tabId);
+    if (isFocusedView && editorRef.current) {
+      useActiveEditorStore.getState().setActiveEditor(editorRef.current, tabId, groupId);
       commands.setActiveEditor?.(editorRef.current as any);
       (window as any).__monoEditor = editorRef.current;
     }
-  }, [activeTabId, tabId, paletteHost]);
+  }, [isFocusedView, tabId, groupId, paletteHost]);
 
   // Detect external disk changes on tab activation, window focus, visibility return, and gentle poll
   useEffect(() => {
-    if (isLoading || activeTabId !== tabId || !filePath) return;
+    if (isLoading || !isFocusedView || !filePath) return;
 
     const runCheck = () => {
       if (document.visibilityState === 'hidden') return;
@@ -204,9 +217,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
 
     editorRef.current = editor;
     setPaletteHost(editor);
-    useActiveEditorStore.getState().registerEditor(tabId, editor);
-    if (useTabStore.getState().activeTabId === tabId) {
-      useActiveEditorStore.getState().setActiveEditor(editor, tabId);
+    useActiveEditorStore.getState().registerEditor(tabId, editor, groupId);
+    const curPart = useEditorPartStore.getState();
+    if (curPart.activeGroupId === groupId && curPart.groups[groupId]?.activeEditorId === tabId) {
+      useActiveEditorStore.getState().setActiveEditor(editor, tabId, groupId);
     }
     monoKeybindingBridge.attach(editor);
 
@@ -218,6 +232,33 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
     // Delegate editor.action.save (e.g., QuickKeyboardBar) to workbench save (runs formatOnSave)
     const subSave = editor.registerCommand('editor.action.save', () => {
       void commands.executeCommand('workbench.action.files.save');
+    });
+
+    // Focus handoff: focusing text inside a split pane immediately activates its EditorGroup
+    const subFocus = editor.onDidFocusEditorText?.(() => {
+      const part = useEditorPartStore.getState();
+      if (part.activeGroupId !== groupId) {
+        part.focusGroup(groupId);
+      }
+      useActiveEditorStore.getState().setActiveEditor(editor, tabId, groupId);
+      commands.setActiveEditor?.(editor as any);
+      (window as any).__monoEditor = editor;
+    });
+
+    // Visible ranges change notification (coalesced via rAF)
+    let visibleRangeRaf: number | null = null;
+    const subScroll = editor.onDidScrollChange?.(() => {
+      if (visibleRangeRaf !== null) return;
+      visibleRangeRaf = requestAnimationFrame(() => {
+        visibleRangeRaf = null;
+        const snap = getTextEditorSnapshotForView(groupId, tabId);
+        if (snap) {
+          msEvents.emit('onDidChangeTextEditorVisibleRanges', {
+            textEditor: snap,
+            visibleRanges: snap.visibleRanges,
+          });
+        }
+      });
     });
 
     // Expose active Mono editor for console/debugging
@@ -245,7 +286,27 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
     });
 
     const sub = editor.onDidChangeModelContent((e) => {
+      if (isSyncingSiblingRef.current) return;
       handleEditorChange(e.value);
+      // Propagate live edits to any sibling split view showing the exact same file
+      const siblings = useActiveEditorStore.getState().getEditorsForTab(tabId);
+      for (const sib of siblings) {
+        if (sib.editor === editor) continue;
+        if (sib.editor.getValue() !== e.value) {
+          const savedPos = sib.editor.getPosition?.();
+          const savedScrollTop = sib.editor.getScrollTop?.();
+          const savedScrollLeft = sib.editor.getScrollLeft?.();
+          isSyncingSiblingRef.current = true;
+          try {
+            sib.editor.setValue(e.value);
+            if (savedPos) sib.editor.setPosition?.(savedPos);
+            if (typeof savedScrollTop === 'number') sib.editor.setScrollTop?.(savedScrollTop);
+            if (typeof savedScrollLeft === 'number') sib.editor.setScrollLeft?.(savedScrollLeft);
+          } finally {
+            isSyncingSiblingRef.current = false;
+          }
+        }
+      }
     });
 
     const ro = new ResizeObserver(() => {
@@ -254,18 +315,21 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
     });
     ro.observe(host);
 
-    if (useTabStore.getState().activeTabId === tabId) {
+    if (curPart.activeGroupId === groupId && curPart.groups[groupId]?.activeEditorId === tabId) {
       editor.focus();
     }
 
     return () => {
+      if (visibleRangeRaf !== null) cancelAnimationFrame(visibleRangeRaf);
       ro.disconnect();
       sub.dispose();
+      subFocus?.dispose();
+      subScroll?.dispose();
       subGotoLine?.dispose();
       subGotoSymbol?.dispose();
       subViewProblems.dispose();
       subSave.dispose();
-      useActiveEditorStore.getState().unregisterEditor(tabId, editor);
+      useActiveEditorStore.getState().unregisterEditor(tabId, editor, groupId);
       const nextEditor = useActiveEditorStore.getState().activeEditor;
       commands.setActiveEditor?.(nextEditor as any);
       const w = window as any;
@@ -275,9 +339,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
       editorRef.current = null;
       setPaletteHost(null);
     };
-    // Mount once per tab/file; content/settings applied via other effects
+    // Mount once per group+tab/file; content/settings applied via other effects
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabId, filePath, isLoading]);
+  }, [tabId, filePath, groupId, isLoading]);
 
   // External content load (disk / cache)
   useEffect(() => {
@@ -316,6 +380,16 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ tabId, filePath, tab }) 
       }}
       data-engine="mono-editor"
       data-tab-id={tabId}
+      data-group-id={groupId}
+      onPointerDownCapture={() => {
+        const part = useEditorPartStore.getState();
+        if (part.activeGroupId !== groupId) {
+          part.focusGroup(groupId);
+        }
+        if (editorRef.current) {
+          useActiveEditorStore.getState().setActiveEditor(editorRef.current, tabId, groupId);
+        }
+      }}
     >
       <Breadcrumbs
         editor={paletteHost}

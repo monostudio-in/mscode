@@ -10,6 +10,8 @@ import { createQuickPickAPI }    from './window/quickPickAPI';
 import { createStatusBarAPI }   from './window/statusBarAPI';
 import { createActivityBarAPI } from './window/activityBarAPI';
 import { createTabAPI }          from './window/tabAPI';
+import { createTabGroupsAPI }    from './window/tabGroupsAPI';
+import { createWorkbenchAPI }    from './window/workbenchAPI';
 import { fileDecorationsAPI }  from './window/fileDecorationsAPI';
 import { createSidebarAPI }      from './window/sidebarAPI';
 import { createPreviewerAPI }    from './window/previewerAPI';
@@ -31,6 +33,8 @@ export const createWindowModule = (extId: string) => {
     createStatusBarAPI(extId),
     createActivityBarAPI(extId),
     createTabAPI(extId),
+    createTabGroupsAPI(),
+    createWorkbenchAPI(),
     createSidebarAPI(extId),
     createPreviewerAPI(extId),
     createBrowserAPI(extId),

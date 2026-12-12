@@ -1,8 +1,8 @@
 // src/core/extensionAPI/modules/window/editorAPI.ts
 
-import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { useEditorPartStore } from '@/features/workbench/editorPartStore';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import * as monaco from '@/core/mono';
 
@@ -66,8 +66,13 @@ function toPosition(text: string, lineStarts: number[], offset: number): { line:
   return { line: lo, character: clamped - lineStarts[lo] };
 }
 
-function findMonoInstance(tabId: string, rawPath: string): monaco.IMonoEditor | null {
-  const fromStore = useActiveEditorStore.getState().getEditorForTab(tabId);
+function findMonoInstance(tabId: string, rawPath: string, groupId?: string): monaco.IMonoEditor | null {
+  const activeStore = useActiveEditorStore.getState();
+  if (groupId) {
+    const byView = activeStore.getEditorForView(groupId, tabId);
+    if (byView) return byView;
+  }
+  const fromStore = activeStore.getEditorForTab(tabId);
   if (fromStore) return fromStore;
 
   const editors = monaco.editor.getEditors();
@@ -84,12 +89,35 @@ function findMonoInstance(tabId: string, rawPath: string): monaco.IMonoEditor | 
   return (found as monaco.IMonoEditor) || null;
 }
 
-export function getActiveTextEditorSnapshot() {
-  const { activeTabId, tabs } = useTabStore.getState();
-  const tab = tabs.find((t) => t.id === activeTabId);
+function readVisibleRanges(ed: monaco.IMonoEditor | null): Array<{
+  start: { line: number; character: number };
+  end: { line: number; character: number };
+}> {
+  if (!ed || typeof (ed as any).getVisibleRanges !== 'function') return [];
+  try {
+    const raw = (ed as any).getVisibleRanges() || [];
+    return raw.map((r: any) => ({
+      start: {
+        line: Math.max(0, (r.startLineNumber ?? 1) - 1),
+        character: Math.max(0, (r.startColumn ?? 1) - 1),
+      },
+      end: {
+        line: Math.max(0, (r.endLineNumber ?? 1) - 1),
+        character: Math.max(0, (r.endColumn ?? 1) - 1),
+      },
+    }));
+  } catch {
+    return [];
+  }
+}
 
-  if (!tab || tab.type !== 'code') return undefined;
+export function getTextEditorSnapshotForView(groupId: string, tabId: string) {
+  const partState = useEditorPartStore.getState();
+  const group = partState.groups[groupId];
+  const tab = group?.editors.find((t) => t.id === tabId);
+  if (!tab || (tab.type !== 'code' && tab.type !== 'fallback_text')) return undefined;
 
+  const viewColumn = Math.max(1, partState.getViewColumn(groupId));
   const viewStates = useEditorViewStateStore.getState().viewStates;
   const currentViewState = viewStates[tab.id] || {};
   const t = tab as any;
@@ -98,7 +126,7 @@ export function getActiveTextEditorSnapshot() {
     ? rawPath
     : `file://${rawPath}`;
 
-  const getMono = () => findMonoInstance(tab.id, rawPath);
+  const getMono = () => findMonoInstance(tab.id, rawPath, groupId);
   const liveMono = getMono();
 
   const readText = (): string => {
@@ -159,7 +187,43 @@ export function getActiveTextEditorSnapshot() {
   const cursorColumn = livePos?.column ?? currentViewState.cursorColumn ?? 1;
   const liveModel = liveMono?.getModel?.();
 
+  const toMonoRange = (r: any): monaco.IRange => {
+    if (typeof r?.startLineNumber === 'number') {
+      return new monaco.Range(r.startLineNumber, r.startColumn, r.endLineNumber, r.endColumn);
+    }
+    return new monaco.Range(
+      (r?.start?.line ?? 0) + 1,
+      (r?.start?.character ?? 0) + 1,
+      (r?.end?.line ?? 0) + 1,
+      (r?.end?.character ?? 0) + 1,
+    );
+  };
+
   return {
+    groupId,
+    viewColumn,
+    get visibleRanges() {
+      return readVisibleRanges(getMono());
+    },
+    reveal: (
+      range: any,
+      at: 'default' | 'inCenter' | 'inCenterIfOutsideViewport' | 'atTop' = 'default',
+    ) => {
+      const ed = getMono() as any;
+      if (!ed || !range) return;
+      const monoRange = toMonoRange(range);
+      if (at === 'inCenter' && typeof ed.revealRangeInCenter === 'function') {
+        ed.revealRangeInCenter(monoRange);
+      } else if (at === 'inCenterIfOutsideViewport' && typeof ed.revealRangeInCenterIfOutsideViewport === 'function') {
+        ed.revealRangeInCenterIfOutsideViewport(monoRange);
+      } else if (at === 'atTop' && typeof ed.revealRangeAtTop === 'function') {
+        ed.revealRangeAtTop(monoRange);
+      } else if (typeof ed.revealRange === 'function') {
+        ed.revealRange(monoRange);
+      } else if (typeof ed.revealLineInCenter === 'function') {
+        ed.revealLineInCenter(monoRange.startLineNumber);
+      }
+    },
     document: {
       uri: uriString,
       fsPath: rawPath,
@@ -232,7 +296,7 @@ export function getActiveTextEditorSnapshot() {
     },
 
     /**
-     * Safely edits the active editor inside a single undo stop.
+     * Safely edits the editor inside a single undo stop.
      * Supports both 1-based MS Code `(line, col, text)` and 0-based VS Code `(Range|Position, text)` signatures.
      */
     edit: (callback: (editBuilder: any) => void) => {
@@ -243,17 +307,6 @@ export function getActiveTextEditorSnapshot() {
       }
 
       const edits: monaco.editor.IIdentifiedSingleEditOperation[] = [];
-      const toMonoRange = (r: any): monaco.IRange => {
-        if (typeof r?.startLineNumber === 'number') {
-          return new monaco.Range(r.startLineNumber, r.startColumn, r.endLineNumber, r.endColumn);
-        }
-        return new monaco.Range(
-          (r?.start?.line ?? 0) + 1,
-          (r?.start?.character ?? 0) + 1,
-          (r?.end?.line ?? 0) + 1,
-          (r?.end?.character ?? 0) + 1,
-        );
-      };
 
       const editBuilder = {
         insert: (lineOrPos: number | { line: number; character: number }, colOrText: number | string, maybeText?: string) => {
@@ -324,6 +377,26 @@ export function getActiveTextEditorSnapshot() {
   };
 }
 
+export function getActiveTextEditorSnapshot() {
+  const partState = useEditorPartStore.getState();
+  const activeGroup = partState.groups[partState.activeGroupId];
+  if (!activeGroup || !activeGroup.activeEditorId) return undefined;
+  return getTextEditorSnapshotForView(activeGroup.id, activeGroup.activeEditorId);
+}
+
+export function getVisibleTextEditorSnapshots() {
+  const partState = useEditorPartStore.getState();
+  const ordered = partState.getOrderedGroups();
+  const result: Array<NonNullable<ReturnType<typeof getTextEditorSnapshotForView>>> = [];
+
+  for (const group of ordered) {
+    if (!group.activeEditorId) continue;
+    const snap = getTextEditorSnapshotForView(group.id, group.activeEditorId);
+    if (snap) result.push(snap);
+  }
+  return result;
+}
+
 export const createEditorAPI = () => ({
   /**
    * Retrieves the currently active editor instance and its document details.
@@ -334,9 +407,44 @@ export const createEditorAPI = () => ({
   },
 
   /**
+   * All currently visible text editors across split editor groups, ordered by viewColumn.
+   */
+  get visibleTextEditors() {
+    return getVisibleTextEditorSnapshots();
+  },
+
+  /**
    * Event fired when the active text editor changes.
    */
   onDidChangeActiveTextEditor: (handler: (editor: ReturnType<typeof getActiveTextEditorSnapshot>) => void) => {
     return { dispose: msEvents.on('onDidChangeActiveTextEditor', handler) };
+  },
+
+  /**
+   * Event fired when the set of visible text editors changes (e.g. split/join/tab switch).
+   */
+  onDidChangeVisibleTextEditors: (handler: (editors: ReturnType<typeof getVisibleTextEditorSnapshots>) => void) => {
+    return { dispose: msEvents.on('onDidChangeVisibleTextEditors', handler) };
+  },
+
+  /**
+   * Event fired when an editor moves to a different viewColumn/group.
+   */
+  onDidChangeTextEditorViewColumn: (
+    handler: (event: { textEditor: ReturnType<typeof getTextEditorSnapshotForView>; viewColumn: number }) => void,
+  ) => {
+    return { dispose: msEvents.on('onDidChangeTextEditorViewColumn', handler) };
+  },
+
+  /**
+   * Event fired when a visible text editor's visible line ranges change on scroll/resize.
+   */
+  onDidChangeTextEditorVisibleRanges: (
+    handler: (event: {
+      textEditor: ReturnType<typeof getTextEditorSnapshotForView>;
+      visibleRanges: Array<{ start: { line: number; character: number }; end: { line: number; character: number } }>;
+    }) => void,
+  ) => {
+    return { dispose: msEvents.on('onDidChangeTextEditorVisibleRanges', handler) };
   },
 });

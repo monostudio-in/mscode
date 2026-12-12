@@ -20,6 +20,7 @@ import {
   requestCloseOtherTabs,
   requestCloseAllTabs,
 } from '@/core/services/tabCloseGuard';
+import { useEditorPartStore } from '@/features/workbench/editorPartStore';
 
 const TabActionBtn: React.FC<{ isDirty: boolean; onClose: (e: React.MouseEvent) => void }> = ({ isDirty, onClose }) => (
   <span className="tab-action-btn" onClick={onClose}>
@@ -770,6 +771,11 @@ export const Tabs: React.FC = () => {
           ? filePath.slice(wsRoot.length).replace(/^\/+/, '')
           : filePath;
 
+      const partState = useEditorPartStore.getState();
+      const activeGroup = partState.groups[partState.activeGroupId];
+      const isPinned = Boolean(activeGroup?.pinnedIds.includes(tab.id));
+      const hasClosed = partState.closedEditorStack.length > 0;
+
       const menuItems: any[] = [
         {
           id: 'tab-close',
@@ -782,9 +788,45 @@ export const Tabs: React.FC = () => {
           onClick: () => { void requestCloseOtherTabs(tab.id); },
         },
         {
+          id: 'tab-close-right',
+          label: 'Close to the Right',
+          onClick: () => { useEditorPartStore.getState().closeEditorsToRight(tab.id); },
+        },
+        {
+          id: 'tab-close-saved',
+          label: 'Close Saved',
+          onClick: () => { useEditorPartStore.getState().closeUnmodifiedEditors(); },
+        },
+        {
           id: 'tab-close-all',
           label: 'Close All',
           onClick: () => { void requestCloseAllTabs(); },
+        },
+        ...(hasClosed
+          ? [
+              {
+                id: 'tab-reopen-closed',
+                label: 'Reopen Closed Editor',
+                onClick: () => { useEditorPartStore.getState().reopenClosedEditor(); },
+              },
+            ]
+          : []),
+        { id: 'tab-sep-split', type: 'separator', label: '' },
+        {
+          id: 'tab-split-right',
+          label: 'Split Right',
+          onClick: () => { useEditorPartStore.getState().splitEditor('right', undefined, tab.id); },
+        },
+        {
+          id: 'tab-split-down',
+          label: 'Split Down',
+          onClick: () => { useEditorPartStore.getState().splitEditor('down', undefined, tab.id); },
+        },
+        {
+          id: 'tab-toggle-pin',
+          label: isPinned ? 'Unpin Tab' : 'Pin Tab',
+          icon: 'pin',
+          onClick: () => { useEditorPartStore.getState().togglePinEditor(tab.id); },
         },
         ...(tab.type === 'code'
           ? [

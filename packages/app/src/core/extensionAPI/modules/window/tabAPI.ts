@@ -2,17 +2,62 @@
 
 import type { Tab } from '@/store/tabStore';
 import { useTabStore } from '@/store/tabStore';
+import { useEditorPartStore } from '@/features/workbench/editorPartStore';
+import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
+import type { OpenEditorOptions } from '@/features/workbench/types';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { tabRegistry } from '@/core/extensionAPI/registry/tabRegistry';
 
+export type ExtendedTabOptions = Partial<Tab> & {
+  id: string;
+  title: string;
+  type: Tab['type'];
+} & OpenEditorOptions;
+
+function enrichTab(tab: Tab): Tab & {
+  group?: string;
+  viewColumn?: number;
+  isActive?: boolean;
+  isDirty?: boolean;
+  isPinned?: boolean;
+  isPreview?: boolean;
+  resource?: string;
+} {
+  const partState = useEditorPartStore.getState();
+  const viewStates = useEditorViewStateStore.getState().viewStates;
+  const groups = partState.getOrderedGroups();
+  const activeGroup = partState.groups[partState.activeGroupId];
+
+  // Prefer active group when the same tab exists in multiple groups
+  let ownerGroup =
+    activeGroup && activeGroup.editors.some((e) => e.id === tab.id)
+      ? activeGroup
+      : groups.find((g) => g.editors.some((e) => e.id === tab.id));
+
+  const viewColumn = ownerGroup ? partState.getViewColumn(ownerGroup.id) : 1;
+  const rawPath = tab.filePath || tab.id;
+  const resource = /^(file|untitled|mscode|content):/i.test(rawPath)
+    ? rawPath
+    : `file://${rawPath}`;
+
+  return {
+    ...tab,
+    group: ownerGroup?.id,
+    viewColumn,
+    isActive: Boolean(ownerGroup && ownerGroup.activeEditorId === tab.id && ownerGroup.id === partState.activeGroupId),
+    isDirty: Boolean(viewStates[tab.id]?.isDirty),
+    isPinned: Boolean(ownerGroup?.pinnedIds.includes(tab.id)),
+    isPreview: Boolean(ownerGroup && ownerGroup.previewEditorId === tab.id),
+    resource: tab.filePath ? resource : undefined,
+  };
+}
+
 /**
  * Factory function to create the Tab API for extensions.
- * Provides methods to manage the editor tab system and subscribe to tab-related events.
- * 
- * @param {string} extId - The unique identifier of the extension.
+ * Preserves 100% v1 `window.tabs` compatibility while supporting multi-group OpenEditorOptions.
  */
 export const createTabAPI = (extId: string) => {
-  const openTab = (tabOptions: Partial<Tab> & { id: string; title: string; type: Tab['type'] }) => {
+  const openTab = (tabOptions: ExtendedTabOptions) => {
     let resolvedType = tabOptions.type;
     if (resolvedType && !tabRegistry.getTab(resolvedType)) {
       const namespaced = resolvedType.startsWith(`${extId}.`)
@@ -22,7 +67,24 @@ export const createTabAPI = (extId: string) => {
         resolvedType = namespaced;
       }
     }
-    useTabStore.getState().addTab({ ...tabOptions, type: resolvedType } as Tab);
+
+    const { group, viewColumn, preview, pinned, preserveFocus, index, ...tabFields } = tabOptions;
+    const hasGroupOpts =
+      group !== undefined ||
+      viewColumn !== undefined ||
+      preview !== undefined ||
+      pinned !== undefined ||
+      preserveFocus !== undefined ||
+      index !== undefined;
+
+    if (hasGroupOpts) {
+      useEditorPartStore.getState().openEditor(
+        { ...tabFields, type: resolvedType } as Tab,
+        { group, viewColumn, preview, pinned, preserveFocus, index },
+      );
+    } else {
+      useTabStore.getState().addTab({ ...tabFields, type: resolvedType } as Tab);
+    }
   };
 
   const closeTab = (tabId: string) => {
@@ -62,7 +124,8 @@ export const createTabAPI = (extId: string) => {
 
   const getActiveTab = (): Tab | undefined => {
     const { tabs, activeTabId } = useTabStore.getState();
-    return tabs.find(t => t.id === activeTabId);
+    const active = tabs.find((t) => t.id === activeTabId);
+    return active ? enrichTab(active) : undefined;
   };
 
   return {
@@ -70,10 +133,9 @@ export const createTabAPI = (extId: string) => {
      * Retrieves a list of all currently open tabs.
      * Also attaches non-enumerable tab controller methods for compatibility with extensions
      * accessing `window.tabs.*` directly while preserving standard Array behavior.
-     * @returns {Tab[]} An array of Tab objects.
      */
     get tabs(): Tab[] {
-      const copy = [...useTabStore.getState().tabs];
+      const copy = useTabStore.getState().tabs.map(enrichTab);
       Object.defineProperties(copy, {
         activeTab: { get: getActiveTab, configurable: true },
         openTab: { value: openTab, configurable: true },
@@ -88,64 +150,17 @@ export const createTabAPI = (extId: string) => {
       return copy;
     },
 
-    /**
-     * Retrieves the currently active (focused) tab.
-     * @returns {Tab | undefined} The active Tab object or undefined if no tabs are open.
-     */
     get activeTab(): Tab | undefined {
       return getActiveTab();
     },
 
-    /**
-     * Opens a new tab or switches focus to it if it is already open.
-     * Automatically resolves extension-namespaced custom tab types registered via `registerCustomTab`.
-     */
     openTab,
-
-    /**
-     * Closes a specific tab by its unique identifier.
-     * @param tabId The unique ID of the tab to be closed.
-     */
     closeTab,
-
-    /**
-     * Closes all currently open tabs at once.
-     */
     closeAllTabs,
-
-    /**
-     * Programmatically switches focus to a specific tab.
-     * @param tabId The unique ID of the tab to focus.
-     */
     focusTab,
-
-    /**
-     * Registers a custom React component to render when a specific tab type is opened.
-     * @param type The unique type of the tab (e.g., 'my-view').
-     * @param component The React component to render inside the tab.
-     */
     registerCustomTab,
-
-    // ────────────────────────────────────────────────────────
-    // EVENT LISTENERS
-    // ────────────────────────────────────────────────────────
-
-    /**
-     * Fired immediately after a new tab is opened.
-     * @param handler Callback function receiving the opened Tab object.
-     */
     onDidOpenTab,
-
-    /**
-     * Fired when a tab is closed.
-     * @param handler Callback function receiving the ID of the closed tab.
-     */
     onDidCloseTab,
-
-    /**
-     * Fired when the user switches between tabs or when the active tab changes.
-     * @param handler Callback function receiving the new active Tab or undefined if all tabs are closed.
-     */
     onDidChangeActiveTab,
   };
 };
