@@ -18,6 +18,28 @@ export interface PreviewerContribution {
 
 class PreviewerRegistry {
   private previewers: PreviewerContribution[] = [];
+  private listeners = new Set<() => void>();
+  private version = 0;
+
+  private notify(): void {
+    this.version += 1;
+    this.listeners.forEach((listener) => {
+      try {
+        listener();
+      } catch {
+        // Ignore subscriber errors
+      }
+    });
+  }
+
+  public subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  public getVersion = (): number => this.version;
 
   /**
    * Register a file previewer. Same id replaces the previous entry.
@@ -29,16 +51,25 @@ class PreviewerRegistry {
     this.previewers = this.previewers.filter((p) => p.id !== id);
     this.previewers.push(contribution);
     this.previewers.sort((a, b) => b.priority - a.priority);
+    this.notify();
   }
 
   /** Remove a previewer by id (called on extension deactivate). */
   public unregisterPreviewer(id: string): void {
+    const prevLen = this.previewers.length;
     this.previewers = this.previewers.filter((p) => p.id !== id);
+    if (this.previewers.length !== prevLen) {
+      this.notify();
+    }
   }
 
   /** Remove every previewer owned by an extension. */
   public unregisterByExtension(extensionId: string): void {
+    const prevLen = this.previewers.length;
     this.previewers = this.previewers.filter((p) => p.extensionId !== extensionId);
+    if (this.previewers.length !== prevLen) {
+      this.notify();
+    }
   }
 
   /**

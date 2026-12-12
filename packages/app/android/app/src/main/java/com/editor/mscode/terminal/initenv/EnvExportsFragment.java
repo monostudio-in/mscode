@@ -28,9 +28,9 @@ public final class EnvExportsFragment {
         sb.append("    export TERM=linux\n");
         sb.append("  fi\n");
         sb.append("fi\n");
-        sb.append("export PATH='").append(safePrefix).append("/bin:")
-          .append(safePrefix).append("/bin/applets:")
-          .append(safeLib).append(":/system/bin:/system/xbin'\n");
+        sb.append("export PATH='/system/bin:/system/xbin:").append(safeLib).append(":")
+          .append(safePrefix).append("/bin:")
+          .append(safePrefix).append("/bin/applets'\n");
         sb.append("export LD_LIBRARY_PATH='").append(safePrefix).append("/lib:")
           .append(safePrefix).append("/lib/glibc:")
           .append(safeLib).append("'\n");

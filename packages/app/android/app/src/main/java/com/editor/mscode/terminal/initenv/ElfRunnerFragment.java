@@ -41,9 +41,9 @@ public final class ElfRunnerFragment {
         sb.append("    echo \"elf: not found: $_elf_bin\" >&2\n");
         sb.append("    return 127\n");
         sb.append("  fi\n");
-        sb.append("  _elf_hd=$(command head -c 2 \"$_elf_bin\" 2>/dev/null || /system/bin/head -c 2 \"$_elf_bin\" 2>/dev/null)\n");
+        sb.append("  _elf_hd=$(if [ -x /system/bin/head ]; then /system/bin/head -c 2 \"$_elf_bin\" 2>/dev/null; else bb head -c 2 \"$_elf_bin\" 2>/dev/null; fi)\n");
         sb.append("  if [ \"$_elf_hd\" = '#!' ]; then\n");
-        sb.append("    _shebang=$(command head -n 1 \"$_elf_bin\" 2>/dev/null || /system/bin/head -n 1 \"$_elf_bin\")\n");
+        sb.append("    _shebang=$(if [ -x /system/bin/head ]; then /system/bin/head -n 1 \"$_elf_bin\" 2>/dev/null; else bb head -n 1 \"$_elf_bin\" 2>/dev/null; fi)\n");
         sb.append("    _interp=\n");
         sb.append("    case \"$_shebang\" in\n");
         sb.append("      *bash*)\n");

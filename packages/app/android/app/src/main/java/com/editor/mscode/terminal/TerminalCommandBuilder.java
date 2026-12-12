@@ -120,10 +120,10 @@ public class TerminalCommandBuilder {
         w.append("export PREFIX='").append(safePrefix).append("'; ");
         w.append("export TERMUX_PREFIX='").append(safePrefix).append("'; ");
         w.append("export TOYBOX='").append(safeToybox).append("'; ");
-        w.append("export PATH=\"")
+        w.append("export PATH=\"/system/bin:/system/xbin:")
+         .append(safeLib).append(":")
          .append(safePrefix).append("/bin:")
-         .append(safePrefix).append("/bin/applets:")
-         .append(safeLib).append(":/system/bin:/system/xbin\"; ");
+         .append(safePrefix).append("/bin/applets\"; ");
         w.append("export LD_LIBRARY_PATH=\"")
          .append(safePrefix).append("/lib:")
          .append(safeLib).append("\"; ");
@@ -136,26 +136,31 @@ public class TerminalCommandBuilder {
         w.append("MSCODE_LINKER=/system/bin/linker64; ");
         w.append("[ -x /system/bin/linker64 ] || MSCODE_LINKER=/system/bin/linker; ");
         w.append("export MSCODE_LINKER; ");
-        // Source shared env so zip()/elf/pkg/mscode_wrap exist
+        // Source shared env so elf()/bb()/pkg/PREFIX tool wrappers exist
         w.append("[ -f '").append(safeEnv).append("' ] && . '").append(safeEnv).append("'; ");
-        // Re-assert PATH after env ($PREFIX/bin strictly ahead of /system/bin)
-        w.append("export PATH=\"")
+        // Re-assert W^X-safe PATH: /system/bin ahead of $PREFIX/bin so non-wrapped coreutils
+        // (grep/head/find/cat/ls) never hit EACCES on targetSdk>28; PREFIX tools win via shell wrappers.
+        w.append("export PATH=\"/system/bin:/system/xbin:")
+         .append(safeLib).append(":")
          .append(safePrefix).append("/bin:")
-         .append(safePrefix).append("/bin/applets:")
-         .append(safeLib).append(":/system/bin:/system/xbin\"; ");
-        // Clear any leftover busybox functions; keep only toybox + PREFIX tools
+         .append(safePrefix).append("/bin/applets\"; ");
+        // Clear any leftover busybox functions for coreutils that exist in /system/bin
         w.append("for _c in ls cat cp mv rm mkdir rmdir grep find head tail wc uname ");
         w.append("chmod chown sed sort cut tr uniq basename dirname pwd echo printf sleep date touch ");
         w.append("ln readlink stat du df ps kill id which xargs tee md5sum base64 gzip diff ");
         w.append("yes true false test env printenv seq expr realpath mktemp clear; do ");
-        w.append("unset -f $_c 2>/dev/null; done; ");
+        w.append("if [ -x \"/system/bin/$_c\" ]; then unset -f $_c 2>/dev/null; fi; done; ");
         w.append("unalias -a 2>/dev/null; ");
-        // runpfx fallback if wrapper missing
+        // Fallback bb()/elf() in case mscode_env.sh has not been generated yet on first boot
+        w.append("type bb >/dev/null 2>&1 || bb() { _a=\"$1\"; shift; ( exec -a \"$_a\" \"$TOYBOX\" \"$@\" ); }; ");
+        w.append("type elf >/dev/null 2>&1 || elf() { _b=\"$1\"; shift; ");
+        w.append("if [ -n \"$MSCODE_LINKER\" ]; then \"$MSCODE_LINKER\" \"$_b\" \"$@\"; else \"$_b\" \"$@\"; fi; }; ");
+        // runpfx always routes through elf() / $MSCODE_LINKER on targetSdk>28
         w.append("runpfx() {");
         w.append(" _n=\"$1\"; shift; _b=\"$PREFIX/bin/$_n\";");
         w.append(" if type \"$_n\" >/dev/null 2>&1; then \"$_n\" \"$@\"; return $?; fi;");
         w.append(" if [ -f \"$_b\" ]; then");
-        w.append("  if [ -x \"$_b\" ]; then \"$_b\" \"$@\"; else \"$MSCODE_LINKER\" \"$_b\" \"$@\"; fi;");
+        w.append("  elf \"$_b\" \"$@\";");
         w.append("  return $?; fi; return 127; }; ");
         w.append(shellCommand);
         cmd.add(w.toString());
@@ -181,9 +186,10 @@ public class TerminalCommandBuilder {
         env.add("PREFIX=" + prefixPath);
         env.add("TERM=xterm-256color");
         env.add("LANG=C.UTF-8");
-        // $PREFIX/bin first so installed packages win over system tools
-        env.add("PATH=" + prefixPath + "/bin:" + prefixPath + "/bin/applets:"
-                + nativeLibDir + ":/system/bin:/system/xbin");
+        // /system/bin first so direct execve of coreutils (grep/head/ls) never hits W^X EACCES
+        // on targetSdk>28; Termux tools in $PREFIX/bin are launched via elf() shell wrappers.
+        env.add("PATH=/system/bin:/system/xbin:" + nativeLibDir + ":"
+                + prefixPath + "/bin:" + prefixPath + "/bin/applets");
         env.add("LD_LIBRARY_PATH=" + prefixPath + "/lib:" + nativeLibDir);
         env.add("TOYBOX=" + toyboxPath);
         // Termux compatibility aliases
@@ -235,8 +241,8 @@ public class TerminalCommandBuilder {
         map.put("PREFIX",          prefixPath);
         map.put("TERM",            "xterm-256color");
         map.put("LANG",            "C.UTF-8");
-        map.put("PATH", prefixPath + "/bin:" + prefixPath + "/bin/applets:"
-                + nativeLibDir + ":/system/bin:/system/xbin");
+        map.put("PATH", "/system/bin:/system/xbin:" + nativeLibDir + ":"
+                + prefixPath + "/bin:" + prefixPath + "/bin/applets");
         map.put("LD_LIBRARY_PATH", prefixPath + "/lib:" + nativeLibDir);
         map.put("TOYBOX",          toyboxPath);
         map.put("TERMUX_PREFIX",   prefixPath);

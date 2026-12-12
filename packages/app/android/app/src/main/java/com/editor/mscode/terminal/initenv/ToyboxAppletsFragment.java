@@ -46,12 +46,12 @@ public final class ToyboxAppletsFragment {
         for (String a : TOYBOX_APPLETS) {
             if (!seen.add(a)) continue;
             if ("ls".equals(a)) {
-                sb.append("ls() { command ls \"$@\" 2>/dev/null || /system/bin/ls \"$@\" || bb ls \"$@\"; }\n");
+                sb.append("ls() { if [ -x /system/bin/ls ]; then /system/bin/ls \"$@\"; else bb ls \"$@\"; fi; }\n");
                 sb.append("ll() { ls -la \"$@\"; }\n");
             } else {
-                sb.append(a).append("() { command ").append(a)
-                  .append(" \"$@\" 2>/dev/null || /system/bin/").append(a)
-                  .append(" \"$@\" || bb ").append(a).append(" \"$@\"; }\n");
+                sb.append(a).append("() { if [ -x /system/bin/").append(a)
+                  .append(" ]; then /system/bin/").append(a)
+                  .append(" \"$@\"; else bb ").append(a).append(" \"$@\"; fi; }\n");
             }
         }
         for (String a : BB_ONLY_APPLETS) {

@@ -183,15 +183,19 @@ public final class ToolchainDoctor {
             return makeMissingReport("js-ts", "$PREFIX/bin/node",
                     "node not installed — run: pkg install nodejs");
         }
+        String runNode = elfInvoke(bin);
         return runFourStepCheck(
                 "js-ts",
                 bin,
-                "\"$PREFIX/bin/node\" --version",
-                "\"$PREFIX/bin/node\" -e \"console.log('MSCODE_OK_' + (21*2))\"",
+                runNode + " --version",
+                runNode + " -e \"console.log('MSCODE_OK_' + (21*2))\"",
                 "MSCODE_OK_42",
-                // Step 4: Node child_process.execSync -> exercises linker64 + libtermux-exec
-                "\"$PREFIX/bin/node\" -e \"const {execSync}=require('child_process'); "
-                        + "const out=execSync('\\\"$PREFIX/bin/node\\\" -e \\\"console.log(21*2)\\\"').toString().trim(); "
+                // Step 4: Node child_process.execSync -> spawns child node via $MSCODE_LINKER (targetSdk>28)
+                runNode + " -e \"const {execSync}=require('child_process'); "
+                        + "const l=process.env.MSCODE_LINKER||''; "
+                        + "const b=process.env.PREFIX+'/bin/node'; "
+                        + "const cmd=l?('\\\"'+l+'\\\" \\\"'+b+'\\\" -e \\\"console.log(21*2)\\\"'):('\\\"'+b+'\\\" -e \\\"console.log(21*2)\\\"'); "
+                        + "const out=execSync(cmd).toString().trim(); "
                         + "console.log('MSCODE_CHILD_' + out);\"",
                 "MSCODE_CHILD_42"
         );
@@ -203,16 +207,18 @@ public final class ToolchainDoctor {
             return makeMissingReport("python", "$PREFIX/bin/python",
                     "python not installed — run: pkg install python");
         }
-        String qBin = shellQuote(bin);
+        String runPy = elfInvoke(bin);
         return runFourStepCheck(
                 "python",
                 bin,
-                qBin + " --version",
-                qBin + " -c \"print('MSCODE_OK_' + str(21*2))\"",
+                runPy + " --version",
+                runPy + " -c \"print('MSCODE_OK_' + str(21*2))\"",
                 "MSCODE_OK_42",
-                // Step 4: Python subprocess child execution
-                qBin + " -c \"import subprocess,sys; "
-                        + "out=subprocess.check_output([sys.executable,'-c','print(42)'],text=True).strip(); "
+                // Step 4: Python subprocess child execution via $MSCODE_LINKER (targetSdk>28)
+                runPy + " -c \"import os,subprocess,sys; "
+                        + "l=os.environ.get('MSCODE_LINKER',''); "
+                        + "cmd=([l,sys.executable] if l else [sys.executable])+['-c','print(42)']; "
+                        + "out=subprocess.check_output(cmd,text=True).strip(); "
                         + "print('MSCODE_CHILD_' + out)\"",
                 "MSCODE_CHILD_42"
         );
@@ -224,15 +230,15 @@ public final class ToolchainDoctor {
             return makeMissingReport("sql", "$PREFIX/bin/sqlite3",
                     "sqlite3 not installed — run: pkg install sqlite");
         }
-        String qBin = shellQuote(bin);
+        String runSql = elfInvoke(bin);
         return runFourStepCheck(
                 "sql",
                 bin,
-                qBin + " --version",
-                qBin + " :memory: \"SELECT 'MSCODE_OK_' || (21*2);\"",
+                runSql + " --version",
+                runSql + " :memory: \"SELECT 'MSCODE_OK_' || (21*2);\"",
                 "MSCODE_OK_42",
                 // Step 4: sqlite3 .shell spawns child process via /system/bin/sh
-                qBin + " :memory: \".shell echo MSCODE_CHILD_42\"",
+                runSql + " :memory: \".shell echo MSCODE_CHILD_42\"",
                 "MSCODE_CHILD_42"
         );
     }
@@ -245,7 +251,7 @@ public final class ToolchainDoctor {
             return makeMissingReport("cpp", "$PREFIX/bin/clang++",
                     "clang not installed — run: pkg install clang ndk-sysroot lld");
         }
-        String qBin = shellQuote(bin);
+        String runClang = elfInvoke(bin);
         String tmpSrc = rootfs.getTmpPath() + "/mscode_doc_hello.cpp";
         String tmpOut = rootfs.getTmpPath() + "/mscode_doc_hello";
         String qSrc = shellQuote(tmpSrc);
@@ -253,20 +259,21 @@ public final class ToolchainDoctor {
 
         // Step 3 compiles a tiny C++ hello world (implicitly exercises clang -> ld.lld)
         String helloCmd = "printf '#include <cstdio>\\nint main(){puts(\"MSCODE_OK_42\");return 0;}\\n' > "
-                + qSrc + " && " + qBin + " " + qSrc + " -o " + qOut
+                + qSrc + " && " + runClang + " " + qSrc + " -o " + qOut
                 + " && chmod 755 " + qOut + " && (\"$MSCODE_LINKER\" " + qOut + " || " + qOut + ")"
                 + "; _s=$?; rm -f " + qSrc + " " + qOut + "; exit $_s";
 
-        // Step 4 explicitly tests clang -> ld.lld child-process linkage + git sub-helper if present
+        // Step 4 explicitly tests clang -> ld.lld child-process linkage
+        String runC = elfInvoke(rootfs.getPrefixPath() + "/bin/clang");
         String childCmd = "printf 'int main(){return 0;}\\n' > " + qSrc + ".c"
-                + " && \"$PREFIX/bin/clang\" -fuse-ld=lld " + qSrc + ".c -o " + qOut
+                + " && " + runC + " -fuse-ld=lld " + qSrc + ".c -o " + qOut
                 + " && echo MSCODE_CHILD_LLD_OK"
                 + "; _s=$?; rm -f " + qSrc + ".c " + qOut + "; exit $_s";
 
         return runFourStepCheck(
                 "cpp",
                 bin,
-                qBin + " --version",
+                runClang + " --version",
                 helloCmd,
                 "MSCODE_OK_42",
                 childCmd,
@@ -282,13 +289,15 @@ public final class ToolchainDoctor {
             return makeMissingReport("java-kotlin", "$PREFIX/bin/javac",
                     "OpenJDK not installed — run: pkg install openjdk-17");
         }
+        String runJavac = elfInvoke(rootfs.getPrefixPath() + "/bin/javac");
+        String runJava  = elfInvoke(rootfs.getPrefixPath() + "/bin/java");
         String workDir = rootfs.getTmpPath() + "/mscode_doc_java";
         String qWork = shellQuote(workDir);
         String helloCmd = "mkdir -p " + qWork
                 + " && printf 'public class DocHello{public static void main(String[] a){System.out.println(\"MSCODE_OK_42\");}}\\n' > "
                 + qWork + "/DocHello.java"
-                + " && \"$PREFIX/bin/javac\" " + qWork + "/DocHello.java"
-                + " && \"$PREFIX/bin/java\" -cp " + qWork + " DocHello"
+                + " && " + runJavac + " " + qWork + "/DocHello.java"
+                + " && " + runJava + " -cp " + qWork + " DocHello"
                 + "; _s=$?; rm -rf " + qWork + "; exit $_s";
 
         String childCmd = "mkdir -p " + qWork
@@ -296,14 +305,14 @@ public final class ToolchainDoctor {
                 + "Process p=new ProcessBuilder(\"/system/bin/sh\",\"-c\",\"echo MSCODE_CHILD_42\").start();"
                 + "try(BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream()))){System.out.println(r.readLine());}"
                 + "System.exit(p.waitFor());}}\\n' > " + qWork + "/DocChild.java"
-                + " && \"$PREFIX/bin/javac\" " + qWork + "/DocChild.java"
-                + " && \"$PREFIX/bin/java\" -cp " + qWork + " DocChild"
+                + " && " + runJavac + " " + qWork + "/DocChild.java"
+                + " && " + runJava + " -cp " + qWork + " DocChild"
                 + "; _s=$?; rm -rf " + qWork + "; exit $_s";
 
         return runFourStepCheck(
                 "java-kotlin",
                 bin,
-                shellQuote(bin) + " -version",
+                elfInvoke(bin) + " -version",
                 helloCmd,
                 "MSCODE_OK_42",
                 childCmd,
@@ -319,9 +328,9 @@ public final class ToolchainDoctor {
             return makeMissingReport("android-build", "$PREFIX/bin/aapt2",
                     "Android build tools not installed — run: pkg install aapt2 d8 apksigner gradle");
         }
-        String qBin = shellQuote(bin);
+        String runBin = elfInvoke(bin);
         String name = new File(bin).getName();
-        String verCmd = "aapt2".equals(name) ? (qBin + " version") : (qBin + " --version");
+        String verCmd = "aapt2".equals(name) ? (runBin + " version") : (runBin + " --version");
         String helloCmd = verCmd + " && echo MSCODE_OK_ANDROID";
         String childCmd = "/system/bin/sh -c " + shellQuote(verCmd + " >/dev/null 2>&1 && echo MSCODE_CHILD_ANDROID");
 
@@ -334,6 +343,14 @@ public final class ToolchainDoctor {
                 childCmd,
                 "MSCODE_CHILD_ANDROID"
         );
+    }
+
+    /**
+     * Invoke a binary inside $PREFIX/bin through elf() / $MSCODE_LINKER so targetSdk>28
+     * SELinux W^X restrictions on app_data_file never block execution with EACCES.
+     */
+    private static String elfInvoke(String binaryPath) {
+        return "elf " + shellQuote(binaryPath);
     }
 
     // ─── Core 4-Step Runner & Forensic Capture ────────────────────────────────
@@ -436,28 +453,30 @@ public final class ToolchainDoctor {
     }
 
     /**
-     * Captures `readelf -d <bin> | grep -E 'NEEDED|RPATH|RUNPATH'` (trying llvm-readelf /
-     * readelf in $PREFIX/bin or system PATH).
+     * Captures `readelf -d <bin> | grep -E 'NEEDED|RPATH|RUNPATH'` via elf() + W^X-safe grep.
      */
     private String captureReadelfDynamic(String binaryPath) {
         String qBin = shellQuote(binaryPath);
-        String cmd = "if [ -f \"$PREFIX/bin/llvm-readelf\" ]; then "
-                + "\"$PREFIX/bin/llvm-readelf\" -d " + qBin + " 2>&1 | grep -E 'NEEDED|RPATH|RUNPATH' || true; "
+        String cmd = "_dg() { if [ -x /system/bin/grep ]; then /system/bin/grep \"$@\"; else bb grep \"$@\"; fi; }; "
+                + "if [ -f \"$PREFIX/bin/llvm-readelf\" ]; then "
+                + "elf \"$PREFIX/bin/llvm-readelf\" -d " + qBin + " 2>&1 | _dg -E 'NEEDED|RPATH|RUNPATH' || true; "
                 + "elif [ -f \"$PREFIX/bin/readelf\" ]; then "
-                + "\"$PREFIX/bin/readelf\" -d " + qBin + " 2>&1 | grep -E 'NEEDED|RPATH|RUNPATH' || true; "
-                + "elif command -v readelf >/dev/null 2>&1; then "
-                + "readelf -d " + qBin + " 2>&1 | grep -E 'NEEDED|RPATH|RUNPATH' || true; "
+                + "elf \"$PREFIX/bin/readelf\" -d " + qBin + " 2>&1 | _dg -E 'NEEDED|RPATH|RUNPATH' || true; "
+                + "elif [ -x /system/bin/readelf ]; then "
+                + "/system/bin/readelf -d " + qBin + " 2>&1 | _dg -E 'NEEDED|RPATH|RUNPATH' || true; "
                 + "else echo '(readelf not installed — install binutils or llvm for NEEDED/RUNPATH dump)'; fi";
         return execNative(cmd).output.trim();
     }
 
     /**
-     * Captures `LD_DEBUG=libs <versionCmd> 2>&1 | grep -E 'libc\+\+|CANNOT LINK|cannot locate|NEEDED|loading|trying'`
+     * Captures `LD_DEBUG=libs <versionCmd> 2>&1` filtered through W^X-safe grep/head
      * so the exact `libc++_shared.so` load path is empirically recorded.
      */
     private String captureLdDebugLibs(String binaryPath, String versionCmd) {
-        String cmd = "LD_DEBUG=libs " + versionCmd
-                + " 2>&1 | grep -E 'libc\\+\\+|CANNOT LINK|cannot locate|library .* not found|trying|opened|found' | head -n 40";
+        String cmd = "_dg() { if [ -x /system/bin/grep ]; then /system/bin/grep \"$@\"; else bb grep \"$@\"; fi; }; "
+                + "_dh() { if [ -x /system/bin/head ]; then /system/bin/head \"$@\"; else bb head \"$@\"; fi; }; "
+                + "( export LD_DEBUG=libs; " + versionCmd + " ) 2>&1 "
+                + "| _dg -E 'libc\\+\\+|CANNOT LINK|cannot locate|library .* not found|trying|opened|found' | _dh -n 40";
         return execNative(cmd).output.trim();
     }
 

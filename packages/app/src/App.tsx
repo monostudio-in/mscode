@@ -269,7 +269,13 @@ const App = () => {
           console.warn('[App] status bar theme watcher init failed', e);
         }
 
-        // 3. Workspace Contextual Loading:
+        // 3. Core Tab & Previewer Registration BEFORE hydrating persisted tabs so restored
+        //    tabs (code, settings, diff, etc.) never hit "No view registered" on first paint.
+        bootstrapTab();
+        installMediaRegistryGlobal();
+        registerPreviewer();
+
+        // 4. Workspace Contextual Loading:
         //    In Safe Mode, hydrate viewStates FIRST for dirty-buffer preservation and skip
         //    mounting potentially crashing tabs, then run non-destructive Safe Mode cleanup.
         reportBootStep(86, shouldEnterSafeMode ? 'Recovering unsaved edits...' : 'Loading editor tabs...');
@@ -284,15 +290,12 @@ const App = () => {
           void useExtensionStore.getState().wakeUpForOpenTabs();
         }
 
-        // 4. Registration
+        // 5. Remaining Core UI Registration
         reportBootStep(94, 'Loading menus & keybindings...');
         registerCoreMenus();
 
         bootstrapActivity();
         bootstrapAction();
-        bootstrapTab();
-        installMediaRegistryGlobal();
-        registerPreviewer();
 
         // 5. Preload all localized custom user-configured extensions or syntax descriptors
         await preloadUserSnippets();
