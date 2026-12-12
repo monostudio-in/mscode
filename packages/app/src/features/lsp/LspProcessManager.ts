@@ -510,12 +510,22 @@ class LspProcessManager {
     detail: string,
   ): Promise<boolean> {
     const label = this.runtimeLabel(runtimeId);
+    const otherExamples = [
+      { id: 'js-ts', name: 'JS/TS' },
+      { id: 'python', name: 'Python' },
+      { id: 'cpp', name: 'C/C++' },
+      { id: 'sql', name: 'SQL' },
+    ]
+      .filter((x) => x.id !== runtimeId)
+      .slice(0, 3)
+      .map((x) => x.name)
+      .join(', ');
     const choice = await useModalStore.getState().showModal({
       title: `Native ${label} failed (${failureCode})`,
       message:
         `${label} failed the native 4-step health check.\n\n` +
         `Use Linux Alpine (proot) ONLY for ${label}?\n` +
-        `• Other toolchains (Python, C/C++, SQL, etc.) stay Native.\n` +
+        `• Other toolchains (${otherExamples}, etc.) stay Native.\n` +
         `• Native execution will be automatically re-tested after the next app update.\n` +
         `• You can reset overrides anytime in Settings → Terminal → Reset fallbacks.\n\n` +
         detail.slice(0, 360),

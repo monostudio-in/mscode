@@ -1,5 +1,5 @@
 // src/features/workbench/components/EditorViewResolver.tsx
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import type { Tab } from '@/store/tabStore';
 import { tabRegistry } from '@/core/extensionAPI/registry/tabRegistry';
 import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
@@ -21,6 +21,10 @@ export interface EditorViewResolverProps {
  */
 export const EditorViewResolver: React.FC<EditorViewResolverProps> = React.memo(
   ({ tab, groupId, isActive, isVisible, sizeClass, bounds }) => {
+    // Re-render automatically whenever core bootstrap or extensions register/unregister tab views or previewers
+    useSyncExternalStore(tabRegistry.subscribe, tabRegistry.getVersion);
+    useSyncExternalStore(customPreviewerRegistry.subscribe, customPreviewerRegistry.getVersion);
+
     // LAYER 1: Direct Content Injection (Legacy support)
     if ((tab as any).content) {
       return <>{(tab as any).content}</>;
