@@ -133,6 +133,12 @@ public class TerminalCommandBuilder {
         w.append("export GIT_SSL_CAINFO=\"$SSL_CERT_FILE\"; ");
         w.append("export GIT_EXEC_PATH='").append(safePrefix).append("/libexec/git-core'; ");
         w.append("export GIT_TEMPLATE_DIR='").append(safePrefix).append("/share/git-core/templates'; ");
+        w.append("export SHELL=/system/bin/sh; ");
+        w.append("export npm_config_script_shell=/system/bin/sh; ");
+        w.append("export npm_config_prefix='").append(safePrefix).append("'; ");
+        w.append("if [ -f '").append(safePrefix).append("/etc/mscode_node_preload.cjs' ]; then ");
+        w.append("case \"${NODE_OPTIONS:-}\" in *mscode_node_preload.cjs*) ;; ");
+        w.append("*) export NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--require ").append(safePrefix).append("/etc/mscode_node_preload.cjs\" ;; esac; fi; ");
         w.append("MSCODE_LINKER=/system/bin/linker64; ");
         w.append("[ -x /system/bin/linker64 ] || MSCODE_LINKER=/system/bin/linker; ");
         w.append("export MSCODE_LINKER; ");
@@ -204,6 +210,13 @@ public class TerminalCommandBuilder {
         env.add("GIT_SSL_CAINFO=" + prefixPath + "/etc/tls/cert.pem");
         env.add("GIT_EXEC_PATH=" + prefixPath + "/libexec/git-core");
         env.add("GIT_TEMPLATE_DIR=" + prefixPath + "/share/git-core/templates");
+        env.add("SHELL=/system/bin/sh");
+        env.add("npm_config_script_shell=/system/bin/sh");
+        env.add("npm_config_prefix=" + prefixPath);
+        File nodePreload = new File(prefixPath, "etc/mscode_node_preload.cjs");
+        if (nodePreload.isFile()) {
+            env.add("NODE_OPTIONS=--require " + nodePreload.getAbsolutePath());
+        }
         // proot binary lives in nativeLibraryDir — used for C/C++ and multi-process tools (git)
         env.add("MSCODE_PROOT=" + prootPath);
         env.add("PROOT_LOADER=" + nativeLibDir + "/libproot-loader.so");
@@ -256,6 +269,13 @@ public class TerminalCommandBuilder {
         map.put("GIT_SSL_CAINFO",  prefixPath + "/etc/tls/cert.pem");
         map.put("GIT_EXEC_PATH",   prefixPath + "/libexec/git-core");
         map.put("GIT_TEMPLATE_DIR", prefixPath + "/share/git-core/templates");
+        map.put("SHELL",           "/system/bin/sh");
+        map.put("npm_config_script_shell", "/system/bin/sh");
+        map.put("npm_config_prefix", prefixPath);
+        File bgNodePreload = new File(prefixPath, "etc/mscode_node_preload.cjs");
+        if (bgNodePreload.isFile()) {
+            map.put("NODE_OPTIONS", "--require " + bgNodePreload.getAbsolutePath());
+        }
         // proot helper (clang / git child execve)
         map.put("MSCODE_PROOT",    prootPath);
         map.put("PROOT_LOADER",    nativeLibDir + "/libproot-loader.so");

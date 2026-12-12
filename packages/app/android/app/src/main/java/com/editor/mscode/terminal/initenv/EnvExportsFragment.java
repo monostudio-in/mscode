@@ -81,16 +81,27 @@ public final class EnvExportsFragment {
         sb.append("export ANDROID_DATA=/data\n");
         sb.append("export ANDROID_ROOT=/system\n");
         sb.append("export ANDROID_STORAGE=/storage\n");
-        sb.append("export BASH_ENV='").append(safePrefix).append("/etc/mscode_bash_env.sh'\n");
-        // Line wrap like Termux — never horizontal-scroll with '<' / '>' markers
-        sb.append("printf '\\033[?7h' 2>/dev/null || true\n");
-        sb.append("if [ -n \"$BASH_VERSION\" ]; then\n");
-        sb.append("  bind 'set horizontal-scroll-mode off' 2>/dev/null || true\n");
-        sb.append("  bind 'set horizontal-scroll-mode Off' 2>/dev/null || true\n");
-        sb.append("  bind 'set enable-bracketed-paste on' 2>/dev/null || true\n");
+        sb.append("export SHELL=/system/bin/sh\n");
+        sb.append("export npm_config_script_shell=/system/bin/sh\n");
+        sb.append("export npm_config_prefix='").append(safePrefix).append("'\n");
+        sb.append("if [ -f '").append(safePrefix).append("/etc/mscode_node_preload.cjs' ]; then\n");
+        sb.append("  case \"${NODE_OPTIONS:-}\" in\n");
+        sb.append("    *mscode_node_preload.cjs*) ;;\n");
+        sb.append("    *) export NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--require ").append(safePrefix).append("/etc/mscode_node_preload.cjs\" ;;\n");
+        sb.append("  esac\n");
         sb.append("fi\n");
-        // mksh / toybox ash: no horizontal-scroll; keep wrap via terminal modes
-        sb.append("stty onlcr 2>/dev/null || true\n");
+        sb.append("export BASH_ENV='").append(safePrefix).append("/etc/mscode_bash_env.sh'\n");
+        // Line wrap like Termux — only emit escape sequences when stdout is an interactive TTY
+        // so backgroundExecute / LSP / Doctor captures never get polluted with [?7h.
+        sb.append("if [ -t 1 ]; then\n");
+        sb.append("  printf '\\033[?7h' 2>/dev/null || true\n");
+        sb.append("  if [ -n \"$BASH_VERSION\" ]; then\n");
+        sb.append("    bind 'set horizontal-scroll-mode off' 2>/dev/null || true\n");
+        sb.append("    bind 'set horizontal-scroll-mode Off' 2>/dev/null || true\n");
+        sb.append("    bind 'set enable-bracketed-paste on' 2>/dev/null || true\n");
+        sb.append("  fi\n");
+        sb.append("  stty onlcr 2>/dev/null || true\n");
+        sb.append("fi\n");
         sb.append("\n");
     }
 }

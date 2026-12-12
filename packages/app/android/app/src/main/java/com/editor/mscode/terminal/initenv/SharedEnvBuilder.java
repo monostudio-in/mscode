@@ -58,6 +58,7 @@ public class SharedEnvBuilder {
         CompilerProotFragment.append(sb);
 
         BashEnvWriter.write(prefix, safePrefix, safeToybox, safeLib, bins);
+        NodePreloadWriter.write(prefix);
         PkgShellFragment.append(sb);
 
         if (includeSessionBits) {

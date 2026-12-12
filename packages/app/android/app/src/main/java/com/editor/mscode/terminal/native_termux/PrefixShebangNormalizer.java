@@ -153,6 +153,23 @@ public final class PrefixShebangNormalizer {
         ensureSymlinkIfTargetExists(binDir, "nodejs", "node");
         ensureSymlinkIfTargetExists(binDir, "python3", "python");
         ensureSymlinkIfTargetExists(binDir, "pip3", "pip");
+        ensureRelativeSymlinkIfTargetExists(
+                prefixDir, binDir, "npm", "lib/node_modules/npm/bin/npm-cli.js", "../lib/node_modules/npm/bin/npm-cli.js");
+        ensureRelativeSymlinkIfTargetExists(
+                prefixDir, binDir, "npx", "lib/node_modules/npm/bin/npx-cli.js", "../lib/node_modules/npm/bin/npx-cli.js");
+    }
+
+    private static void ensureRelativeSymlinkIfTargetExists(
+            File prefixDir, File binDir, String aliasName, String relFromPrefix, String linkTarget) {
+        File target = new File(prefixDir, relFromPrefix);
+        File alias = new File(binDir, aliasName);
+        if (!target.isFile()) return;
+        if (alias.exists() || Files.isSymbolicLink(alias.toPath())) return;
+        try {
+            Files.createSymbolicLink(alias.toPath(), new File(linkTarget).toPath());
+        } catch (Exception ignored) {
+            // Non-fatal on filesystems disallowing symlinks
+        }
     }
 
     private static void ensureSymlinkIfTargetExists(File binDir, String aliasName, String targetName) {

@@ -5,6 +5,7 @@ import android.util.Log;
 import com.editor.mscode.terminal.RootfsManager;
 import com.editor.mscode.terminal.TerminalCommandBuilder;
 import com.editor.mscode.terminal.common.RuntimeOverrideStore;
+import com.editor.mscode.terminal.initenv.NodePreloadWriter;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -183,6 +184,14 @@ public final class ToolchainDoctor {
             return makeMissingReport("js-ts", "$PREFIX/bin/node",
                     "node not installed — run: pkg install nodejs");
         }
+        File npmCli = new File(rootfs.getPrefixPath(), "lib/node_modules/npm/bin/npm-cli.js");
+        File npmBin = new File(rootfs.getPrefixPath(), "bin/npm");
+        if (!npmCli.isFile() && !npmBin.exists()) {
+            return makeMissingReport("js-ts", "$PREFIX/lib/node_modules/npm/bin/npm-cli.js",
+                    "npm is missing from $PREFIX — reinstall nodejs via pkg install nodejs");
+        }
+        // Ensure global Node.js Android/Termux child_process preload exists before testing execSync
+        NodePreloadWriter.write(rootfs.getPrefixPath());
         String runNode = elfInvoke(bin);
         return runFourStepCheck(
                 "js-ts",
@@ -561,13 +570,15 @@ public final class ToolchainDoctor {
         switch (code) {
             case "LINKER_FAIL":
                 return "Dynamic linker symbol/library mismatch while starting native " + toolchain
-                        + " (inspect LD_DEBUG=libs / libc++_shared.so capture).";
+                        + " (inspect LD_DEBUG=libs / libc++_shared.so capture): " + truncate(output, 160);
             case "CHILD_EXEC_FAIL":
-                return toolchain + " started, but spawning a child process via linker64 + libtermux-exec failed.";
+                return toolchain + " started, but spawning a child process failed: " + truncate(output, 160);
             case "W_XOR_X_BLOCKED":
-                return "Android W^X / SELinux blocked direct native execution for " + toolchain + ".";
+                return "Android W^X / SELinux blocked direct native execution for " + toolchain
+                        + ": " + truncate(output, 160);
             case "PATH_MISMATCH":
-                return "Hardcoded /data/data/com.termux path error detected in " + toolchain + ".";
+                return "Hardcoded /data/data/com.termux path error detected in " + toolchain
+                        + ": " + truncate(output, 160);
             case "MISSING_PACKAGE":
                 return toolchain + " binary is missing from $PREFIX/bin.";
             default:

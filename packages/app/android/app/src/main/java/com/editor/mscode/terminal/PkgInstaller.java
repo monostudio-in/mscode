@@ -111,6 +111,10 @@ public class PkgInstaller {
         // 2) Read currently installed versions from dpkg metadata
         Map<String, String> installedVersions = readInstalledVersions(infoDir, statusFile);
 
+        // Verify requested roots are genuinely intact (not a legacy versionless .list stub
+        // or a half-extracted package missing its entrypoint, e.g. nodejs without npm-cli.js).
+        evictIncompleteRequestedRoots(prefix, packages, installedVersions, log);
+
         // 3) Resolve full dependency plan (Pre-Depends, Depends, OR groups, Provides, cycles, core libs)
         DependencyResolver.ResolutionPlan plan;
         try {
@@ -261,6 +265,56 @@ public class PkgInstaller {
             }
         }
         return versions;
+    }
+
+    /**
+     * Evict any requested root package from `installedVersions` if it was only recorded by a
+     * legacy versionless `.list` stub OR is missing its expected core binary/entrypoint
+     * (e.g. `nodejs` without `bin/node` or `lib/node_modules/npm/bin/npm-cli.js`), so the
+     * transactional installer cleanly repairs it from the active snapshot.
+     */
+    private void evictIncompleteRequestedRoots(
+            File prefix,
+            List<String> requestedNames,
+            Map<String, String> installedVersions,
+            ProgressListener log) {
+        if (requestedNames == null) return;
+        for (String raw : requestedNames) {
+            String pkg = DependencyResolver.normalizePackageAlias(raw);
+            if (!installedVersions.containsKey(pkg)) continue;
+            String ver = installedVersions.get(pkg);
+            boolean missingVersion = (ver == null || ver.trim().isEmpty());
+            boolean missingArtifact = !isPackageEntrypointIntact(prefix, pkg);
+            if (missingVersion || missingArtifact) {
+                installedVersions.remove(pkg);
+                logMsg(log, "Scheduling clean reinstall for '" + pkg + "' ("
+                        + (missingArtifact ? "missing entrypoint" : "legacy versionless install") + ")");
+            }
+        }
+    }
+
+    private static boolean isPackageEntrypointIntact(File prefix, String pkg) {
+        switch (pkg) {
+            case "nodejs":
+            case "nodejs-lts":
+                return new File(prefix, "bin/node").isFile()
+                        && (new File(prefix, "lib/node_modules/npm/bin/npm-cli.js").isFile()
+                            || new File(prefix, "bin/npm").exists());
+            case "python":
+                return new File(prefix, "bin/python").isFile()
+                        || new File(prefix, "bin/python3").isFile();
+            case "sqlite":
+                return new File(prefix, "bin/sqlite3").isFile();
+            case "clang":
+                return new File(prefix, "bin/clang").isFile();
+            case "openjdk-17":
+                return new File(prefix, "bin/javac").isFile()
+                        && new File(prefix, "bin/java").isFile();
+            case "git":
+                return new File(prefix, "bin/git").isFile();
+            default:
+                return true;
+        }
     }
 
     // ─── Index & Download ─────────────────────────────────────────────────────

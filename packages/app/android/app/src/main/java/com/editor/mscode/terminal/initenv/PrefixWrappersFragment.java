@@ -32,8 +32,26 @@ public final class PrefixWrappersFragment {
             }
             sb.append("# wrapped ").append(String.valueOf(wrapped)).append(" PREFIX tools\n");
         }
-        // Compatibility alias: Termux provides `node` (not `nodejs`) inside nodejs package
+        // Compatibility aliases: Termux provides `node` (not `nodejs`) and npm/npx JS drivers under lib/node_modules/npm
         sb.append("nodejs() { if [ -f \"$PREFIX/bin/node\" ]; then elf \"$PREFIX/bin/node\" \"$@\"; else echo 'nodejs not installed — run: pkg install nodejs' >&2; return 127; fi; }\n");
+        sb.append("npm() {\n");
+        sb.append("  if [ -f \"$PREFIX/lib/node_modules/npm/bin/npm-cli.js\" ] && [ -f \"$PREFIX/bin/node\" ]; then\n");
+        sb.append("    elf \"$PREFIX/bin/node\" \"$PREFIX/lib/node_modules/npm/bin/npm-cli.js\" \"$@\"\n");
+        sb.append("  elif [ -f \"$PREFIX/bin/npm\" ]; then\n");
+        sb.append("    elf \"$PREFIX/bin/npm\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    echo 'npm not installed — run: pkg install nodejs' >&2; return 127\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
+        sb.append("npx() {\n");
+        sb.append("  if [ -f \"$PREFIX/lib/node_modules/npm/bin/npx-cli.js\" ] && [ -f \"$PREFIX/bin/node\" ]; then\n");
+        sb.append("    elf \"$PREFIX/bin/node\" \"$PREFIX/lib/node_modules/npm/bin/npx-cli.js\" \"$@\"\n");
+        sb.append("  elif [ -f \"$PREFIX/bin/npx\" ]; then\n");
+        sb.append("    elf \"$PREFIX/bin/npx\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    echo 'npx not installed — run: pkg install nodejs' >&2; return 127\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
         // git: prefer native via LD_PRELOAD=libtermux-exec.so; fall back to _mscode_proot only if opted in
         sb.append("git() {\n");
         sb.append("  if [ ! -f \"$PREFIX/bin/git\" ]; then\n");
