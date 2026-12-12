@@ -244,10 +244,11 @@ export const TopTitle: React.FC = () => {
 
   // Keep CONTEXT KEYS in sync ::::::::::
   const activeTab  = tabs.find(t => t.id === activeTabId);
-  const languageId = getLanguageId(activeTab?.title ?? '');
+  const isCodeTab  = activeTab?.type === 'code' || activeTab?.type === 'fallback_text';
+  const languageId = isCodeTab ? getLanguageId(activeTab?.filePath || activeTab?.title || '') : '';
   contextKeyService.setContext('editorLangId', languageId);
-  contextKeyService.setContext('activeTabType', activeTab?.type ?? '');
-  contextKeyService.setContext('hasFilePath', !!activeTab?.filePath);
+  contextKeyService.setContext('activeTabType', isCodeTab ? 'code' : (activeTab?.type ?? ''));
+  contextKeyService.setContext('hasFilePath', isCodeTab && !!activeTab?.filePath);
 
   // ── Build dynamic items from workbench.topBar.actions ────────────────────────
   //

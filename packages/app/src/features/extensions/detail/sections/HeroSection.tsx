@@ -403,7 +403,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ manifest, contribution
                     <Button variant="type2" onClick={() => disable(manifest.id)}>
                       {t('Disable')}
                     </Button>
-                    <Button variant="type2" onClick={() => uninstall(manifest.id)} customStyle={{ color: '#ff4d4d' }}>
+                    <Button variant="type2" onClick={() => uninstall(manifest.id)}>
                       {t('Uninstall')}
                     </Button>
                   </>
@@ -429,7 +429,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ manifest, contribution
                       {t('Enable')}
                     </Button>
                     {!manifest.isBuiltIn && (
-                      <Button variant="type2" onClick={() => uninstall(manifest.id)} customStyle={{ color: '#ff4d4d' }}>
+                      <Button variant="type2" onClick={() => uninstall(manifest.id)}>
                         {t('Uninstall')}
                       </Button>
                     )}

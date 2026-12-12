@@ -244,6 +244,23 @@ class ThemeService {
           root.style.removeProperty(cssVar);
         }
       }
+
+      // Keep base document heading/body tokens synced with active in-app theme
+      // so OS prefers-color-scheme: dark never makes Light Theme headings washed out.
+      const headingColor =
+        uiColors['ms-text-bright'] ||
+        uiColors['ms-text-main'] ||
+        (def.type === 'light' ? '#1f2328' : '#f3f4f6');
+      const bodyColor =
+        uiColors['ms-text-main'] ||
+        (def.type === 'light' ? '#24292f' : '#d4d4d4');
+      const bgColor =
+        uiColors['ms-bg-main'] ||
+        (def.type === 'light' ? '#ffffff' : '#1e1e1e');
+      root.style.setProperty('--text-h', headingColor);
+      root.style.setProperty('--text', bodyColor);
+      root.style.setProperty('--bg', bgColor);
+      root.style.colorScheme = def.type === 'light' ? 'light' : 'dark';
     }
 
     // Phase 2: Structural translation mapping abstract color arrays into Mono token configuration trees

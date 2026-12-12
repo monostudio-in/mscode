@@ -1,7 +1,16 @@
 /* Static styles for RichText — loaded once instead of injecting <style> per item */
 .ms-richtext {
   line-height: 1.5;
-  color: var(--ms-settings-desc-color);
+  color: var(--ms-settings-desc-color, var(--ms-text-main));
+}
+
+.ms-richtext h1,
+.ms-richtext h2,
+.ms-richtext h3,
+.ms-richtext h4,
+.ms-richtext h5,
+.ms-richtext h6 {
+  color: var(--ms-text-bright, var(--ms-text-main));
 }
 
 .ms-richtext-code {

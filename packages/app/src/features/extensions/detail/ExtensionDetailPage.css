@@ -49,6 +49,12 @@
   gap: 4px;
   width: 100%;
   min-width: 0;
+  min-height: 36px;
+  flex-shrink: 0;
+  position: sticky;
+  top: -16px;
+  z-index: 1;
+  background: var(--ms-bg-side);
   border-bottom: 1px solid var(--ms-border-light);
   margin-top: 24px;
   margin-bottom: 16px;
