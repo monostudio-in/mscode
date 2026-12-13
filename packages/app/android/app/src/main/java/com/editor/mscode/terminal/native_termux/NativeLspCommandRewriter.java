@@ -230,6 +230,7 @@ public final class NativeLspCommandRewriter {
                  + "export TERMUX_APP__DATA_DIR=\"$_ra_dd\"; "
                  + "[ -n \"$_ra_pkg\" ] && export TERMUX_APP__LEGACY_DATA_DIR=\"/data/data/$_ra_pkg\"; "
                  + "export TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE=enable; "
+                 + "export RUSTC_SYSROOT=\"" + prefix + "\"; "
                  + "[ -d \"" + rustSrc + "\" ] && export RUST_SRC_PATH=\"" + rustSrc + "\"; "
                  + "[ -f \"" + rustcBin + "\" ] && export RUSTC=\"" + rustcBin + "\"; "
                  + "[ -f \"" + cargoBin + "\" ] && export CARGO=\"" + cargoBin + "\"; "

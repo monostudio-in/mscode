@@ -24,7 +24,7 @@ import { lspProcessManager as realProcessManager } from '@/features/lsp/LspProce
 import { lspMockProcessManager } from '@/features/lsp/LspMockProcessManager';
 import { LspService } from '@/core/services/lsp/LspService';
 import { LspMockService } from '@/core/services/lsp/LspMockService';
-import { toLspUri, isNonLspModel } from '@/core/services/lsp/utils/uriHelpers';
+import { toLspUri, fileUriToPath, isNonLspModel } from '@/core/services/lsp/utils/uriHelpers';
 
 const NativeTerminal = registerPlugin<any>('NativeTerminal');
 
@@ -83,8 +83,34 @@ const WORKSPACE_SYNC_TTL_MS = 8000;
 const lastWorkspaceSyncByFamily = new Map<string, { signature: string; at: number }>();
 const manuallyStoppedLangs = new Set<string>();
 const rustDetachedFiles = new Set<string>();
+let activeNativeLogHandle: { remove: () => void } | null = null;
+let activeNativeLogTimer: ReturnType<typeof setTimeout> | null = null;
 
+function clearActiveNativeLogHandle(): void {
+  if (activeNativeLogTimer) {
+    clearTimeout(activeNativeLogTimer);
+    activeNativeLogTimer = null;
+  }
+  if (activeNativeLogHandle) {
+    try { activeNativeLogHandle.remove(); } catch { /* ignore */ }
+    activeNativeLogHandle = null;
+  }
+}
+
+/**
+ * Normalize a URI or filesystem path to the exact POSIX path that toLspUri() sends
+ * over LSP (including /storage/emulated/0 → /sdcard). Critical for rust-analyzer's
+ * VFS, which matches detachedFiles paths verbatim against textDocument/didOpen URIs.
+ */
 function normalizeFsPathFromUri(uriOrPath: string): string {
+  if (!uriOrPath) return '';
+  let p = fileUriToPath(toLspUri(uriOrPath));
+  p = p.replace(/\\/g, '/');
+  if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
+  return p;
+}
+
+function decodeRawFsPath(uriOrPath: string): string {
   if (!uriOrPath) return '';
   let p = uriOrPath.replace(/^file:\/\//i, '');
   try {
@@ -98,8 +124,8 @@ function normalizeFsPathFromUri(uriOrPath: string): string {
 async function hasRustManifestForFile(fileUriOrPath: string, rootDir: string): Promise<boolean> {
   const checked = new Set<string>();
   const dirs: string[] = [];
-  const absFile = normalizeFsPathFromUri(fileUriOrPath);
-  const absRoot = normalizeFsPathFromUri(rootDir);
+  const absFile = decodeRawFsPath(fileUriOrPath);
+  const absRoot = decodeRawFsPath(rootDir);
 
   const pushAncestors = (startDir: string) => {
     let cur = startDir;
@@ -1052,7 +1078,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
         if (desiredMode === 'terminal' && langId === 'rust') {
           const absRs = normalizeFsPathFromUri(fileUri);
           if (absRs.endsWith('.rs') && !rustDetachedFiles.has(absRs)) {
-            void hasRustManifestForFile(absRs, rootDir).then((hasManifest) => {
+            void hasRustManifestForFile(fileUri, rootDir).then((hasManifest) => {
               if (!hasManifest && !cancelled && activeLspService.isConnected) {
                 rustDetachedFiles.add(absRs);
                 activeLspService.updateInitializationOptions?.({
@@ -1274,10 +1300,10 @@ export function useLspSync(editorInstance: any, tabId: string) {
               ? 'typescript'
               : langId;
 
-        let nativeLogHandle: { remove: () => void } | null = null;
+        clearActiveNativeLogHandle();
         try {
           if (Capacitor.isNativePlatform()) {
-            nativeLogHandle = await NativeTerminal.addListener(
+            activeNativeLogHandle = await NativeTerminal.addListener(
               'onLog',
               (ev: { message?: string }) => {
                 const line = ev?.message ?? '';
@@ -1294,7 +1320,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
         const port = await realProcessManager.startServer(startKey, { notificationId: notifId });
         if (!port) {
-          try { nativeLogHandle?.remove(); } catch { /* ignore */ }
+          clearActiveNativeLogHandle();
           bootingRef.current = false;
           if (realProcessManager.wasDeclined?.(startKey)) {
             useNotificationStore.getState().removeNotification(notifId);
@@ -1371,7 +1397,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
         if (langId === 'rust') {
           rustDetachedFiles.clear();
           const absRs = normalizeFsPathFromUri(fileUri);
-          const hasManifest = await hasRustManifestForFile(absRs, rootDir);
+          const hasManifest = await hasRustManifestForFile(fileUri, rootDir);
           const prevRa = (lspOptions.initializationOptions as Record<string, any>) || {};
           const nextRa: Record<string, any> = { ...prevRa };
 
@@ -1409,6 +1435,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
                     ...prevExtraEnv,
                     RUSTC_SYSROOT: prefix,
                     RUST_SRC_PATH: sysrootSrc,
+                    RUSTFLAGS: `--sysroot ${prefix}`,
                   },
                 };
                 nextRa.procMacro = {
@@ -1445,9 +1472,10 @@ export function useLspSync(editorInstance: any, tabId: string) {
             ),
           ]);
         } finally {
-          setTimeout(() => {
-            try { nativeLogHandle?.remove(); } catch { /* ignore */ }
-          }, 2000);
+          const keepMs = langId === 'rust' ? 12_000 : 2_000;
+          activeNativeLogTimer = setTimeout(() => {
+            clearActiveNativeLogHandle();
+          }, keepMs);
         }
 
         activeLspService.registerModelUri(model, fileUri);

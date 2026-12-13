@@ -278,16 +278,10 @@ export async function initializeLsp(state: LspState): Promise<void> {
       } catch (e) {
         console.warn('[LSP] intelephense didChangeConfiguration failed:', e);
       }
-    } else if (state.languageId === 'rust' && Object.keys(initializationOptions).length > 0) {
-      try {
-        sendNotify(state, 'workspace/didChangeConfiguration', {
-          settings: {
-            'rust-analyzer': initializationOptions,
-          },
-        });
-      } catch (e) {
-        console.warn('[LSP] rust-analyzer didChangeConfiguration failed:', e);
-      }
+    } else if (state.languageId === 'rust') {
+      // rust-analyzer already receives its config via initialize.initializationOptions
+      // and immediately pulls workspace/configuration; sending an extra didChangeConfiguration
+      // right after initialized aborts and restarts its initial workspace load.
     } else if (Object.keys(cfgObj).length > 0 || Object.keys(initializationOptions).length > 1) {
       try {
         sendNotify(state, 'workspace/didChangeConfiguration', {
