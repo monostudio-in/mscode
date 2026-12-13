@@ -67,7 +67,18 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
 
     const segEl = segRefs.current.get(targetIdx);
     if (segEl) {
-      segEl.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+      const bar = barRef.current;
+      if (bar) {
+        const segLeft = segEl.offsetLeft;
+        const segRight = segLeft + segEl.offsetWidth;
+        const viewLeft = bar.scrollLeft;
+        const viewRight = viewLeft + bar.clientWidth;
+        if (segLeft < viewLeft) {
+          bar.scrollLeft = segLeft;
+        } else if (segRight > viewRight) {
+          bar.scrollLeft = segRight - bar.clientWidth;
+        }
+      }
       if (snapshot.pickerOpen) {
         setAnchorRect(segEl.getBoundingClientRect());
         const hostEl =

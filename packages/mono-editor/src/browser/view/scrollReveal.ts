@@ -82,7 +82,8 @@ export function computeCaretVerticalReveal(a: CaretVerticalRevealArgs): number {
     return a.scrollTop;
   }
 
-  const stickyH = a.stickyHeightAt(a.scrollTop);
+  const maxStickyClear = Math.max(0, effectiveH - a.lineHeight);
+  const stickyH = Math.min(a.stickyHeightAt(a.scrollTop), maxStickyClear);
   const viewTop = a.scrollTop + Math.max(a.topInsetPx, stickyH);
   const viewBottom = a.scrollTop + effectiveH;
   const visibleOverlap = Math.min(bottomY, viewBottom) - Math.max(a.topY, viewTop);
@@ -98,7 +99,7 @@ export function computeCaretVerticalReveal(a: CaretVerticalRevealArgs): number {
 
   if (a.topY < viewTop + a.paddingTop) {
     let nextScroll = Math.max(0, a.topY - Math.max(a.topInsetPx, stickyH) - a.paddingTop - marginPx);
-    const nextClearTop = Math.max(a.topInsetPx, a.stickyHeightAt(nextScroll));
+    const nextClearTop = Math.max(a.topInsetPx, Math.min(a.stickyHeightAt(nextScroll), maxStickyClear));
     nextScroll = Math.max(0, a.topY - nextClearTop - a.paddingTop - marginPx);
     return nextScroll;
   }

@@ -1,5 +1,10 @@
 /* src/ui/layouts/MainLayout/MainLayout.css */
 
+.ms-master-container {
+  overflow: hidden;
+  overflow: clip;
+}
+
 .ms-workbench-body {
   display: flex;
   flex-direction: row;
@@ -8,6 +13,7 @@
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  overflow: clip;
 }
 
 .ms-editor-layout {
@@ -19,6 +25,7 @@
   min-width: 0;
   background: var(--ms-bg-main);
   overflow: hidden;
+  overflow: clip;
 }
 
 /* --- Sidebar Section (Top 0) --- */
@@ -124,6 +131,7 @@
   min-width: 0; /* Important for flex-scroll */
   min-height: 0;
   overflow: hidden;
+  overflow: clip;
 }
 
 .top-bar {
@@ -156,12 +164,14 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overflow: clip;
 }
 
 .editor-view {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  overflow: clip;
 }
 
 /* Tab Styles */

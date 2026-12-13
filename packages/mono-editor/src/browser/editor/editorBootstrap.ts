@@ -116,6 +116,7 @@ export function createRootDom(host: HTMLElement, background: string): { root: HT
     position: 'relative', width: '100%', height: '100%', overflow: 'hidden', outline: 'none',
     background, touchAction: 'none', userSelect: 'none',
   });
+  root.style.overflow = 'clip';
   root.style.setProperty('-webkit-user-select', 'none');
   root.style.setProperty('-webkit-touch-callout', 'none');
   root.tabIndex = -1;

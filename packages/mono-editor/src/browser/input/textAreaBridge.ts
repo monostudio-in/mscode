@@ -36,6 +36,7 @@ export class TextAreaBridge {
       outline: 'none',
       resize: 'none',
       overflow: 'hidden',
+      whiteSpace: 'nowrap',
       opacity: '0',
       zIndex: '20',
       background: 'transparent',
@@ -98,6 +99,8 @@ export class TextAreaBridge {
     ta.style.left = `${clampedLeft}px`;
     ta.style.top = `${clampedTop}px`;
     ta.style.height = `${clampedH}px`;
+    if (ta.scrollTop) ta.scrollTop = 0;
+    if (ta.scrollLeft) ta.scrollLeft = 0;
   }
 
   focus(): void {

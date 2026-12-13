@@ -260,6 +260,8 @@
 /* Isolate editor paint from chrome reflows */
 .ms-code-editor-container {
   contain: layout style;
+  overflow: hidden;
+  overflow: clip;
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;

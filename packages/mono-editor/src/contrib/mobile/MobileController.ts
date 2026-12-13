@@ -112,22 +112,39 @@ export class MobileController implements IEditorContribution {
     if (typeof window === 'undefined' || !window.visualViewport) return;
     const vv = window.visualViewport;
     this.vvHandler = () => {
-      if (this.host.isDisposed()) return;
-      const rootRect = this.host.root.getBoundingClientRect();
-      const visibleBottom = vv.offsetTop + vv.height;
-      const overlap = Math.max(0, Math.round(rootRect.bottom - visibleBottom));
-      const nextKb = overlap > 60 ? overlap : 0;
-      if (nextKb !== this.keyboardInsetPx) {
-        this.keyboardInsetPx = nextKb;
-        this.syncVisibilityAndInsets();
-        if (nextKb > 0) {
-          this.host.view.ensureCaretVisible();
-          this.host.view.paint();
-        }
-      }
+      this.syncKeyboardOverlap(true);
     };
     vv.addEventListener('resize', this.vvHandler);
     vv.addEventListener('scroll', this.vvHandler);
+  }
+
+  private syncKeyboardOverlap(revealOnIncrease: boolean): void {
+    if (this.host.isDisposed() || typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const rootRect = this.host.root.getBoundingClientRect();
+    if (rootRect.width <= 0 || rootRect.height <= 0) {
+      if (this.keyboardInsetPx !== 0) {
+        this.keyboardInsetPx = 0;
+        this.syncVisibilityAndInsets();
+      }
+      return;
+    }
+    const visibleBottom = vv.offsetTop + vv.height;
+    const overlap = Math.max(0, Math.round(rootRect.bottom - visibleBottom));
+    const nextKb = overlap > 60 ? overlap : 0;
+    if (nextKb !== this.keyboardInsetPx) {
+      const prevKb = this.keyboardInsetPx;
+      this.keyboardInsetPx = nextKb;
+      this.syncVisibilityAndInsets();
+      if (revealOnIncrease && nextKb > prevKb) {
+        this.host.view.ensureCaretVisible();
+        this.host.view.paint();
+      }
+    }
+  }
+
+  onLayout(): void {
+    this.syncKeyboardOverlap(false);
   }
 
   private syncVisibilityAndInsets(): void {

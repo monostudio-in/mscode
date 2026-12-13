@@ -181,7 +181,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   }, []);
 
   return (
-    <div className="ms-master-container" style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100dvh', width: '100vw', overflow: 'hidden' }}>
+    <div className="ms-master-container" style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100dvh', width: '100vw', minHeight: 0 }}>
       
       {/* OVERLAY DRAGGER: Sliding sidebar interactions via pointer events forwarded over the content overlay */}
       <AnimatePresence>

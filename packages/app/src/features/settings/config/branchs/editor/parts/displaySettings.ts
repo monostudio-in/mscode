@@ -220,7 +220,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
   'editor.diagnostics.underlineStyle': {
     title: 'Diagnostics Underline Style',
     type: 'image_select_option',
-    defaultValue: 'squiggle',
+    defaultValue: 'squiggle-xs',
     order: 30.5,
     subCategory: 'Diagnostics',
     tags: ['display', 'diagnostics', 'underline', 'squiggle', 'highlight', 'mono'],
@@ -236,9 +236,9 @@ export const displayProperties: IConfigurationSection['properties'] = {
       'Red Highlight',
     ],
     enumDescriptions: [
-      'Extra-fine tight red/yellow zig-zag underline.',
+      'Extra-fine tight red/yellow zig-zag underline. (default)',
       'Compact small squiggle underline.',
-      'Standard medium wavy squiggle underline (default).',
+      'Standard medium wavy squiggle underline.',
       'Clean single solid horizontal line beneath the range.',
       'Double parallel red line (=) beneath the range.',
       'Dashed underline (----) beneath the range.',
