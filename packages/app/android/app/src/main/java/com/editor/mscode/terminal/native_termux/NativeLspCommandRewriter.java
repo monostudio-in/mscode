@@ -83,6 +83,59 @@ public final class NativeLspCommandRewriter {
                  + "fi";
         }
 
+        // 8) Intelephense (PHP LSP via node module under $PREFIX, $HOME/.local, or npm root -g)
+        if (s.startsWith("intelephense") || s.contains("intelephense")) {
+            String jsPrefix = prefix + "/lib/node_modules/intelephense/lib/intelephense.js";
+            String nodeBin = prefix + "/bin/node";
+            return "JS=\"\"; "
+                 + "for c in "
+                 + "  \"" + jsPrefix + "\" "
+                 + "  \"$PREFIX/lib/node_modules/intelephense/lib/intelephense.js\" "
+                 + "  \"$HOME/.local/lib/node_modules/intelephense/lib/intelephense.js\" "
+                 + "  \"$(npm root -g 2>/dev/null)/intelephense/lib/intelephense.js\"; do "
+                 + "  [ -n \"$c\" ] && [ -f \"$c\" ] && JS=\"$c\" && break; "
+                 + "done; "
+                 + "if [ -z \"$JS\" ]; then "
+                 + "  echo \"[LSP] intelephense.js missing — run php.installServer\" >&2; exit 1; "
+                 + "fi; "
+                 + "NODE_BIN=\"" + nodeBin + "\"; "
+                 + "[ -f \"$NODE_BIN\" ] || NODE_BIN=\"$(command -v node 2>/dev/null || true)\"; "
+                 + "if [ -z \"$NODE_BIN\" ]; then echo \"[LSP] node missing\" >&2; exit 1; fi; "
+                 + "if [ -z \"$MSCODE_LINKER\" ]; then "
+                 + "  MSCODE_LINKER=/system/bin/linker64; "
+                 + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
+                 + "  export MSCODE_LINKER; "
+                 + "fi; "
+                 + "if [ -x \"$MSCODE_LINKER\" ] && [ -f \"$NODE_BIN\" ]; then "
+                 + "  export MSCODE_NODE_BIN=\"$NODE_BIN\"; "
+                 + "  exec \"$MSCODE_LINKER\" \"$NODE_BIN\" \"$JS\" --stdio; "
+                 + "else "
+                 + "  node \"$JS\" --stdio; "
+                 + "fi";
+        }
+
+        // 9) Phpactor (PHP LSP phar under $HOME/.local/bin/phpactor.phar via Termux php + linker)
+        if (s.contains("phpactor.phar")) {
+            String phpBin = prefix + "/bin/php";
+            return "PHAR=\"$HOME/.local/bin/phpactor.phar\"; "
+                 + "if [ ! -f \"$PHAR\" ]; then "
+                 + "  echo \"[LSP] phpactor.phar missing at $PHAR\" >&2; exit 1; "
+                 + "fi; "
+                 + "PHP_BIN=\"" + phpBin + "\"; "
+                 + "[ -f \"$PHP_BIN\" ] || PHP_BIN=\"$(command -v php 2>/dev/null || true)\"; "
+                 + "if [ -z \"$PHP_BIN\" ]; then echo \"[LSP] php binary missing\" >&2; exit 1; fi; "
+                 + "if [ -z \"$MSCODE_LINKER\" ]; then "
+                 + "  MSCODE_LINKER=/system/bin/linker64; "
+                 + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
+                 + "  export MSCODE_LINKER; "
+                 + "fi; "
+                 + "if [ -x \"$MSCODE_LINKER\" ] && [ -f \"$PHP_BIN\" ]; then "
+                 + "  exec \"$MSCODE_LINKER\" \"$PHP_BIN\" \"$PHAR\" language-server; "
+                 + "else "
+                 + "  php \"$PHAR\" language-server; "
+                 + "fi";
+        }
+
         return s;
     }
 

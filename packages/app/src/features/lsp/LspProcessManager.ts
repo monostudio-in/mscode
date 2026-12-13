@@ -396,6 +396,7 @@ class LspProcessManager {
     if (['android', 'gradle', 'smali'].includes(l)) return 'android-build';
     if (packages?.some((p) => /node|npm/i.test(p))) return 'js-ts';
     if (packages?.some((p) => /python/i.test(p))) return 'python';
+    if (l === 'php' || packages?.some((p) => /\bphp\b/i.test(p))) return 'php';
     return 'js-ts';
   }
 
@@ -407,6 +408,7 @@ class LspProcessManager {
       case 'cpp': return 'C / C++ (Clang)';
       case 'java-kotlin': return 'Java / Kotlin';
       case 'android-build': return 'Android Build Tools';
+      case 'php': return 'PHP';
       default: return runtimeId;
     }
   }
@@ -429,7 +431,7 @@ class LspProcessManager {
       return defaultMode;
     }
     try {
-      const runtimeId = this.mapLangToRuntimeId(lang);
+      const runtimeId = this.mapLangToRuntimeId(lang, this.dynamicConfigs[lang]?.packages);
       const res = await NativeTerminal.getRuntimeOverrides();
       const ov = res?.overrides?.[runtimeId];
       if (ov && ov.backend === 'proot') {
@@ -450,6 +452,18 @@ class LspProcessManager {
     channel: string,
   ): Promise<void> {
     const runtimeId = this.mapLangToRuntimeId(lang, packages);
+    const doctorSupported = new Set([
+      'js-ts',
+      'python',
+      'sql',
+      'cpp',
+      'java-kotlin',
+      'android-build',
+    ]);
+    if (!doctorSupported.has(runtimeId)) {
+      this.log(channel, `[doctor] skipping native 4-step check for ${runtimeId}`);
+      return;
+    }
     const runDoctor = async () => {
       if (typeof NativeTerminal.runToolchainDoctor === 'function') {
         const res = await NativeTerminal.runToolchainDoctor({ toolchain: runtimeId });

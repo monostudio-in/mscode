@@ -66,6 +66,9 @@ const getLanguageId = (filename: string): string => {
     cpp: 'cpp', c: 'c', cs: 'csharp',
     html: 'html', css: 'css', json: 'json', md: 'markdown',
     sh: 'shell', rs: 'rust', go: 'go', java: 'java',
+    php: 'php', phtml: 'php', php3: 'php', php4: 'php', php5: 'php', phps: 'php',
+    dart: 'dart', sql: 'sql', yaml: 'yaml', yml: 'yaml', toml: 'toml',
+    xml: 'xml', lua: 'lua', rb: 'ruby', kt: 'kotlin', swift: 'swift',
   };
   return map[ext] ?? '';
 };

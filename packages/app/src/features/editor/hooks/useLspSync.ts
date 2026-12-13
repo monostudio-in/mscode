@@ -61,6 +61,7 @@ const WORKSPACE_WEB_EXTS = /\.(html?|xhtml|shtml|css|scss|less)$/i;
 const WORKSPACE_EXT_BY_LANG: Array<{ test: (lang: string) => boolean; fileRe: RegExp; configNames?: Set<string> }> = [
   { test: (l) => l === 'dart', fileRe: /\.dart$/i, configNames: new Set(['pubspec.yaml', 'analysis_options.yaml']) },
   { test: (l) => l === 'sql', fileRe: /\.(sql|ddl|dml)$/i },
+  { test: (l) => l === 'php', fileRe: /\.(php|phtml|php[345s]?)$/i, configNames: new Set(['composer.json']) },
   { test: (l) => JSON_FAMILY.has(l), fileRe: /\.jsonc?$/i, configNames: new Set(['package.json', 'tsconfig.json', 'jsconfig.json']) },
   { test: (l) => BASH_FAMILY.has(l), fileRe: /\.(sh|bash|zsh|ksh)$/i },
   { test: (l) => l === 'rust', fileRe: /\.rs$/i, configNames: new Set(['Cargo.toml']) },
@@ -105,7 +106,7 @@ function refractorLangId(langId: string): string {
     python: 'Py', markdown: 'Md', cpp: 'C++', c: 'C',
     dart: 'Dart', sql: 'SQL', json: 'JSON', jsonc: 'JSONC',
     shellscript: 'Bash', shell: 'Bash', bash: 'Bash', zsh: 'Bash',
-    rust: 'Rust',
+    rust: 'Rust', php: 'PHP',
   };
   return map[langId] ?? (langId.charAt(0).toUpperCase() + langId.slice(1));
 }

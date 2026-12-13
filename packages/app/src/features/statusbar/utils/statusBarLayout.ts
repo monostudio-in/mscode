@@ -55,6 +55,7 @@ export const STATUS_BAR_ITEM_TOGGLE_MAP: Record<string, string> = {
   'lsp-status': 'workbench.statusBar.items.lsp',
   'ts-lsp-status': 'workbench.statusBar.items.lsp',
   'php-lsp-status': 'workbench.statusBar.items.lsp',
+  'language-support.php.php-lsp-status': 'workbench.statusBar.items.lsp',
   'notif-bell': 'workbench.statusBar.items.notifications',
 };
 
@@ -82,7 +83,11 @@ export function isStatusBarItemEnabledBySettings(
   itemId: string,
   settings: Record<string, unknown>,
 ): boolean {
-  const settingKey = STATUS_BAR_ITEM_TOGGLE_MAP[itemId];
+  const settingKey =
+    STATUS_BAR_ITEM_TOGGLE_MAP[itemId] ??
+    (itemId.endsWith('.php-lsp-status') || itemId.endsWith('.lsp-status')
+      ? 'workbench.statusBar.items.lsp'
+      : undefined);
   if (!settingKey) return true;
   return settings[settingKey] !== false;
 }

@@ -12,7 +12,7 @@ const getLangIdFromExt = (ext: string): string => {
   const map: Record<string, string> = {
     'json': 'json', 'js': 'javascript', 'ts': 'typescript',
     'jsx': 'javascriptreact', 'tsx': 'typescriptreact',
-    'py': 'python', 'html': 'html', 'htm': 'html', 'xhtml': 'html', 'svg': 'xml', 'php': 'php', 'sql': 'sql', 'css': 'css', 'md': 'markdown',
+    'py': 'python', 'html': 'html', 'htm': 'html', 'xhtml': 'html', 'svg': 'xml', 'php': 'php', 'phtml': 'php', 'php3': 'php', 'php4': 'php', 'php5': 'php', 'phps': 'php', 'sql': 'sql', 'dart': 'dart', 'css': 'css', 'md': 'markdown',
     'cpp': 'cpp', 'c': 'c', 'cs': 'csharp', 'java': 'java', 'go': 'go'
   };
   return map[ext.replace('.', '')] || '';

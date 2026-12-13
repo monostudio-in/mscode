@@ -65,6 +65,11 @@ const LANGUAGE_ALIASES: Record<string, string> = {
   kts: 'kotlin',
   pl: 'perl',
   ps1: 'powershell',
+  phtml: 'php',
+  php3: 'php',
+  php4: 'php',
+  php5: 'php',
+  phps: 'php',
 };
 
 const FILE_EXT_TO_LANG: Record<string, string> = {

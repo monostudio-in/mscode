@@ -35,6 +35,7 @@ const EXT_TO_LANG: Record<string, string> = {
   vue: 'vue', svelte: 'svelte',
   py: 'python', c: 'c', cpp: 'cpp', java: 'java', rs: 'rust', go: 'go',
   dart: 'dart', sql: 'sql', sh: 'shellscript', bash: 'shellscript', zsh: 'shellscript',
+  php: 'php', phtml: 'php', php3: 'php', php4: 'php', php5: 'php', phps: 'php',
 };
 
 function resolveLanguageIdFromScope(scope: ConfigurationScope): string | undefined {

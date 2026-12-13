@@ -21,7 +21,10 @@ function inferLanguageFromPath(filePath?: string): string {
     graphql: 'graphql', gql: 'graphql',
     vue: 'vue', svelte: 'svelte',
     py: 'python', c: 'c', cpp: 'cpp', h: 'c', hpp: 'cpp',
+    php: 'php', phtml: 'php', php3: 'php', php4: 'php', php5: 'php', phps: 'php',
     java: 'java', kt: 'kotlin', rs: 'rust', go: 'go', sh: 'shellscript',
+    dart: 'dart', sql: 'sql', rb: 'ruby', lua: 'lua', swift: 'swift',
+    toml: 'toml', xml: 'xml',
   };
   return map[ext] || 'plaintext';
 }
