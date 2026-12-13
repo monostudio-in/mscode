@@ -13,6 +13,7 @@ import com.editor.mscode.terminal.TerminalForegroundService;
 import com.editor.mscode.terminal.TerminalSession;
 import com.editor.mscode.terminal.ProotCommandBuilder;
 import com.editor.mscode.terminal.TerminalCommandBuilder;
+import com.editor.mscode.terminal.InitScriptWriter;
 import com.editor.mscode.terminal.RootfsManager;
 import com.editor.mscode.terminal.common.RuntimeOverrideStore;
 import com.editor.mscode.terminal.native_termux.ProotBindPolicy;
