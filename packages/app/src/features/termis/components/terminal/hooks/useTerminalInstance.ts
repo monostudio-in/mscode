@@ -241,6 +241,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
 
     let alive = true;
     let selTimeout: ReturnType<typeof setTimeout> | undefined;
+    let syncTimers: Array<ReturnType<typeof setTimeout>> = [];
     let selectionDisposable: { dispose(): void } | undefined;
     let scrollDisposable: { dispose(): void } | undefined;
 
@@ -298,10 +299,20 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
         if (event.type === 'error') updateInstance(terminalId, { status: 'error' });
       });
 
+      // Init xterm + fitAddon FIRST so we measure the real terminal cols/rows
+      // before spawning the PTY (and attach data listeners before early shell output).
+      await adapter.init();
+      if (!alive) { adapter.dispose(); return; }
+
       await proc.start();
       if (!alive) { proc.kill(); adapter.dispose(); return; }
 
-      await adapter.init();
+      // Push PTY size once the session is live, and again after bash finishes rc init
+      adapter.syncPtySize(true);
+      syncTimers.push(
+        setTimeout(() => { if (alive) adapter.syncPtySize(true); }, 200),
+        setTimeout(() => { if (alive) adapter.syncPtySize(true); }, 700),
+      );
       terminalProcessRegistry.markReady(instance.id);
 
       containerRef.current?.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -378,6 +389,8 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
     return () => {
       alive = false;
       clearTimeout(selTimeout);
+      syncTimers.forEach(t => clearTimeout(t));
+      syncTimers = [];
       selectionDisposable?.dispose();
       try { scrollDisposable?.dispose(); } catch {}
       terminalProcessRegistry.unregister(instance.id);
@@ -447,10 +460,17 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
   const handlePaste = useCallback(async () => {
     try {
       const { value } = await Clipboard.read();
-      if (value && processRef.current) processRef.current.write(value);
+      if (value) {
+        if (adapterRef.current) {
+          adapterRef.current.paste(value);
+        } else if (processRef.current) {
+          processRef.current.write(value);
+        }
+      }
       adapterRef.current?.clearSelection();
       anchorRef.current = null;
       setSelection(null);
+      adapterRef.current?.focus();
     } catch (err) {
       console.error('Paste failed', err);
     }

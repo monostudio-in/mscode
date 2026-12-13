@@ -12,7 +12,7 @@ export class MockTerminalBackend {
 
   public start() {
     this.emit(`\x1b[1;32mMS Code Web Mock Shell\x1b[0m\r\n`);
-    this.emit(`Type \x1b[1;33m'help'\x1b[0m to see available commands or \x1b[1;33m'scrolltest'\x1b[0m to test scrolling.\r\n\n`);
+    this.emit(`Type \x1b[1;33m'help'\x1b[0m to see available commands or \x1b[1;33m'scrolltest'\x1b[0m to test scrolling.\r\n\r\n`);
     this.prompt();
   }
 

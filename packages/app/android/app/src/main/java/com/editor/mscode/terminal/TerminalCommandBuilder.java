@@ -82,12 +82,10 @@ public class TerminalCommandBuilder {
         w.append("BASH_BIN=\"$PREFIX/bin/bash\"; ");
         w.append("L=/system/bin/linker64; [ -x \"$L\" ] || L=/system/bin/linker; ");
         w.append("run_bash() { ");
-        w.append("  if [ -x \"$BASH_BIN\" ]; then ");
-        w.append("    \"$BASH_BIN\" --version >/dev/null 2>&1 || return 1; ");
+        w.append("  if [ -x \"$BASH_BIN\" ] && \"$BASH_BIN\" --version >/dev/null 2>&1; then ");
         w.append("    exec \"$BASH_BIN\" --rcfile \"$RC\" -i; ");
         w.append("  fi; ");
-        w.append("  if [ -f \"$BASH_BIN\" ] && [ -x \"$L\" ]; then ");
-        w.append("    \"$L\" \"$BASH_BIN\" --version >/dev/null 2>&1 || return 1; ");
+        w.append("  if [ -f \"$BASH_BIN\" ] && [ -x \"$L\" ] && \"$L\" \"$BASH_BIN\" --version >/dev/null 2>&1; then ");
         w.append("    exec \"$L\" \"$BASH_BIN\" --rcfile \"$RC\" -i; ");
         w.append("  fi; ");
         w.append("  return 1; ");
@@ -134,10 +132,17 @@ public class TerminalCommandBuilder {
         w.append("export TERMUX_APP__LEGACY_DATA_DIR='").append(legacyAppDataDir.replace("'", "'\\''")).append("'; ");
         w.append("export TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE=enable; ");
         w.append("export TOYBOX='").append(safeToybox).append("'; ");
+        w.append("export ANDROID_HOME=\"${ANDROID_HOME:-").append(safePrefix).append("/share/android-sdk}\"; ");
+        w.append("export ANDROID_SDK_ROOT=\"${ANDROID_SDK_ROOT:-$ANDROID_HOME}\"; ");
+        w.append("export GRADLE_USER_HOME=\"${GRADLE_USER_HOME:-").append(safeHome).append("/.gradle}\"; ");
+        w.append("[ -f '").append(safePrefix).append("/bin/aapt2' ] && export MSCODE_AAPT2='").append(safePrefix).append("/bin/aapt2'; ");
+        w.append("[ -d '").append(safePrefix).append("/opt/kotlin' ] && export KOTLIN_HOME='").append(safePrefix).append("/opt/kotlin'; ");
         w.append("export PATH=\"/system/bin:/system/xbin:")
          .append(safeLib).append(":")
          .append(safePrefix).append("/bin:")
-         .append(safePrefix).append("/bin/applets\"; ");
+         .append(safePrefix).append("/bin/applets:")
+         .append(safePrefix).append("/share/android-sdk/cmdline-tools/latest/bin:")
+         .append(safePrefix).append("/share/android-sdk/platform-tools\"; ");
         w.append("export LD_LIBRARY_PATH=\"")
          .append(safePrefix).append("/lib:")
          .append(safeLib).append("\"; ");
@@ -163,7 +168,9 @@ public class TerminalCommandBuilder {
         w.append("export PATH=\"/system/bin:/system/xbin:")
          .append(safeLib).append(":")
          .append(safePrefix).append("/bin:")
-         .append(safePrefix).append("/bin/applets\"; ");
+         .append(safePrefix).append("/bin/applets:")
+         .append(safePrefix).append("/share/android-sdk/cmdline-tools/latest/bin:")
+         .append(safePrefix).append("/share/android-sdk/platform-tools\"; ");
         // Clear any leftover busybox functions for coreutils that exist in /system/bin
         w.append("for _c in ls cat cp mv rm mkdir rmdir grep find head tail wc uname ");
         w.append("chmod chown sed sort cut tr uniq basename dirname pwd echo printf sleep date touch ");
@@ -208,8 +215,22 @@ public class TerminalCommandBuilder {
         env.add("LANG=C.UTF-8");
         // /system/bin first so direct execve of coreutils (grep/head/ls) never hits W^X EACCES
         // on targetSdk>28; Termux tools in $PREFIX/bin are launched via elf() shell wrappers.
+        String androidSdkPath = prefixPath + "/share/android-sdk";
+        env.add("ANDROID_HOME=" + androidSdkPath);
+        env.add("ANDROID_SDK_ROOT=" + androidSdkPath);
+        env.add("GRADLE_USER_HOME=" + homePath + "/.gradle");
+        File aapt2Bin = new File(prefixPath, "bin/aapt2");
+        if (aapt2Bin.isFile()) {
+            env.add("MSCODE_AAPT2=" + aapt2Bin.getAbsolutePath());
+        }
+        File kotlinHome = new File(prefixPath, "opt/kotlin");
+        if (kotlinHome.isDirectory()) {
+            env.add("KOTLIN_HOME=" + kotlinHome.getAbsolutePath());
+        }
         env.add("PATH=/system/bin:/system/xbin:" + nativeLibDir + ":"
-                + prefixPath + "/bin:" + prefixPath + "/bin/applets");
+                + prefixPath + "/bin:" + prefixPath + "/bin/applets:"
+                + androidSdkPath + "/cmdline-tools/latest/bin:"
+                + androidSdkPath + "/platform-tools");
         String jvmHome = detectJvmHome();
         env.add("LD_LIBRARY_PATH=" + buildLdLibraryPath(jvmHome));
         if (jvmHome != null) {
@@ -258,11 +279,12 @@ public class TerminalCommandBuilder {
             // mksh sources $ENV for interactive shells; bash uses --rcfile instead
             env.add("ENV=" + initScriptPath);
         }
-        // readline: soft-wrap long lines (Termux behaviour). Used when bash is the shell.
+        // readline: soft-wrap long lines & bracketed paste (Termux behaviour). Used when bash is the shell.
         File inputrc = new File(prefixPath, "etc/inputrc");
-        if (inputrc.isFile()) {
-            env.add("INPUTRC=" + inputrc.getAbsolutePath());
+        if (!inputrc.isFile()) {
+            com.editor.mscode.terminal.initenv.BashEnvWriter.writeInputrc(inputrc.getParentFile());
         }
+        env.add("INPUTRC=" + inputrc.getAbsolutePath());
         // Hook execve() in interactive shells via libtermux-exec.so so ELF binaries
         // in $PREFIX/bin or external storage run seamlessly through linker64.
         File termuxExec = new File(nativeLibDir, "libtermux-exec.so");
@@ -283,8 +305,22 @@ public class TerminalCommandBuilder {
         map.put("PREFIX",          prefixPath);
         map.put("TERM",            "xterm-256color");
         map.put("LANG",            "C.UTF-8");
+        String bgAndroidSdk = prefixPath + "/share/android-sdk";
+        map.put("ANDROID_HOME",     bgAndroidSdk);
+        map.put("ANDROID_SDK_ROOT", bgAndroidSdk);
+        map.put("GRADLE_USER_HOME", homePath + "/.gradle");
+        File bgAapt2 = new File(prefixPath, "bin/aapt2");
+        if (bgAapt2.isFile()) {
+            map.put("MSCODE_AAPT2", bgAapt2.getAbsolutePath());
+        }
+        File bgKotlinHome = new File(prefixPath, "opt/kotlin");
+        if (bgKotlinHome.isDirectory()) {
+            map.put("KOTLIN_HOME", bgKotlinHome.getAbsolutePath());
+        }
         map.put("PATH", "/system/bin:/system/xbin:" + nativeLibDir + ":"
-                + prefixPath + "/bin:" + prefixPath + "/bin/applets");
+                + prefixPath + "/bin:" + prefixPath + "/bin/applets:"
+                + bgAndroidSdk + "/cmdline-tools/latest/bin:"
+                + bgAndroidSdk + "/platform-tools");
         String jvmHome = detectJvmHome();
         map.put("LD_LIBRARY_PATH", buildLdLibraryPath(jvmHome));
         if (jvmHome != null) {

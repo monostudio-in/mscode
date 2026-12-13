@@ -169,6 +169,8 @@ export class XtermAdapter {
   private disposables: Array<{ dispose(): void }> = [];
   private resizeObserver?: ResizeObserver;
   private _fitTimer: any = null;
+  private _lastSentCols = 0;
+  private _lastSentRows = 0;
 
   private container: HTMLElement;
   private process:   TerminalProcess;
@@ -233,7 +235,9 @@ export class XtermAdapter {
 
       allowProposedApi:      true,
       allowTransparency:     false,
-      convertEol:            true,
+      // Real Linux PTYs handle ONLCR in the kernel; convertEol=true corrupts
+      // bare-LF cursor positioning (cud1/ind) during readline wrapping and TUIs.
+      convertEol:            !this.process.isNativePty,
       disableStdin:          false,
       // Match Termux: long lines wrap to next row instead of horizontal scroll
       windowsMode:           false,
@@ -244,15 +248,20 @@ export class XtermAdapter {
     await this._loadAddons();
 
     this.xterm.open(this.container);
+    this._connectProcess();
 
-    // Fit then sync PTY size + force DEC auto-wrap (DECAWM) on
+    // Measure actual cols/rows immediately so the PTY starts at the real screen size
+    this._fitAndSyncPty(true);
+    this._ensureAutowrap();
+
+    // Re-fit after layout settles (fonts/flex panels)
     setTimeout(() => {
-      this._fitAndSyncPty();
+      this._fitAndSyncPty(true);
       this._ensureAutowrap();
     }, 50);
 
-    this._connectProcess();
     this._setupResizeObserver();
+    this._setupPasteHandler();
     this._setupMouseWheelZoom();
     this._setupTouchScrolling();
     this._setupMobileSelection();
@@ -266,11 +275,15 @@ export class XtermAdapter {
     } catch {}
   }
 
-  private _fitAndSyncPty(): void {
+  private _fitAndSyncPty(force = false): void {
     try {
       this.fitAddon?.fit();
-      if (this.xterm?.cols && this.xterm?.rows) {
-        this.process.resize(this.xterm.cols, this.xterm.rows);
+      const cols = this.xterm?.cols;
+      const rows = this.xterm?.rows;
+      if (cols && rows && (force || cols !== this._lastSentCols || rows !== this._lastSentRows)) {
+        this._lastSentCols = cols;
+        this._lastSentRows = rows;
+        this.process.resize(cols, rows);
       }
     } catch {}
   }
@@ -342,13 +355,43 @@ export class XtermAdapter {
     });
     this.disposables.push({ dispose: offData });
 
-    const onData = this.xterm.onData((data: string) => this.process.write(data));
+    const onData = this.xterm.onData((data: string) => {
+      // Android IMEs (e.g. Gboard clipboard chips) can commit multi-line strings directly
+      // into xterm's hidden textarea without firing a DOM paste event. Wrap them using
+      // bracketed paste so bash stages all lines and waits for Enter before running.
+      if (
+        data.length > 1 &&
+        !data.startsWith('\x1b') &&
+        /[\r\n]/.test(data) &&
+        this.xterm?.modes?.bracketedPasteMode
+      ) {
+        this.paste(data);
+        return;
+      }
+      this.process.write(data);
+    });
     this.disposables.push(onData);
 
     const onResize = this.xterm.onResize(({ cols, rows }: { cols: number; rows: number }) => {
+      this._lastSentCols = cols;
+      this._lastSentRows = rows;
       this.process.resize(cols, rows);
     });
     this.disposables.push(onResize);
+  }
+
+  private _setupPasteHandler(): void {
+    const onPaste = (e: ClipboardEvent) => {
+      const text = e.clipboardData?.getData('text/plain') ?? e.clipboardData?.getData('text');
+      if (!text) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.paste(text);
+    };
+    this.container.addEventListener('paste', onPaste, true);
+    this.disposables.push({
+      dispose: () => this.container.removeEventListener('paste', onPaste, true),
+    });
   }
 
   private _setupResizeObserver(): void {
@@ -645,6 +688,38 @@ export class XtermAdapter {
   fit(): void {
     this._fitAndSyncPty();
     this._ensureAutowrap();
+  }
+
+  /** Force-push current xterm cols/rows to the PTY (e.g. right after shell spawn). */
+  syncPtySize(force = true): void {
+    this._fitAndSyncPty(force);
+    this._ensureAutowrap();
+  }
+
+  /**
+   * Paste text safely into the terminal using Bracketed Paste Mode (\x1b[200~ ... \x1b[201~)
+   * whenever the active shell/app supports it, stripping trailing newlines in normal shell
+   * buffer so multi-line pastes stage cleanly and wait for Enter instead of auto-running.
+   */
+  paste(rawText: string): void {
+    if (!rawText) return;
+    let text = rawText
+      .replace(/\x1b\[20[01]~/g, '')
+      .replace(/\r\n/g, '\r')
+      .replace(/\n/g, '\r');
+
+    const isAltBuffer = this.xterm?.buffer?.active?.type === 'alternate';
+    if (!isAltBuffer) {
+      text = text.replace(/\r+$/, '');
+    }
+    if (!text) return;
+
+    const bracketed = !!this.xterm?.modes?.bracketedPasteMode;
+    if (bracketed) {
+      this.process.write(`\x1b[200~${text}\x1b[201~`);
+    } else {
+      this.process.write(text);
+    }
   }
 
   findNext(term: string): boolean {

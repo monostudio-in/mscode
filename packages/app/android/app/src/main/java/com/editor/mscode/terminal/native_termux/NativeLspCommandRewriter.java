@@ -251,7 +251,44 @@ public final class NativeLspCommandRewriter {
                  + "fi";
         }
 
-        // 13) Generic fallback for simple `<tool> [args]` LSP commands installed in $PREFIX/bin
+        // 13) Kotlin Language Server — wrapper at $PREFIX/bin/kotlin-ls-mscode (dot-sourced so
+        //     _mscode_proot + JAVA_HOME + ANDROID_HOME stay in scope, identical to jdtls-mscode).
+        if (s.contains("kotlin-ls-mscode") || s.contains("kotlin-language-server")) {
+            String wrap = prefix + "/bin/kotlin-ls-mscode";
+            String klsBin = prefix + "/share/kotlin-ls/server/bin/kotlin-language-server";
+            return "export PREFIX=\"" + prefix + "\"; "
+                 + "export ANDROID_HOME=\"${ANDROID_HOME:-" + prefix + "/share/android-sdk}\"; "
+                 + "export ANDROID_SDK_ROOT=\"${ANDROID_SDK_ROOT:-$ANDROID_HOME}\"; "
+                 + "export GRADLE_USER_HOME=\"${GRADLE_USER_HOME:-$HOME/.gradle}\"; "
+                 + "for _jh in \"" + prefix + "/lib/jvm/java-17-openjdk\" \"" + prefix + "/lib/jvm/java-21-openjdk\" \"" + prefix + "/opt/openjdk\" \"" + prefix + "/lib/jvm/\"*; do "
+                 + "  if [ -d \"$_jh\" ] && [ -f \"$_jh/bin/java\" ]; then "
+                 + "    export JAVA_HOME=\"$_jh\"; "
+                 + "    [ -d \"$_jh/lib\" ] && export LD_LIBRARY_PATH=\"$_jh/lib:$LD_LIBRARY_PATH\"; "
+                 + "    [ -d \"$_jh/lib/jli\" ] && export LD_LIBRARY_PATH=\"$_jh/lib/jli:$LD_LIBRARY_PATH\"; "
+                 + "    [ -d \"$_jh/lib/server\" ] && export LD_LIBRARY_PATH=\"$_jh/lib/server:$LD_LIBRARY_PATH\"; "
+                 + "    break; "
+                 + "  fi; "
+                 + "done; "
+                 + "if [ -z \"$MSCODE_LINKER\" ]; then "
+                 + "  MSCODE_LINKER=/system/bin/linker64; "
+                 + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
+                 + "  export MSCODE_LINKER; "
+                 + "fi; "
+                 + "if [ -f \"" + wrap + "\" ]; then "
+                 + "  . \"" + wrap + "\"; "
+                 + "elif [ -f \"" + klsBin + "\" ]; then "
+                 + "  if command -v _mscode_proot >/dev/null 2>&1 && [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then "
+                 + "    _mscode_proot /system/bin/sh \"" + klsBin + "\"; "
+                 + "  else "
+                 + "    /system/bin/sh \"" + klsBin + "\"; "
+                 + "  fi; "
+                 + "else "
+                 + "  echo \"[LSP] kotlin-language-server missing at " + wrap + " — open a .kt file in terminal mode to install\" >&2; "
+                 + "  exit 1; "
+                 + "fi";
+        }
+
+        // 14) Generic fallback for simple `<tool> [args]` LSP commands installed in $PREFIX/bin
         //     Routes #!/usr/bin/env node, #!/usr/bin/env python, and raw ELFs through elf()/linker64.
         if (!s.isEmpty() && !s.contains(";") && !s.contains("&&") && !s.contains("|") && !s.contains("\n")) {
             String[] parts = s.split("\\s+", 2);

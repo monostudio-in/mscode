@@ -119,9 +119,12 @@ public class SessionInitWriter {
         sb.append("else\n");
         sb.append("  cd '").append(safeHome).append("' 2>/dev/null || true\n");
         sb.append("fi\n");
-        // Bash interactive: force soft-wrap (Termux-like). mksh ignores bind.
+        // Bash interactive: force soft-wrap + bracketed paste + window size sync (Termux-like).
         sb.append("if [ -n \"$BASH_VERSION\" ]; then\n");
+        sb.append("  shopt -s checkwinsize 2>/dev/null || true\n");
         sb.append("  bind 'set horizontal-scroll-mode off' 2>/dev/null || true\n");
+        sb.append("  bind 'set enable-bracketed-paste on' 2>/dev/null || true\n");
+        sb.append("  type _mscode_update_cwd >/dev/null 2>&1 && _mscode_update_cwd\n");
         sb.append("  printf '\\033[?7h' 2>/dev/null || true\n");
         sb.append("fi\n");
         sb.append("if [ -z \"$MSCODE_BANNER_SHOWN\" ]; then\n");

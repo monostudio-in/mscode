@@ -38,9 +38,14 @@ public final class EnvExportsFragment {
         sb.append("    export TERM=linux\n");
         sb.append("  fi\n");
         sb.append("fi\n");
+        sb.append("export ANDROID_HOME=\"${ANDROID_HOME:-").append(safePrefix).append("/share/android-sdk}\"\n");
+        sb.append("export ANDROID_SDK_ROOT=\"${ANDROID_SDK_ROOT:-$ANDROID_HOME}\"\n");
+        sb.append("export GRADLE_USER_HOME=\"${GRADLE_USER_HOME:-$HOME/.gradle}\"\n");
+        sb.append("[ -f '").append(safePrefix).append("/bin/aapt2' ] && export MSCODE_AAPT2='").append(safePrefix).append("/bin/aapt2'\n");
+        sb.append("[ -d '").append(safePrefix).append("/opt/kotlin' ] && export KOTLIN_HOME='").append(safePrefix).append("/opt/kotlin'\n");
         sb.append("export PATH='/system/bin:/system/xbin:").append(safeLib).append(":")
           .append(safePrefix).append("/bin:")
-          .append(safePrefix).append("/bin/applets'\n");
+          .append(safePrefix).append("/bin/applets:'\"$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools\"\n");
         sb.append("export LD_LIBRARY_PATH='").append(safePrefix).append("/lib:")
           .append(safePrefix).append("/lib/glibc:")
           .append(safeLib).append("'\n");
@@ -70,7 +75,7 @@ public final class EnvExportsFragment {
         sb.append("export GIT_TEMPLATE_DIR='").append(safePrefix).append("/share/git-core/templates'\n");
         sb.append("export TOYBOX='").append(safeToybox).append("'\n");
         sb.append("export MSCODE_HOST='").append(safeHost).append("'\n");
-        sb.append("_mscode_prompt() {\n");
+        sb.append("_mscode_update_cwd() {\n");
         sb.append("  _cwd=$PWD\n");
         sb.append("  if [ \"$_cwd\" = \"$HOME\" ]; then\n");
         sb.append("    _cwd='~'\n");
@@ -97,9 +102,19 @@ public final class EnvExportsFragment {
         sb.append("        ;;\n");
         sb.append("    esac\n");
         sb.append("  fi\n");
-        sb.append("  ( exec -a printf \"$TOYBOX\" '\\033[1;32m%s\\033[0m: \\033[1;34m%s\\033[0m $ ' \"$MSCODE_HOST\" \"$_cwd\" )\n");
+        sb.append("  _MSCODE_CWD=\"$_cwd\"\n");
         sb.append("}\n");
-        sb.append("export PS1='$(_mscode_prompt)'\n");
+        sb.append("_mscode_short_cwd() { _mscode_update_cwd; printf '%s' \"$_MSCODE_CWD\"; }\n");
+        sb.append("_mscode_update_cwd\n");
+        sb.append("if [ -n \"$BASH_VERSION\" ]; then\n");
+        sb.append("  PROMPT_COMMAND='_mscode_update_cwd'\n");
+        sb.append("  PS1='\\[\\033[1;32m\\]${MSCODE_HOST}\\[\\033[0m\\]: \\[\\033[1;34m\\]${_MSCODE_CWD}\\[\\033[0m\\] $ '\n");
+        sb.append("else\n");
+        sb.append("  _mscode_p1=$( ( exec -a printf \"$TOYBOX\" '\\001\\r\\001\\033[1;32m\\001' ) 2>/dev/null || printf '\\001\\r\\001\\033[1;32m\\001' )\n");
+        sb.append("  _mscode_p2=$( ( exec -a printf \"$TOYBOX\" '\\001\\033[0m\\001: \\001\\033[1;34m\\001' ) 2>/dev/null || printf '\\001\\033[0m\\001: \\001\\033[1;34m\\001' )\n");
+        sb.append("  _mscode_p3=$( ( exec -a printf \"$TOYBOX\" '\\001\\033[0m\\001 $ ' ) 2>/dev/null || printf '\\001\\033[0m\\001 $ ' )\n");
+        sb.append("  PS1=\"${_mscode_p1}\"'${MSCODE_HOST}'\"${_mscode_p2}\"'$(_mscode_short_cwd)'\"${_mscode_p3}\"\n");
+        sb.append("fi\n");
         sb.append("export ANDROID_DATA=/data\n");
         sb.append("export ANDROID_ROOT=/system\n");
         sb.append("export ANDROID_STORAGE=/storage\n");
@@ -118,6 +133,7 @@ public final class EnvExportsFragment {
         sb.append("if [ -t 1 ]; then\n");
         sb.append("  printf '\\033[?7h' 2>/dev/null || true\n");
         sb.append("  if [ -n \"$BASH_VERSION\" ]; then\n");
+        sb.append("    shopt -s checkwinsize 2>/dev/null || true\n");
         sb.append("    bind 'set horizontal-scroll-mode off' 2>/dev/null || true\n");
         sb.append("    bind 'set horizontal-scroll-mode Off' 2>/dev/null || true\n");
         sb.append("    bind 'set enable-bracketed-paste on' 2>/dev/null || true\n");

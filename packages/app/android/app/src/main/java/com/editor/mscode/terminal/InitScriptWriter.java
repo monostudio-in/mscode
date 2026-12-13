@@ -83,10 +83,21 @@ public class InitScriptWriter {
             "    echo -e \"\\e[31m[!] Path not found, opened /root\\e[0m\"\n" +
             "fi\n" +
             "MSCODE_HOST=$(cat /etc/mscode_hostname 2>/dev/null || echo '" + safeHost + "')\n" +
+            "cat > /etc/inputrc << 'MSCODE_INPUTRC_EOF'\n" +
+            "set horizontal-scroll-mode off\n" +
+            "set enable-bracketed-paste on\n" +
+            "set show-all-if-ambiguous on\n" +
+            "MSCODE_INPUTRC_EOF\n" +
+            "export INPUTRC=/etc/inputrc\n" +
             "cat > /etc/profile.d/mscode_prompt.sh << 'MSCODE_EOF'\n" +
             "MSCODE_HOST=$(cat /etc/mscode_hostname 2>/dev/null || echo localhost)\n" +
             "export PROMPT_DIRTRIM=2\n" +
-            "export PS1='\\[\\e[1;32m\\]${MSCODE_HOST}\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ '\n" +
+            "if [ -n \"$BASH_VERSION\" ]; then\n" +
+            "  shopt -s checkwinsize 2>/dev/null || true\n" +
+            "  bind 'set horizontal-scroll-mode off' 2>/dev/null || true\n" +
+            "  bind 'set enable-bracketed-paste on' 2>/dev/null || true\n" +
+            "fi\n" +
+            "PS1='\\[\\e[1;32m\\]${MSCODE_HOST}\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ '\n" +
             "MSCODE_EOF\n" +
             // Stage & run ELF binaries / scripts invoked from noexec Android storage (/storage/*, /sdcard/*, /mnt/*)
             "cat > /etc/profile.d/mscode_noexec.sh << 'MSCODE_NOEXEC_EOF'\n" +

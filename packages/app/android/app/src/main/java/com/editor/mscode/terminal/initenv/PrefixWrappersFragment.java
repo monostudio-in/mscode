@@ -27,6 +27,11 @@ public final class PrefixWrappersFragment {
                         || "rustc".equals(name) || "cargo".equals(name)
                         || "dart".equals(name) || "dartaotruntime".equals(name)
                         || "java".equals(name) || "javac".equals(name) || "jar".equals(name)
+                        || "kotlin".equals(name) || "kotlinc".equals(name)
+                        || "kotlin-language-server".equals(name) || "kotlin-ls-mscode".equals(name)
+                        || "gradle".equals(name) || "gradlew".equals(name)
+                        || "sdkmanager".equals(name) || "avdmanager".equals(name)
+                        || "apksigner".equals(name) || "d8".equals(name) || "dx".equals(name)
                         || "git".equals(name)) continue;
                 if (name.startsWith("clang-")) continue;
                 String safePath = ShellNameUtil.shellSingleQuote(binFile.getAbsolutePath());
@@ -91,9 +96,148 @@ public final class PrefixWrappersFragment {
         sb.append("  if [ -f \"$PREFIX/bin/$_t\" ]; then _mscode_jdk_exec \"$PREFIX/bin/$_t\" \"$@\"; return $?; fi\n");
         sb.append("  echo \"$_t not installed — run: pkg install openjdk-17\" >&2; return 127\n");
         sb.append("}\n");
+        sb.append("_mscode_ensure_jdk_env() {\n");
+        sb.append("  if [ -n \"$JAVA_HOME\" ] && [ -f \"$JAVA_HOME/bin/java\" ]; then\n");
+        sb.append("    [ -d \"$JAVA_HOME/lib\" ] && case \":$LD_LIBRARY_PATH:\" in *\":$JAVA_HOME/lib:\"*) ;; *) export LD_LIBRARY_PATH=\"$JAVA_HOME/lib:$LD_LIBRARY_PATH\" ;; esac\n");
+        sb.append("    [ -d \"$JAVA_HOME/lib/jli\" ] && case \":$LD_LIBRARY_PATH:\" in *\":$JAVA_HOME/lib/jli:\"*) ;; *) export LD_LIBRARY_PATH=\"$JAVA_HOME/lib/jli:$LD_LIBRARY_PATH\" ;; esac\n");
+        sb.append("    [ -d \"$JAVA_HOME/lib/server\" ] && case \":$LD_LIBRARY_PATH:\" in *\":$JAVA_HOME/lib/server:\"*) ;; *) export LD_LIBRARY_PATH=\"$JAVA_HOME/lib/server:$LD_LIBRARY_PATH\" ;; esac\n");
+        sb.append("    return 0\n");
+        sb.append("  fi\n");
+        sb.append("  for _jd in \"$PREFIX/lib/jvm/java-17-openjdk\" \"$PREFIX/lib/jvm/java-21-openjdk\" \"$PREFIX/opt/openjdk\" \"$PREFIX/lib/jvm/\"*; do\n");
+        sb.append("    if [ -d \"$_jd\" ] && [ -f \"$_jd/bin/java\" ]; then\n");
+        sb.append("      export JAVA_HOME=\"$_jd\"\n");
+        sb.append("      [ -d \"$_jd/lib\" ] && export LD_LIBRARY_PATH=\"$_jd/lib:$LD_LIBRARY_PATH\"\n");
+        sb.append("      [ -d \"$_jd/lib/jli\" ] && export LD_LIBRARY_PATH=\"$_jd/lib/jli:$LD_LIBRARY_PATH\"\n");
+        sb.append("      [ -d \"$_jd/lib/server\" ] && export LD_LIBRARY_PATH=\"$_jd/lib/server:$LD_LIBRARY_PATH\"\n");
+        sb.append("      return 0\n");
+        sb.append("    fi\n");
+        sb.append("  done\n");
+        sb.append("  return 1\n");
+        sb.append("}\n");
         sb.append("java() { _mscode_jdk_tool java \"$@\"; }\n");
         sb.append("javac() { _mscode_jdk_tool javac \"$@\"; }\n");
         sb.append("jar() { _mscode_jdk_tool jar \"$@\"; }\n");
+        // Helper for JVM-backed shell scripts (kotlin, kotlinc, gradle, gradlew, apksigner, d8, dx):
+        // running the script under _mscode_proot /system/bin/sh ensures child `$JAVA_HOME/bin/java`
+        // invocations resolve /proc/self/exe cleanly instead of failing with linker64 absolute-path error.
+        sb.append("_mscode_jvm_script() {\n");
+        sb.append("  _sc=\"$1\"; shift\n");
+        sb.append("  _mscode_ensure_jdk_env\n");
+        sb.append("  if [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then\n");
+        sb.append("    _mscode_proot /system/bin/sh \"$_sc\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    /system/bin/sh \"$_sc\" \"$@\"\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
+        sb.append("kotlin() {\n");
+        sb.append("  _kt=\"\"\n");
+        sb.append("  if [ -f \"$PREFIX/opt/kotlin/bin/kotlin\" ]; then _kt=\"$PREFIX/opt/kotlin/bin/kotlin\"\n");
+        sb.append("  elif [ -f \"$PREFIX/bin/kotlin\" ]; then _kt=\"$PREFIX/bin/kotlin\"; fi\n");
+        sb.append("  if [ -z \"$_kt\" ]; then echo 'kotlin not installed — run: pkg install kotlin' >&2; return 127; fi\n");
+        sb.append("  _mscode_jvm_script \"$_kt\" \"$@\"\n");
+        sb.append("}\n");
+        sb.append("kotlinc() {\n");
+        sb.append("  _ktc=\"\"\n");
+        sb.append("  if [ -f \"$PREFIX/opt/kotlin/bin/kotlinc\" ]; then _ktc=\"$PREFIX/opt/kotlin/bin/kotlinc\"\n");
+        sb.append("  elif [ -f \"$PREFIX/bin/kotlinc\" ]; then _ktc=\"$PREFIX/bin/kotlinc\"; fi\n");
+        sb.append("  if [ -z \"$_ktc\" ]; then echo 'kotlinc not installed — run: pkg install kotlin' >&2; return 127; fi\n");
+        sb.append("  _mscode_jvm_script \"$_ktc\" \"$@\"\n");
+        sb.append("}\n");
+        sb.append("kotlin-language-server() {\n");
+        sb.append("  _mscode_ensure_jdk_env\n");
+        sb.append("  if [ -f \"$PREFIX/bin/kotlin-ls-mscode\" ]; then\n");
+        sb.append("    . \"$PREFIX/bin/kotlin-ls-mscode\"\n");
+        sb.append("  elif [ -f \"$PREFIX/share/kotlin-ls/server/bin/kotlin-language-server\" ]; then\n");
+        sb.append("    _mscode_jvm_script \"$PREFIX/share/kotlin-ls/server/bin/kotlin-language-server\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    echo 'kotlin-language-server not installed — open a .kt file in terminal LSP mode to install' >&2; return 127\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
+        // Android SDK CLI wrappers: bypass upstream shell scripts (which call $JAVA_HOME/bin/java
+        // directly and hit linker64 error) by building classpath and invoking our proot-safe java().
+        sb.append("_mscode_android_cmdline_cp() {\n");
+        sb.append("  _sdk=\"${ANDROID_HOME:-$PREFIX/share/android-sdk}\"\n");
+        sb.append("  _lib=\"\"\n");
+        sb.append("  if [ -d \"$_sdk/cmdline-tools/latest/lib\" ]; then _lib=\"$_sdk/cmdline-tools/latest/lib\"\n");
+        sb.append("  else\n");
+        sb.append("    for _d in \"$_sdk/cmdline-tools/\"*/lib; do [ -d \"$_d\" ] && _lib=\"$_d\" && break; done\n");
+        sb.append("  fi\n");
+        sb.append("  [ -n \"$_lib\" ] || return 1\n");
+        sb.append("  find \"$_lib\" -name '*.jar' 2>/dev/null | tr '\\n' ':' | sed 's/:$//'\n");
+        sb.append("}\n");
+        sb.append("sdkmanager() {\n");
+        sb.append("  _sdk=\"${ANDROID_HOME:-$PREFIX/share/android-sdk}\"\n");
+        sb.append("  _cp=$(_mscode_android_cmdline_cp)\n");
+        sb.append("  if [ -z \"$_cp\" ]; then\n");
+        sb.append("    echo \"sdkmanager not installed in $_sdk/cmdline-tools/latest/lib\" >&2; return 127\n");
+        sb.append("  fi\n");
+        sb.append("  _has_root=0\n");
+        sb.append("  for _a in \"$@\"; do case \"$_a\" in --sdk_root=*) _has_root=1 ;; esac; done\n");
+        sb.append("  if [ \"$_has_root\" = 1 ]; then\n");
+        sb.append("    java -cp \"$_cp\" com.android.sdklib.tool.sdkmanager.SdkManagerCli \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    java -cp \"$_cp\" com.android.sdklib.tool.sdkmanager.SdkManagerCli --sdk_root=\"$_sdk\" \"$@\"\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
+        sb.append("avdmanager() {\n");
+        sb.append("  _cp=$(_mscode_android_cmdline_cp)\n");
+        sb.append("  if [ -z \"$_cp\" ]; then\n");
+        sb.append("    echo \"avdmanager not installed in ${ANDROID_HOME:-$PREFIX/share/android-sdk}/cmdline-tools/latest/lib\" >&2; return 127\n");
+        sb.append("  fi\n");
+        sb.append("  java -cp \"$_cp\" com.android.sdklib.tool.AvdManagerCli \"$@\"\n");
+        sb.append("}\n");
+        // Gradle / gradlew wrappers: run via _mscode_proot with mobile-safe JVM memory caps,
+        // --no-daemon by default, and automatic ARM64 aapt2 override when $PREFIX/bin/aapt2 exists.
+        sb.append("_mscode_gradlew_exec() {\n");
+        sb.append("  _gr=\"$1\"; shift\n");
+        sb.append("  if [ ! -f \"$_gr\" ]; then echo \"gradle script not found: $_gr\" >&2; return 127; fi\n");
+        sb.append("  _mscode_ensure_jdk_env\n");
+        sb.append("  export ANDROID_HOME=\"${ANDROID_HOME:-$PREFIX/share/android-sdk}\"\n");
+        sb.append("  export ANDROID_SDK_ROOT=\"${ANDROID_SDK_ROOT:-$ANDROID_HOME}\"\n");
+        sb.append("  export GRADLE_USER_HOME=\"${GRADLE_USER_HOME:-$HOME/.gradle}\"\n");
+        sb.append("  _gtmp=\"${TMPDIR:-$PREFIX/tmp}\"; mkdir -p \"$_gtmp\" 2>/dev/null || true\n");
+        sb.append("  export GRADLE_OPTS=\"${GRADLE_OPTS:--Xmx1024m -XX:MaxMetaspaceSize=384m -Dorg.gradle.daemon=false -Djava.io.tmpdir=$_gtmp}\"\n");
+        sb.append("  _is_meta=0; _has_aapt=0; _has_daemon=0\n");
+        sb.append("  for _a in \"$@\"; do\n");
+        sb.append("    case \"$_a\" in\n");
+        sb.append("      --version|-v|--help|-h|--stop|--status) _is_meta=1 ;;\n");
+        sb.append("      *aapt2FromMavenOverride*) _has_aapt=1 ;;\n");
+        sb.append("      --daemon|--no-daemon) _has_daemon=1 ;;\n");
+        sb.append("    esac\n");
+        sb.append("  done\n");
+        sb.append("  _extra_aapt=\"\"; _extra_daemon=\"\"\n");
+        sb.append("  if [ \"$_is_meta\" = 0 ]; then\n");
+        sb.append("    if [ \"$_has_aapt\" = 0 ] && [ -f \"$PREFIX/bin/aapt2\" ]; then _extra_aapt=\"-Pandroid.aapt2FromMavenOverride=$PREFIX/bin/aapt2\"; fi\n");
+        sb.append("    if [ \"$_has_daemon\" = 0 ] && [ \"${MSCODE_GRADLE_NO_DAEMON:-1}\" != \"0\" ]; then _extra_daemon=\"--no-daemon\"; fi\n");
+        sb.append("  fi\n");
+        sb.append("  if [ -n \"$_extra_aapt\" ] && [ -n \"$_extra_daemon\" ]; then\n");
+        sb.append("    _mscode_jvm_script \"$_gr\" \"$_extra_daemon\" \"$_extra_aapt\" \"$@\"\n");
+        sb.append("  elif [ -n \"$_extra_aapt\" ]; then\n");
+        sb.append("    _mscode_jvm_script \"$_gr\" \"$_extra_aapt\" \"$@\"\n");
+        sb.append("  elif [ -n \"$_extra_daemon\" ]; then\n");
+        sb.append("    _mscode_jvm_script \"$_gr\" \"$_extra_daemon\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    _mscode_jvm_script \"$_gr\" \"$@\"\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
+        sb.append("gradlew() { _mscode_gradlew_exec \"./gradlew\" \"$@\"; }\n");
+        sb.append("gradle() {\n");
+        sb.append("  _gr=\"\"\n");
+        sb.append("  if [ -f \"$PREFIX/opt/gradle/bin/gradle\" ]; then _gr=\"$PREFIX/opt/gradle/bin/gradle\"\n");
+        sb.append("  elif [ -f \"$PREFIX/bin/gradle\" ]; then _gr=\"$PREFIX/bin/gradle\"; fi\n");
+        sb.append("  if [ -z \"$_gr\" ]; then echo 'gradle not installed — run: pkg install gradle' >&2; return 127; fi\n");
+        sb.append("  _mscode_gradlew_exec \"$_gr\" \"$@\"\n");
+        sb.append("}\n");
+        // Android dex / signing tools (may be shell wrappers calling java/dalvikvm or native ELFs)
+        sb.append("_mscode_android_tool() {\n");
+        sb.append("  _tn=\"$1\"; shift; _tb=\"$PREFIX/bin/$_tn\"\n");
+        sb.append("  if [ ! -f \"$_tb\" ]; then echo \"$_tn not installed — run: pkg install $_tn\" >&2; return 127; fi\n");
+        sb.append("  _shb=$(head -c 2 \"$_tb\" 2>/dev/null)\n");
+        sb.append("  if [ \"$_shb\" = '#!' ]; then _mscode_jvm_script \"$_tb\" \"$@\"; else elf \"$_tb\" \"$@\"; fi\n");
+        sb.append("}\n");
+        sb.append("apksigner() { _mscode_android_tool apksigner \"$@\"; }\n");
+        sb.append("d8() { _mscode_android_tool d8 \"$@\"; }\n");
+        sb.append("dx() { _mscode_android_tool dx \"$@\"; }\n");
         // Compatibility aliases: Termux provides `node` (not `nodejs`) and npm/npx JS drivers under lib/node_modules/npm
         sb.append("nodejs() { if [ -f \"$PREFIX/bin/node\" ]; then elf \"$PREFIX/bin/node\" \"$@\"; else echo 'nodejs not installed — run: pkg install nodejs' >&2; return 127; fi; }\n");
         sb.append("npm() {\n");
@@ -156,8 +300,23 @@ public final class PrefixWrappersFragment {
         sb.append("      echo '=== [mscode-doctor] SQLite ==='\n");
         sb.append("      elf \"$PREFIX/bin/sqlite3\" --version && elf \"$PREFIX/bin/sqlite3\" :memory: \"SELECT 'MSCODE_OK_42';\"\n");
         sb.append("      ;;\n");
+        sb.append("    java|kotlin|kt)\n");
+        sb.append("      echo '=== [mscode-doctor] Java / Kotlin ==='\n");
+        sb.append("      echo \"JAVA_HOME=$JAVA_HOME\"\n");
+        sb.append("      java -version 2>&1 || return 1\n");
+        sb.append("      if [ -f \"$PREFIX/bin/kotlinc\" ] || [ -f \"$PREFIX/opt/kotlin/bin/kotlinc\" ]; then kotlinc -version 2>&1; else echo 'kotlinc: not installed (pkg install kotlin)'; fi\n");
+        sb.append("      ;;\n");
+        sb.append("    android|sdk|gradle)\n");
+        sb.append("      echo '=== [mscode-doctor] Android Build Environment ==='\n");
+        sb.append("      echo \"JAVA_HOME=$JAVA_HOME\"\n");
+        sb.append("      echo \"ANDROID_HOME=$ANDROID_HOME\"\n");
+        sb.append("      echo \"GRADLE_USER_HOME=$GRADLE_USER_HOME\"\n");
+        sb.append("      [ -f \"$PREFIX/bin/aapt2\" ] && echo \"aapt2: $(elf \"$PREFIX/bin/aapt2\" version 2>&1 | head -1)\" || echo 'aapt2: not installed (pkg install aapt2)'\n");
+        sb.append("      [ -d \"$ANDROID_HOME/cmdline-tools/latest/lib\" ] && echo 'sdkmanager: ready' || echo 'sdkmanager: cmdline-tools not installed'\n");
+        sb.append("      ls \"$ANDROID_HOME/platforms\" 2>/dev/null | sed 's/^/platform: /'\n");
+        sb.append("      ;;\n");
         sb.append("    *)\n");
-        sb.append("      echo 'usage: mscode-doctor [js|python|sql]'\n");
+        sb.append("      echo 'usage: mscode-doctor [js|python|sql|java|kotlin|android]'\n");
         sb.append("      ;;\n");
         sb.append("  esac\n");
         sb.append("}\n");
@@ -171,7 +330,7 @@ public final class PrefixWrappersFragment {
         sb.append("    [ -f \"$_f\" ] || continue\n");
         sb.append("    _b=${_f##*/}\n");
         sb.append("    case \"$_b\" in\n");
-        sb.append("      *[!a-zA-Z0-9_+.-]*|[0-9]*|elf|bb|pkg|mscode_wrap|runpfx|git|clang|clang++|cc|c++|gcc|g++|tcc|rustc|cargo|dart|dartaotruntime|java|javac|jar) continue ;;\n");
+        sb.append("      *[!a-zA-Z0-9_+.-]*|[0-9]*|elf|bb|pkg|mscode_wrap|runpfx|git|clang|clang++|cc|c++|gcc|g++|tcc|rustc|cargo|dart|dartaotruntime|java|javac|jar|kotlin|kotlinc|kotlin-language-server|kotlin-ls-mscode|gradle|gradlew|sdkmanager|avdmanager|apksigner|d8|dx) continue ;;\n");
         sb.append("    esac\n");
         // Skip if already a shell function (static wrapper from this env)
         sb.append("    case \"$(typeset -f \"$_b\" 2>/dev/null | head -1)\" in\n");

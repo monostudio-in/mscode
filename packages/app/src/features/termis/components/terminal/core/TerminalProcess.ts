@@ -170,8 +170,16 @@ export class TerminalProcess {
   /** System settings configuration references matching this execution space. */
   private options: ProcessOptions;
 
+  /** Tracks whether NativeTerminal.start() has launched the PTY session. */
+  private started = false;
+
   /** Lightweight input line buffer for opt-in sanitized command analytics. */
   private inputLineBuffer = '';
+
+  /** True when backed by a real native Android PTY (kernel handles ONLCR). */
+  public get isNativePty(): boolean {
+    return this.isNative;
+  }
 
   /**
    * Instantiates an atomic terminal routing entity tracking specific structural layouts.
@@ -195,16 +203,17 @@ export class TerminalProcess {
           console.log('%c[JAVA Backend]', 'background: #222; color: #00ffcc; padding: 2px 5px; border-radius: 2px;', info.message);
         });
 
-        // Registers standard terminal streams, transforming single linefeeds into standard carriage return arrays
+        // Forward raw PTY bytes unmodified — the kernel PTY line discipline (ONLCR)
+        // handles normal LF->CRLF while preserving bare LF (cud1/ind) for readline/TUI wrapping.
         this.dataListenerRef = await NativeTerminal.addListener('onData', (info) => {
-          if (info.id !== this.id) return; 
-          const formattedData = info.data.replace(/\r?\n/g, '\r\n');
-          this.emit({ type: 'data', data: formattedData });
+          if (info.id !== this.id) return;
+          this.emit({ type: 'data', data: info.data });
         });
 
         // Registers framework exit hooks processing lifecycle termination states
         this.exitListenerRef = await NativeTerminal.addListener('onExit', (info) => {
           if (info.id !== this.id) return;
+          this.started = false;
           this.emit({ type: 'exit', code: info.code });
         });
 
@@ -216,6 +225,7 @@ export class TerminalProcess {
           cols: this.options.cols,
           rows: this.options.rows,
         });
+        this.started = true;
         
         this.emit({ type: 'ready' });
 
@@ -282,11 +292,12 @@ export class TerminalProcess {
    * @param rows Vertical matrix limits tracking bounds configuration sizes.
    */
   public resize(cols: number, rows: number): void { 
+    if (cols <= 0 || rows <= 0) return;
     if (this.options) {
       this.options.cols = cols;
       this.options.rows = rows;
     }
-    if (this.isNative) {
+    if (this.isNative && this.started) {
       NativeTerminal.resize({ id: this.id, cols, rows }).catch((err: any) => {
         console.error('[TerminalProcess] Failed to resize PTY:', err);
       });
@@ -297,6 +308,7 @@ export class TerminalProcess {
    * Terminates active interface processes and tears down operational system tracking hooks.
    */
   public kill(): void {
+    this.started = false;
     if (this.isNative) {
       NativeTerminal.kill({ id: this.id }).catch(() => {});
       if (this.dataListenerRef) this.dataListenerRef.remove();
