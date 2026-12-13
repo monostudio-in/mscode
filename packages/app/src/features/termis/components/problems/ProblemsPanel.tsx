@@ -13,6 +13,7 @@ import {
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
 import { useTabStore } from '@/store/tabStore';
 import { useNavigationStore } from '@/store/navigationStore';
+import { maybeMinimizeFloatingTermisOnErrorClick } from '../../store/termisStore';
 
 import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
@@ -348,6 +349,8 @@ export const ProblemsPanel: React.FC = () => {
           filePath: resolvedPath,
         });
       }
+
+      maybeMinimizeFloatingTermisOnErrorClick();
     },
     [addTab, setActiveTab, setNavigation, currentWorkspacePath],
   );

@@ -294,3 +294,18 @@ export const useTermisStore = create<TermisState>((set, get) => ({
     }
   },
 }));
+
+/**
+ * If `termis.minimizeFloatingOnErrorClick` is enabled (default: true) and Termis
+ * is currently open in Bottom Floating mode, minimize it so the target line in
+ * the editor is immediately visible.
+ */
+export function maybeMinimizeFloatingTermisOnErrorClick(): void {
+  const raw = useSettingsStore.getState().settings['termis.minimizeFloatingOnErrorClick'];
+  const enabled = raw === undefined ? true : Boolean(raw);
+  if (!enabled) return;
+  const state = useTermisStore.getState();
+  if (state.isOpen && !state.isMinimized && state.location === 'bottom-floating') {
+    state.minimizePanel();
+  }
+}

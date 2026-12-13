@@ -26,6 +26,7 @@ export class ContextMenuContribution implements IContextMenuContribution {
   private readonly host: IEditorContributionHost;
   private readonly menu: ContextMenuController;
   private menuRestore = false;
+  private restoreRafId: number | null = null;
   private lastSelectMenuAt = 0;
   private lastTouchedHandle: 'cursor' | 'start' | 'end' | null = null;
 
@@ -117,6 +118,9 @@ export class ContextMenuContribution implements IContextMenuContribution {
 
   onKeyDown(e: KeyboardEvent): boolean {
     if (e.key === 'Escape' && this.menu.isOpen()) {
+      this.cancelScheduledRestore();
+      this.menuRestore = false;
+      this.menu.clearHostPointerDownClose();
       this.menu.hide();
       return true;
     }
@@ -124,7 +128,9 @@ export class ContextMenuContribution implements IContextMenuContribution {
   }
 
   onInputChange(_ev: InputChangeEvent): void {
+    this.cancelScheduledRestore();
     this.menuRestore = false;
+    this.menu.clearHostPointerDownClose();
     this.menu.hide();
   }
 
@@ -134,21 +140,28 @@ export class ContextMenuContribution implements IContextMenuContribution {
 
   onPointerInteract(kind: PointerInteractKind): void {
     if (kind === 'scroll') {
-      if (this.menu.isOpen() && this.menu.shouldRestoreOnScrollEnd()) {
-        this.menuRestore = true;
-      } else {
+      const hadPendingRestore = this.restoreRafId !== null;
+      this.cancelScheduledRestore();
+      if (!this.menu.shouldRestoreOnScrollEnd()) {
+        this.menu.clearHostPointerDownClose();
         this.menuRestore = false;
+      } else if (hadPendingRestore || this.menu.isOpen() || this.menu.consumeHostPointerDownClose()) {
+        this.menuRestore = true;
       }
       this.menu.hide();
       return;
     }
     if (kind === 'tap' || kind === 'handle') {
+      this.cancelScheduledRestore();
       this.menuRestore = false;
+      this.menu.clearHostPointerDownClose();
       this.lastTouchedHandle = null;
       this.menu.hide();
       return;
     }
     if (kind === 'handleTap') {
+      this.cancelScheduledRestore();
+      this.menu.clearHostPointerDownClose();
       if (this.menu.isEnabled()) {
         this.lastSelectMenuAt = Date.now();
         requestAnimationFrame(() => this.showEditorMenu());
@@ -156,6 +169,8 @@ export class ContextMenuContribution implements IContextMenuContribution {
       return;
     }
     if (kind === 'select') {
+      this.cancelScheduledRestore();
+      this.menu.clearHostPointerDownClose();
       this.lastTouchedHandle = null;
       if (!this.host.selection.isEmpty && this.menu.isEnabled()) {
         this.lastSelectMenuAt = Date.now();
@@ -175,21 +190,37 @@ export class ContextMenuContribution implements IContextMenuContribution {
       !this.menu.shouldRestoreOnScrollEnd()
     ) {
       this.menuRestore = false;
+      this.menu.clearHostPointerDownClose();
       return;
     }
     this.menuRestore = false;
-    requestAnimationFrame(() => {
+    this.cancelScheduledRestore();
+    this.restoreRafId = requestAnimationFrame(() => {
+      this.restoreRafId = null;
       if (!this.host.isDisposed() && this.menu.isEnabled() && this.menu.shouldRestoreOnScrollEnd()) {
         this.showEditorMenu();
       }
     });
   }
 
-  onOutsidePointerDown(): void { this.menu.hide(); }
-  onColorSwatchClick(_hit: ColorHit): void { this.menu.hide(); }
+  onOutsidePointerDown(): void {
+    this.cancelScheduledRestore();
+    this.menuRestore = false;
+    this.menu.clearHostPointerDownClose();
+    this.menu.hide();
+  }
+
+  onColorSwatchClick(_hit: ColorHit): void {
+    this.cancelScheduledRestore();
+    this.menuRestore = false;
+    this.menu.clearHostPointerDownClose();
+    this.menu.hide();
+  }
 
   onModelChange(model: TextModel): void {
+    this.cancelScheduledRestore();
     this.menuRestore = false;
+    this.menu.clearHostPointerDownClose();
     this.lastTouchedHandle = null;
     this.menu.setModel(model);
   }
@@ -207,7 +238,9 @@ export class ContextMenuContribution implements IContextMenuContribution {
     if (patch.contextMenu) {
       this.menu.setMenuOptions(patch.contextMenu);
       if (patch.contextMenu.restoreOnScrollEnd === false) {
+        this.cancelScheduledRestore();
         this.menuRestore = false;
+        this.menu.clearHostPointerDownClose();
       }
     } else if ('localize' in patch) {
       this.menu.refresh();
@@ -215,8 +248,16 @@ export class ContextMenuContribution implements IContextMenuContribution {
   }
 
   dispose(): void {
+    this.cancelScheduledRestore();
     this.host.root.removeEventListener('contextmenu', this.onContextMenuDom);
     this.menu.dispose();
+  }
+
+  private cancelScheduledRestore(): void {
+    if (this.restoreRafId !== null) {
+      cancelAnimationFrame(this.restoreRafId);
+      this.restoreRafId = null;
+    }
   }
 
   private onContextMenuDom = (e: MouseEvent): void => {

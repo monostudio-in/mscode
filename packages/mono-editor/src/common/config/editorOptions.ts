@@ -198,7 +198,7 @@ export interface MonoTeardropHitboxPadding {
 }
 
 export interface MonoTeardropOptions {
-  /** Hide teardrop handles while scrolling (default: true). Set false to keep them visible during scroll. */
+  /** Hide teardrop handles while scrolling (default: false). Set true to hide them during scroll and show again when scrolling stops. */
   hideOnScroll?: boolean;
   /** Idle time in ms before teardrops fade to low opacity, or 'never' to disable fading (default: 10000). */
   idleFadeMs?: number | 'never';

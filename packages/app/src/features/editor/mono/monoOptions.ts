@@ -729,7 +729,7 @@ export function buildMonoEditorOptions(
 
     // Teardrop Selection Handles
     teardrops: {
-      hideOnScroll: bool(settings['editor.teardrops.hideOnScroll'], true),
+      hideOnScroll: bool(settings['editor.teardrops.hideOnScroll'], false),
       idleFadeMs: parseTeardropDelayMs(settings['editor.teardrops.idleFadeDelay'], 10),
       idleHideMs: parseTeardropDelayMs(settings['editor.teardrops.idleHideDelay'], 20),
       hitboxPadding: {

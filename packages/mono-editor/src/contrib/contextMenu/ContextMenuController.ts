@@ -80,6 +80,7 @@ export class ContextMenuController {
   private outsideDownHandler: ((e: PointerEvent) => void) | null = null;
   private el: HTMLDivElement | null = null;
   private open = false;
+  private closedByHostPointerDown = false;
   private activePage: 'horizontal' | 'moreVertical' | 'vertical' = 'horizontal';
   private lastAnchorGeom: ContextMenuAnchorGeometry | null = null;
   private lastLegacyOpts: MonoMenuShowOptions | undefined;
@@ -119,6 +120,16 @@ export class ContextMenuController {
 
   shouldRestoreOnScrollEnd(): boolean {
     return this.options.restoreOnScrollEnd !== false;
+  }
+
+  consumeHostPointerDownClose(): boolean {
+    if (!this.closedByHostPointerDown) return false;
+    this.closedByHostPointerDown = false;
+    return true;
+  }
+
+  clearHostPointerDownClose(): void {
+    this.closedByHostPointerDown = false;
   }
 
   setMenuOptions(patch: Partial<MonoContextMenuOptions>): void {
@@ -189,6 +200,7 @@ export class ContextMenuController {
 
   showAnchored(geom: ContextMenuAnchorGeometry, forcedType?: 'horizontal' | 'vertical'): void {
     if (!this.isEnabled()) return;
+    this.closedByHostPointerDown = false;
     this.hide();
     this.lastAnchorGeom = geom;
     this.lastLegacyOpts = undefined;
@@ -202,6 +214,7 @@ export class ContextMenuController {
 
   showAt(localX: number, localY: number, opts?: MonoMenuShowOptions): void {
     if (!this.isEnabled()) return;
+    this.closedByHostPointerDown = false;
     this.hide();
     this.lastAnchorGeom = null;
     this.lastLegacyOpts = opts;
@@ -274,12 +287,17 @@ export class ContextMenuController {
   }
 
   dispose(): void {
+    this.closedByHostPointerDown = false;
     this.hide();
   }
 
   private mountRoot(): void {
     const onOutside = (e: PointerEvent) => {
-      if (this.el && !this.el.contains(e.target as Node)) this.hide();
+      const target = e.target as Node | null;
+      if (this.el && target && !this.el.contains(target)) {
+        this.closedByHostPointerDown = this.open && this.host.contains(target);
+        this.hide();
+      }
     };
     this.outsideDownHandler = onOutside;
     document.addEventListener('pointerdown', onOutside, { capture: true, passive: true });

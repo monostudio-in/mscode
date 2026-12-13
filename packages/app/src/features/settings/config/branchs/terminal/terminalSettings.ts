@@ -73,6 +73,17 @@ export const terminalSection: IConfigurationSection = {
         'Choose whether to resize docked/floating Termis panels by dragging the header bar directly or using a dedicated resize grip handle.',
     },
 
+    'termis.minimizeFloatingOnErrorClick': {
+      title: 'Minimize Floating Terminal on Problem Click',
+      subCategory: 'Layout',
+      type: 'boolean',
+      defaultValue: true,
+      order: 0.8,
+      tags: ['terminal', 'termis', 'floating', 'minimize', 'problems', 'error', 'goto', 'line', 'layout'],
+      markdownDescription:
+        'When Termis is in **Bottom Floating** mode, automatically minimize the panel after clicking an error/problem or using **Go to Problem** so the target line in the editor is immediately visible.',
+    },
+
     // ── Prompt / identity ────────────────────────────────────────────────────
     'terminal.integrated.username': {
       title: 'Terminal Username',

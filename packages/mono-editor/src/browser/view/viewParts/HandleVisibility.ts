@@ -1,6 +1,6 @@
 /**
  * Teardrop handle visibility policy:
- * - Scroll: hide; finger up + scroll fully stopped → show
+ * - Scroll: optional hide (off by default); when enabled, finger up + scroll fully stopped → show
  * - Typing: hide; 3s after last type → fade in (light)
  * - Touch/hover handle or caret move: full opacity
  * - Idle 10s → fade; idle 20s → hide
@@ -25,7 +25,7 @@ export class HandleVisibility {
   private timers: ReturnType<typeof setTimeout>[] = [];
   private scrolling = false;
   private typing = false;
-  private hideOnScroll = true;
+  private hideOnScroll = false;
   private idleFadeMs: number | 'never' = HandleVisibility.IDLE_FADE_MS;
   private idleHideMs: number | 'never' = HandleVisibility.IDLE_HIDE_MS;
   private onChange: (state: HandleVisState, alpha: number) => void;

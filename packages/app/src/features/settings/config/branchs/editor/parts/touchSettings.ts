@@ -28,11 +28,11 @@ export const touchProperties: IConfigurationSection['properties'] = {
     title: 'Hide Teardrops While Scrolling',
     type: 'boolean',
     subCategory: 'Touch',
-    defaultValue: true,
+    defaultValue: false,
     order: 3,
     tags: ['touch', 'mobile', 'teardrops', 'scroll', 'handles', 'mono'],
     description:
-      'Hide selection and cursor teardrop handles while scrolling and show them again when scrolling stops. Disable to keep teardrops visible during scroll.',
+      'Hide selection and cursor teardrop handles while scrolling and show them again when scrolling stops. Off by default so teardrops stay visible while scrolling.',
   },
 
   'editor.teardrops.idleFadeDelay': {
