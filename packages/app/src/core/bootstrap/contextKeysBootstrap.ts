@@ -4,19 +4,13 @@ import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import { useTabStore } from '@/store/tabStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { applyEditorCssVars } from '@/core/theme/editorCssVars';
+import { detectLanguageIdFromFilePath } from '@/features/extensions/services/extensionHost';
 
 /**
- * Basic language mapper to derive Monaco Language IDs from file extensions.
+ * Derive canonical Language ID from a file path or extension.
  */
-const getLangIdFromExt = (ext: string): string => {
-  const map: Record<string, string> = {
-    'json': 'json', 'js': 'javascript', 'ts': 'typescript',
-    'jsx': 'javascriptreact', 'tsx': 'typescriptreact',
-    'py': 'python', 'html': 'html', 'htm': 'html', 'xhtml': 'html', 'svg': 'xml', 'php': 'php', 'phtml': 'php', 'php3': 'php', 'php4': 'php', 'php5': 'php', 'phps': 'php', 'sql': 'sql', 'dart': 'dart', 'css': 'css', 'md': 'markdown',
-    'cpp': 'cpp', 'c': 'c', 'cs': 'csharp', 'java': 'java', 'go': 'go'
-  };
-  return map[ext.replace('.', '')] || '';
-};
+const getLangIdFromName = (name: string): string =>
+  detectLanguageIdFromFilePath(name) ?? '';
 
 /**
  * VS Code Style Context Key Definitions.
@@ -71,14 +65,17 @@ export function registerGlobalContexts(): () => void {
 
     // Extract Extension & Language ID for Conditional Rendering
     let ext = '';
-    if (activeTab?.filePath || activeTab?.title) {
-      const name = activeTab.filePath || activeTab.title;
-      const match = name.match(/\.[0-9a-z]+$/i);
+    const tabName = activeTab?.filePath || activeTab?.title || '';
+    if (tabName) {
+      const match = tabName.match(/\.[0-9a-z]+$/i);
       ext = match ? match[0].toLowerCase() : ''; // result: '.json'
     }
+    const isCodeTab = activeTab?.type === 'code' || activeTab?.type === 'fallback_text';
+    const langId = isCodeTab ? getLangIdFromName(tabName) : '';
     
     GlobalContexts.ActiveTabExt.set(ext);
-    GlobalContexts.ActiveTabLangId.set(getLangIdFromExt(ext));
+    GlobalContexts.ActiveTabLangId.set(langId);
+    contextKeyService.setContext('editorLangId', langId);
   };
 
   // 2. Sync Settings -> Context Keys (supports "config.editor.wordWrap" dynamically)

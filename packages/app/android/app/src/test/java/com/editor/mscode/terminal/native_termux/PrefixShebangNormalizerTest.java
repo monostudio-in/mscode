@@ -122,4 +122,38 @@ public class PrefixShebangNormalizerTest {
         assertTrue(Files.isSymbolicLink(nodejsLink));
         assertEquals("node", Files.readSymbolicLink(nodejsLink).toString());
     }
+
+    @Test
+    public void createsOpenJdkSymlinksAndLinkerSafeDartWrappers() throws Exception {
+        File prefix = tempFolder.newFolder("staged_jdk_dart");
+        File jdkBin = new File(prefix, "lib/jvm/java-17-openjdk/bin");
+        File dartSdkBin = new File(prefix, "lib/dart-sdk/bin");
+        File bin = new File(prefix, "bin");
+        assertTrue(jdkBin.mkdirs());
+        assertTrue(dartSdkBin.mkdirs());
+        assertTrue(bin.mkdirs());
+
+        byte[] elf = new byte[] { 0x7f, 'E', 'L', 'F', 0, 0, 0, 0 };
+        Files.write(new File(jdkBin, "javac").toPath(), elf);
+        Files.write(new File(jdkBin, "java").toPath(), elf);
+        Files.write(new File(dartSdkBin, "dart").toPath(), elf);
+
+        // Simulate Termux's original direct-exec Dart wrapper
+        File origDart = new File(bin, "dart");
+        Files.write(origDart.toPath(), "#!/data/data/com.termux/files/usr/bin/sh\nexec /data/data/com.termux/files/usr/lib/dart-sdk/bin/dart \"$@\"\n".getBytes(StandardCharsets.UTF_8));
+
+        PrefixShebangNormalizer.ensureCompatibilitySymlinks(prefix);
+
+        Path javacLink = new File(bin, "javac").toPath();
+        Path javaLink = new File(bin, "java").toPath();
+        assertTrue(Files.isSymbolicLink(javacLink));
+        assertTrue(Files.isSymbolicLink(javaLink));
+        assertEquals("../lib/jvm/java-17-openjdk/bin/javac", Files.readSymbolicLink(javacLink).toString());
+        assertEquals("../lib/jvm/java-17-openjdk/bin/java", Files.readSymbolicLink(javaLink).toString());
+
+        String rewrittenDart = new String(Files.readAllBytes(origDart.toPath()), StandardCharsets.UTF_8);
+        assertTrue(rewrittenDart.startsWith("#!/system/bin/sh\n"));
+        assertTrue(rewrittenDart.contains("MSCODE_LINKER"));
+        assertTrue(rewrittenDart.contains("/lib/dart-sdk/bin/dart"));
+    }
 }

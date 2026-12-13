@@ -260,29 +260,39 @@ public final class ToolchainDoctor {
             return makeMissingReport("cpp", "$PREFIX/bin/clang++",
                     "clang not installed — run: pkg install clang ndk-sysroot lld");
         }
-        String runClang = elfInvoke(bin);
+        String runClangVer = elfInvoke(bin);
+        String clangxxPath = new File(rootfs.getPrefixPath(), "bin/clang++").isFile()
+                ? rootfs.getPrefixPath() + "/bin/clang++"
+                : bin;
+        String clangPath = new File(rootfs.getPrefixPath(), "bin/clang").isFile()
+                ? rootfs.getPrefixPath() + "/bin/clang"
+                : bin;
+        // clang re-execs /proc/self/exe with -cc1; running via bare linker64 causes
+        // "error: expected absolute path: -cc1". Compile via _mscode_compile (_mscode_proot)
+        // which is the standard native C/C++ compile path on targetSdk>28.
+        String compileCxx = "_mscode_compile " + shellQuote(clangxxPath);
+        String compileC   = "_mscode_compile " + shellQuote(clangPath);
         String tmpSrc = rootfs.getTmpPath() + "/mscode_doc_hello.cpp";
         String tmpOut = rootfs.getTmpPath() + "/mscode_doc_hello";
         String qSrc = shellQuote(tmpSrc);
         String qOut = shellQuote(tmpOut);
 
-        // Step 3 compiles a tiny C++ hello world (implicitly exercises clang -> ld.lld)
+        // Step 3 compiles & executes a tiny C++ hello world (exercises clang++ -> -cc1 -> ld.lld)
         String helloCmd = "printf '#include <cstdio>\\nint main(){puts(\"MSCODE_OK_42\");return 0;}\\n' > "
-                + qSrc + " && " + runClang + " " + qSrc + " -o " + qOut
+                + qSrc + " && " + compileCxx + " -fPIE -pie " + qSrc + " -o " + qOut
                 + " && chmod 755 " + qOut + " && (\"$MSCODE_LINKER\" " + qOut + " || " + qOut + ")"
                 + "; _s=$?; rm -f " + qSrc + " " + qOut + "; exit $_s";
 
         // Step 4 explicitly tests clang -> ld.lld child-process linkage
-        String runC = elfInvoke(rootfs.getPrefixPath() + "/bin/clang");
         String childCmd = "printf 'int main(){return 0;}\\n' > " + qSrc + ".c"
-                + " && " + runC + " -fuse-ld=lld " + qSrc + ".c -o " + qOut
+                + " && " + compileC + " -fPIE -pie -fuse-ld=lld " + qSrc + ".c -o " + qOut
                 + " && echo MSCODE_CHILD_LLD_OK"
                 + "; _s=$?; rm -f " + qSrc + ".c " + qOut + "; exit $_s";
 
         return runFourStepCheck(
                 "cpp",
                 bin,
-                runClang + " --version",
+                runClangVer + " --version",
                 helloCmd,
                 "MSCODE_OK_42",
                 childCmd,
@@ -293,13 +303,19 @@ public final class ToolchainDoctor {
     // ─── Priority 3: Java + Kotlin ────────────────────────────────────────────
 
     private DoctorReport checkJavaKotlin() {
-        String bin = resolveBinary("javac", "java");
+        File prefixDir = new File(rootfs.getPrefixPath());
+        // Self-heal missing $PREFIX/bin/{java,javac,jar} symlinks for already-installed openjdk-17/21
+        PrefixShebangNormalizer.ensureCompatibilitySymlinks(prefixDir);
+
+        String javacBin = resolveJavaTool("javac");
+        String javaBin  = resolveJavaTool("java");
+        String bin = javacBin != null ? javacBin : javaBin;
         if (bin == null) {
-            return makeMissingReport("java-kotlin", "$PREFIX/bin/javac",
+            return makeMissingReport("java-kotlin", "$PREFIX/lib/jvm/java-17-openjdk/bin/javac",
                     "OpenJDK not installed — run: pkg install openjdk-17");
         }
-        String runJavac = elfInvoke(rootfs.getPrefixPath() + "/bin/javac");
-        String runJava  = elfInvoke(rootfs.getPrefixPath() + "/bin/java");
+        String runJavac = elfInvoke(javacBin != null ? javacBin : bin);
+        String runJava  = elfInvoke(javaBin != null ? javaBin : bin);
         String workDir = rootfs.getTmpPath() + "/mscode_doc_java";
         String qWork = shellQuote(workDir);
         String helloCmd = "mkdir -p " + qWork
@@ -327,6 +343,17 @@ public final class ToolchainDoctor {
                 childCmd,
                 "MSCODE_CHILD_42"
         );
+    }
+
+    private String resolveJavaTool(String toolName) {
+        File prefixDir = new File(rootfs.getPrefixPath());
+        // Prefer real binary under $PREFIX/lib/jvm/*/bin so argv[0] sits inside $JAVA_HOME/bin
+        String relJdkBin = PrefixShebangNormalizer.findOpenJdkBinRelPath(prefixDir);
+        if (relJdkBin != null) {
+            File realTool = new File(new File(prefixDir, relJdkBin), toolName);
+            if (realTool.isFile()) return realTool.getAbsolutePath();
+        }
+        return resolveBinary(toolName);
     }
 
     // ─── Priority 4: Android Build Tools (Upfront Compatibility Probe) ────────

@@ -424,6 +424,8 @@ class LspProcessManager {
     if (['c', 'cpp', 'c++', 'objc', 'cmake'].includes(l)) return 'cpp';
     if (['java', 'kotlin', 'kt', 'groovy'].includes(l)) return 'java-kotlin';
     if (['android', 'gradle', 'smali'].includes(l)) return 'android-build';
+    if (l === 'dart' || packages?.some((p) => /^dart\b/i.test(p))) return 'dart';
+    if (l === 'rust' || l === 'rs' || packages?.some((p) => /^rust/i.test(p))) return 'rust';
     if (packages?.some((p) => /node|npm/i.test(p))) return 'js-ts';
     if (packages?.some((p) => /python/i.test(p))) return 'python';
     if (l === 'php' || packages?.some((p) => /\bphp\b/i.test(p))) return 'php';
@@ -439,6 +441,8 @@ class LspProcessManager {
       case 'java-kotlin': return 'Java / Kotlin';
       case 'android-build': return 'Android Build Tools';
       case 'php': return 'PHP';
+      case 'dart': return 'Dart SDK';
+      case 'rust': return 'Rust';
       default: return runtimeId;
     }
   }

@@ -259,6 +259,7 @@ public final class PkgShellFragment {
         sb.append("    g++|gcc|clang++) echo clang ;;\n");
         sb.append("    java|javac|jdk) echo openjdk-17 ;;\n");
         sb.append("    kotlinc) echo kotlin ;;\n");
+        sb.append("    cargo|rustc|rustfmt|clippy) echo rust ;;\n");
         sb.append("    *) echo \"$1\" ;;\n");
         sb.append("  esac\n");
         sb.append("}\n");

@@ -196,7 +196,11 @@ public class TerminalCommandBuilder {
         // on targetSdk>28; Termux tools in $PREFIX/bin are launched via elf() shell wrappers.
         env.add("PATH=/system/bin:/system/xbin:" + nativeLibDir + ":"
                 + prefixPath + "/bin:" + prefixPath + "/bin/applets");
-        env.add("LD_LIBRARY_PATH=" + prefixPath + "/lib:" + nativeLibDir);
+        String jvmHome = detectJvmHome();
+        env.add("LD_LIBRARY_PATH=" + buildLdLibraryPath(jvmHome));
+        if (jvmHome != null) {
+            env.add("JAVA_HOME=" + jvmHome);
+        }
         env.add("TOYBOX=" + toyboxPath);
         // Termux compatibility aliases
         env.add("TERMUX_PREFIX=" + prefixPath);
@@ -256,7 +260,11 @@ public class TerminalCommandBuilder {
         map.put("LANG",            "C.UTF-8");
         map.put("PATH", "/system/bin:/system/xbin:" + nativeLibDir + ":"
                 + prefixPath + "/bin:" + prefixPath + "/bin/applets");
-        map.put("LD_LIBRARY_PATH", prefixPath + "/lib:" + nativeLibDir);
+        String jvmHome = detectJvmHome();
+        map.put("LD_LIBRARY_PATH", buildLdLibraryPath(jvmHome));
+        if (jvmHome != null) {
+            map.put("JAVA_HOME", jvmHome);
+        }
         map.put("TOYBOX",          toyboxPath);
         map.put("TERMUX_PREFIX",   prefixPath);
         map.put("TERMUX_VERSION",  "mscode");
@@ -335,6 +343,29 @@ public class TerminalCommandBuilder {
             + " -b " + tmpPath + ":/tmp"
             + " -w \"$PWD\""
             + " /system/bin/sh -c " + shellQuote(guestCmd) + " )";
+    }
+
+    private String detectJvmHome() {
+        String relBin = com.editor.mscode.terminal.native_termux.PrefixShebangNormalizer
+                .findOpenJdkBinRelPath(new File(prefixPath));
+        if (relBin == null) return null;
+        File binDir = new File(prefixPath, relBin);
+        File home = binDir.getParentFile();
+        return home != null && home.isDirectory() ? home.getAbsolutePath() : null;
+    }
+
+    private String buildLdLibraryPath(String jvmHome) {
+        StringBuilder sb = new StringBuilder();
+        if (jvmHome != null) {
+            File lib = new File(jvmHome, "lib");
+            File srv = new File(jvmHome, "lib/server");
+            File jli = new File(jvmHome, "lib/jli");
+            if (jli.isDirectory()) sb.append(jli.getAbsolutePath()).append(':');
+            if (srv.isDirectory()) sb.append(srv.getAbsolutePath()).append(':');
+            if (lib.isDirectory()) sb.append(lib.getAbsolutePath()).append(':');
+        }
+        sb.append(prefixPath).append("/lib:").append(nativeLibDir);
+        return sb.toString();
     }
 
     private static String shellQuote(String s) {

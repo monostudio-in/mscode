@@ -210,4 +210,28 @@ public class DependencyResolverTest {
             assertEquals("nonexistent-lib", e.packageName);
         }
     }
+
+    @Test
+    public void aliasesCargoAndRustcToTermuxRustPackage() throws Exception {
+        String rawIndex =
+            "Package: rust\n" +
+            "Version: 1.100.1\n" +
+            "Filename: pool/main/r/rust/rust_1.100.1_aarch64.deb\n" +
+            "SHA256: aa\n\n" +
+            "Package: rust-analyzer\n" +
+            "Version: 20261207\n" +
+            "Filename: pool/main/r/rust-analyzer/rust-analyzer_20261207_aarch64.deb\n" +
+            "SHA256: bb\n";
+
+        PackagesIndexParser.PackagesIndex index = PackagesIndexParser.parse(rawIndex);
+        DependencyResolver.ResolutionPlan plan = DependencyResolver.resolve(
+            index,
+            Arrays.asList("rust", "cargo", "rust-analyzer"),
+            Collections.emptyMap(),
+            false
+        );
+
+        List<String> order = namesOf(plan.installOrder);
+        assertEquals(Arrays.asList("rust", "rust-analyzer"), order);
+    }
 }

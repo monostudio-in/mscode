@@ -24,6 +24,9 @@ public final class PrefixWrappersFragment {
                 if ("clang".equals(name) || "clang++".equals(name) || "tcc".equals(name)
                         || "gcc".equals(name) || "g++".equals(name)
                         || "cc".equals(name) || "c++".equals(name)
+                        || "rustc".equals(name) || "cargo".equals(name)
+                        || "dart".equals(name) || "dartaotruntime".equals(name)
+                        || "java".equals(name) || "javac".equals(name) || "jar".equals(name)
                         || "git".equals(name)) continue;
                 if (name.startsWith("clang-")) continue;
                 String safePath = ShellNameUtil.shellSingleQuote(binFile.getAbsolutePath());
@@ -32,6 +35,47 @@ public final class PrefixWrappersFragment {
             }
             sb.append("# wrapped ").append(String.valueOf(wrapped)).append(" PREFIX tools\n");
         }
+        // Dart SDK: invoke real ELF under $PREFIX/lib/dart-sdk/bin directly via elf() so argv[0]
+        // resolves snapshots/dartdev.dart.snapshot and W^X never blocks Termux's exec wrapper.
+        sb.append("dart() {\n");
+        sb.append("  if [ -f \"$PREFIX/lib/dart-sdk/bin/dart\" ]; then\n");
+        sb.append("    elf \"$PREFIX/lib/dart-sdk/bin/dart\" \"$@\"\n");
+        sb.append("  elif [ -f \"$PREFIX/bin/dart\" ]; then\n");
+        sb.append("    elf \"$PREFIX/bin/dart\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    echo 'dart not installed — run: pkg install dart' >&2; return 127\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
+        sb.append("dartaotruntime() {\n");
+        sb.append("  if [ -f \"$PREFIX/lib/dart-sdk/bin/dartaotruntime\" ]; then\n");
+        sb.append("    elf \"$PREFIX/lib/dart-sdk/bin/dartaotruntime\" \"$@\"\n");
+        sb.append("  elif [ -f \"$PREFIX/bin/dartaotruntime\" ]; then\n");
+        sb.append("    elf \"$PREFIX/bin/dartaotruntime\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    echo 'dartaotruntime not installed — run: pkg install dart' >&2; return 127\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
+        // OpenJDK: invoke real ELF inside $JAVA_HOME/bin so libjli resolves JAVA_HOME cleanly
+        sb.append("_mscode_jdk_tool() {\n");
+        sb.append("  _t=\"$1\"; shift\n");
+        sb.append("  if [ -n \"$JAVA_HOME\" ] && [ -f \"$JAVA_HOME/bin/$_t\" ]; then\n");
+        sb.append("    elf \"$JAVA_HOME/bin/$_t\" \"$@\"; return $?\n");
+        sb.append("  fi\n");
+        sb.append("  for _jd in \"$PREFIX/lib/jvm/java-17-openjdk\" \"$PREFIX/lib/jvm/java-21-openjdk\" \"$PREFIX/opt/openjdk\" \"$PREFIX/lib/jvm/\"*; do\n");
+        sb.append("    if [ -f \"$_jd/bin/$_t\" ]; then\n");
+        sb.append("      export JAVA_HOME=\"$_jd\"\n");
+        sb.append("      [ -d \"$_jd/lib\" ] && export LD_LIBRARY_PATH=\"$_jd/lib:$LD_LIBRARY_PATH\"\n");
+        sb.append("      [ -d \"$_jd/lib/jli\" ] && export LD_LIBRARY_PATH=\"$_jd/lib/jli:$LD_LIBRARY_PATH\"\n");
+        sb.append("      [ -d \"$_jd/lib/server\" ] && export LD_LIBRARY_PATH=\"$_jd/lib/server:$LD_LIBRARY_PATH\"\n");
+        sb.append("      elf \"$_jd/bin/$_t\" \"$@\"; return $?\n");
+        sb.append("    fi\n");
+        sb.append("  done\n");
+        sb.append("  if [ -f \"$PREFIX/bin/$_t\" ]; then elf \"$PREFIX/bin/$_t\" \"$@\"; return $?; fi\n");
+        sb.append("  echo \"$_t not installed — run: pkg install openjdk-17\" >&2; return 127\n");
+        sb.append("}\n");
+        sb.append("java() { _mscode_jdk_tool java \"$@\"; }\n");
+        sb.append("javac() { _mscode_jdk_tool javac \"$@\"; }\n");
+        sb.append("jar() { _mscode_jdk_tool jar \"$@\"; }\n");
         // Compatibility aliases: Termux provides `node` (not `nodejs`) and npm/npx JS drivers under lib/node_modules/npm
         sb.append("nodejs() { if [ -f \"$PREFIX/bin/node\" ]; then elf \"$PREFIX/bin/node\" \"$@\"; else echo 'nodejs not installed — run: pkg install nodejs' >&2; return 127; fi; }\n");
         sb.append("npm() {\n");
@@ -109,7 +153,7 @@ public final class PrefixWrappersFragment {
         sb.append("    [ -f \"$_f\" ] || continue\n");
         sb.append("    _b=${_f##*/}\n");
         sb.append("    case \"$_b\" in\n");
-        sb.append("      *[!a-zA-Z0-9_+.-]*|[0-9]*|elf|bb|pkg|mscode_wrap|runpfx|git) continue ;;\n");
+        sb.append("      *[!a-zA-Z0-9_+.-]*|[0-9]*|elf|bb|pkg|mscode_wrap|runpfx|git|clang|clang++|cc|c++|gcc|g++|tcc|rustc|cargo|dart|dartaotruntime|java|javac|jar) continue ;;\n");
         sb.append("    esac\n");
         // Skip if already a shell function (static wrapper from this env)
         sb.append("    case \"$(typeset -f \"$_b\" 2>/dev/null | head -1)\" in\n");

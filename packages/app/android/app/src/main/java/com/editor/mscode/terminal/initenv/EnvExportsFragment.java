@@ -34,6 +34,18 @@ public final class EnvExportsFragment {
         sb.append("export LD_LIBRARY_PATH='").append(safePrefix).append("/lib:")
           .append(safePrefix).append("/lib/glibc:")
           .append(safeLib).append("'\n");
+        sb.append("for _jh in '").append(safePrefix).append("/lib/jvm/java-17-openjdk' '")
+          .append(safePrefix).append("/lib/jvm/java-21-openjdk' '")
+          .append(safePrefix).append("/opt/openjdk' '")
+          .append(safePrefix).append("/lib/jvm/'*; do\n");
+        sb.append("  if [ -d \"$_jh\" ] && ( [ -f \"$_jh/bin/javac\" ] || [ -f \"$_jh/bin/java\" ] ); then\n");
+        sb.append("    export JAVA_HOME=\"$_jh\"\n");
+        sb.append("    [ -d \"$_jh/lib\" ] && export LD_LIBRARY_PATH=\"$_jh/lib:$LD_LIBRARY_PATH\"\n");
+        sb.append("    [ -d \"$_jh/lib/server\" ] && export LD_LIBRARY_PATH=\"$_jh/lib/server:$LD_LIBRARY_PATH\"\n");
+        sb.append("    [ -d \"$_jh/lib/jli\" ] && export LD_LIBRARY_PATH=\"$_jh/lib/jli:$LD_LIBRARY_PATH\"\n");
+        sb.append("    break\n");
+        sb.append("  fi\n");
+        sb.append("done\n");
         sb.append("if [ -f '").append(safePrefix).append("/etc/tls/cert.pem' ]; then\n");
         sb.append("  export SSL_CERT_FILE='").append(safePrefix).append("/etc/tls/cert.pem'\n");
         sb.append("  export CURL_CA_BUNDLE='").append(safePrefix).append("/etc/tls/cert.pem'\n");

@@ -58,9 +58,11 @@ const LANGUAGE_ALIASES: Record<string, string> = {
   sh: 'shellscript',
   bash: 'shellscript',
   zsh: 'shellscript',
+  shell: 'shellscript',
   yml: 'yaml',
   md: 'markdown',
   cs: 'csharp',
+  fs: 'fsharp',
   kt: 'kotlin',
   kts: 'kotlin',
   pl: 'perl',
@@ -70,6 +72,15 @@ const LANGUAGE_ALIASES: Record<string, string> = {
   php4: 'php',
   php5: 'php',
   phps: 'php',
+  ex: 'elixir',
+  exs: 'elixir',
+  hs: 'haskell',
+  jl: 'julia',
+  clj: 'clojure',
+  ml: 'ocaml',
+  erl: 'erlang',
+  m: 'objective-c',
+  mm: 'objective-c',
 };
 
 const FILE_EXT_TO_LANG: Record<string, string> = {
@@ -100,6 +111,9 @@ const FILE_EXT_TO_LANG: Record<string, string> = {
   swift: 'swift',
   r: 'r',
   scala: 'scala',
+  groovy: 'groovy',
+  zig: 'zig',
+  nim: 'nim',
   vue: 'vue',
   svelte: 'svelte',
 };

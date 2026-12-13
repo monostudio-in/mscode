@@ -60,6 +60,10 @@ public final class DependencyResolver {
         m.put("apksigner", "apksigner");
         m.put("d8", "d8");
         m.put("zipalign", "aapt");
+        m.put("cargo", "rust");
+        m.put("rustc", "rust");
+        m.put("rustfmt", "rust");
+        m.put("clippy", "rust");
         PACKAGE_ALIASES = Collections.unmodifiableMap(m);
     }
 

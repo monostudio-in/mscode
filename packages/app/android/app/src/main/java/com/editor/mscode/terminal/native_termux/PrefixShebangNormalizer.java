@@ -143,20 +143,121 @@ public final class PrefixShebangNormalizer {
     }
 
     /**
-     * Create helpful compatibility symlinks inside $PREFIX/bin after commit
-     * (e.g. `nodejs` -> `node` so `nodejs --version` works after `pkg install nodejs`).
+     * Create helpful compatibility symlinks & W^X-safe launchers inside $PREFIX/bin
+     * (e.g. `nodejs` -> `node`, `python3` -> `python`, OpenJDK `java`/`javac`/`jar` from
+     * `lib/jvm/java-*-openjdk/bin`, `cc`/`c++` -> `clang`/`clang++`, and linker-safe
+     * `dart`/`dartaotruntime` wrappers targeting `lib/dart-sdk/bin/*`).
      */
     public static void ensureCompatibilitySymlinks(File prefixDir) {
+        if (prefixDir == null || !prefixDir.isDirectory()) return;
         File binDir = new File(prefixDir, "bin");
+        if (!binDir.isDirectory()) {
+            //noinspection ResultOfMethodCallIgnored
+            binDir.mkdirs();
+        }
         if (!binDir.isDirectory()) return;
 
         ensureSymlinkIfTargetExists(binDir, "nodejs", "node");
         ensureSymlinkIfTargetExists(binDir, "python3", "python");
         ensureSymlinkIfTargetExists(binDir, "pip3", "pip");
+        ensureSymlinkIfTargetExists(binDir, "cc", "clang");
+        ensureSymlinkIfTargetExists(binDir, "c++", "clang++");
         ensureRelativeSymlinkIfTargetExists(
                 prefixDir, binDir, "npm", "lib/node_modules/npm/bin/npm-cli.js", "../lib/node_modules/npm/bin/npm-cli.js");
         ensureRelativeSymlinkIfTargetExists(
                 prefixDir, binDir, "npx", "lib/node_modules/npm/bin/npx-cli.js", "../lib/node_modules/npm/bin/npx-cli.js");
+
+        ensureOpenJdkSymlinks(prefixDir, binDir);
+        ensureDartSdkWrappers(prefixDir, binDir);
+    }
+
+    /**
+     * Termux openjdk-17/21 extracts binaries into `$PREFIX/lib/jvm/java-*-openjdk/bin`
+     * and relies on dpkg update-alternatives postinst to symlink them into `$PREFIX/bin`.
+     * Pure-Java extraction skips postinst, so we create the relative symlinks here.
+     */
+    private static void ensureOpenJdkSymlinks(File prefixDir, File binDir) {
+        String relJdkBin = findOpenJdkBinRelPath(prefixDir);
+        if (relJdkBin == null) return;
+        String[] tools = new String[] {
+                "java", "javac", "jar", "javap", "javadoc",
+                "jarsigner", "keytool", "jshell", "jlink", "jdeps", "jmod"
+        };
+        for (String tool : tools) {
+            String relTarget = relJdkBin + "/" + tool;
+            ensureRelativeSymlinkIfTargetExists(
+                    prefixDir, binDir, tool, relTarget, "../" + relTarget);
+        }
+    }
+
+    /** Locate relative path (from $PREFIX) of installed OpenJDK bin directory, if any. */
+    public static String findOpenJdkBinRelPath(File prefixDir) {
+        if (prefixDir == null) return null;
+        String[] preferred = new String[] {
+                "lib/jvm/java-17-openjdk/bin",
+                "lib/jvm/java-21-openjdk/bin",
+                "opt/openjdk/bin"
+        };
+        for (String rel : preferred) {
+            File dir = new File(prefixDir, rel);
+            if (new File(dir, "javac").isFile() || new File(dir, "java").isFile()) {
+                return rel;
+            }
+        }
+        File jvmRoot = new File(prefixDir, "lib/jvm");
+        File[] kids = jvmRoot.isDirectory() ? jvmRoot.listFiles() : null;
+        if (kids != null) {
+            Arrays.sort(kids);
+            for (File kid : kids) {
+                if (!kid.isDirectory()) continue;
+                File b = new File(kid, "bin");
+                if (new File(b, "javac").isFile() || new File(b, "java").isFile()) {
+                    return "lib/jvm/" + kid.getName() + "/bin";
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Termux `dart` installs real ELF binaries in `$PREFIX/lib/dart-sdk/bin/{dart,dartaotruntime}`
+     * and writes a shell wrapper `exec $PREFIX/lib/dart-sdk/bin/dart "$@"` in `$PREFIX/bin/dart`.
+     * On Android targetSdk > 28 (W^X), direct `exec` of app-private ELFs fails with EACCES/127.
+     * Rewrite those launchers to invoke the real Dart SDK ELF through `$MSCODE_LINKER` while
+     * preserving `argv[0]` inside `lib/dart-sdk/bin/` so Dart finds its `snapshots/` directory.
+     */
+    private static void ensureDartSdkWrappers(File prefixDir, File binDir) {
+        File dartSdkBin = new File(prefixDir, "lib/dart-sdk/bin");
+        if (!dartSdkBin.isDirectory()) return;
+        String cleanPrefix = stripTrailingSlash(prefixDir.getAbsolutePath());
+        String[] tools = new String[] { "dart", "dartaotruntime" };
+        for (String tool : tools) {
+            File realBin = new File(dartSdkBin, tool);
+            if (!realBin.isFile()) continue;
+            File wrapper = new File(binDir, tool);
+            String targetPath = cleanPrefix + "/lib/dart-sdk/bin/" + tool;
+            String content = "#!/system/bin/sh\n"
+                    + "_L=\"${MSCODE_LINKER:-/system/bin/linker64}\"\n"
+                    + "[ -x \"$_L\" ] || _L=/system/bin/linker\n"
+                    + "if [ -x \"$_L\" ]; then\n"
+                    + "  exec \"$_L\" \"" + targetPath + "\" \"$@\"\n"
+                    + "fi\n"
+                    + "exec \"" + targetPath + "\" \"$@\"\n";
+            try {
+                if (Files.isSymbolicLink(wrapper.toPath())) {
+                    Files.delete(wrapper.toPath());
+                }
+                try (FileOutputStream fos = new FileOutputStream(wrapper)) {
+                    fos.write(content.getBytes(StandardCharsets.UTF_8));
+                }
+                //noinspection ResultOfMethodCallIgnored
+                wrapper.setReadable(true, false);
+                //noinspection ResultOfMethodCallIgnored
+                wrapper.setExecutable(true, false);
+            } catch (Exception ignored) {
+                // Best-effort launcher repair
+            }
+        }
     }
 
     private static void ensureRelativeSymlinkIfTargetExists(

@@ -136,6 +136,96 @@ public final class NativeLspCommandRewriter {
                  + "fi";
         }
 
+        // 10) bash-language-server (npm global CLI with #!/usr/bin/env node — ENOENT on Android /system/bin/sh)
+        if (s.startsWith("bash-language-server") || s.contains("bash-language-server")) {
+            String flags = s.replaceFirst("^.*\\bbash-language-server\\b\\s*", "").trim();
+            if (flags.isEmpty()) flags = "start";
+            String cliPrefix = prefix + "/lib/node_modules/bash-language-server/out/cli.js";
+            String binPrefix = prefix + "/bin/bash-language-server";
+            String nodeBin = prefix + "/bin/node";
+            return "CLI=\"\"; "
+                 + "for c in "
+                 + "  \"" + cliPrefix + "\" "
+                 + "  \"$PREFIX/lib/node_modules/bash-language-server/out/cli.js\" "
+                 + "  \"$(npm root -g 2>/dev/null)/bash-language-server/out/cli.js\" "
+                 + "  \"" + binPrefix + "\"; do "
+                 + "  [ -n \"$c\" ] && [ -f \"$c\" ] && CLI=\"$c\" && break; "
+                 + "done; "
+                 + "if [ -z \"$CLI\" ]; then "
+                 + "  echo \"[LSP] bash-language-server missing — run: npm install -g bash-language-server\" >&2; exit 1; "
+                 + "fi; "
+                 + "NODE_BIN=\"" + nodeBin + "\"; "
+                 + "[ -f \"$NODE_BIN\" ] || NODE_BIN=\"$(command -v node 2>/dev/null || true)\"; "
+                 + "if [ -z \"$NODE_BIN\" ]; then echo \"[LSP] node binary missing\" >&2; exit 1; fi; "
+                 + "if [ -z \"$MSCODE_LINKER\" ]; then "
+                 + "  MSCODE_LINKER=/system/bin/linker64; "
+                 + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
+                 + "  export MSCODE_LINKER; "
+                 + "fi; "
+                 + "if [ -x \"$MSCODE_LINKER\" ] && [ -f \"$NODE_BIN\" ]; then "
+                 + "  export MSCODE_NODE_BIN=\"$NODE_BIN\"; "
+                 + "  exec \"$MSCODE_LINKER\" \"$NODE_BIN\" \"$CLI\" " + flags + "; "
+                 + "else "
+                 + "  node \"$CLI\" " + flags + "; "
+                 + "fi";
+        }
+
+        // 11) Dart language server (real ELF under $PREFIX/lib/dart-sdk/bin/dart so snapshots/ resolve)
+        if (s.startsWith("dart ") || s.equals("dart") || s.contains("dart language-server")) {
+            String flags = s.replaceFirst("^.*\\bdart\\b\\s*", "").trim();
+            if (flags.isEmpty()) flags = "language-server --lsp";
+            String dartSdkBin = prefix + "/lib/dart-sdk/bin/dart";
+            String dartBin = prefix + "/bin/dart";
+            return "DART_BIN=\"\"; "
+                 + "if [ -f \"" + dartSdkBin + "\" ]; then DART_BIN=\"" + dartSdkBin + "\"; "
+                 + "elif [ -f \"" + dartBin + "\" ]; then DART_BIN=\"" + dartBin + "\"; fi; "
+                 + "if [ -z \"$DART_BIN\" ]; then "
+                 + "  echo \"[LSP] dart binary missing — run: pkg install dart\" >&2; exit 1; "
+                 + "fi; "
+                 + "if [ -z \"$MSCODE_LINKER\" ]; then "
+                 + "  MSCODE_LINKER=/system/bin/linker64; "
+                 + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
+                 + "  export MSCODE_LINKER; "
+                 + "fi; "
+                 + "if [ -x \"$MSCODE_LINKER\" ] && [ -f \"" + dartSdkBin + "\" ]; then "
+                 + "  exec \"$MSCODE_LINKER\" \"" + dartSdkBin + "\" " + flags + "; "
+                 + "else "
+                 + "  elf \"$DART_BIN\" " + flags + "; "
+                 + "fi";
+        }
+
+        // 12) rust-analyzer — real ELF under $PREFIX/bin; must run via linker (targetSdk > 28)
+        if (s.startsWith("rust-analyzer") || s.matches("(?s).*\\brust-analyzer\\b.*")) {
+            String raBin = prefix + "/bin/rust-analyzer";
+            String flags = s.replaceFirst("^.*\\brust-analyzer\\b\\s*", "").trim();
+            return "if [ -z \"$MSCODE_LINKER\" ]; then "
+                 + "  MSCODE_LINKER=/system/bin/linker64; "
+                 + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
+                 + "  export MSCODE_LINKER; "
+                 + "fi; "
+                 + "if [ -x \"$MSCODE_LINKER\" ] && [ -f \"" + raBin + "\" ]; then "
+                 + "  exec \"$MSCODE_LINKER\" \"" + raBin + "\" " + flags + "; "
+                 + "else "
+                 + "  elf \"" + raBin + "\" " + flags + "; "
+                 + "fi";
+        }
+
+        // 13) Generic fallback for simple `<tool> [args]` LSP commands installed in $PREFIX/bin
+        //     Routes #!/usr/bin/env node, #!/usr/bin/env python, and raw ELFs through elf()/linker64.
+        if (!s.isEmpty() && !s.contains(";") && !s.contains("&&") && !s.contains("|") && !s.contains("\n")) {
+            String[] parts = s.split("\\s+", 2);
+            String tool = parts[0];
+            String rest = parts.length > 1 ? (" " + parts[1]) : "";
+            if (tool.matches("[a-zA-Z0-9._+-]+")) {
+                String cand = prefix + "/bin/" + tool;
+                return "if [ -f \"" + cand + "\" ]; then "
+                     + "  elf \"" + cand + "\"" + rest + "; "
+                     + "else "
+                     + "  " + s + "; "
+                     + "fi";
+            }
+        }
+
         return s;
     }
 

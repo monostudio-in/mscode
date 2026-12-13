@@ -42,14 +42,14 @@ import { useSettingsStore }  from '@/features/settings/store/settingsStore';
 import { configRegistry }   from '@/core/extensionAPI/registry/configurationRegistry';
 import { commands }         from '@/core/extensionAPI/registry/commandRegistry';
 import { useTabStore }      from '@/store/tabStore';
-// import { useMenuStore }      from '@/store/menuStore';
+import { useMenuStore, getResolvedMenu } from '@/store/menuStore';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import { SidebarActions }   from '@/ui/components/SidebarEngine/SidebarActions';
-import { getResolvedMenu }  from '@/store/menuStore';
 import { Modal }            from '@/ui/components/Modal/Modal';
 import { SettingItem }      from '@/features/settings/components/SettingItem';
 import type { MenuItem }    from '@/store/menuStore';
 import { t, useLocale }     from '@/core/l10n';
+import { detectLanguageIdFromFilePath } from '@/features/extensions/services/extensionHost';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -57,21 +57,9 @@ const MENU_ID = 'editor/title';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/** Derive Monaco language id from a filename. */
-const getLanguageId = (filename: string): string => {
-  const ext = filename?.split('.').pop()?.toLowerCase() ?? '';
-  const map: Record<string, string> = {
-    py: 'python', js: 'javascript', ts: 'typescript',
-    tsx: 'typescriptreact', jsx: 'javascriptreact',
-    cpp: 'cpp', c: 'c', cs: 'csharp',
-    html: 'html', css: 'css', json: 'json', md: 'markdown',
-    sh: 'shell', rs: 'rust', go: 'go', java: 'java',
-    php: 'php', phtml: 'php', php3: 'php', php4: 'php', php5: 'php', phps: 'php',
-    dart: 'dart', sql: 'sql', yaml: 'yaml', yml: 'yaml', toml: 'toml',
-    xml: 'xml', lua: 'lua', rb: 'ruby', kt: 'kotlin', swift: 'swift',
-  };
-  return map[ext] ?? '';
-};
+/** Derive canonical language id from a filename (matches extension activation & Code Runner). */
+const getLanguageId = (filename: string): string =>
+  detectLanguageIdFromFilePath(filename) ?? '';
 
 /** Strip the "Category: " prefix VS Code puts in titles, e.g. "Editor: Word Wrap" → "Word Wrap" */
 const stripCategoryPrefix = (title: string): string =>
@@ -232,6 +220,7 @@ function resolveEntry(
 export const TopTitle: React.FC = () => {
   const { settings, updateSetting } = useSettingsStore();
   const { activeTabId, tabs }       = useTabStore();
+  const registeredTitleMenu         = useMenuStore(s => s.registeredMenus[MENU_ID]);
   const localeKey = useLocale();
 
   // Non-boolean setting modal
@@ -350,8 +339,9 @@ export const TopTitle: React.FC = () => {
   // deduplicates, and sorts by order — this is what was missing.
   const resolvedActions = useMemo(() => {
     void localeKey;
+    void registeredTitleMenu;
     return getResolvedMenu(MENU_ID, dynamicItems);
-  }, [dynamicItems, activeTabId, activeTab?.type, localeKey]);
+  }, [dynamicItems, activeTabId, activeTab?.type, activeTab?.filePath, activeTab?.title, languageId, registeredTitleMenu, localeKey]);
 
   // ── maxOverflow auto-calc ──────────────────────────────────────────────────
   const maxOverflow = calcMaxOverflow(windowWidth);

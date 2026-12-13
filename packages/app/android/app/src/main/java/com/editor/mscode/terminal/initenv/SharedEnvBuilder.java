@@ -47,7 +47,9 @@ public class SharedEnvBuilder {
         ElfRunnerFragment.append(sb, safeLib, safeTmp);
         Set<String> claimed = ToyboxAppletsFragment.append(sb);
 
-        File prefixBin = new File(prefix, "bin");
+        File prefixDir = new File(prefix);
+        com.editor.mscode.terminal.native_termux.PrefixShebangNormalizer.ensureCompatibilitySymlinks(prefixDir);
+        File prefixBin = new File(prefixDir, "bin");
         File[] bins = prefixBin.isDirectory() ? prefixBin.listFiles() : null;
         ensureExecBits(bins);
         File gitCoreDir = new File(prefix, "libexec/git-core");

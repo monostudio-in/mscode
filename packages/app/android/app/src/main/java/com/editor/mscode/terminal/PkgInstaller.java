@@ -309,8 +309,14 @@ public class PkgInstaller {
             case "clang":
                 return new File(prefix, "bin/clang").isFile();
             case "openjdk-17":
-                return new File(prefix, "bin/javac").isFile()
-                        && new File(prefix, "bin/java").isFile();
+            case "openjdk-21":
+                return (new File(prefix, "bin/javac").isFile() && new File(prefix, "bin/java").isFile())
+                        || PrefixShebangNormalizer.findOpenJdkBinRelPath(prefix) != null;
+            case "dart":
+                return new File(prefix, "lib/dart-sdk/bin/dart").isFile()
+                        || new File(prefix, "bin/dart").isFile();
+            case "rust":
+                return new File(prefix, "bin/rustc").isFile();
             case "git":
                 return new File(prefix, "bin/git").isFile();
             default:
