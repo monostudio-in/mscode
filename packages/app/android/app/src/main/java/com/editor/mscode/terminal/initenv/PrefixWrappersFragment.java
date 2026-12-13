@@ -27,7 +27,8 @@ public final class PrefixWrappersFragment {
                         || "rustc".equals(name) || "cargo".equals(name)
                         || "dart".equals(name) || "dartaotruntime".equals(name)
                         || "java".equals(name) || "javac".equals(name) || "jar".equals(name)
-                        || "kotlin".equals(name) || "kotlinc".equals(name)
+                        || "kotlin".equals(name) || "kotlinr".equals(name)
+                        || "kotlinc".equals(name) || "kotlinc-jvm".equals(name) || "kapt".equals(name)
                         || "kotlin-language-server".equals(name) || "kotlin-ls-mscode".equals(name)
                         || "gradle".equals(name) || "gradlew".equals(name)
                         || "sdkmanager".equals(name) || "avdmanager".equals(name)
@@ -117,32 +118,82 @@ public final class PrefixWrappersFragment {
         sb.append("java() { _mscode_jdk_tool java \"$@\"; }\n");
         sb.append("javac() { _mscode_jdk_tool javac \"$@\"; }\n");
         sb.append("jar() { _mscode_jdk_tool jar \"$@\"; }\n");
-        // Helper for JVM-backed shell scripts (kotlin, kotlinc, gradle, gradlew, apksigner, d8, dx):
-        // running the script under _mscode_proot /system/bin/sh ensures child `$JAVA_HOME/bin/java`
+        // Helper for JVM-backed shell scripts (gradle, gradlew, apksigner, d8, dx, etc.):
+        // running the script under _mscode_proot ensures child `$JAVA_HOME/bin/java`
         // invocations resolve /proc/self/exe cleanly instead of failing with linker64 absolute-path error.
         sb.append("_mscode_jvm_script() {\n");
         sb.append("  _sc=\"$1\"; shift\n");
         sb.append("  _mscode_ensure_jdk_env\n");
+        sb.append("  _interp=\"/system/bin/sh\"\n");
+        sb.append("  _shline=$(head -n 1 \"$_sc\" 2>/dev/null)\n");
+        sb.append("  case \"$_shline\" in\n");
+        sb.append("    *bash*) [ -f \"$PREFIX/bin/bash\" ] && _interp=\"$PREFIX/bin/bash\" ;;\n");
+        sb.append("  esac\n");
         sb.append("  if [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then\n");
-        sb.append("    _mscode_proot /system/bin/sh \"$_sc\" \"$@\"\n");
-        sb.append("  else\n");
+        sb.append("    _mscode_proot \"$_interp\" \"$_sc\" \"$@\"\n");
+        sb.append("  elif [ \"$_interp\" = \"/system/bin/sh\" ]; then\n");
         sb.append("    /system/bin/sh \"$_sc\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    elf \"$_interp\" \"$_sc\" \"$@\"\n");
         sb.append("  fi\n");
         sb.append("}\n");
-        sb.append("kotlin() {\n");
-        sb.append("  _kt=\"\"\n");
-        sb.append("  if [ -f \"$PREFIX/opt/kotlin/bin/kotlin\" ]; then _kt=\"$PREFIX/opt/kotlin/bin/kotlin\"\n");
-        sb.append("  elif [ -f \"$PREFIX/bin/kotlin\" ]; then _kt=\"$PREFIX/bin/kotlin\"; fi\n");
-        sb.append("  if [ -z \"$_kt\" ]; then echo 'kotlin not installed — run: pkg install kotlin' >&2; return 127; fi\n");
-        sb.append("  _mscode_jvm_script \"$_kt\" \"$@\"\n");
+        // Kotlin CLI (kotlinc, kotlin, kotlinr, kotlinc-jvm, kapt):
+        // Termux's opt/kotlin/bin/kotlinc is a bash-only script (declare -a, BASH_SOURCE, <<<, [[ =~ ]])
+        // with a /data/data/com.termux shebang, so running it under /system/bin/sh (mksh) fails immediately.
+        // Invoke our proot-safe java() directly with Kotlin's compiler/runner jars — pure POSIX sh, zero bash dependency.
+        sb.append("_mscode_kotlin_exec() {\n");
+        sb.append("  _kmode=\"$1\"; shift\n");
+        sb.append("  _kh=\"${KOTLIN_HOME:-}\"\n");
+        sb.append("  if [ -z \"$_kh\" ] || [ ! -f \"$_kh/lib/kotlin-compiler.jar\" ]; then\n");
+        sb.append("    if [ -f \"$PREFIX/opt/kotlin/lib/kotlin-compiler.jar\" ]; then _kh=\"$PREFIX/opt/kotlin\"\n");
+        sb.append("    elif [ -f \"$PREFIX/share/kotlin/lib/kotlin-compiler.jar\" ]; then _kh=\"$PREFIX/share/kotlin\"\n");
+        sb.append("    fi\n");
+        sb.append("  fi\n");
+        sb.append("  if [ -z \"$_kh\" ] || [ ! -f \"$_kh/lib/kotlin-compiler.jar\" ]; then\n");
+        sb.append("    echo \"kotlin not installed — run: pkg install kotlin\" >&2; return 127\n");
+        sb.append("  fi\n");
+        sb.append("  export KOTLIN_HOME=\"$_kh\"\n");
+        sb.append("  _mscode_ensure_jdk_env\n");
+        sb.append("  _ktmp=\"${TMPDIR:-$PREFIX/tmp}\"; mkdir -p \"$_ktmp\" 2>/dev/null || true\n");
+        sb.append("  _jopts=\"${JAVA_OPTS:--Xmx512M -Xms64M}\"\n");
+        sb.append("  _kextra=\"\"\n");
+        sb.append("  case \"${JAVA_HOME:-}\" in\n");
+        sb.append("    *java-24*|*java-25*|*java-26*) _kextra=\"--enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow\" ;;\n");
+        sb.append("  esac\n");
+        sb.append("  _has_jflag=0\n");
+        sb.append("  for _ka in \"$@\"; do\n");
+        sb.append("    case \"$_ka\" in -D*|-J*) _has_jflag=1; break ;; esac\n");
+        sb.append("  done\n");
+        sb.append("  if [ \"$_has_jflag\" = 1 ]; then\n");
+        sb.append("    _kn=$#\n");
+        sb.append("    while [ \"$_kn\" -gt 0 ]; do\n");
+        sb.append("      _karg=\"$1\"; shift; _kn=$((_kn - 1))\n");
+        sb.append("      case \"$_karg\" in\n");
+        sb.append("        -D*) _kextra=\"$_kextra $_karg\" ;;\n");
+        sb.append("        -J?*) _kextra=\"$_kextra ${_karg#-J}\" ;;\n");
+        sb.append("        -J) echo 'error: empty -J argument' >&2; return 1 ;;\n");
+        sb.append("        *) set -- \"$@\" \"$_karg\" ;;\n");
+        sb.append("      esac\n");
+        sb.append("    done\n");
+        sb.append("  fi\n");
+        sb.append("  if [ \"$_kmode\" = \"runner\" ]; then\n");
+        sb.append("    java $_jopts $_kextra -Djava.io.tmpdir=\"$_ktmp\" -Dkotlin.home=\"$_kh\" -cp \"$_kh/lib/kotlin-runner.jar\" org.jetbrains.kotlin.runner.Main \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    _kcls=\"${KOTLIN_COMPILER:-org.jetbrains.kotlin.cli.jvm.K2JVMCompiler}\"\n");
+        sb.append("    _kcp=\"$_kh/lib/kotlin-compiler.jar\"\n");
+        sb.append("    [ -n \"${KOTLIN_TOOL:-}\" ] && _kcp=\"$_kcp:$_kh/lib/$KOTLIN_TOOL\"\n");
+        sb.append("    if [ -f \"$_kh/lib/kotlin-preloader.jar\" ]; then\n");
+        sb.append("      java $_jopts $_kextra -Djava.io.tmpdir=\"$_ktmp\" -Dkotlin.home=\"$_kh\" -cp \"$_kh/lib/kotlin-preloader.jar\" org.jetbrains.kotlin.preloading.Preloader -cp \"$_kcp\" \"$_kcls\" \"$@\"\n");
+        sb.append("    else\n");
+        sb.append("      java $_jopts $_kextra -Djava.io.tmpdir=\"$_ktmp\" -Dkotlin.home=\"$_kh\" -cp \"$_kcp\" \"$_kcls\" \"$@\"\n");
+        sb.append("    fi\n");
+        sb.append("  fi\n");
         sb.append("}\n");
-        sb.append("kotlinc() {\n");
-        sb.append("  _ktc=\"\"\n");
-        sb.append("  if [ -f \"$PREFIX/opt/kotlin/bin/kotlinc\" ]; then _ktc=\"$PREFIX/opt/kotlin/bin/kotlinc\"\n");
-        sb.append("  elif [ -f \"$PREFIX/bin/kotlinc\" ]; then _ktc=\"$PREFIX/bin/kotlinc\"; fi\n");
-        sb.append("  if [ -z \"$_ktc\" ]; then echo 'kotlinc not installed — run: pkg install kotlin' >&2; return 127; fi\n");
-        sb.append("  _mscode_jvm_script \"$_ktc\" \"$@\"\n");
-        sb.append("}\n");
+        sb.append("kotlin() { _mscode_kotlin_exec runner \"$@\"; }\n");
+        sb.append("kotlinr() { _mscode_kotlin_exec runner \"$@\"; }\n");
+        sb.append("kotlinc() { _mscode_kotlin_exec compiler \"$@\"; }\n");
+        sb.append("alias 'kotlinc-jvm'=kotlinc\n");
+        sb.append("kapt() { KOTLIN_TOOL=kotlin-annotation-processing-cli.jar KOTLIN_COMPILER=org.jetbrains.kotlin.kapt.cli.KaptCli _mscode_kotlin_exec compiler \"$@\"; }\n");
         sb.append("kotlin-language-server() {\n");
         sb.append("  _mscode_ensure_jdk_env\n");
         sb.append("  if [ -f \"$PREFIX/bin/kotlin-ls-mscode\" ]; then\n");
@@ -330,7 +381,7 @@ public final class PrefixWrappersFragment {
         sb.append("    [ -f \"$_f\" ] || continue\n");
         sb.append("    _b=${_f##*/}\n");
         sb.append("    case \"$_b\" in\n");
-        sb.append("      *[!a-zA-Z0-9_+.-]*|[0-9]*|elf|bb|pkg|mscode_wrap|runpfx|git|clang|clang++|cc|c++|gcc|g++|tcc|rustc|cargo|dart|dartaotruntime|java|javac|jar|kotlin|kotlinc|kotlin-language-server|kotlin-ls-mscode|gradle|gradlew|sdkmanager|avdmanager|apksigner|d8|dx) continue ;;\n");
+        sb.append("      *[!a-zA-Z0-9_+.-]*|[0-9]*|elf|bb|pkg|mscode_wrap|runpfx|git|clang|clang++|cc|c++|gcc|g++|tcc|rustc|cargo|dart|dartaotruntime|java|javac|jar|kotlin|kotlinr|kotlinc|kotlinc-jvm|kapt|kotlin-language-server|kotlin-ls-mscode|gradle|gradlew|sdkmanager|avdmanager|apksigner|d8|dx) continue ;;\n");
         sb.append("    esac\n");
         // Skip if already a shell function (static wrapper from this env)
         sb.append("    case \"$(typeset -f \"$_b\" 2>/dev/null | head -1)\" in\n");

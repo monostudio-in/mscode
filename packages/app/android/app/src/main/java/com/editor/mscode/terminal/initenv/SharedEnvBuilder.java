@@ -71,13 +71,6 @@ public class SharedEnvBuilder {
             sb.append("fi\n\n");
             sb.append("if [ -z \"$MSCODE_BANNER_SHOWN\" ]; then\n");
             sb.append("  export MSCODE_BANNER_SHOWN=1\n");
-            sb.append("  echo \"[+] Opened: $PWD\"\n");
-            if (bootOk) {
-                sb.append("  echo \"[+] PREFIX=$PREFIX  linker=$MSCODE_LINKER\"\n");
-                sb.append("  echo \"[+] bb ls / curl / elf $PREFIX/bin/curl / pkg\"\n");
-            } else {
-                sb.append("  echo \"[+] Native shell (bootstrap pending)  |  bb ls / bb --list\"\n");
-            }
             sb.append("fi\n");
         }
 

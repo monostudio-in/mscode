@@ -3,6 +3,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { useTerminalInstance } from '../hooks/useTerminalInstance';
 import { StartDropSVG, EndDropSVG, DROP_W } from '@/features/editor/components/Teardrops/components/TeardropsShapes';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { LIGHT_XTERM_THEME, resolveTerminalTheme } from '../core/XtermAdapter';
 import { TerminalExtraKeys } from './TerminalExtraKeys';
 
 interface TerminalInstanceProps {
@@ -18,8 +19,10 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
   const {
     containerRef,
     focus,
+    clear,
     fit,
     selection,
+    blankMenu,
     menuReady,
     handleCopy,
     handlePaste,
@@ -30,10 +33,15 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
   } = useTerminalInstance({ terminalId });
 
   const draggingRef = useRef<'start' | 'end' | null>(null);
-  // const showLensSetting = !!useSettingsStore.getState().settings?.['terminal.integrated.showLens'];
-  // Default true if setting missing
-  const showLens =
-    useSettingsStore.getState().settings?.['terminal.integrated.showLens'] !== false;
+  const settings = useSettingsStore((s) => s.settings);
+  const showLens = settings?.['terminal.integrated.showLens'] !== false;
+  const termTheme = (() => {
+    const themeId = settings?.['terminal.integrated.theme'] as string | undefined;
+    const isLight = settings?.['workbench.theme'] === 'vs-light';
+    return themeId
+      ? resolveTerminalTheme(themeId)
+      : (isLight ? LIGHT_XTERM_THEME : resolveTerminalTheme('mscode'));
+  })();
 
   const [lens, setLens] = useState<{
     x: number;
@@ -171,16 +179,24 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
     }
   }
 
-  // Extra outward placement (metricsToUI already offsets; add DROP half alignment)
-  const LEFT_EDGE_ZONE = 32;
-  let startHandleX = selection ? selection.startX : 0;
-  let endHandleX = selection ? selection.endX : 0;
-  if (selection && selection.startX < LEFT_EDGE_ZONE) {
-    // Keep left handle usable near screen edge
-    startHandleX = Math.min(selection.startX + 20, selection.endX - 16);
-  }
+  // Anchor teardrops to the outer selection edges (matching editor TeardropsOverlay):
+  // StartDropSVG tip is at its right edge (width = DROP_W) → left = startX - DROP_W
+  // EndDropSVG tip is at its left edge (x = 0)             → left = endX
+  // Clamp slightly inside viewport edges so handles stay easy to grab near screen borders.
+  const startHandleLeft = selection ? Math.max(-4, selection.startX - DROP_W) : 0;
+  const endHandleLeft = selection ? Math.min(Math.max(0, viewW - DROP_W + 4), selection.endX) : 0;
 
-  const showMenu = !!(selection && menuReady && !draggingRef.current);
+  const showSelectionMenu = !!(selection && menuReady && !draggingRef.current);
+  const showBlankMenu = !!(!selection && blankMenu);
+  const blankMenuW = 200;
+  const blankMenuX = blankMenu
+    ? Math.max(8, Math.min(blankMenu.x - blankMenuW / 2, Math.max(8, viewW - blankMenuW - 8)))
+    : 0;
+  const blankMenuY = blankMenu
+    ? blankMenu.y - menuH - 14 >= 8
+      ? blankMenu.y - menuH - 14
+      : Math.min(blankMenu.y + 18, Math.max(8, viewH - menuH - 8))
+    : 8;
 
   // Pinch-to-zoom (two-finger) — gated by settings
   const pinchEnabled =
@@ -260,12 +276,21 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
         visibility: isActive ? 'visible' : 'hidden',
         display: 'flex',
         flexDirection: 'column',
+        backgroundColor: termTheme.background,
+        ['--ms-terminal-bg' as any]: termTheme.background,
+        ['--ms-terminal-fg' as any]: termTheme.foreground,
       }}
     >
       <div
         ref={containerRef}
         className="ms-terminal-container"
-        style={{ position: 'relative', flex: 1, overflow: 'hidden', minHeight: 0 }}
+        style={{
+          position: 'relative',
+          flex: 1,
+          overflow: 'hidden',
+          minHeight: 0,
+          backgroundColor: termTheme.background,
+        }}
       />
 
       {isActive && selection && (
@@ -278,13 +303,13 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
             touchAction: 'none',
           }}
         >
-          {/* Start teardrop */}
+          {/* Start teardrop — right tip hugs selection start edge */}
           <div
             style={{
               position: 'absolute',
               left: 0,
               top: 0,
-              transform: `translate3d(${startHandleX - DROP_W / 2}px, ${selection.startY}px, 0)`,
+              transform: `translate3d(${startHandleLeft}px, ${selection.startY}px, 0)`,
               pointerEvents: 'auto',
               touchAction: 'none',
               cursor: 'grab',
@@ -298,13 +323,13 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
             <StartDropSVG />
           </div>
 
-          {/* End teardrop */}
+          {/* End teardrop — left tip hugs selection end edge */}
           <div
             style={{
               position: 'absolute',
               left: 0,
               top: 0,
-              transform: `translate3d(${endHandleX - DROP_W / 2}px, ${selection.endY}px, 0)`,
+              transform: `translate3d(${endHandleLeft}px, ${selection.endY}px, 0)`,
               pointerEvents: 'auto',
               touchAction: 'none',
               cursor: 'grab',
@@ -347,7 +372,7 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
           )}
 
           {/* Theme-aware Copy / Paste / Select All menu */}
-          {showMenu && (
+          {showSelectionMenu && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
               style={{
@@ -433,6 +458,103 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Blank-area context menu (long-press or double-click/double-tap on empty terminal space) */}
+      {isActive && showBlankMenu && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            zIndex: 9999,
+          }}
+        >
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              transform: `translate3d(${blankMenuX}px, ${blankMenuY}px, 0)`,
+              background: 'var(--ms-menu-bg, var(--ms-bg-side))',
+              border: '1px solid var(--ms-menu-border, var(--ms-border-light))',
+              display: 'flex',
+              alignItems: 'center',
+              borderRadius: 6,
+              boxShadow: '0 6px 18px rgba(0,0,0,0.32)',
+              pointerEvents: 'auto',
+              zIndex: 4,
+              overflow: 'hidden',
+            }}
+          >
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={handlePaste}
+              style={{
+                padding: '8px 13px',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--ms-text-main)',
+                fontSize: 12.5,
+                fontWeight: 500,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Paste
+            </button>
+            <div
+              style={{
+                width: 1,
+                height: 18,
+                background: 'var(--ms-border-light)',
+              }}
+            />
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={handleSelectAll}
+              style={{
+                padding: '8px 13px',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--ms-text-main)',
+                fontSize: 12.5,
+                fontWeight: 500,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Select All
+            </button>
+            <div
+              style={{
+                width: 1,
+                height: 18,
+                background: 'var(--ms-border-light)',
+              }}
+            />
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={clear}
+              style={{
+                padding: '8px 13px',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--ms-text-main)',
+                fontSize: 12.5,
+                fontWeight: 500,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Clear
+            </button>
+          </div>
         </div>
       )}
 

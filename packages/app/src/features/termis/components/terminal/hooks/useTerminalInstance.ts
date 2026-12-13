@@ -35,6 +35,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
   const adapterRef   = useRef<XtermAdapter | null>(null);
 
   const [selection, setSelection] = useState<SelectionUI | null>(null);
+  const [blankMenu, setBlankMenu] = useState<{ x: number; y: number } | null>(null);
 
   // Live buffer anchors — used while dragging handles
   const anchorRef = useRef<SelAnchor | null>(null);
@@ -82,12 +83,12 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
     const startRowVP = sr - viewportY;
     const endRowVP   = er - viewportY;
 
-    // Handles sit outside the blue selection edges (outward)
-    // start = left of first cell; end = right of last cell (end col is exclusive in xterm)
-    const OUT = Math.max(6, cellW * 0.35);
-    const startX = padX + sc * cellW - OUT;
+    // Exact selection edges: start = left edge of first cell; end = right edge of last cell
+    // (end col is exclusive in xterm). StartDropSVG tip is at right edge (-DROP_W),
+    // EndDropSVG tip is at left edge (0), matching the editor's TeardropsOverlay.
+    const startX = padX + sc * cellW;
     const startY = padY + (startRowVP + 1) * cellH;
-    const endX   = padX + ec * cellW + OUT;
+    const endX   = padX + ec * cellW;
     const endY   = padY + (endRowVP + 1) * cellH;
 
     const viewH = containerRef.current?.clientHeight ?? 0;
@@ -244,6 +245,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
     let syncTimers: Array<ReturnType<typeof setTimeout>> = [];
     let selectionDisposable: { dispose(): void } | undefined;
     let scrollDisposable: { dispose(): void } | undefined;
+    let cleanupDomListeners: (() => void) | undefined;
 
     const boot = async () => {
       const proc = new TerminalProcess({
@@ -315,7 +317,28 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
       );
       terminalProcessRegistry.markReady(instance.id);
 
-      containerRef.current?.addEventListener('contextmenu', (e) => e.preventDefault());
+      const containerEl = containerRef.current;
+      const onContextMenu = (e: Event) => e.preventDefault();
+      const onDismissBlank = () => setBlankMenu(null);
+      containerEl?.addEventListener('contextmenu', onContextMenu);
+      containerEl?.addEventListener('pointerdown', onDismissBlank, true);
+      cleanupDomListeners = () => {
+        containerEl?.removeEventListener('contextmenu', onContextMenu);
+        containerEl?.removeEventListener('pointerdown', onDismissBlank, true);
+      };
+
+      adapter.setOnBlankPress((clientX: number, clientY: number) => {
+        const el = containerRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        anchorRef.current = null;
+        setSelection(null);
+        setMenuReady(false);
+        setBlankMenu({
+          x: Math.max(0, Math.min(el.clientWidth, clientX - rect.left)),
+          y: Math.max(0, Math.min(el.clientHeight, clientY - rect.top)),
+        });
+      });
 
       const xterm = adapter.xtermInstance;
       if (xterm?.onSelectionChange) {
@@ -325,13 +348,12 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
 
           // Selecting in progress — hide menu until finger lifts / selection settles
           setMenuReady(false);
+          setBlankMenu(null);
           isSelectingRef.current = true;
 
           clearTimeout(selTimeout);
           selTimeout = setTimeout(() => {
             const text = adapter.getSelection();
-            // Blank cells still select (spaces / empty lines). Don't drop the menu —
-            // Paste and Select All have to be reachable there.
             if (text == null || text.length === 0) {
               anchorRef.current = null;
               setSelection(null);
@@ -368,6 +390,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
       // Scroll: selection highlight moves with buffer; sync teardrops + menu
       if (xterm?.onScroll) {
         scrollDisposable = xterm.onScroll(() => {
+          setBlankMenu(null);
           if (!anchorRef.current) return;
           const text = adapter.getSelection() || '';
           if (!text) return;
@@ -391,8 +414,10 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
       clearTimeout(selTimeout);
       syncTimers.forEach(t => clearTimeout(t));
       syncTimers = [];
+      cleanupDomListeners?.();
       selectionDisposable?.dispose();
       try { scrollDisposable?.dispose(); } catch {}
+      adapterRef.current?.setOnBlankPress(undefined);
       terminalProcessRegistry.unregister(instance.id);
       processRef.current?.kill();
       processRef.current = null;
@@ -454,6 +479,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
       adapterRef.current?.clearSelection();
       anchorRef.current = null;
       setSelection(null);
+      setBlankMenu(null);
     }
   }, [selection]);
 
@@ -470,6 +496,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
       adapterRef.current?.clearSelection();
       anchorRef.current = null;
       setSelection(null);
+      setBlankMenu(null);
       adapterRef.current?.focus();
     } catch (err) {
       console.error('Paste failed', err);
@@ -480,6 +507,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
     const adapter = adapterRef.current;
     const xterm = adapter?.xtermInstance;
     if (!xterm || !adapter) return;
+    setBlankMenu(null);
     try {
       xterm.selectAll();
       const text = adapter.getSelection() || '';
@@ -505,11 +533,17 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
     adapterRef.current?.clearSelection();
     anchorRef.current = null;
     setSelection(null);
+    setBlankMenu(null);
     setMenuReady(false);
   }, []);
 
   const focus = useCallback(() => adapterRef.current?.focus(), []);
-  const clear = useCallback(() => adapterRef.current?.clear(), []);
+  const clear = useCallback(() => {
+    adapterRef.current?.clear();
+    setBlankMenu(null);
+    setSelection(null);
+    setMenuReady(false);
+  }, []);
   const fit   = useCallback(() => adapterRef.current?.fit(),   []);
   const findNext     = useCallback((t: string) => adapterRef.current?.findNext(t) ?? false, []);
   const findPrevious = useCallback((t: string) => adapterRef.current?.findPrevious(t) ?? false, []);
@@ -522,6 +556,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
     findNext,
     findPrevious,
     selection,
+    blankMenu,
     menuReady,
     handleCopy,
     handlePaste,

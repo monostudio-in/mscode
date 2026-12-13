@@ -574,9 +574,13 @@ public class NativeTerminalPlugin extends Plugin {
                     cmd = builder.buildBackgroundCommand(command);
                     env = builder.getProotEnv();
                 } else {
-                    // Native (Bionic + $PREFIX) — matches what the service actually preps.
+                    // Native (Bionic + $PREFIX) — ensure mscode_env.sh is up to date before running.
+                    RootfsManager rootfsMgr = new RootfsManager(getContext());
+                    try {
+                        new InitScriptWriter(rootfsMgr).writeSharedEnv();
+                    } catch (Exception ignored) {}
                     TerminalCommandBuilder builder = new TerminalCommandBuilder(
-                        new RootfsManager(getContext()),
+                        rootfsMgr,
                         getContext().getApplicationInfo().nativeLibraryDir);
                     cmd = builder.buildBackgroundCommand(command);
                     env = builder.buildBackgroundEnvMap();

@@ -77,10 +77,8 @@ public class InitScriptWriter {
             // cd to project dir (Android paths are bind-mounted)
             "if [ -d '" + safeCwd + "' ]; then\n" +
             "    cd '" + safeCwd + "'\n" +
-            "    echo -e \"\\e[33m[+] Opened: $PWD\\e[0m\"\n" +
             "else\n" +
             "    cd /root\n" +
-            "    echo -e \"\\e[31m[!] Path not found, opened /root\\e[0m\"\n" +
             "fi\n" +
             "MSCODE_HOST=$(cat /etc/mscode_hostname 2>/dev/null || echo '" + safeHost + "')\n" +
             "cat > /etc/inputrc << 'MSCODE_INPUTRC_EOF'\n" +

@@ -60,7 +60,13 @@ public final class BashEnvWriter {
             for (File binFile : bins) {
                 String name = binFile.getName();
                 if (!ShellNameUtil.isValidShellName(name)) continue;
-                if ("clang".equals(name) || "clang++".equals(name) || "git".equals(name)) continue;
+                if ("clang".equals(name) || "clang++".equals(name) || "git".equals(name)
+                        || "java".equals(name) || "javac".equals(name) || "jar".equals(name)
+                        || "kotlin".equals(name) || "kotlinr".equals(name)
+                        || "kotlinc".equals(name) || "kotlinc-jvm".equals(name) || "kapt".equals(name)
+                        || "dart".equals(name) || "dartaotruntime".equals(name)
+                        || "gradle".equals(name) || "gradlew".equals(name)
+                        || "apksigner".equals(name) || "d8".equals(name) || "dx".equals(name)) continue;
                 String safePath = ShellNameUtil.shellSingleQuote(binFile.getAbsolutePath());
                 b.append(name).append("() { elf '").append(safePath).append("' \"$@\"; }\n");
             }

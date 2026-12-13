@@ -129,14 +129,6 @@ public class SessionInitWriter {
         sb.append("fi\n");
         sb.append("if [ -z \"$MSCODE_BANNER_SHOWN\" ]; then\n");
         sb.append("  export MSCODE_BANNER_SHOWN=1\n");
-        sb.append("  echo \"[+] Opened: $PWD\"\n");
-        sb.append("  if [ -n \"$BASH_VERSION\" ]; then\n");
-        sb.append("    echo \"[+] Shell: bash (line wrap on)\"\n");
-        sb.append("  elif [ -n \"$PREFIX\" ] && [ -d \"$PREFIX/bin\" ]; then\n");
-        sb.append("    echo \"[+] PREFIX=$PREFIX  (install bash for soft line wrap)\"\n");
-        sb.append("  else\n");
-        sb.append("    echo \"[+] Native shell (bootstrap pending)\"\n");
-        sb.append("  fi\n");
         sb.append("fi\n");
 
         File f = new File(outputPath);

@@ -8,7 +8,7 @@
 // Reference: Termux ExtraKeysView (META_CTRL_ON + inputCodePoint),
 // and Acode quickTools sticky modifiers for the UX pattern.
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { haptic } from '@mono/editor';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { terminalProcessRegistry } from '../core/TerminalRegistry';
@@ -88,6 +88,14 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
 
   const [ctrl, setCtrl] = useState(false);
   const [alt, setAlt] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+
+  // Swipe-down gesture tracking on the quick keys bar
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipedRef = useRef(false);
+
+  // Swipe-left gesture tracking on the collapsed right-docked < button
+  const pillSwipeRef = useRef<{ x: number; y: number } | null>(null);
 
   const focusTerminal = useCallback(() => {
     requestAnimationFrame(() => {
@@ -118,14 +126,11 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
     if (!ctrl && !alt) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      // Only when a modifier is sticky and this is a real character/key
       if (!ctrl && !alt) return;
       if (e.isComposing) return;
 
       const key = e.key;
       if (key === 'Control' || key === 'Alt' || key === 'Shift' || key === 'Meta') return;
-
-      // Let physical Ctrl/Alt combinations through untouched
       if (e.ctrlKey || e.altKey || e.metaKey) return;
 
       e.preventDefault();
@@ -147,7 +152,6 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
       } else if (key === 'Escape') {
         payload = '\x1b';
       } else {
-        // Arrows / Home / End while modifier sticky — send base CSI; still clear sticky
         const map: Record<string, string> = {
           ArrowUp: '\x1b[A',
           ArrowDown: '\x1b[B',
@@ -169,7 +173,6 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
       if (alt) setAlt(false);
     };
 
-    // Capture phase so we beat xterm's own handler
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [ctrl, alt, terminalId]);
@@ -177,7 +180,6 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
   const onKey = (k: ExtraKeyDef) => {
     if (k.modifier === 'ctrl') {
       setCtrl(v => !v);
-      // Don't clear alt when toggling ctrl
       focusTerminal();
       return;
     }
@@ -189,43 +191,139 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
     if (k.seq) write(k.seq, true);
   };
 
+  const handleBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    swipeStartRef.current = { x: e.clientX, y: e.clientY };
+    swipedRef.current = false;
+  };
+
+  const handleBarPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    if (!start || swipedRef.current) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (dy > 24 && Math.abs(dy) > Math.abs(dx)) {
+      swipedRef.current = true;
+      swipeStartRef.current = null;
+      haptic('soft');
+      setCollapsed(true);
+      focusTerminal();
+    }
+  };
+
+  const handleBarPointerEnd = () => {
+    swipeStartRef.current = null;
+  };
+
+  const handleRestoreExpand = (e: React.MouseEvent | React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    haptic('soft');
+    setCollapsed(false);
+    focusTerminal();
+  };
+
+  const handleRestorePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    pillSwipeRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleRestorePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const start = pillSwipeRef.current;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (dx < -18 && Math.abs(dx) > Math.abs(dy)) {
+      pillSwipeRef.current = null;
+      handleRestoreExpand(e);
+    }
+  };
+
+  const handleRestorePointerUp = () => {
+    pillSwipeRef.current = null;
+  };
+
   if (!enabled) return null;
 
   return (
-    <div className="ms-term-extra-keys" role="toolbar" aria-label="Terminal extra keys">
-      {rows.map((row, ri) => (
-        <div className="ms-term-extra-keys-row" key={ri}>
-          {row.map(k => {
-            const active =
-              (k.modifier === 'ctrl' && ctrl) || (k.modifier === 'alt' && alt);
-            return (
-              <button
-                key={k.id}
-                type="button"
-                tabIndex={-1}
-                className={`ms-term-extra-key${active ? ' active' : ''}`}
-                aria-pressed={k.modifier ? active : undefined}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  haptic('soft');
-                }}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                }}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onKey(k);
-                }}
-              >
-                {k.label}
-              </button>
-            );
-          })}
-        </div>
-      ))}
-    </div>
+    <>
+      <div
+        className={`ms-term-extra-keys${collapsed ? ' collapsed' : ''}`}
+        role="toolbar"
+        aria-label="Terminal extra keys"
+        aria-hidden={collapsed}
+        onPointerDown={handleBarPointerDown}
+        onPointerMove={handleBarPointerMove}
+        onPointerUp={handleBarPointerEnd}
+        onPointerCancel={handleBarPointerEnd}
+      >
+        {rows.map((row, ri) => (
+          <div className="ms-term-extra-keys-row" key={ri}>
+            {row.map(k => {
+              const active =
+                (k.modifier === 'ctrl' && ctrl) || (k.modifier === 'alt' && alt);
+              return (
+                <button
+                  key={k.id}
+                  type="button"
+                  tabIndex={-1}
+                  className={`ms-term-extra-key${active ? ' active' : ''}`}
+                  aria-pressed={k.modifier ? active : undefined}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    haptic('soft');
+                  }}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (swipedRef.current) {
+                      swipedRef.current = false;
+                      return;
+                    }
+                    onKey(k);
+                  }}
+                >
+                  {k.label}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Show terminal quick keys"
+        title="Show terminal quick keys"
+        className={`ms-term-extra-keys-toggle${collapsed ? ' visible' : ''}`}
+        onPointerDown={handleRestorePointerDown}
+        onPointerMove={handleRestorePointerMove}
+        onPointerUp={handleRestorePointerUp}
+        onPointerCancel={handleRestorePointerUp}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={handleRestoreExpand}
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <polyline points="15 18 9 12 15 6" />
+        </svg>
+      </button>
+    </>
   );
 };

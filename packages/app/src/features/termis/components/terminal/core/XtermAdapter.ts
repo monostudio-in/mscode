@@ -171,6 +171,11 @@ export class XtermAdapter {
   private _fitTimer: any = null;
   private _lastSentCols = 0;
   private _lastSentRows = 0;
+  private _onBlankPress?: (clientX: number, clientY: number) => void;
+
+  public setOnBlankPress(cb?: (clientX: number, clientY: number) => void): void {
+    this._onBlankPress = cb;
+  }
 
   private container: HTMLElement;
   private process:   TerminalProcess;
@@ -247,6 +252,7 @@ export class XtermAdapter {
 
     await this._loadAddons();
 
+    this.container.style.backgroundColor = this.theme.background;
     this.xterm.open(this.container);
     this._connectProcess();
 
@@ -486,13 +492,20 @@ export class XtermAdapter {
   }
 
   /**
-   * Long-press (~500ms) selects a word under the finger.
-   * Cancels if the finger moves more than ~10px (scroll / drag).
+   * Long-press (~480ms) selects the word under the finger, or opens the
+   * blank-area menu if the pressed cell/line is empty.
+   * Double-tap / double-click on a blank area also opens the blank-area menu.
+   * Cancels long-press if the finger moves more than ~12px (scroll / drag).
    */
   private _setupMobileSelection() {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let startX = 0;
     let startY = 0;
+    let moved = false;
+    let longPressed = false;
+    let lastTapTime = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
 
     const clearTimer = () => {
       if (timer) {
@@ -501,57 +514,125 @@ export class XtermAdapter {
       }
     };
 
+    const getCellAtClient = (clientX: number, clientY: number) => {
+      if (!this.xterm) return null;
+      const rect = this.container.getBoundingClientRect();
+      const { cellW, cellH, padX, padY } = this._getCellSize();
+      if (cellW <= 0 || cellH <= 0) return null;
+      const col = Math.max(0, Math.min(
+        this.xterm.cols - 1,
+        Math.floor((clientX - rect.left - padX) / cellW)
+      ));
+      const rowInViewport = Math.max(0, Math.min(
+        this.xterm.rows - 1,
+        Math.floor((clientY - rect.top - padY) / cellH)
+      ));
+      const bufferRow = rowInViewport + this.xterm.buffer.active.viewportY;
+      return { col, bufferRow };
+    };
+
+    const isWordChar = (ch: string) => ch.length > 0 && !/[\s"'`()[\]{}<>,;|]/.test(ch);
+
+    const selectWordOrTriggerBlank = (clientX: number, clientY: number) => {
+      if (!this.xterm) return;
+      const pos = getCellAtClient(clientX, clientY);
+      if (!pos) return;
+      const line = this.xterm.buffer.active.getLine(pos.bufferRow);
+      const lineStr = line ? line.translateToString(true) : '';
+
+      // Blank row or tap past end of visible text on this line → show blank-area menu
+      if (!lineStr.trim() || pos.col >= lineStr.length || !lineStr[pos.col]?.trim()) {
+        try { this.xterm.clearSelection(); } catch {}
+        this._onBlankPress?.(clientX, clientY);
+        return;
+      }
+
+      // Select the contiguous token/word under the finger
+      let s = pos.col;
+      let e = pos.col;
+      if (isWordChar(lineStr[pos.col])) {
+        while (s > 0 && isWordChar(lineStr[s - 1])) s--;
+        while (e + 1 < lineStr.length && isWordChar(lineStr[e + 1])) e++;
+      } else {
+        while (e + 1 < lineStr.length && lineStr[e + 1] === lineStr[pos.col]) e++;
+      }
+      const len = Math.max(1, e - s + 1);
+      try {
+        this.xterm.select(s, pos.bufferRow, len);
+      } catch {
+        this._onBlankPress?.(clientX, clientY);
+      }
+    };
+
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1 || !this.xterm) return;
       const t = e.touches[0];
       startX = t.clientX;
       startY = t.clientY;
+      moved = false;
+      longPressed = false;
       (this as any)._resetTouchScrolling?.();
 
       clearTimer();
       timer = setTimeout(() => {
-        // If user was scrolling, don't select
         if ((this as any)._touchScrolling?.()) return;
-
-        const rect = this.container.getBoundingClientRect();
-        const { cellW, cellH } = this._getCellSize();
-        if (cellW <= 0 || cellH <= 0) return;
-
-        const col = Math.max(0, Math.min(
-          this.xterm.cols - 1,
-          Math.floor((startX - rect.left) / cellW)
-        ));
-        const rowInViewport = Math.max(0, Math.min(
-          this.xterm.rows - 1,
-          Math.floor((startY - rect.top) / cellH)
-        ));
-        const bufferRow = rowInViewport + this.xterm.buffer.active.viewportY;
-
-        try {
-          // Select a short span; onSelectionChange in the hook will show the menu
-          this.xterm.select(Math.max(0, col - 1), bufferRow, 12);
-        } catch {
-          try {
-            this.xterm.select(col, bufferRow, 1);
-          } catch {}
-        }
-      }, 500);
+        longPressed = true;
+        selectWordOrTriggerBlank(startX, startY);
+      }, 480);
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (!timer || e.touches.length !== 1) return;
+      if (e.touches.length !== 1) return;
       const t = e.touches[0];
       if (Math.abs(t.clientX - startX) > 12 || Math.abs(t.clientY - startY) > 12) {
+        moved = true;
         clearTimer();
       }
     };
 
-    const onTouchEnd = () => clearTimer();
+    const onTouchEnd = () => {
+      clearTimer();
+      if (moved || longPressed || (this as any)._touchScrolling?.()) {
+        lastTapTime = 0;
+        return;
+      }
+      const now = Date.now();
+      const dt = now - lastTapTime;
+      const dist = Math.hypot(startX - lastTapX, startY - lastTapY);
+      if (dt > 0 && dt < 350 && dist < 28) {
+        lastTapTime = 0;
+        const cx = startX;
+        const cy = startY;
+        // Let xterm process any native selection first; if nothing got selected (blank cell), open menu
+        setTimeout(() => {
+          const selText = this.getSelection();
+          if (!selText || selText.trim().length === 0) {
+            selectWordOrTriggerBlank(cx, cy);
+          }
+        }, 40);
+      } else {
+        lastTapTime = now;
+        lastTapX = startX;
+        lastTapY = startY;
+      }
+    };
+
+    const onDblClick = (e: MouseEvent) => {
+      const cx = e.clientX;
+      const cy = e.clientY;
+      setTimeout(() => {
+        const selText = this.getSelection();
+        if (!selText || selText.trim().length === 0) {
+          selectWordOrTriggerBlank(cx, cy);
+        }
+      }, 30);
+    };
 
     this.container.addEventListener('touchstart', onTouchStart, { passive: true });
     this.container.addEventListener('touchmove', onTouchMove, { passive: true });
     this.container.addEventListener('touchend', onTouchEnd);
     this.container.addEventListener('touchcancel', onTouchEnd);
+    this.container.addEventListener('dblclick', onDblClick);
 
     this.disposables.push({
       dispose: () => {
@@ -560,6 +641,7 @@ export class XtermAdapter {
         this.container.removeEventListener('touchmove', onTouchMove);
         this.container.removeEventListener('touchend', onTouchEnd);
         this.container.removeEventListener('touchcancel', onTouchEnd);
+        this.container.removeEventListener('dblclick', onDblClick);
       },
     });
   }
@@ -746,6 +828,7 @@ export class XtermAdapter {
 
   setTheme(theme: XtermTheme): void {
     this.theme = theme;
+    this.container.style.backgroundColor = theme.background;
     if (this.xterm?.options) {
       // xterm v5+ uses options.theme assignment
       try {
