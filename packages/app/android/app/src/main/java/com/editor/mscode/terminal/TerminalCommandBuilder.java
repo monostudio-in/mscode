@@ -29,6 +29,8 @@ public class TerminalCommandBuilder {
     private final String homePath;
     private final String tmpPath;
     private final String prefixPath;
+    private final String appDataDir;
+    private final String legacyAppDataDir;
 
     public TerminalCommandBuilder(RootfsManager mgr, String nativeLibDir) {
         this.toyboxPath   = mgr.getToyboxPath();
@@ -38,6 +40,13 @@ public class TerminalCommandBuilder {
         this.homePath     = mgr.getHomePath();
         this.tmpPath      = mgr.getTmpPath();
         this.prefixPath   = mgr.getPrefixPath();
+        File filesF = new File(this.filesDir);
+        String parent = filesF.getParent();
+        this.appDataDir = (parent != null && !parent.isEmpty()) ? parent : this.filesDir;
+        String pkg = new File(this.appDataDir).getName();
+        this.legacyAppDataDir = (pkg != null && !pkg.isEmpty() && !"/".equals(pkg))
+                ? ("/data/data/" + pkg)
+                : this.appDataDir;
     }
 
     // ─── Terminal session command ─────────────────────────────────────────────
@@ -119,6 +128,11 @@ public class TerminalCommandBuilder {
         w.append("export TMPDIR='").append(safeTmp).append("'; ");
         w.append("export PREFIX='").append(safePrefix).append("'; ");
         w.append("export TERMUX_PREFIX='").append(safePrefix).append("'; ");
+        w.append("export TERMUX__PREFIX='").append(safePrefix).append("'; ");
+        w.append("export TERMUX__ROOTFS='").append(filesDir.replace("'", "'\\''")).append("'; ");
+        w.append("export TERMUX_APP__DATA_DIR='").append(appDataDir.replace("'", "'\\''")).append("'; ");
+        w.append("export TERMUX_APP__LEGACY_DATA_DIR='").append(legacyAppDataDir.replace("'", "'\\''")).append("'; ");
+        w.append("export TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE=enable; ");
         w.append("export TOYBOX='").append(safeToybox).append("'; ");
         w.append("export PATH=\"/system/bin:/system/xbin:")
          .append(safeLib).append(":")
@@ -202,9 +216,20 @@ public class TerminalCommandBuilder {
             env.add("JAVA_HOME=" + jvmHome);
         }
         env.add("TOYBOX=" + toyboxPath);
-        // Termux compatibility aliases
+        // Termux & libtermux-exec 2.5 compatibility aliases (CRITICAL: without
+        // TERMUX_APP__DATA_DIR / TERMUX__PREFIX, libtermux-exec checks /data/data/com.termux
+        // and skips linker64 trampolining for binaries under this app's data dir).
         env.add("TERMUX_PREFIX=" + prefixPath);
+        env.add("TERMUX__PREFIX=" + prefixPath);
+        env.add("TERMUX__ROOTFS=" + filesDir);
+        env.add("TERMUX_APP__DATA_DIR=" + appDataDir);
+        env.add("TERMUX_APP__LEGACY_DATA_DIR=" + legacyAppDataDir);
+        env.add("TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE=enable");
         env.add("TERMUX_VERSION=mscode");
+        File rustSrcDir = new File(prefixPath, "lib/rustlib/src/rust/library");
+        if (rustSrcDir.isDirectory()) {
+            env.add("RUST_SRC_PATH=" + rustSrcDir.getAbsolutePath());
+        }
         env.add("ANDROID_DATA=/data");
         env.add("ANDROID_ROOT=/system");
         env.add("ANDROID_STORAGE=/storage");
@@ -267,7 +292,16 @@ public class TerminalCommandBuilder {
         }
         map.put("TOYBOX",          toyboxPath);
         map.put("TERMUX_PREFIX",   prefixPath);
+        map.put("TERMUX__PREFIX",  prefixPath);
+        map.put("TERMUX__ROOTFS",  filesDir);
+        map.put("TERMUX_APP__DATA_DIR", appDataDir);
+        map.put("TERMUX_APP__LEGACY_DATA_DIR", legacyAppDataDir);
+        map.put("TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE", "enable");
         map.put("TERMUX_VERSION",  "mscode");
+        File bgRustSrcDir = new File(prefixPath, "lib/rustlib/src/rust/library");
+        if (bgRustSrcDir.isDirectory()) {
+            map.put("RUST_SRC_PATH", bgRustSrcDir.getAbsolutePath());
+        }
         map.put("ANDROID_DATA",    "/data");
         map.put("ANDROID_ROOT",    "/system");
         map.put("ANDROID_STORAGE", "/storage");

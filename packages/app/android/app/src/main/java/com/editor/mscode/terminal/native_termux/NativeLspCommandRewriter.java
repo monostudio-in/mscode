@@ -195,14 +195,39 @@ public final class NativeLspCommandRewriter {
         }
 
         // 12) rust-analyzer — real ELF under $PREFIX/bin; must run via linker (targetSdk > 28)
+        //     with libtermux-exec.so + TERMUX_APP__DATA_DIR so rustc/cargo child spawns succeed.
         if (s.startsWith("rust-analyzer") || s.matches("(?s).*\\brust-analyzer\\b.*")) {
             String raBin = prefix + "/bin/rust-analyzer";
+            String rustcBin = prefix + "/bin/rustc";
+            String cargoBin = prefix + "/bin/cargo";
+            String rustSrc = prefix + "/lib/rustlib/src/rust/library";
             String flags = s.replaceFirst("^.*\\brust-analyzer\\b\\s*", "").trim();
             return "if [ -z \"$MSCODE_LINKER\" ]; then "
                  + "  MSCODE_LINKER=/system/bin/linker64; "
                  + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
                  + "  export MSCODE_LINKER; "
                  + "fi; "
+                 + "export TERMUX__PREFIX=\"" + prefix + "\"; "
+                 + "_ra_rf=\"${TERMUX__PREFIX%/usr}\"; "
+                 + "_ra_dd=\"${_ra_rf%/files}\"; "
+                 + "_ra_pkg=\"${_ra_dd##*/}\"; "
+                 + "export TERMUX__ROOTFS=\"$_ra_rf\"; "
+                 + "export TERMUX_APP__DATA_DIR=\"$_ra_dd\"; "
+                 + "[ -n \"$_ra_pkg\" ] && export TERMUX_APP__LEGACY_DATA_DIR=\"/data/data/$_ra_pkg\"; "
+                 + "export TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE=enable; "
+                 + "[ -d \"" + rustSrc + "\" ] && export RUST_SRC_PATH=\"" + rustSrc + "\"; "
+                 + "[ -f \"" + rustcBin + "\" ] && export RUSTC=\"" + rustcBin + "\"; "
+                 + "[ -f \"" + cargoBin + "\" ] && export CARGO=\"" + cargoBin + "\"; "
+                 + "case \":${LD_PRELOAD:-}:\" in "
+                 + "  *libtermux-exec.so*) ;; "
+                 + "  *) "
+                 + "    _ra_te=\"\"; _ra_oifs=\"$IFS\"; IFS=\":\"; "
+                 + "    for _d in $LD_LIBRARY_PATH; do "
+                 + "      [ -f \"$_d/libtermux-exec.so\" ] && _ra_te=\"$_d/libtermux-exec.so\" && break; "
+                 + "    done; IFS=\"$_ra_oifs\"; "
+                 + "    [ -n \"$_ra_te\" ] && export LD_PRELOAD=\"$_ra_te${LD_PRELOAD:+:$LD_PRELOAD}\"; "
+                 + "    ;; "
+                 + "esac; "
                  + "if [ -x \"$MSCODE_LINKER\" ] && [ -f \"" + raBin + "\" ]; then "
                  + "  exec \"$MSCODE_LINKER\" \"" + raBin + "\" " + flags + "; "
                  + "else "

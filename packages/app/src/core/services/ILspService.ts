@@ -102,6 +102,12 @@ export interface ILspService {
   request?(method: string, params: unknown): Promise<unknown>;
 
   /**
+   * Merges new initialization options into active state and notifies the server
+   * via workspace/didChangeConfiguration (used e.g. for rust-analyzer detachedFiles).
+   */
+  updateInitializationOptions?(patch: Record<string, unknown>): void;
+
+  /**
    * Direct pipeline allowing execution layers to fire off low-level custom notification strings.
    * Intended strictly for test scripting runs or internal lifecycle testing loops.
    */

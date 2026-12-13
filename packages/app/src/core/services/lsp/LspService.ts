@@ -111,6 +111,24 @@ export class LspService implements ILspService {
     });
   }
 
+  updateInitializationOptions(patch: Record<string, unknown>): void {
+    if (!patch || typeof patch !== 'object') return;
+    this.state.initializationOptions = {
+      ...(this.state.initializationOptions ?? {}),
+      ...patch,
+    };
+    if (!this.isConnected) return;
+    if (this.state.languageId === 'rust') {
+      sendNotify(this.state, 'workspace/didChangeConfiguration', {
+        settings: { 'rust-analyzer': this.state.initializationOptions },
+      });
+    } else {
+      sendNotify(this.state, 'workspace/didChangeConfiguration', {
+        settings: this.state.initializationOptions,
+      });
+    }
+  }
+
   _notify(method: string, params: unknown): void {
     sendNotify(this.state, method, params);
   }

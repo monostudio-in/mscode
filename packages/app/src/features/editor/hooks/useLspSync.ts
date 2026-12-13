@@ -82,6 +82,65 @@ let lastDiagnosticsWorkspace: string | null = null;
 const WORKSPACE_SYNC_TTL_MS = 8000;
 const lastWorkspaceSyncByFamily = new Map<string, { signature: string; at: number }>();
 const manuallyStoppedLangs = new Set<string>();
+const rustDetachedFiles = new Set<string>();
+
+function normalizeFsPathFromUri(uriOrPath: string): string {
+  if (!uriOrPath) return '';
+  let p = uriOrPath.replace(/^file:\/\//i, '');
+  try {
+    p = decodeURIComponent(p);
+  } catch { /* keep raw */ }
+  p = p.replace(/\\/g, '/');
+  if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
+  return p;
+}
+
+async function hasRustManifestForFile(fileUriOrPath: string, rootDir: string): Promise<boolean> {
+  const checked = new Set<string>();
+  const dirs: string[] = [];
+  const absFile = normalizeFsPathFromUri(fileUriOrPath);
+  const absRoot = normalizeFsPathFromUri(rootDir);
+
+  const pushAncestors = (startDir: string) => {
+    let cur = startDir;
+    for (let depth = 0; depth < 8 && cur && cur !== '/'; depth++) {
+      if (!checked.has(cur)) {
+        checked.add(cur);
+        dirs.push(cur);
+      }
+      if (absRoot && cur === absRoot) break;
+      const slash = cur.lastIndexOf('/');
+      if (slash <= 0) break;
+      cur = cur.slice(0, slash);
+    }
+  };
+
+  if (absFile) {
+    const slash = absFile.lastIndexOf('/');
+    if (slash > 0) pushAncestors(absFile.slice(0, slash));
+  }
+  if (absRoot && !checked.has(absRoot)) {
+    checked.add(absRoot);
+    dirs.push(absRoot);
+  }
+
+  for (const dir of dirs) {
+    try {
+      const entries = await fs.readDir(dir);
+      if (
+        Array.isArray(entries) &&
+        entries.some(
+          (e: any) => !e?.isDirectory && (e?.name === 'Cargo.toml' || e?.name === 'rust-project.json'),
+        )
+      ) {
+        return true;
+      }
+    } catch {
+      /* directory unreadable or non-local */
+    }
+  }
+  return false;
+}
 
 function emitLspStatusChanged(detail: {
   languageId: string;
@@ -990,6 +1049,20 @@ export function useLspSync(editorInstance: any, tabId: string) {
       const syncTab = () => {
         activeLspService.notifyDocumentOpen(model);
         const rootDir = computeRootPath(fileUri, currentWorkspacePath);
+        if (desiredMode === 'terminal' && langId === 'rust') {
+          const absRs = normalizeFsPathFromUri(fileUri);
+          if (absRs.endsWith('.rs') && !rustDetachedFiles.has(absRs)) {
+            void hasRustManifestForFile(absRs, rootDir).then((hasManifest) => {
+              if (!hasManifest && !cancelled && activeLspService.isConnected) {
+                rustDetachedFiles.add(absRs);
+                activeLspService.updateInitializationOptions?.({
+                  detachedFiles: Array.from(rustDetachedFiles),
+                  checkOnSave: false,
+                });
+              }
+            });
+          }
+        }
         if (desiredMode === 'web-worker') {
           const opts = buildLspOptions(toLspUri(rootDir));
           activeLspService._notify('workspace/didChangeConfiguration', {
@@ -1209,7 +1282,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
               (ev: { message?: string }) => {
                 const line = ev?.message ?? '';
                 if (!line) return;
-                if (/\[LSP|typescript|tsserver|intelephense|phpactor|pyright|clangd|ProcessServer|node |PATH=|PREFIX=|html|MODULE|Error|exited|stderr|Cannot find/i.test(line)) {
+                if (/\[LSP|typescript|tsserver|intelephense|phpactor|pyright|clangd|rust-analyzer|rustc|cargo|dart|bash-language-server|FetchWorkspaceError|ProcessServer|node |PATH=|PREFIX=|html|MODULE|Error|exited|stderr|Cannot find/i.test(line)) {
                   outputChannel.appendLine(line);
                 }
               },
@@ -1290,6 +1363,66 @@ export function useLspSync(editorInstance: any, tabId: string) {
             },
           };
           outputChannel.appendLine(`[DEBUG] Alpine proot mode — using Alpine global tsserver.js`);
+        }
+
+        // Configure rust-analyzer for standalone .rs files (detachedFiles when no Cargo.toml)
+        // and explicit Termux $PREFIX sysroot/sysrootSrc on Android native (under linker64,
+        // /proc/self/exe points to /system/bin/linker64 so rustc --print sysroot returns /system).
+        if (langId === 'rust') {
+          rustDetachedFiles.clear();
+          const absRs = normalizeFsPathFromUri(fileUri);
+          const hasManifest = await hasRustManifestForFile(absRs, rootDir);
+          const prevRa = (lspOptions.initializationOptions as Record<string, any>) || {};
+          const nextRa: Record<string, any> = { ...prevRa };
+
+          if (!hasManifest && absRs.endsWith('.rs')) {
+            rustDetachedFiles.add(absRs);
+            const liveTabs = useTabStore.getState().tabs || [];
+            for (const t of liveTabs) {
+              const p = normalizeFsPathFromUri((t as any)?.filePath || '');
+              if (p.endsWith('.rs') && p.startsWith('/')) {
+                rustDetachedFiles.add(p);
+              }
+            }
+            nextRa.detachedFiles = Array.from(rustDetachedFiles);
+            nextRa.checkOnSave = false;
+            outputChannel.appendLine(
+              `[DEBUG] rust-analyzer standalone mode (no Cargo.toml) — detachedFiles=${JSON.stringify(nextRa.detachedFiles)}`,
+            );
+          }
+
+          const effectiveRustMode = realProcessManager.getEffectiveExecMode?.(startKey) ?? execMode;
+          if (Capacitor.isNativePlatform() && effectiveRustMode === 'native') {
+            try {
+              const setup = await NativeTerminal.checkSetup();
+              const prefix = setup?.prefix as string | undefined;
+              if (prefix) {
+                const sysrootSrc = `${prefix}/lib/rustlib/src/rust/library`;
+                const prevCargo = (nextRa.cargo && typeof nextRa.cargo === 'object') ? nextRa.cargo : {};
+                const prevExtraEnv = (prevCargo.extraEnv && typeof prevCargo.extraEnv === 'object') ? prevCargo.extraEnv : {};
+                const prevProcMacro = (nextRa.procMacro && typeof nextRa.procMacro === 'object') ? nextRa.procMacro : {};
+                nextRa.cargo = {
+                  ...prevCargo,
+                  sysroot: prefix,
+                  sysrootSrc,
+                  extraEnv: {
+                    ...prevExtraEnv,
+                    RUSTC_SYSROOT: prefix,
+                    RUST_SRC_PATH: sysrootSrc,
+                  },
+                };
+                nextRa.procMacro = {
+                  ...prevProcMacro,
+                  server: `${prefix}/bin/rust-analyzer`,
+                };
+                outputChannel.appendLine(`[DEBUG] native rust-analyzer cargo.sysroot → ${prefix}`);
+              }
+            } catch (e) {
+              outputChannel.appendLine(`[WARN] checkSetup() for rust-analyzer sysroot failed: ${e}`);
+            }
+          }
+
+          lspOptions.initializationOptions = nextRa;
         }
 
         if (isStale()) return;

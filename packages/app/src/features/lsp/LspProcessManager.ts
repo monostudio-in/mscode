@@ -61,6 +61,10 @@ class LspProcessManager {
     return this.activeLanguage;
   }
 
+  getEffectiveExecMode(lang: string): ExecMode | null {
+    return this.ports[lang]?.execMode ?? null;
+  }
+
   invalidatePort(lang: string): void {
     delete this.ports[lang];
   }

@@ -15,7 +15,17 @@ public final class EnvExportsFragment {
         sb.append("export TMPDIR='").append(safeTmp).append("'\n");
         sb.append("export PREFIX='").append(safePrefix).append("'\n");
         sb.append("export TERMUX_PREFIX='").append(safePrefix).append("'\n");
+        sb.append("export TERMUX__PREFIX='").append(safePrefix).append("'\n");
+        sb.append("_mscode_rootfs=\"${PREFIX%/usr}\"\n");
+        sb.append("_mscode_datadir=\"${_mscode_rootfs%/files}\"\n");
+        sb.append("_mscode_pkg=\"${_mscode_datadir##*/}\"\n");
+        sb.append("export TERMUX__ROOTFS=\"$_mscode_rootfs\"\n");
+        sb.append("export TERMUX_APP__DATA_DIR=\"$_mscode_datadir\"\n");
+        sb.append("[ -n \"$_mscode_pkg\" ] && export TERMUX_APP__LEGACY_DATA_DIR=\"/data/data/$_mscode_pkg\"\n");
+        sb.append("export TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE=enable\n");
         sb.append("export TERMUX_VERSION=mscode\n");
+        sb.append("[ -d '").append(safePrefix).append("/lib/rustlib/src/rust/library' ] && export RUST_SRC_PATH='")
+          .append(safePrefix).append("/lib/rustlib/src/rust/library'\n");
         sb.append("export TERM=xterm-256color\n");
         sb.append("export LANG=C.UTF-8\n");
         sb.append("export TERMINFO='").append(safePrefix).append("/share/terminfo'\n");

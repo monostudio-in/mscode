@@ -167,7 +167,7 @@ export function getWorkspaceName(rootUri: string): string {
 export async function initializeLsp(state: LspState): Promise<void> {
   // Merge host defaults with extension-provided options (e.g. tsserver.path)
   const initializationOptions: Record<string, unknown> = {
-    clangdFileStatus: true,
+    ...(state.languageId === 'rust' ? {} : { clangdFileStatus: true }),
     ...(state.initializationOptions ?? {}),
   };
 
@@ -277,6 +277,16 @@ export async function initializeLsp(state: LspState): Promise<void> {
         });
       } catch (e) {
         console.warn('[LSP] intelephense didChangeConfiguration failed:', e);
+      }
+    } else if (state.languageId === 'rust' && Object.keys(initializationOptions).length > 0) {
+      try {
+        sendNotify(state, 'workspace/didChangeConfiguration', {
+          settings: {
+            'rust-analyzer': initializationOptions,
+          },
+        });
+      } catch (e) {
+        console.warn('[LSP] rust-analyzer didChangeConfiguration failed:', e);
       }
     } else if (Object.keys(cfgObj).length > 0 || Object.keys(initializationOptions).length > 1) {
       try {

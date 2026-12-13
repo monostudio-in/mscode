@@ -226,11 +226,30 @@ export function resolveWorkspaceConfiguration(state: LspState, params: any): unk
     },
   };
 
+  // Build rust-analyzer config view from initializationOptions + dotted rust-analyzer.* settings
+  const buildRustAnalyzerConfig = (): Record<string, unknown> => {
+    const out: Record<string, unknown> = { ...(state.initializationOptions || {}) };
+    delete out.clangdFileStatus;
+    for (const [k, v] of Object.entries(cfg)) {
+      if (!k.startsWith('rust-analyzer.')) continue;
+      const segs = k.slice('rust-analyzer.'.length).split('.');
+      let cur: any = out;
+      for (let i = 0; i < segs.length - 1; i++) {
+        const s = segs[i];
+        if (cur[s] == null || typeof cur[s] !== 'object') cur[s] = {};
+        cur = cur[s];
+      }
+      cur[segs[segs.length - 1]] = v;
+    }
+    return out;
+  };
+
   function lookup(section: string | undefined): unknown {
     if (!section) {
       // Whole settings object
       return {
         ...cfg,
+        ...(state.languageId === 'rust' ? { 'rust-analyzer': buildRustAnalyzerConfig() } : {}),
         typescript: {
           inlayHints: tsInlayDefaults,
           ...(typeof cfg.typescript === 'object' ? (cfg.typescript as object) : {}),
@@ -240,6 +259,20 @@ export function resolveWorkspaceConfiguration(state: LspState, params: any): unk
           ...(typeof cfg.javascript === 'object' ? (cfg.javascript as object) : {}),
         },
       };
+    }
+
+    if (section === 'rust-analyzer') {
+      return buildRustAnalyzerConfig();
+    }
+    if (section.startsWith('rust-analyzer.')) {
+      const ra = buildRustAnalyzerConfig();
+      const subParts = section.slice('rust-analyzer.'.length).split('.');
+      let cur: any = ra;
+      for (const p of subParts) {
+        if (cur == null || typeof cur !== 'object') return null;
+        cur = cur[p];
+      }
+      return cur ?? null;
     }
 
     // Exact flat key (e.g. "typescript.inlayHints.enabled")
