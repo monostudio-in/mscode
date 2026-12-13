@@ -88,9 +88,16 @@ export class TextAreaBridge {
 
   moveTo(x: number, y: number, h: number): void {
     const ta = this.textarea;
-    ta.style.left = `${Math.max(0, Math.floor(x))}px`;
-    ta.style.top = `${Math.max(0, Math.floor(y))}px`;
-    ta.style.height = `${Math.max(20, Math.floor(h))}px`;
+    const clampedH = Math.max(20, Math.floor(h));
+    const hostW = this.host.clientWidth || 0;
+    const hostH = this.host.clientHeight || 0;
+    const maxLeft = hostW > 0 ? Math.max(0, hostW - 2) : Number.POSITIVE_INFINITY;
+    const maxTop = hostH > 0 ? Math.max(0, hostH - clampedH) : Number.POSITIVE_INFINITY;
+    const clampedLeft = Math.max(0, Math.min(Math.floor(x), maxLeft));
+    const clampedTop = Math.max(0, Math.min(Math.floor(y), maxTop));
+    ta.style.left = `${clampedLeft}px`;
+    ta.style.top = `${clampedTop}px`;
+    ta.style.height = `${clampedH}px`;
   }
 
   focus(): void {

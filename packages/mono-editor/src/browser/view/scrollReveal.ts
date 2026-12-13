@@ -49,3 +49,61 @@ export function computeCenterReveal(a: CenterRevealArgs): number {
   }
   return scroll;
 }
+
+export interface CaretVerticalRevealArgs {
+  scrollTop: number;
+  topY: number;
+  lineHeight: number;
+  paddingTop: number;
+  cssHeight: number;
+  topInsetPx: number;
+  bottomInsetPx: number;
+  cursorSurroundingLines: number;
+  cursorSurroundingLinesStyle: 'default' | 'all';
+  cursorRevealLines: number;
+  fromCommandOrEdit: boolean;
+  stickyHeightAt: (scrollTop: number) => number;
+}
+
+/** Computes next vertical scrollTop: preserves scrollTop when caret row is already visible in viewport. */
+export function computeCaretVerticalReveal(a: CaretVerticalRevealArgs): number {
+  const bottomY = a.topY + a.lineHeight;
+  const effectiveH = Math.max(a.lineHeight, a.cssHeight - a.bottomInsetPx);
+
+  if (a.cssHeight <= 0) {
+    const applyPad = a.cursorSurroundingLinesStyle === 'all' || a.fromCommandOrEdit;
+    const padPx = applyPad ? a.cursorSurroundingLines * a.lineHeight : 0;
+    if (a.topY < a.scrollTop + a.topInsetPx + a.paddingTop + padPx) {
+      return Math.max(0, a.topY - a.topInsetPx - a.paddingTop - padPx);
+    }
+    if (bottomY + padPx > a.scrollTop + effectiveH) {
+      return bottomY + padPx - effectiveH;
+    }
+    return a.scrollTop;
+  }
+
+  const stickyH = a.stickyHeightAt(a.scrollTop);
+  const viewTop = a.scrollTop + Math.max(a.topInsetPx, stickyH);
+  const viewBottom = a.scrollTop + effectiveH;
+  const visibleOverlap = Math.min(bottomY, viewBottom) - Math.max(a.topY, viewTop);
+  const minVisiblePx = Math.min(a.lineHeight, Math.max(6, a.lineHeight * 0.5));
+  if (visibleOverlap >= minVisiblePx) return a.scrollTop;
+
+  const applySurround = a.cursorSurroundingLinesStyle === 'all' || a.fromCommandOrEdit;
+  const surroundPx = applySurround ? a.cursorSurroundingLines * a.lineHeight : 0;
+  const revealPx = a.fromCommandOrEdit ? Math.max(0, a.cursorRevealLines) * a.lineHeight : 0;
+  const availHeight = Math.max(a.lineHeight, viewBottom - viewTop);
+  const maxSafeMargin = Math.max(0, Math.floor((availHeight - a.lineHeight) / 2));
+  const marginPx = Math.min(Math.max(surroundPx, revealPx), maxSafeMargin);
+
+  if (a.topY < viewTop + a.paddingTop) {
+    let nextScroll = Math.max(0, a.topY - Math.max(a.topInsetPx, stickyH) - a.paddingTop - marginPx);
+    const nextClearTop = Math.max(a.topInsetPx, a.stickyHeightAt(nextScroll));
+    nextScroll = Math.max(0, a.topY - nextClearTop - a.paddingTop - marginPx);
+    return nextScroll;
+  }
+  if (bottomY > viewBottom) {
+    return bottomY + marginPx - effectiveH;
+  }
+  return a.scrollTop;
+}

@@ -26,6 +26,7 @@ export interface ViewDisplayPatch {
   cursorBlinking?: CursorBlinkingMode;
   cursorSurroundingLines?: number;
   cursorSurroundingLinesStyle?: CursorSurroundingLinesStyleMode;
+  cursorRevealLines?: number;
   cursorSmoothCaretAnimation?: CursorSmoothCaretAnimationMode;
   diagnosticUnderlineStyle?: DiagnosticUnderlineStyle;
   errorLens?: boolean | MonoErrorLensOptions;
@@ -47,6 +48,7 @@ export interface ViewDisplayState {
   cursorWidth: number;
   cursorSurroundingLines: number;
   cursorSurroundingLinesStyle: CursorSurroundingLinesStyleMode;
+  cursorRevealLines: number;
   diagnosticUnderlineStyle: DiagnosticUnderlineStyle;
   errorLens: MonoErrorLensOptions | null;
   foldingHighlight: boolean;
@@ -70,6 +72,7 @@ export function createDefaultViewDisplayState(): ViewDisplayState {
     cursorWidth: 2,
     cursorSurroundingLines: 0,
     cursorSurroundingLinesStyle: 'default',
+    cursorRevealLines: 1,
     diagnosticUnderlineStyle: 'squiggle',
     errorLens: null,
     foldingHighlight: true,

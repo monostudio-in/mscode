@@ -335,6 +335,8 @@ export interface MonoEditorOptions {
   cursorBlinking?: CursorBlinkingMode;
   cursorSurroundingLines?: number;
   cursorSurroundingLinesStyle?: CursorSurroundingLinesStyleMode;
+  /** Number of margin lines to reveal inside the viewport edge when scrolling an out-of-viewport cursor into view (default 1). */
+  cursorRevealLines?: number;
   cursorSmoothCaretAnimation?: CursorSmoothCaretAnimationMode;
   multiCursorModifier?: MultiCursorModifierMode;
   multiCursorPaste?: MultiCursorPasteMode;

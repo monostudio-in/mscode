@@ -85,6 +85,7 @@ export interface EditorOptionState {
   cursorBlinking: CursorBlinkingMode;
   cursorSurroundingLines: number;
   cursorSurroundingLinesStyle: CursorSurroundingLinesStyleMode;
+  cursorRevealLines: number;
   cursorSmoothCaretAnimation: CursorSmoothCaretAnimationMode;
   multiCursorModifier: MultiCursorModifierMode;
   multiCursorPaste: MultiCursorPasteMode;
@@ -262,6 +263,10 @@ export function applyEditorOptionsPatch(
   if (options.cursorSurroundingLinesStyle != null) {
     state.cursorSurroundingLinesStyle = options.cursorSurroundingLinesStyle;
     deps.view.setDisplayOptions({ cursorSurroundingLinesStyle: options.cursorSurroundingLinesStyle });
+  }
+  if (options.cursorRevealLines != null) {
+    state.cursorRevealLines = Math.max(0, Math.round(options.cursorRevealLines));
+    deps.view.setDisplayOptions({ cursorRevealLines: state.cursorRevealLines });
   }
   if (options.cursorSmoothCaretAnimation != null) {
     state.cursorSmoothCaretAnimation = options.cursorSmoothCaretAnimation;

@@ -289,6 +289,7 @@ export function getResolvedEditorOptions(opts: EditorOptionState): Readonly<Mono
     cursorBlinking: opts.cursorBlinking,
     cursorSurroundingLines: opts.cursorSurroundingLines,
     cursorSurroundingLinesStyle: opts.cursorSurroundingLinesStyle,
+    cursorRevealLines: opts.cursorRevealLines,
     cursorSmoothCaretAnimation: opts.cursorSmoothCaretAnimation,
     multiCursorModifier: opts.multiCursorModifier,
     multiCursorPaste: opts.multiCursorPaste,

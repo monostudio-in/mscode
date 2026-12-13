@@ -14,7 +14,8 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
-    "check:arch": "node scripts/check-architecture.mjs"
+    "check:arch": "node scripts/check-architecture.mjs",
+    "docs:generate": "../app/node_modules/.bin/typedoc --options typedoc.json"
   },
   "files": ["src", "docs", "README.md"],
   "sideEffects": false,

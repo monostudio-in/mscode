@@ -41,7 +41,7 @@ import {
   measureLineColumnX,
   type HitTestContext,
 } from './hitTest';
-import { computeCenterReveal, quantizeStickyScrollTop } from './scrollReveal';
+import { computeCaretVerticalReveal, computeCenterReveal, quantizeStickyScrollTop } from './scrollReveal';
 import { StickyScrollController, type StickyComputeArgs } from './stickyScrollController';
 import {
   collectProjectionVirtualElements, computeLineVirtualWidthPx, computeMaxContentWidthPx,
@@ -169,6 +169,7 @@ export class ViewController {
     if (patch.cursorBlinking !== undefined) this.cursorAnim.setBlinkingMode(patch.cursorBlinking);
     if (patch.cursorSurroundingLines !== undefined) d.cursorSurroundingLines = Math.max(0, patch.cursorSurroundingLines);
     if (patch.cursorSurroundingLinesStyle !== undefined) d.cursorSurroundingLinesStyle = patch.cursorSurroundingLinesStyle;
+    if (patch.cursorRevealLines !== undefined) d.cursorRevealLines = Math.max(0, Math.round(patch.cursorRevealLines));
     if (patch.cursorSmoothCaretAnimation !== undefined) this.cursorAnim.setSmoothCaretMode(patch.cursorSmoothCaretAnimation);
     if (patch.diagnosticUnderlineStyle !== undefined) d.diagnosticUnderlineStyle = patch.diagnosticUnderlineStyle;
     if (patch.errorLens !== undefined) d.errorLens = typeof patch.errorLens === 'boolean' ? { enabled: patch.errorLens } : patch.errorLens;
@@ -186,6 +187,7 @@ export class ViewController {
   }
   getCursorBlinking(): CursorBlinkingMode { return this.cursorAnim.getBlinkingMode(); }
   getCursorSurroundingLines(): number { return this.disp.cursorSurroundingLines; }
+  getCursorRevealLines(): number { return this.disp.cursorRevealLines; }
   setCursorFocused(focused: boolean): void { this.cursorAnim.setFocused(focused); this.schedulePaint(); }
   setPointerHeld(held: boolean): void { this.cursorAnim.setPointerHeld(held); this.schedulePaint(); }
   notifyCaretActivity(hint: CaretMotionHint = 'explicit'): void { this.cursorAnim.notifyActivity(hint); }
@@ -415,15 +417,14 @@ export class ViewController {
     const m = this.getMetrics();
     const { lineNumber: line, column: col } = this.selection.active;
     const topY = this.getRowGeometry(m).topOfRow(this.projection.modelToVisual(line, col).visualRow);
-    const applyPad = this.disp.cursorSurroundingLinesStyle === 'all' || fromCommandOrEdit;
-    const padPx = applyPad ? this.disp.cursorSurroundingLines * m.lineHeight : 0;
-    const effectiveH = Math.max(m.lineHeight, this.cssHeight - this.bottomInsetPx);
-    if (topY < this.scrollTop + this.topInsetPx + m.paddingTop + padPx) {
-      this.scrollTop = Math.max(0, topY - this.topInsetPx - m.paddingTop - padPx);
-    }
-    if (topY + m.lineHeight + padPx > this.scrollTop + effectiveH) {
-      this.scrollTop = topY + m.lineHeight + padPx - effectiveH;
-    }
+    this.scrollTop = computeCaretVerticalReveal({
+      scrollTop: this.scrollTop, topY, lineHeight: m.lineHeight, paddingTop: m.paddingTop,
+      cssHeight: this.cssHeight, topInsetPx: this.topInsetPx, bottomInsetPx: this.bottomInsetPx,
+      cursorSurroundingLines: this.disp.cursorSurroundingLines,
+      cursorSurroundingLinesStyle: this.disp.cursorSurroundingLinesStyle,
+      cursorRevealLines: this.disp.cursorRevealLines, fromCommandOrEdit,
+      stickyHeightAt: (s) => this.stickyHeightAt(s),
+    });
     this.revealCaretHorizontally(line, col);
     this.clampScroll();
   }
@@ -449,7 +450,7 @@ export class ViewController {
     };
   }
   private stickyHeightAt(scrollTop: number): number {
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const dpr = typeof window !== 'undefined' ? Math.max(1, window.devicePixelRatio || 1) : 1;
     return this.sticky.peekHeight(this.stickyArgs(quantizeStickyScrollTop(scrollTop, dpr)));
   }
 
