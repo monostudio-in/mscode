@@ -75,6 +75,7 @@ export class ContextMenuController {
     animation: 'cascade',
     horizontal: { showIcons: true, more: { showIcons: false, showShortcuts: false } },
     vertical: { showIcons: false, showShortcuts: true },
+    restoreOnScrollEnd: true,
   };
   private outsideDownHandler: ((e: PointerEvent) => void) | null = null;
   private el: HTMLDivElement | null = null;
@@ -114,6 +115,10 @@ export class ContextMenuController {
 
   isEnabled(): boolean {
     return this.options.enabled !== false;
+  }
+
+  shouldRestoreOnScrollEnd(): boolean {
+    return this.options.restoreOnScrollEnd !== false;
   }
 
   setMenuOptions(patch: Partial<MonoContextMenuOptions>): void {

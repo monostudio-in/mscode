@@ -39,19 +39,31 @@ export class TeardropDragController {
     this.reset();
   }
 
-  hitTest(root: HTMLElement, teardrops: TeardropHit[], clientX: number, clientY: number): TeardropHit | null {
+  hitTest(
+    root: HTMLElement,
+    teardrops: TeardropHit[],
+    clientX: number,
+    clientY: number,
+    padding?: { left?: number; bottom?: number; right?: number },
+  ): TeardropHit | null {
     const rect = root.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    const padX = 4;
+    const padLeft = Math.max(0, padding?.left ?? 10);
+    const padRight = Math.max(0, padding?.right ?? 10);
+    const padBottom = Math.max(0, padding?.bottom ?? 12);
     const padTop = 1;
-    const padBottom = 2;
     let best: TeardropHit | null = null;
     let bestD = Infinity;
     for (const t of teardrops) {
       const cx = t.x + t.w / 2;
       const cy = t.y + t.h / 2;
-      if (x >= t.x - padX && x <= t.x + t.w + padX && y >= t.y - padTop && y <= t.y + t.h + padBottom) {
+      if (
+        x >= t.x - padLeft &&
+        x <= t.x + t.w + padRight &&
+        y >= t.y - padTop &&
+        y <= t.y + t.h + padBottom
+      ) {
         const d = (x - cx) ** 2 + (y - cy) ** 2;
         if (d < bestD) {
           bestD = d;

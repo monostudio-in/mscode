@@ -105,7 +105,21 @@ function paintTeardropAt(
   if (type !== 'cursor' || (freeHandle && freeHandle.type === 'cursor')) {
     drawTipCaret(ctx, left, w, type, lineTop, lineHeight, color);
   }
-  teardrops.push({ type, x: left, y: tipY, w, h: h + 12 });
+  // Compute accurate visual bounding box accounting for +/-28deg rotation of selection handles
+  // so configurable hitboxPadding.{left, bottom, right} expands evenly from each teardrop's visual edge.
+  let bx = left;
+  let bw = w;
+  let bh = h;
+  if (type === 'start') {
+    bx = left - 9;
+    bw = w + 7;
+    bh = Math.max(30, h - 2);
+  } else if (type === 'end') {
+    bx = left + 2;
+    bw = w + 7;
+    bh = Math.max(30, h - 2);
+  }
+  teardrops.push({ type, x: bx, y: tipY, w: bw, h: bh });
 }
 
 export const teardropsPass: RenderPass = {

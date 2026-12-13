@@ -277,7 +277,7 @@ export class MonoEditor implements IMonoEditor {
   updateOptions(options: Partial<MonoEditorOptions>) {
     applyEditorOptionsPatch(this.opts, options, {
       root: this.root, modelCtrl: this.modelCtrl, selection: this.selection, renderer: this.renderer, view: this.view, input: this.input, commands: this.commands,
-      scrollbar: this.scrollbar, minimap: this.minimap, tokenization: this.tokenization, bracketColorizer: this.bracketColorizer, folding: this.folding, isPeekEditor: this.isPeekEditor,
+      scrollbar: this.scrollbar, minimap: this.minimap, handleVis: this.handleVis, tokenization: this.tokenization, bracketColorizer: this.bracketColorizer, folding: this.folding, isPeekEditor: this.isPeekEditor,
       applyAllWidgetThemes: () => this.applyAllWidgetThemes(), setLanguageId: (id) => this.setLanguageId(id),
       setValue: (v) => this.setValue(v), notifyContributions: (p) => { for (const c of this.contributions.values()) c.onOptionsChange?.(p); },
     });

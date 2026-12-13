@@ -184,6 +184,28 @@ export interface MonoContextMenuOptions {
     showShortcuts?: boolean;
   };
   maxHeight?: number;
+  /** Re-show the selection/context menu automatically after scrolling stops (default: true). */
+  restoreOnScrollEnd?: boolean;
+}
+
+export interface MonoTeardropHitboxPadding {
+  /** Extra touch hit area on the left side of teardrops in CSS px (default: 10). */
+  left?: number;
+  /** Extra touch hit area below teardrops in CSS px (default: 12). */
+  bottom?: number;
+  /** Extra touch hit area on the right side of teardrops in CSS px (default: 10). */
+  right?: number;
+}
+
+export interface MonoTeardropOptions {
+  /** Hide teardrop handles while scrolling (default: true). Set false to keep them visible during scroll. */
+  hideOnScroll?: boolean;
+  /** Idle time in ms before teardrops fade to low opacity, or 'never' to disable fading (default: 10000). */
+  idleFadeMs?: number | 'never';
+  /** Idle time in ms with no cursor activity before teardrops hide, or 'never' to disable auto-hide (default: 20000). */
+  idleHideMs?: number | 'never';
+  /** Directional touch hitbox expansion around teardrops (left, bottom, right in CSS px). */
+  hitboxPadding?: MonoTeardropHitboxPadding;
 }
 
 export type AcceptSuggestionOnEnterMode = 'on' | 'smart' | 'off';
@@ -427,6 +449,7 @@ export interface MonoEditorOptions {
     enabled?: LightbulbEnabledMode;
   };
   contextMenu?: MonoContextMenuOptions;
+  teardrops?: MonoTeardropOptions;
   inlayHints?: {
     enabled?: boolean;
     fontSize?: number;

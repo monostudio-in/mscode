@@ -711,6 +711,7 @@ export function buildMonoEditorOptions(
       enabled: bool(settings['editor.contextMenu.enabled'], true),
       type: ctxType,
       animation: ctxAnim,
+      restoreOnScrollEnd: bool(settings['editor.contextMenu.restoreOnScrollEnd'], true),
       horizontal: {
         showIcons: bool(settings['editor.contextMenu.horizontal.showIcons'], true),
         more: {
@@ -726,6 +727,18 @@ export function buildMonoEditorOptions(
       maxHeight: Math.max(120, num(settings['editor.contextMenu.maxHeight'], 260)),
     },
 
+    // Teardrop Selection Handles
+    teardrops: {
+      hideOnScroll: bool(settings['editor.teardrops.hideOnScroll'], true),
+      idleFadeMs: parseTeardropDelayMs(settings['editor.teardrops.idleFadeDelay'], 10),
+      idleHideMs: parseTeardropDelayMs(settings['editor.teardrops.idleHideDelay'], 20),
+      hitboxPadding: {
+        left: Math.max(0, Math.min(48, Math.round(num(settings['editor.teardrops.hitbox.left'], 10)))),
+        bottom: Math.max(0, Math.min(48, Math.round(num(settings['editor.teardrops.hitbox.bottom'], 12)))),
+        right: Math.max(0, Math.min(48, Math.round(num(settings['editor.teardrops.hitbox.right'], 10)))),
+      },
+    },
+
     // Mobile & Touch
     pinchZoom: bool(settings['editor.pinchZoom'], true),
     mobileQuickKeys: {
@@ -738,4 +751,21 @@ export function buildMonoEditorOptions(
     accessibilitySupport,
     localize: (message: string) => t(message),
   };
+}
+
+function parseTeardropDelayMs(raw: unknown, fallbackSeconds: number): number | 'never' {
+  if (raw === undefined || raw === null || raw === '') {
+    return fallbackSeconds * 1000;
+  }
+  if (raw === false || raw === 0) return 'never';
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0) return 'never';
+    return Math.round(Math.max(0.5, Math.min(600, raw)) * 1000);
+  }
+  const s = String(raw).trim().toLowerCase();
+  if (!s) return fallbackSeconds * 1000;
+  if (s === 'never' || s === 'off' || s === 'none' || s === 'false') return 'never';
+  const parsed = Number.parseFloat(s.replace(/s$/, ''));
+  if (!Number.isFinite(parsed) || parsed <= 0) return 'never';
+  return Math.round(Math.max(0.5, Math.min(600, parsed)) * 1000);
 }

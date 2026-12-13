@@ -33,6 +33,8 @@ import {
   StickyScrollMaxLinesLivePreview,
   SuggestWidgetLiveDemo,
   TabSizeLivePreview,
+  TeardropHitboxLivePreview,
+  TeardropTimingControl,
   TerminalFontSizePreview,
   ThemeWorkbenchPreviewControl,
   TopBarActionsVisualControl,
@@ -453,6 +455,16 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         return <BuiltinFontFamilyPickerControl value={value} onChange={handleChange} />;
       }
 
+      if (setting.id === 'editor.teardrops.idleFadeDelay' || setting.id === 'editor.teardrops.idleHideDelay') {
+        return (
+          <TeardropTimingControl
+            value={value}
+            defaultSeconds={setting.id === 'editor.teardrops.idleFadeDelay' ? 10 : 20}
+            onChange={(nextVal) => handleChange(nextVal)}
+          />
+        );
+      }
+
       const liveWidgetPreview = (() => {
         switch (setting.id) {
           case 'editor.fontSize':
@@ -518,6 +530,30 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
           case 'editor.inlineSuggest.enabled':
           case 'editor.inlineSuggest.italic':
             return <SuggestWidgetLiveDemo />;
+          case 'editor.teardrops.hitbox.left':
+            return (
+              <TeardropHitboxLivePreview
+                activeSide="left"
+                value={value}
+                onChange={(n) => handleChange(n)}
+              />
+            );
+          case 'editor.teardrops.hitbox.bottom':
+            return (
+              <TeardropHitboxLivePreview
+                activeSide="bottom"
+                value={value}
+                onChange={(n) => handleChange(n)}
+              />
+            );
+          case 'editor.teardrops.hitbox.right':
+            return (
+              <TeardropHitboxLivePreview
+                activeSide="right"
+                value={value}
+                onChange={(n) => handleChange(n)}
+              />
+            );
           default:
             return null;
         }

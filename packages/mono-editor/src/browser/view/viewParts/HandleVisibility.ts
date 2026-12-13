@@ -8,21 +8,74 @@
 
 export type HandleVisState = 'hidden' | 'faded' | 'visible';
 
-export class HandleVisibility {
-  private state: HandleVisState = 'visible';
-  private timers: ReturnType<typeof setTimeout>[] = [];
-  private scrolling = false;
-  private typing = false;
-  private onChange: (state: HandleVisState, alpha: number) => void;
+export interface HandleVisibilityOptions {
+  hideOnScroll?: boolean;
+  idleFadeMs?: number | 'never';
+  idleHideMs?: number | 'never';
+}
 
+export class HandleVisibility {
   /** Fade opacity for "faded" state */
   static readonly FADE_ALPHA = 0.4;
   static readonly TYPE_FADE_MS = 3000;
   static readonly IDLE_FADE_MS = 10000;
   static readonly IDLE_HIDE_MS = 20000;
 
-  constructor(onChange: (state: HandleVisState, alpha: number) => void) {
+  private state: HandleVisState = 'visible';
+  private timers: ReturnType<typeof setTimeout>[] = [];
+  private scrolling = false;
+  private typing = false;
+  private hideOnScroll = true;
+  private idleFadeMs: number | 'never' = HandleVisibility.IDLE_FADE_MS;
+  private idleHideMs: number | 'never' = HandleVisibility.IDLE_HIDE_MS;
+  private onChange: (state: HandleVisState, alpha: number) => void;
+
+  constructor(
+    onChange: (state: HandleVisState, alpha: number) => void,
+    options?: HandleVisibilityOptions,
+  ) {
     this.onChange = onChange;
+    if (options) {
+      this.applyOptions(options);
+    }
+  }
+
+  private applyOptions(options: HandleVisibilityOptions): void {
+    if (options.hideOnScroll !== undefined) {
+      this.hideOnScroll = options.hideOnScroll;
+    }
+    if (options.idleFadeMs !== undefined) {
+      this.idleFadeMs =
+        options.idleFadeMs === 'never'
+          ? 'never'
+          : Number.isFinite(options.idleFadeMs) && options.idleFadeMs > 0
+            ? Math.round(options.idleFadeMs)
+            : 'never';
+    }
+    if (options.idleHideMs !== undefined) {
+      this.idleHideMs =
+        options.idleHideMs === 'never'
+          ? 'never'
+          : Number.isFinite(options.idleHideMs) && options.idleHideMs > 0
+            ? Math.round(options.idleHideMs)
+            : 'never';
+    }
+  }
+
+  setOptions(options: HandleVisibilityOptions): void {
+    this.applyOptions(options);
+    if (!this.hideOnScroll && this.scrolling && this.state === 'hidden') {
+      this.setState('visible');
+    }
+    if (!this.scrolling && !this.typing) {
+      if (this.idleFadeMs === 'never' && this.state === 'faded') {
+        this.setState('visible');
+      }
+      if (this.idleHideMs === 'never' && this.state === 'hidden') {
+        this.setState('visible');
+      }
+      this.scheduleIdle();
+    }
   }
 
   getState(): HandleVisState {
@@ -57,31 +110,42 @@ export class HandleVisibility {
   private scheduleIdle(): void {
     this.clearTimers();
     if (this.scrolling || this.typing) return;
-    this.timers.push(
-      setTimeout(() => {
-        if (this.scrolling || this.typing) return;
-        this.setState('faded');
-      }, HandleVisibility.IDLE_FADE_MS),
-    );
-    this.timers.push(
-      setTimeout(() => {
-        if (this.scrolling || this.typing) return;
-        this.setState('hidden');
-      }, HandleVisibility.IDLE_HIDE_MS),
-    );
+    const fadeMs = typeof this.idleFadeMs === 'number' && this.idleFadeMs > 0 ? this.idleFadeMs : null;
+    const hideMs = typeof this.idleHideMs === 'number' && this.idleHideMs > 0 ? this.idleHideMs : null;
+
+    if (fadeMs !== null && (hideMs === null || fadeMs < hideMs)) {
+      this.timers.push(
+        setTimeout(() => {
+          if (this.scrolling || this.typing) return;
+          this.setState('faded');
+        }, fadeMs),
+      );
+    }
+    if (hideMs !== null) {
+      this.timers.push(
+        setTimeout(() => {
+          if (this.scrolling || this.typing) return;
+          this.setState('hidden');
+        }, hideMs),
+      );
+    }
   }
 
   /** Finger scrolling / wheel */
   onScrollStart(): void {
     this.scrolling = true;
     this.clearTimers();
-    this.setState('hidden');
+    if (this.hideOnScroll) {
+      this.setState('hidden');
+    }
   }
 
   /** Finger up + fling finished */
   onScrollEnd(): void {
     this.scrolling = false;
-    this.setState('visible');
+    if (this.hideOnScroll) {
+      this.setState('visible');
+    }
     this.scheduleIdle();
   }
 
@@ -93,7 +157,7 @@ export class HandleVisibility {
     this.timers.push(
       setTimeout(() => {
         this.typing = false;
-        this.setState('faded');
+        this.setState(this.idleFadeMs === 'never' ? 'visible' : 'faded');
         this.scheduleIdle();
       }, HandleVisibility.TYPE_FADE_MS),
     );

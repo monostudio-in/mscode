@@ -1777,4 +1777,410 @@ export const BuiltinFontFamilyPickerControl: React.FC<{
   );
 });
 
+export const TeardropTimingControl: React.FC<{
+  value: unknown;
+  defaultSeconds: number;
+  onChange: (val: string) => void;
+}> = memo(({ value, defaultSeconds, onChange }) => {
+  useLocale();
+  const raw = String(value ?? defaultSeconds).trim().toLowerCase();
+  const isNever = raw === 'never' || raw === 'off' || raw === 'none' || raw === '0';
+  const numericVal = isNever ? '' : String(Math.max(1, Math.min(600, Number.parseFloat(raw) || defaultSeconds)));
+
+  const presets: Array<{ label: string; val: string }> = [
+    { label: t('Never'), val: 'never' },
+    { label: '5s', val: '5' },
+    { label: '10s', val: '10' },
+    { label: '20s', val: '20' },
+    { label: '30s', val: '30' },
+  ];
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px', maxWidth: '340px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            background: 'var(--ms-bg-main)',
+            border: '1px solid var(--ms-border-light)',
+            borderRadius: '4px',
+            padding: '0 8px',
+            height: '30px',
+            opacity: isNever ? 0.5 : 1,
+          }}
+        >
+          <input
+            type="number"
+            min={1}
+            max={600}
+            step={1}
+            disabled={isNever}
+            value={isNever ? '' : numericVal}
+            placeholder={isNever ? t('Never') : String(defaultSeconds)}
+            onChange={(e) => {
+              const v = e.target.value.trim();
+              if (!v) return;
+              const n = Math.max(1, Math.min(600, Math.round(Number(v))));
+              if (Number.isFinite(n)) onChange(String(n));
+            }}
+            style={{
+              width: '68px',
+              background: 'transparent',
+              border: 'none',
+              outline: 'none',
+              color: 'var(--ms-text-main)',
+              fontSize: '13px',
+            }}
+          />
+          <span style={{ fontSize: '11.5px', color: 'var(--ms-text-faded)', marginLeft: '2px' }}>
+            {t('sec')}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onChange(isNever ? String(defaultSeconds) : 'never')}
+          style={{
+            height: '30px',
+            padding: '0 10px',
+            borderRadius: '4px',
+            fontSize: '12px',
+            fontWeight: 500,
+            cursor: 'pointer',
+            border: `1px solid ${isNever ? 'var(--ms-accent)' : 'var(--ms-border-light)'}`,
+            background: isNever ? 'rgba(0, 122, 204, 0.2)' : 'var(--ms-bg-main)',
+            color: isNever ? 'var(--ms-text-bright)' : 'var(--ms-text-main)',
+          }}
+        >
+          {t('Never')}
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+        {presets.map((p) => {
+          const active = (isNever && p.val === 'never') || (!isNever && numericVal === p.val);
+          return (
+            <button
+              key={p.val}
+              type="button"
+              onClick={() => onChange(p.val)}
+              style={{
+                padding: '3px 8px',
+                borderRadius: '4px',
+                fontSize: '11px',
+                cursor: 'pointer',
+                border: `1px solid ${active ? 'var(--ms-accent)' : 'var(--ms-border-light)'}`,
+                background: active ? 'rgba(0, 122, 204, 0.18)' : 'transparent',
+                color: active ? 'var(--ms-text-bright)' : 'var(--ms-text-faded)',
+              }}
+            >
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
+export const TeardropHitboxLivePreview: React.FC<{
+  activeSide: 'left' | 'bottom' | 'right';
+  value: unknown;
+  onChange: (val: number) => void;
+}> = memo(({ activeSide, value, onChange }) => {
+  useLocale();
+  const padLeftSetting = useSettingsStore((s) => s.settings['editor.teardrops.hitbox.left']);
+  const padBottomSetting = useSettingsStore((s) => s.settings['editor.teardrops.hitbox.bottom']);
+  const padRightSetting = useSettingsStore((s) => s.settings['editor.teardrops.hitbox.right']);
+
+  const clampPad = (v: unknown, fallback: number) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(48, Math.round(n)));
+  };
+
+  const padLeft = activeSide === 'left' ? clampPad(value, 10) : clampPad(padLeftSetting, 10);
+  const padBottom = activeSide === 'bottom' ? clampPad(value, 12) : clampPad(padBottomSetting, 12);
+  const padRight = activeSide === 'right' ? clampPad(value, 10) : clampPad(padRightSetting, 10);
+  const activeVal = activeSide === 'left' ? padLeft : activeSide === 'bottom' ? padBottom : padRight;
+
+  // Visual geometry in SVG coordinates (1:1 CSS px scale) matching MonoEditor's teardropsPass.ts
+  // Selected text occupies x=[106..234], y=[16..38]
+  const selX1 = 106;
+  const selX2 = 234;
+  const tipY = 38;
+  const tdW = 26;
+  const tdH = 34;
+
+  // Start handle (left, rotated +28deg)
+  const startLeft = selX1 - tdW * 0.42;
+  const startBox = { x: startLeft - 9, y: tipY, w: tdW + 7, h: tdH - 2 };
+  // End handle (right, rotated -28deg)
+  const endLeft = selX2 - tdW * 0.58;
+  const endBox = { x: endLeft + 2, y: tipY, w: tdW + 7, h: tdH - 2 };
+
+  const padTop = 1;
+  const startHit = {
+    x: startBox.x - padLeft,
+    y: startBox.y - padTop,
+    w: startBox.w + padLeft + padRight,
+    h: startBox.h + padTop + padBottom,
+  };
+  const endHit = {
+    x: endBox.x - padLeft,
+    y: endBox.y - padTop,
+    w: endBox.w + padLeft + padRight,
+    h: endBox.h + padTop + padBottom,
+  };
+
+  const teardropPath =
+    'M 12 0 C 18 6 24 12 24 18 A 12 12 0 1 1 0 18 C 0 12 6 6 12 0 Z';
+
+  return (
+    <div
+      style={{
+        border: '1px solid var(--ms-border-light)',
+        borderRadius: '6px',
+        background: 'var(--ms-bg-main)',
+        padding: '8px 10px',
+        maxWidth: '380px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '8px',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          fontSize: '11px',
+          color: 'var(--ms-text-faded)',
+          gap: '8px',
+        }}
+      >
+        <span style={{ fontWeight: 600, color: 'var(--ms-text-main)' }}>
+          {t('Live Touch Hitbox Preview')}
+        </span>
+        <span style={{ fontFamily: 'monospace', fontSize: '10.5px' }}>
+          <span style={{ color: activeSide === 'left' ? 'var(--ms-accent)' : undefined, fontWeight: activeSide === 'left' ? 700 : 400 }}>
+            L:{padLeft}px
+          </span>
+          {' · '}
+          <span style={{ color: activeSide === 'bottom' ? 'var(--ms-accent)' : undefined, fontWeight: activeSide === 'bottom' ? 700 : 400 }}>
+            B:{padBottom}px
+          </span>
+          {' · '}
+          <span style={{ color: activeSide === 'right' ? 'var(--ms-accent)' : undefined, fontWeight: activeSide === 'right' ? 700 : 400 }}>
+            R:{padRight}px
+          </span>
+        </span>
+      </div>
+
+      <svg
+        viewBox="0 0 340 132"
+        width="100%"
+        style={{
+          display: 'block',
+          height: '132px',
+          borderRadius: '5px',
+          background: 'var(--ms-editor-bg, #1e1e1e)',
+          border: '1px solid rgba(255,255,255,0.06)',
+        }}
+        aria-label={t('Teardrop touch hitbox preview')}
+      >
+        <defs>
+          <radialGradient id={`ms-td-halo-grad-${activeSide}`} cx="50%" cy="50%" r="55%">
+            <stop offset="0%" stopColor="var(--ms-accent, #38bdf8)" stopOpacity="0.34" />
+            <stop offset="72%" stopColor="var(--ms-accent, #38bdf8)" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="var(--ms-accent, #38bdf8)" stopOpacity="0.06" />
+          </radialGradient>
+        </defs>
+
+        {/* Subtle editor line highlight */}
+        <rect x="0" y="15" width="340" height="24" fill="rgba(255,255,255,0.03)" />
+
+        {/* Selected word highlight */}
+        <rect
+          x={selX1}
+          y="16"
+          width={selX2 - selX1}
+          height="22"
+          rx="2"
+          fill="rgba(56, 189, 248, 0.24)"
+        />
+
+        {/* Sample code text */}
+        <text
+          x="32"
+          y="31"
+          fill="var(--ms-text-faded, #8c8c8c)"
+          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+          fontSize="12.5"
+        >
+          val total ={' '}
+        </text>
+        <text
+          x={selX1 + 4}
+          y="31"
+          fill="var(--ms-text-bright, #e5e7eb)"
+          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+          fontSize="12.5"
+        >
+          calculatePrice
+        </text>
+        <text
+          x={selX2 + 4}
+          y="31"
+          fill="var(--ms-text-faded, #8c8c8c)"
+          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+          fontSize="12.5"
+        >
+          (99)
+        </text>
+
+        {/* Selection carets */}
+        <rect x={selX1 - 1} y="16" width="2" height="22" fill="var(--ms-accent, #38bdf8)" />
+        <rect x={selX2 - 1} y="16" width="2" height="22" fill="var(--ms-accent, #38bdf8)" />
+
+        {/* Translucent soft rounded touch hitbox — LEFT (start) handle */}
+        <rect
+          x={startHit.x}
+          y={startHit.y}
+          width={startHit.w}
+          height={startHit.h}
+          rx={Math.min(20, Math.max(10, Math.min(startHit.w, startHit.h) * 0.34))}
+          fill={`url(#ms-td-halo-grad-${activeSide})`}
+          stroke="var(--ms-accent, #38bdf8)"
+          strokeOpacity="0.45"
+          strokeWidth="1"
+          strokeDasharray="3 2.5"
+        />
+
+        {/* Translucent soft rounded touch hitbox — RIGHT (end) handle */}
+        <rect
+          x={endHit.x}
+          y={endHit.y}
+          width={endHit.w}
+          height={endHit.h}
+          rx={Math.min(20, Math.max(10, Math.min(endHit.w, endHit.h) * 0.34))}
+          fill={`url(#ms-td-halo-grad-${activeSide})`}
+          stroke="var(--ms-accent, #38bdf8)"
+          strokeOpacity="0.45"
+          strokeWidth="1"
+          strokeDasharray="3 2.5"
+        />
+
+        {/* Highlighted edge indicator for the currently edited side */}
+        {activeSide === 'left' && (
+          <>
+            <line
+              x1={startHit.x}
+              y1={startHit.y + 6}
+              x2={startHit.x}
+              y2={startHit.y + startHit.h - 6}
+              stroke="var(--ms-accent, #38bdf8)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+            <line
+              x1={endHit.x}
+              y1={endHit.y + 6}
+              x2={endHit.x}
+              y2={endHit.y + endHit.h - 6}
+              stroke="var(--ms-accent, #38bdf8)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+          </>
+        )}
+        {activeSide === 'right' && (
+          <>
+            <line
+              x1={startHit.x + startHit.w}
+              y1={startHit.y + 6}
+              x2={startHit.x + startHit.w}
+              y2={startHit.y + startHit.h - 6}
+              stroke="var(--ms-accent, #38bdf8)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+            <line
+              x1={endHit.x + endHit.w}
+              y1={endHit.y + 6}
+              x2={endHit.x + endHit.w}
+              y2={endHit.y + endHit.h - 6}
+              stroke="var(--ms-accent, #38bdf8)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+          </>
+        )}
+        {activeSide === 'bottom' && (
+          <>
+            <line
+              x1={startHit.x + 8}
+              y1={startHit.y + startHit.h}
+              x2={startHit.x + startHit.w - 8}
+              y2={startHit.y + startHit.h}
+              stroke="var(--ms-accent, #38bdf8)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+            <line
+              x1={endHit.x + 8}
+              y1={endHit.y + endHit.h}
+              x2={endHit.x + endHit.w - 8}
+              y2={endHit.y + endHit.h}
+              stroke="var(--ms-accent, #38bdf8)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+          </>
+        )}
+
+        {/* Start teardrop (+28deg) */}
+        <g
+          transform={`translate(${startLeft + tdW / 2}, ${tipY}) rotate(28) scale(${tdW / 24}, ${tdH / 32}) translate(-12, 0)`}
+        >
+          <path d={teardropPath} fill="var(--ms-accent, #38bdf8)" />
+          <circle cx="9" cy="16" r="4" fill="rgba(255,255,255,0.24)" />
+        </g>
+
+        {/* End teardrop (-28deg) */}
+        <g
+          transform={`translate(${endLeft + tdW / 2}, ${tipY}) rotate(-28) scale(${tdW / 24}, ${tdH / 32}) translate(-12, 0)`}
+        >
+          <path d={teardropPath} fill="var(--ms-accent, #38bdf8)" />
+          <circle cx="9" cy="16" r="4" fill="rgba(255,255,255,0.24)" />
+        </g>
+      </svg>
+
+      {/* Smooth live slider for the active side */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <span style={{ fontSize: '11px', color: 'var(--ms-text-faded)', minWidth: '46px', textTransform: 'capitalize' }}>
+          {t(activeSide)}
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={48}
+          step={1}
+          value={activeVal}
+          onChange={(e) => onChange(Math.max(0, Math.min(48, Number(e.target.value) || 0)))}
+          style={{
+            flex: 1,
+            accentColor: 'var(--ms-accent, #007acc)',
+            cursor: 'pointer',
+          }}
+        />
+        <span style={{ fontSize: '11px', fontFamily: 'monospace', color: 'var(--ms-text-main)', minWidth: '32px', textAlign: 'right' }}>
+          {activeVal}px
+        </span>
+      </div>
+    </div>
+  );
+});
+
 

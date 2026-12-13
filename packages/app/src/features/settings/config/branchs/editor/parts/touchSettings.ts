@@ -24,6 +24,78 @@ export const touchProperties: IConfigurationSection['properties'] = {
     description: 'Show the built-in Mono Editor mobile quick coding keys bar at the bottom of the editor (disabled by default).',
   },
 
+  'editor.teardrops.hideOnScroll': {
+    title: 'Hide Teardrops While Scrolling',
+    type: 'boolean',
+    subCategory: 'Touch',
+    defaultValue: true,
+    order: 3,
+    tags: ['touch', 'mobile', 'teardrops', 'scroll', 'handles', 'mono'],
+    description:
+      'Hide selection and cursor teardrop handles while scrolling and show them again when scrolling stops. Disable to keep teardrops visible during scroll.',
+  },
+
+  'editor.teardrops.idleFadeDelay': {
+    title: 'Teardrop Idle Fade Delay',
+    type: 'string',
+    subCategory: 'Touch',
+    defaultValue: '10',
+    order: 4,
+    tags: ['touch', 'mobile', 'teardrops', 'fade', 'idle', 'timer', 'mono'],
+    description:
+      'Time in seconds before idle teardrop handles fade to low opacity. Choose Never to keep teardrops at full opacity.',
+  },
+
+  'editor.teardrops.idleHideDelay': {
+    title: 'Teardrop Idle Hide Delay',
+    type: 'string',
+    subCategory: 'Touch',
+    defaultValue: '20',
+    order: 5,
+    tags: ['touch', 'mobile', 'teardrops', 'hide', 'idle', 'timer', 'mono'],
+    description:
+      'Time in seconds with no cursor or touch activity before teardrop handles automatically hide. Choose Never to disable automatic hiding.',
+  },
+
+  'editor.teardrops.hitbox.left': {
+    title: 'Teardrop Touch Hitbox: Left Padding',
+    type: 'number',
+    subCategory: 'Touch',
+    defaultValue: 10,
+    minimum: 0,
+    maximum: 48,
+    order: 6,
+    tags: ['touch', 'mobile', 'teardrops', 'hitbox', 'padding', 'left', 'mono'],
+    description:
+      'Extra invisible touch area (in pixels) extending to the left of each teardrop handle so slight off-center touches still grab the handle.',
+  },
+
+  'editor.teardrops.hitbox.bottom': {
+    title: 'Teardrop Touch Hitbox: Bottom Padding',
+    type: 'number',
+    subCategory: 'Touch',
+    defaultValue: 12,
+    minimum: 0,
+    maximum: 48,
+    order: 7,
+    tags: ['touch', 'mobile', 'teardrops', 'hitbox', 'padding', 'bottom', 'mono'],
+    description:
+      'Extra invisible touch area (in pixels) extending below each teardrop handle for easier thumb grabbing.',
+  },
+
+  'editor.teardrops.hitbox.right': {
+    title: 'Teardrop Touch Hitbox: Right Padding',
+    type: 'number',
+    subCategory: 'Touch',
+    defaultValue: 10,
+    minimum: 0,
+    maximum: 48,
+    order: 8,
+    tags: ['touch', 'mobile', 'teardrops', 'hitbox', 'padding', 'right', 'mono'],
+    description:
+      'Extra invisible touch area (in pixels) extending to the right of each teardrop handle so slight off-center touches still grab the handle.',
+  },
+
   // ── Planned Touch Settings ───────────────────────────────────────────────
 
   'editor.teardrops.lens.enabled': {

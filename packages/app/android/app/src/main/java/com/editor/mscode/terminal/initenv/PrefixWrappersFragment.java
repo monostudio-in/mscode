@@ -155,10 +155,10 @@ public final class PrefixWrappersFragment {
         sb.append("  export KOTLIN_HOME=\"$_kh\"\n");
         sb.append("  _mscode_ensure_jdk_env\n");
         sb.append("  _ktmp=\"${TMPDIR:-$PREFIX/tmp}\"; mkdir -p \"$_ktmp\" 2>/dev/null || true\n");
-        sb.append("  _jopts=\"${JAVA_OPTS:--Xmx512M -Xms64M}\"\n");
-        sb.append("  _kextra=\"\"\n");
+        sb.append("  _jopts=\"${JAVA_OPTS:--Xmx512M -Xms64M -XX:+TieredCompilation -XX:TieredStopAtLevel=1}\"\n");
+        sb.append("  _kextra=\"-Dkotlin.colors.enabled=false -Djansi.mode=strip -Djansi.passthrough=true -Djansi.graceful=true -Dorg.fusesource.jansi.Ansi.disable=true\"\n");
         sb.append("  case \"${JAVA_HOME:-}\" in\n");
-        sb.append("    *java-24*|*java-25*|*java-26*) _kextra=\"--enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow\" ;;\n");
+        sb.append("    *java-24*|*java-25*|*java-26*) _kextra=\"$_kextra --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow\" ;;\n");
         sb.append("  esac\n");
         sb.append("  _has_jflag=0\n");
         sb.append("  for _ka in \"$@\"; do\n");

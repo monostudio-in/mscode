@@ -263,8 +263,11 @@ export type {
   FoldingStrategy,
   MonoBreadcrumbsKindFilter,
   MonoBreadcrumbsOptions,
+  MonoContextMenuOptions,
   MonoFoldingOptions,
   MonoQuickNavOptions,
+  MonoTeardropHitboxPadding,
+  MonoTeardropOptions,
 } from './common/config/editorOptions';
 export type { IGoToLineRequestEvent } from './browser/editor/editorTypes';
 

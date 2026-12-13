@@ -134,7 +134,11 @@ export class ContextMenuContribution implements IContextMenuContribution {
 
   onPointerInteract(kind: PointerInteractKind): void {
     if (kind === 'scroll') {
-      if (this.menu.isOpen()) this.menuRestore = true;
+      if (this.menu.isOpen() && this.menu.shouldRestoreOnScrollEnd()) {
+        this.menuRestore = true;
+      } else {
+        this.menuRestore = false;
+      }
       this.menu.hide();
       return;
     }
@@ -164,10 +168,20 @@ export class ContextMenuContribution implements IContextMenuContribution {
   }
 
   onScrollEnd(): void {
-    if (!this.menuRestore || this.host.isDisposed() || !this.menu.isEnabled()) return;
+    if (
+      !this.menuRestore ||
+      this.host.isDisposed() ||
+      !this.menu.isEnabled() ||
+      !this.menu.shouldRestoreOnScrollEnd()
+    ) {
+      this.menuRestore = false;
+      return;
+    }
     this.menuRestore = false;
     requestAnimationFrame(() => {
-      if (!this.host.isDisposed() && this.menu.isEnabled()) this.showEditorMenu();
+      if (!this.host.isDisposed() && this.menu.isEnabled() && this.menu.shouldRestoreOnScrollEnd()) {
+        this.showEditorMenu();
+      }
     });
   }
 
@@ -192,6 +206,9 @@ export class ContextMenuContribution implements IContextMenuContribution {
   onOptionsChange(patch: Partial<MonoEditorOptions>): void {
     if (patch.contextMenu) {
       this.menu.setMenuOptions(patch.contextMenu);
+      if (patch.contextMenu.restoreOnScrollEnd === false) {
+        this.menuRestore = false;
+      }
     } else if ('localize' in patch) {
       this.menu.refresh();
     }

@@ -1,6 +1,6 @@
 // src/features/termis/components/problems/ProblemsPanel.tsx
 
-import React, { useMemo, useState, useCallback } from 'react';
+import React, { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import * as monaco from '@/core/mono';
 
 import {
@@ -64,6 +64,97 @@ function getMarkerCode(code: monaco.editor.IMarker['code']): string {
   return String(code);
 }
 
+function getSeverityLabel(s: monaco.MarkerSeverity): string {
+  if (s === monaco.MarkerSeverity.Error) return 'Error';
+  if (s === monaco.MarkerSeverity.Warning) return 'Warning';
+  if (s === monaco.MarkerSeverity.Info) return 'Info';
+  return 'Hint';
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below for WebViews where navigator.clipboard is restricted
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    ta.style.pointerEvents = 'none';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+interface GroupedProblemEntry {
+  filePath: string;
+  filename: string;
+  dir: string;
+  errCount: number;
+  warnCount: number;
+  infoCount: number;
+  markers: monaco.editor.IMarker[];
+}
+
+function formatMarkerDiagnosticLines(
+  filePath: string,
+  marker: monaco.editor.IMarker,
+  includeFilePath: boolean,
+  indent = '',
+): string[] {
+  const sev = getSeverityLabel(marker.severity);
+  const code = getMarkerCode(marker.code);
+  const source = marker.source ? `[${marker.source}] ` : '';
+  const codePart = code ? ` [${code}]` : '';
+  const loc = includeFilePath
+    ? `${filePath}:${marker.startLineNumber}:${marker.startColumn}`
+    : `${marker.startLineNumber}:${marker.startColumn}`;
+  const lines = [`${indent}[${sev}] ${source}${marker.message}${codePart} (${loc})`];
+
+  const related: DiagnosticRelatedInfo[] = Array.isArray(marker.relatedInformation)
+    ? (marker.relatedInformation as DiagnosticRelatedInfo[]).filter(
+        (r) => r && typeof r.filePath === 'string' && r.message,
+      )
+    : [];
+  for (const rel of related) {
+    const relLoc = includeFilePath
+      ? `${rel.filePath}:${rel.startLineNumber}:${rel.startColumn}`
+      : `${rel.startLineNumber}:${rel.startColumn}`;
+    lines.push(`${indent}  ↳ ${rel.message} (${relLoc})`);
+  }
+  return lines;
+}
+
+function formatFileGroupLogs(group: GroupedProblemEntry, withFileName: boolean): string {
+  const lines: string[] = [];
+  if (withFileName) {
+    const label = group.dir ? `${group.dir}/${group.filename}` : group.filename;
+    const header = group.filePath && group.filePath !== label ? `${label} (${group.filePath})` : label;
+    lines.push(header);
+  }
+  const indent = withFileName ? '  ' : '';
+  for (const m of group.markers) {
+    lines.push(...formatMarkerDiagnosticLines(group.filePath, m, withFileName, indent));
+  }
+  return lines.join('\n');
+}
+
+function formatAllGroupedLogs(groups: GroupedProblemEntry[]): string {
+  return groups.map((g) => formatFileGroupLogs(g, true)).join('\n\n');
+}
+
 /**
  * Diagnostics panel displaying workspace-wide LSP errors, warnings, infos, and hints
  * grouped by real file paths with accurate click-to-jump navigation.
@@ -103,6 +194,16 @@ export const ProblemsPanel: React.FC = () => {
   const setNavigation = useNavigationStore((s) => s.setNavigation);
 
   const [collapsedPaths, setCollapsedPaths] = useState<Record<string, boolean>>({});
+  const [copiedAll, setCopiedAll] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   // Resolve the currently focused (or most recently viewed) code file path for Active File filter & priority sorting
   const activeCodeFilePath = useMemo(() => {
@@ -147,18 +248,7 @@ export const ProblemsPanel: React.FC = () => {
   );
 
   const groupedEntries = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        filePath: string;
-        filename: string;
-        dir: string;
-        errCount: number;
-        warnCount: number;
-        infoCount: number;
-        markers: monaco.editor.IMarker[];
-      }
-    >();
+    const map = new Map<string, GroupedProblemEntry>();
 
     for (const m of markers) {
       const filePath = normalizeDiagnosticPath(m.resource, currentWorkspacePath);
@@ -276,14 +366,14 @@ export const ProblemsPanel: React.FC = () => {
           id: 'copy-msg',
           label: 'Copy Message',
           onClick: () => {
-            void navigator.clipboard?.writeText(marker.message);
+            void copyTextToClipboard(marker.message);
           },
         },
         {
           id: 'copy-full',
           label: 'Copy Full Diagnostic',
           onClick: () => {
-            void navigator.clipboard?.writeText(summary);
+            void copyTextToClipboard(summary);
           },
         },
         { type: 'separator', id: 'sep-open' },
@@ -296,6 +386,47 @@ export const ProblemsPanel: React.FC = () => {
       openMenu('termis/problems/item', e.clientX, e.clientY, menuItems);
     },
     [openLocation, openMenu],
+  );
+
+  const handleCopyAllLogs = useCallback(() => {
+    if (groupedEntries.length === 0) return;
+    const text = formatAllGroupedLogs(groupedEntries);
+    void copyTextToClipboard(text).then((ok) => {
+      if (!ok) return;
+      setCopiedAll(true);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopiedAll(false);
+        copiedTimerRef.current = null;
+      }, 1500);
+    });
+  }, [groupedEntries]);
+
+  const handleFileGroupContextMenu = useCallback(
+    (e: React.MouseEvent, group: GroupedProblemEntry) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const menuItems: MenuItem[] = [
+        {
+          id: 'copy-file-logs',
+          label: 'Copy Logs',
+          onClick: () => {
+            void copyTextToClipboard(formatFileGroupLogs(group, false));
+          },
+        },
+        {
+          id: 'copy-file-logs-with-name',
+          label: 'Copy Logs with File Names',
+          onClick: () => {
+            void copyTextToClipboard(formatFileGroupLogs(group, true));
+          },
+        },
+      ];
+      openMenu('termis/problems/group', e.clientX, e.clientY, menuItems);
+    },
+    [openMenu],
   );
 
   const handleFilterMenu = (e: React.MouseEvent) => {
@@ -417,16 +548,57 @@ export const ProblemsPanel: React.FC = () => {
             {groupedEntries.length} {groupedEntries.length === 1 ? 'file' : 'files'}
           </span>
 
-          {activeCodeFilePath && (
+          <div className="ms-problems-summary-actions">
             <button
               type="button"
-              className={`ms-problems-scope-btn ${activeFileOnly ? 'is-active' : ''}`}
-              onClick={toggleActiveFileOnly}
-              title={activeFileOnly ? 'Showing active file only' : 'Show active file only'}
+              className={`ms-problems-copy-btn ${copiedAll ? 'is-copied' : ''}`}
+              onClick={handleCopyAllLogs}
+              disabled={groupedEntries.length === 0}
+              title={copiedAll ? 'Copied full diagnostic logs' : 'Copy Full Logs (all diagnostics)'}
+              aria-label="Copy Full Logs"
             >
-              Active File
+              {copiedAll ? (
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M3.2 8.4L6.5 11.6L13 4.8"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              ) : (
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect
+                    x="5.5"
+                    y="4.5"
+                    width="8"
+                    height="9.5"
+                    rx="1.5"
+                    stroke="currentColor"
+                    strokeWidth="1.3"
+                  />
+                  <path
+                    d="M10.5 4.5V3.2C10.5 2.54 9.96 2 9.3 2H3.7C3.04 2 2.5 2.54 2.5 3.2V10.3C2.5 10.96 3.04 11.5 3.7 11.5H5.5"
+                    stroke="currentColor"
+                    strokeWidth="1.3"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              )}
             </button>
-          )}
+
+            {activeCodeFilePath && (
+              <button
+                type="button"
+                className={`ms-problems-scope-btn ${activeFileOnly ? 'is-active' : ''}`}
+                onClick={toggleActiveFileOnly}
+                title={activeFileOnly ? 'Showing active file only' : 'Show active file only'}
+              >
+                Active File
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -452,6 +624,7 @@ export const ProblemsPanel: React.FC = () => {
                     [group.filePath]: !next,
                   }))
                 }
+                onHeaderContextMenu={(e) => handleFileGroupContextMenu(e, group)}
                 showGuideLine={false}
                 headerStyle={{ padding: '4px 10px', height: '26px' }}
                 title={

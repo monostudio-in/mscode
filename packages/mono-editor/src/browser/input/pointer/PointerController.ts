@@ -25,6 +25,7 @@ export interface PointerExtraCallbacks {
   onHandleTapMeta?: (handleType: TeardropHit['type']) => void;
   getMultiCursorModifier?: () => MultiCursorModifierMode;
   getSelectWholeUrl?: () => boolean;
+  getTeardropHitboxPadding?: () => { left: number; bottom: number; right: number };
 }
 
 const TAP_SLOP = 12;
@@ -216,7 +217,13 @@ export class PointerController {
     const localX = e.clientX - rect.left;
     const localY = e.clientY - rect.top;
     const hasTeardropHit = Boolean(
-      this.teardrops.hitTest(this.root, this.getTeardrops(), e.clientX, e.clientY),
+      this.teardrops.hitTest(
+        this.root,
+        this.getTeardrops(),
+        e.clientX,
+        e.clientY,
+        this.extra?.getTeardropHitboxPadding?.(),
+      ),
     );
     return handlePointerDownOverlay(this.view, localX, localY, e, hasTeardropHit, {
       onFoldToggle: this.onFoldToggle,
@@ -287,7 +294,13 @@ export class PointerController {
     const hit =
       this.pendingDouble || this.caughtFling
         ? null
-        : this.teardrops.hitTest(this.root, this.getTeardrops(), e.clientX, e.clientY);
+        : this.teardrops.hitTest(
+            this.root,
+            this.getTeardrops(),
+            e.clientX,
+            e.clientY,
+            this.extra?.getTeardropHitboxPadding?.(),
+          );
     if (hit) {
       this.teardrops.beginDrag(hit, this.root, this.selection, e.clientY);
     }

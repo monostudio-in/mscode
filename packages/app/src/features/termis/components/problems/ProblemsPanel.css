@@ -75,8 +75,46 @@
   color: var(--ms-text-faded);
 }
 
-.ms-problems-scope-btn {
+.ms-problems-summary-actions {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.ms-problems-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--ms-border, rgba(255,255,255,0.12));
+  background: transparent;
+  color: var(--ms-text-faded);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s, opacity 0.12s;
+}
+
+.ms-problems-copy-btn:hover:not(:disabled) {
+  background: var(--ms-menu-hover-bg, rgba(255,255,255,0.08));
+  color: var(--ms-text-bright);
+}
+
+.ms-problems-copy-btn.is-copied {
+  color: var(--ms-accent, #4ec9b0);
+  border-color: var(--ms-accent, #4ec9b0);
+  background: var(--ms-accent-muted, rgba(78, 201, 176, 0.14));
+}
+
+.ms-problems-copy-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ms-problems-scope-btn {
   padding: 2px 7px;
   border-radius: 4px;
   border: 1px solid var(--ms-border, rgba(255,255,255,0.12));

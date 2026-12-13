@@ -36,6 +36,17 @@ export const menuProperties: IConfigurationSection['properties'] = {
     ],
   },
 
+  'editor.contextMenu.restoreOnScrollEnd': {
+    title: 'Re-show Selection Menu After Scroll',
+    type: 'boolean',
+    defaultValue: true,
+    order: 141.5,
+    subCategory: 'Context Menu > Editor',
+    tags: ['menu', 'context', 'scroll', 'selection', 'mono'],
+    description:
+      'When text is selected and you scroll, automatically re-show the selection menu once scrolling stops. Disable to keep the menu hidden after scrolling.',
+  },
+
   'editor.contextMenu.animation': {
     title: 'Context Menu Animation',
     type: 'select',

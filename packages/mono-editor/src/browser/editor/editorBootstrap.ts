@@ -102,6 +102,11 @@ export function createInitialOptionState(options: MonoEditorOptions): EditorOpti
     errorLens: options.errorLens ?? false,
     pinchZoom: options.pinchZoom !== false,
     mobileQuickKeys: options.mobileQuickKeys ?? false,
+    teardropHitboxPadding: {
+      left: Math.max(0, Math.min(64, Math.round(options.teardrops?.hitboxPadding?.left ?? 10))),
+      bottom: Math.max(0, Math.min(64, Math.round(options.teardrops?.hitboxPadding?.bottom ?? 12))),
+      right: Math.max(0, Math.min(64, Math.round(options.teardrops?.hitboxPadding?.right ?? 10))),
+    },
     ariaLabel: options.ariaLabel ?? 'Mono Code Editor',
     accessibilitySupport: options.accessibilitySupport ?? 'auto',
     theme: { ...DEFAULT_THEME, ...monoThemeService.toPartialEditorTheme(), ...options.theme },
@@ -274,11 +279,14 @@ export function createEditorSubsystems(params: {
     for (const c of params.contributions.values()) c.onPaint?.();
   });
 
-  const handleVis = new HandleVisibility((state, alpha) => {
-    view.handlesVisible = state !== 'hidden';
-    view.handleAlpha = alpha;
-    view.schedulePaint();
-  });
+  const handleVis = new HandleVisibility(
+    (state, alpha) => {
+      view.handlesVisible = state !== 'hidden';
+      view.handleAlpha = alpha;
+      view.schedulePaint();
+    },
+    params.options.teardrops,
+  );
 
   const readOnlyFeedback = new ReadOnlyFeedbackWidget(params.root);
   const showReadOnlyHint = () => {
@@ -521,6 +529,7 @@ export function createEditorPointer(params: {
       },
       getMultiCursorModifier: () => params.opts.multiCursorModifier,
       getSelectWholeUrl: () => params.opts.selectWholeUrl,
+      getTeardropHitboxPadding: () => params.opts.teardropHitboxPadding,
     },
   );
 }

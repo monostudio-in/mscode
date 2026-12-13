@@ -96,6 +96,7 @@ export interface EditorOptionState {
   errorLens: boolean | MonoErrorLensOptions;
   pinchZoom: boolean;
   mobileQuickKeys: boolean | MonoMobileQuickKeysOptions;
+  teardropHitboxPadding: { left: number; bottom: number; right: number };
   ariaLabel: string;
   accessibilitySupport: 'auto' | 'on' | 'off';
   theme: MonoEditorTheme;
@@ -148,6 +149,7 @@ export function applyEditorOptionsPatch(
     commands: CommandService;
     scrollbar: OverlayScrollbar;
     minimap: MinimapController;
+    handleVis?: HandleVisibility;
     tokenization?: TokenizationSupport;
     bracketColorizer?: BracketColorizer;
     folding?: FoldingModel;
@@ -355,6 +357,26 @@ export function applyEditorOptionsPatch(
   if (options.matchBrackets !== undefined) deps.view.setMatchBrackets(options.matchBrackets);
   if (options.occurrencesHighlight !== undefined) deps.view.setOccurrencesHighlight(options.occurrencesHighlight);
   if (options.scrollbar) deps.scrollbar.setOptions(options.scrollbar);
+  if (options.teardrops) {
+    deps.handleVis?.setOptions(options.teardrops);
+    if (options.teardrops.hitboxPadding) {
+      const p = options.teardrops.hitboxPadding;
+      state.teardropHitboxPadding = {
+        left:
+          p.left !== undefined
+            ? Math.max(0, Math.min(64, Math.round(p.left)))
+            : state.teardropHitboxPadding.left,
+        bottom:
+          p.bottom !== undefined
+            ? Math.max(0, Math.min(64, Math.round(p.bottom)))
+            : state.teardropHitboxPadding.bottom,
+        right:
+          p.right !== undefined
+            ? Math.max(0, Math.min(64, Math.round(p.right)))
+            : state.teardropHitboxPadding.right,
+      };
+    }
+  }
   if (options.minimap && !deps.isPeekEditor) {
     deps.minimap.setOptions(options.minimap);
     deps.view.setRightInset(deps.minimap.getWidth());
