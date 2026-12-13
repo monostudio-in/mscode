@@ -66,17 +66,26 @@ public final class NativeLspCommandRewriter {
                  + "fi";
         }
 
-        // 7) Eclipse JDT LS — wrapper at $PREFIX/bin/jdtls-mscode
+        // 7) Eclipse JDT LS — wrapper at $PREFIX/bin/jdtls-mscode (dot-sourced so _mscode_proot stays in scope)
         if (s.contains("jdtls-mscode") || s.contains("jdtls")) {
             String wrap = prefix + "/bin/jdtls-mscode";
             return "export PREFIX=\"" + prefix + "\"; "
+                 + "for _jh in \"" + prefix + "/lib/jvm/java-17-openjdk\" \"" + prefix + "/lib/jvm/java-21-openjdk\" \"" + prefix + "/opt/openjdk\" \"" + prefix + "/lib/jvm/\"*; do "
+                 + "  if [ -d \"$_jh\" ] && [ -f \"$_jh/bin/java\" ]; then "
+                 + "    export JAVA_HOME=\"$_jh\"; "
+                 + "    [ -d \"$_jh/lib\" ] && export LD_LIBRARY_PATH=\"$_jh/lib:$LD_LIBRARY_PATH\"; "
+                 + "    [ -d \"$_jh/lib/jli\" ] && export LD_LIBRARY_PATH=\"$_jh/lib/jli:$LD_LIBRARY_PATH\"; "
+                 + "    [ -d \"$_jh/lib/server\" ] && export LD_LIBRARY_PATH=\"$_jh/lib/server:$LD_LIBRARY_PATH\"; "
+                 + "    break; "
+                 + "  fi; "
+                 + "done; "
                  + "if [ -z \"$MSCODE_LINKER\" ]; then "
                  + "  MSCODE_LINKER=/system/bin/linker64; "
                  + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
                  + "  export MSCODE_LINKER; "
                  + "fi; "
                  + "if [ -f \"" + wrap + "\" ]; then "
-                 + "  sh \"" + wrap + "\"; "
+                 + "  . \"" + wrap + "\"; "
                  + "else "
                  + "  echo \"[LSP] jdtls-mscode missing at " + wrap + " — open a .java file to trigger install\" >&2; "
                  + "  exit 1; "
@@ -170,27 +179,33 @@ public final class NativeLspCommandRewriter {
                  + "fi";
         }
 
-        // 11) Dart language server (real ELF under $PREFIX/lib/dart-sdk/bin/dart so snapshots/ resolve)
-        if (s.startsWith("dart ") || s.equals("dart") || s.contains("dart language-server")) {
-            String flags = s.replaceFirst("^.*\\bdart\\b\\s*", "").trim();
-            if (flags.isEmpty()) flags = "language-server --lsp";
-            String dartSdkBin = prefix + "/lib/dart-sdk/bin/dart";
-            String dartBin = prefix + "/bin/dart";
-            return "DART_BIN=\"\"; "
-                 + "if [ -f \"" + dartSdkBin + "\" ]; then DART_BIN=\"" + dartSdkBin + "\"; "
-                 + "elif [ -f \"" + dartBin + "\" ]; then DART_BIN=\"" + dartBin + "\"; fi; "
-                 + "if [ -z \"$DART_BIN\" ]; then "
-                 + "  echo \"[LSP] dart binary missing — run: pkg install dart\" >&2; exit 1; "
-                 + "fi; "
-                 + "if [ -z \"$MSCODE_LINKER\" ]; then "
+        // 11) Dart language server — bypass dartdev (which reads /proc/self/exe -> /system/bin/linker64
+        //     and crashes listing /bin/) by launching analysis_server AOT/JIT snapshot directly with --sdk,
+        //     or falling back to _mscode_proot so /proc/self/exe resolves to $PREFIX/lib/dart-sdk/bin/dart.
+        if (s.startsWith("dart ") || s.equals("dart") || s.contains("dart language-server")
+                || (s.contains("language-server") && (s.contains("dart") || s.contains("DART_BIN")))) {
+            String dartSdk = prefix + "/lib/dart-sdk";
+            String dartSdkBin = dartSdk + "/bin/dart";
+            String aotBin = dartSdk + "/bin/dartaotruntime";
+            String aotSnap = dartSdk + "/bin/snapshots/analysis_server_aot.dart.snapshot";
+            String jitSnap = dartSdk + "/bin/snapshots/analysis_server.dart.snapshot";
+            return "if [ -z \"$MSCODE_LINKER\" ]; then "
                  + "  MSCODE_LINKER=/system/bin/linker64; "
                  + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
                  + "  export MSCODE_LINKER; "
                  + "fi; "
-                 + "if [ -x \"$MSCODE_LINKER\" ] && [ -f \"" + dartSdkBin + "\" ]; then "
-                 + "  exec \"$MSCODE_LINKER\" \"" + dartSdkBin + "\" " + flags + "; "
+                 + "if [ -f \"" + aotBin + "\" ] && [ -f \"" + aotSnap + "\" ] && [ -x \"$MSCODE_LINKER\" ]; then "
+                 + "  exec \"$MSCODE_LINKER\" \"" + aotBin + "\" \"" + aotSnap + "\" --lsp --sdk=\"" + dartSdk + "\"; "
+                 + "elif [ -f \"" + dartSdkBin + "\" ] && [ -f \"" + jitSnap + "\" ] && [ -x \"$MSCODE_LINKER\" ]; then "
+                 + "  exec \"$MSCODE_LINKER\" \"" + dartSdkBin + "\" \"" + jitSnap + "\" --lsp --sdk=\"" + dartSdk + "\"; "
+                 + "elif [ -f \"" + dartSdkBin + "\" ]; then "
+                 + "  if [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then "
+                 + "    _mscode_proot \"" + dartSdkBin + "\" language-server --lsp; "
+                 + "  else "
+                 + "    elf \"" + dartSdkBin + "\" language-server --lsp; "
+                 + "  fi; "
                  + "else "
-                 + "  elf \"$DART_BIN\" " + flags + "; "
+                 + "  echo \"[LSP] dart binary missing — run: pkg install dart\" >&2; exit 1; "
                  + "fi";
         }
 

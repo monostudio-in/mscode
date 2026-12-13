@@ -35,15 +35,20 @@ public final class PrefixWrappersFragment {
             }
             sb.append("# wrapped ").append(String.valueOf(wrapped)).append(" PREFIX tools\n");
         }
-        // Dart SDK: invoke real ELF under $PREFIX/lib/dart-sdk/bin directly via elf() so argv[0]
-        // resolves snapshots/dartdev.dart.snapshot and W^X never blocks Termux's exec wrapper.
+        // Dart SDK: Dart's dartdev reads /proc/self/exe (Platform.resolvedExecutable) to locate
+        // the SDK bin directory; under bare linker64, /proc/self/exe is /system/bin/linker64
+        // causing PathAccessException on /bin/. Running via _mscode_proot virtualizes /proc/self/exe.
         sb.append("dart() {\n");
-        sb.append("  if [ -f \"$PREFIX/lib/dart-sdk/bin/dart\" ]; then\n");
-        sb.append("    elf \"$PREFIX/lib/dart-sdk/bin/dart\" \"$@\"\n");
-        sb.append("  elif [ -f \"$PREFIX/bin/dart\" ]; then\n");
-        sb.append("    elf \"$PREFIX/bin/dart\" \"$@\"\n");
-        sb.append("  else\n");
+        sb.append("  _db=\"\"\n");
+        sb.append("  if [ -f \"$PREFIX/lib/dart-sdk/bin/dart\" ]; then _db=\"$PREFIX/lib/dart-sdk/bin/dart\"\n");
+        sb.append("  elif [ -f \"$PREFIX/bin/dart\" ]; then _db=\"$PREFIX/bin/dart\"; fi\n");
+        sb.append("  if [ -z \"$_db\" ]; then\n");
         sb.append("    echo 'dart not installed — run: pkg install dart' >&2; return 127\n");
+        sb.append("  fi\n");
+        sb.append("  if [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then\n");
+        sb.append("    _mscode_proot \"$_db\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    elf \"$_db\" \"$@\"\n");
         sb.append("  fi\n");
         sb.append("}\n");
         sb.append("dartaotruntime() {\n");
@@ -55,11 +60,24 @@ public final class PrefixWrappersFragment {
         sb.append("    echo 'dartaotruntime not installed — run: pkg install dart' >&2; return 127\n");
         sb.append("  fi\n");
         sb.append("}\n");
-        // OpenJDK: invoke real ELF inside $JAVA_HOME/bin so libjli resolves JAVA_HOME cleanly
+        // OpenJDK: libjli.so calls execv("/proc/self/exe") & reads /proc/self/exe for JAVA_HOME.
+        // Under bare linker64 this fails with `error: expected absolute path: "-version"`.
+        // Running via _mscode_proot virtualizes /proc/self/exe to $JAVA_HOME/bin/<tool>.
+        sb.append("_mscode_jdk_exec() {\n");
+        sb.append("  _jb=\"$1\"; shift\n");
+        sb.append("  if [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then\n");
+        sb.append("    _mscode_proot \"$_jb\" \"$@\"\n");
+        sb.append("  else\n");
+        sb.append("    elf \"$_jb\" \"$@\"\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
         sb.append("_mscode_jdk_tool() {\n");
         sb.append("  _t=\"$1\"; shift\n");
         sb.append("  if [ -n \"$JAVA_HOME\" ] && [ -f \"$JAVA_HOME/bin/$_t\" ]; then\n");
-        sb.append("    elf \"$JAVA_HOME/bin/$_t\" \"$@\"; return $?\n");
+        sb.append("    [ -d \"$JAVA_HOME/lib\" ] && export LD_LIBRARY_PATH=\"$JAVA_HOME/lib:$LD_LIBRARY_PATH\"\n");
+        sb.append("    [ -d \"$JAVA_HOME/lib/jli\" ] && export LD_LIBRARY_PATH=\"$JAVA_HOME/lib/jli:$LD_LIBRARY_PATH\"\n");
+        sb.append("    [ -d \"$JAVA_HOME/lib/server\" ] && export LD_LIBRARY_PATH=\"$JAVA_HOME/lib/server:$LD_LIBRARY_PATH\"\n");
+        sb.append("    _mscode_jdk_exec \"$JAVA_HOME/bin/$_t\" \"$@\"; return $?\n");
         sb.append("  fi\n");
         sb.append("  for _jd in \"$PREFIX/lib/jvm/java-17-openjdk\" \"$PREFIX/lib/jvm/java-21-openjdk\" \"$PREFIX/opt/openjdk\" \"$PREFIX/lib/jvm/\"*; do\n");
         sb.append("    if [ -f \"$_jd/bin/$_t\" ]; then\n");
@@ -67,10 +85,10 @@ public final class PrefixWrappersFragment {
         sb.append("      [ -d \"$_jd/lib\" ] && export LD_LIBRARY_PATH=\"$_jd/lib:$LD_LIBRARY_PATH\"\n");
         sb.append("      [ -d \"$_jd/lib/jli\" ] && export LD_LIBRARY_PATH=\"$_jd/lib/jli:$LD_LIBRARY_PATH\"\n");
         sb.append("      [ -d \"$_jd/lib/server\" ] && export LD_LIBRARY_PATH=\"$_jd/lib/server:$LD_LIBRARY_PATH\"\n");
-        sb.append("      elf \"$_jd/bin/$_t\" \"$@\"; return $?\n");
+        sb.append("      _mscode_jdk_exec \"$_jd/bin/$_t\" \"$@\"; return $?\n");
         sb.append("    fi\n");
         sb.append("  done\n");
-        sb.append("  if [ -f \"$PREFIX/bin/$_t\" ]; then elf \"$PREFIX/bin/$_t\" \"$@\"; return $?; fi\n");
+        sb.append("  if [ -f \"$PREFIX/bin/$_t\" ]; then _mscode_jdk_exec \"$PREFIX/bin/$_t\" \"$@\"; return $?; fi\n");
         sb.append("  echo \"$_t not installed — run: pkg install openjdk-17\" >&2; return 127\n");
         sb.append("}\n");
         sb.append("java() { _mscode_jdk_tool java \"$@\"; }\n");

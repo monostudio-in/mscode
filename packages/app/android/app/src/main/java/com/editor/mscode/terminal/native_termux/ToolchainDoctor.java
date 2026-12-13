@@ -314,35 +314,56 @@ public final class ToolchainDoctor {
             return makeMissingReport("java-kotlin", "$PREFIX/lib/jvm/java-17-openjdk/bin/javac",
                     "OpenJDK not installed — run: pkg install openjdk-17");
         }
-        String runJavac = elfInvoke(javacBin != null ? javacBin : bin);
-        String runJava  = elfInvoke(javaBin != null ? javaBin : bin);
+        // OpenJDK's libjli.so calls execv("/proc/self/exe", argv) and resolves JAVA_HOME
+        // from readlink("/proc/self/exe"). Under bare /system/bin/linker64, /proc/self/exe
+        // points to linker64 → "error: expected absolute path: -version". Running through
+        // _mscode_proot (host-root -r /) virtualizes /proc/self/exe to $JAVA_HOME/bin/{java,javac}.
+        File jdkBinDir = new File(bin).getParentFile();
+        File jdkHomeDir = jdkBinDir != null ? jdkBinDir.getParentFile() : null;
+        String jdkEnv = "";
+        if (jdkHomeDir != null && jdkHomeDir.isDirectory()) {
+            String qHome = shellQuote(jdkHomeDir.getAbsolutePath());
+            jdkEnv = "export JAVA_HOME=" + qHome
+                    + "; [ -d \"$JAVA_HOME/lib\" ] && export LD_LIBRARY_PATH=\"$JAVA_HOME/lib:$LD_LIBRARY_PATH\""
+                    + "; [ -d \"$JAVA_HOME/lib/jli\" ] && export LD_LIBRARY_PATH=\"$JAVA_HOME/lib/jli:$LD_LIBRARY_PATH\""
+                    + "; [ -d \"$JAVA_HOME/lib/server\" ] && export LD_LIBRARY_PATH=\"$JAVA_HOME/lib/server:$LD_LIBRARY_PATH\"; ";
+        }
+        String javacPath = javacBin != null ? javacBin : bin;
+        String javaPath  = javaBin != null ? javaBin : bin;
         String workDir = rootfs.getTmpPath() + "/mscode_doc_java";
         String qWork = shellQuote(workDir);
-        String helloCmd = "mkdir -p " + qWork
+        String helloCmd = jdkEnv + "mkdir -p " + qWork
                 + " && printf 'public class DocHello{public static void main(String[] a){System.out.println(\"MSCODE_OK_42\");}}\\n' > "
                 + qWork + "/DocHello.java"
-                + " && " + runJavac + " " + qWork + "/DocHello.java"
-                + " && " + runJava + " -cp " + qWork + " DocHello"
+                + " && " + jdkRun(javacPath, qWork + "/DocHello.java")
+                + " && " + jdkRun(javaPath, "-cp " + qWork + " DocHello")
                 + "; _s=$?; rm -rf " + qWork + "; exit $_s";
 
-        String childCmd = "mkdir -p " + qWork
+        String childCmd = jdkEnv + "mkdir -p " + qWork
                 + " && printf 'import java.io.*; public class DocChild{public static void main(String[] a)throws Exception{"
                 + "Process p=new ProcessBuilder(\"/system/bin/sh\",\"-c\",\"echo MSCODE_CHILD_42\").start();"
                 + "try(BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream()))){System.out.println(r.readLine());}"
                 + "System.exit(p.waitFor());}}\\n' > " + qWork + "/DocChild.java"
-                + " && " + runJavac + " " + qWork + "/DocChild.java"
-                + " && " + runJava + " -cp " + qWork + " DocChild"
+                + " && " + jdkRun(javacPath, qWork + "/DocChild.java")
+                + " && " + jdkRun(javaPath, "-cp " + qWork + " DocChild")
                 + "; _s=$?; rm -rf " + qWork + "; exit $_s";
 
         return runFourStepCheck(
                 "java-kotlin",
                 bin,
-                elfInvoke(bin) + " -version",
+                jdkEnv + jdkRun(bin, "-version"),
                 helloCmd,
                 "MSCODE_OK_42",
                 childCmd,
                 "MSCODE_CHILD_42"
         );
+    }
+
+    private String jdkRun(String absBin, String args) {
+        String q = shellQuote(absBin);
+        String suffix = (args != null && !args.isEmpty()) ? (" " + args) : "";
+        return "(if [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then _mscode_proot " + q + suffix
+                + "; else " + elfInvoke(absBin) + suffix + "; fi)";
     }
 
     private String resolveJavaTool(String toolName) {

@@ -237,6 +237,16 @@ public final class PrefixShebangNormalizer {
             File wrapper = new File(binDir, tool);
             String targetPath = cleanPrefix + "/lib/dart-sdk/bin/" + tool;
             String content = "#!/system/bin/sh\n"
+                    + "if [ \"" + tool + "\" = \"dart\" ] && [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then\n"
+                    + "  _tmpd=\"${TMPDIR:-" + cleanPrefix + "/tmp}\"\n"
+                    + "  mkdir -p \"$_tmpd\" 2>/dev/null || true\n"
+                    + "  unset LD_PRELOAD\n"
+                    + "  export PROOT_IGNORE_MISSING_BINDINGS=1\n"
+                    + "  exec \"$MSCODE_PROOT\" --link2symlink --kill-on-exit -L -0 -r / \\\n"
+                    + "    -b /system -b /data -b /dev -b /proc -b /sys -b /storage -b /sdcard -b /apex \\\n"
+                    + "    -b \"" + cleanPrefix + "\" -b \"$_tmpd:/tmp\" -w \"$PWD\" \\\n"
+                    + "    \"" + targetPath + "\" \"$@\"\n"
+                    + "fi\n"
                     + "_L=\"${MSCODE_LINKER:-/system/bin/linker64}\"\n"
                     + "[ -x \"$_L\" ] || _L=/system/bin/linker\n"
                     + "if [ -x \"$_L\" ]; then\n"

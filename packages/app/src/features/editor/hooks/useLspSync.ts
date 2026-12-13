@@ -1413,7 +1413,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
                 };
                 nextRa.procMacro = {
                   ...prevProcMacro,
-                  server: `${prefix}/bin/rust-analyzer`,
+                  enable: false,
                 };
                 outputChannel.appendLine(`[DEBUG] native rust-analyzer cargo.sysroot → ${prefix}`);
               }
