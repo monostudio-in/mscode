@@ -88,6 +88,19 @@ class LspProcessManager {
     return mode === 'native' ? 'native' : 'proot';
   }
 
+  private resolveCmd(
+    cmd: LspServerConfig['checkCmd'] | LspServerConfig['serverCmd'] | undefined,
+    execMode: ExecMode,
+  ): string {
+    if (!cmd) return '';
+    if (typeof cmd === 'function') {
+      const settings = (useSettingsStore.getState().settings ?? {}) as Record<string, unknown>;
+      const resolved = cmd(settings, execMode);
+      return typeof resolved === 'string' ? resolved.trim() : '';
+    }
+    return typeof cmd === 'string' ? cmd.trim() : '';
+  }
+
   private stripAnsi(input: string): string {
     const esc = String.fromCharCode(27);
     const bel = String.fromCharCode(7);
@@ -202,6 +215,7 @@ class LspProcessManager {
 
     this.installLocks[lockKey] = (async () => {
       const notifId = options?.notificationId || `lsp-boot-${lang}`;
+      const resolvedServerCmd = this.resolveCmd(config.serverCmd, execMode);
       const basePackages =
         execMode === 'proot' && config.prootPackages?.length
           ? [...config.prootPackages]
@@ -211,13 +225,29 @@ class LspProcessManager {
         if (!basePackages.includes('curl')) basePackages.push('curl');
         if (!basePackages.includes('ca-certificates')) basePackages.push('ca-certificates');
       }
+      const isClangdTarget =
+        lang === 'c' ||
+        lang === 'cpp' ||
+        basePackages.some((p) => /^clang(\d*)$/i.test(p)) ||
+        /\bclangd\b/.test(resolvedServerCmd);
+      if (execMode === 'proot' && isClangdTarget) {
+        if (!basePackages.some((p) => /^clang(\d*)$/i.test(p))) basePackages.push('clang');
+        if (!basePackages.some((p) => /clang.*extra-tools|clangd/i.test(p))) {
+          basePackages.push('clang-extra-tools');
+        }
+      }
       const packages = basePackages;
 
       // 1) checkCmd
-      if (config.checkCmd) {
-        this.log(channel, `> checkCmd (${execMode}): ${config.checkCmd}`);
+      let resolvedCheckCmd = this.resolveCmd(config.checkCmd, execMode);
+      if (execMode === 'proot' && isClangdTarget && resolvedCheckCmd && !/\bclangd\b/.test(resolvedCheckCmd)) {
+        // Base Alpine images already ship /usr/include without clangd; verify clangd binary too.
+        resolvedCheckCmd = `(${resolvedCheckCmd}) && command -v clangd >/dev/null 2>&1`;
+      }
+      if (resolvedCheckCmd) {
+        this.log(channel, `> checkCmd (${execMode}): ${resolvedCheckCmd}`);
         const check = taskManager.execute(
-          config.checkCmd,
+          resolvedCheckCmd,
           '/',
           (d) => this.log(channel, d),
           channel,
@@ -713,9 +743,13 @@ class LspProcessManager {
     // Spawn via native ProcessServer (WebSocket ↔ stdio bridge)
     // Plugin method is spawnLsp({ command, execType }) → { port }
     try {
-      this.log(channel, `spawnLsp command="${config.serverCmd}" execType=${execMode}`);
+      const resolvedServerCmd = this.resolveCmd(config.serverCmd, execMode);
+      if (!resolvedServerCmd) {
+        throw new Error(`Resolved serverCmd is empty for ${lang}`);
+      }
+      this.log(channel, `spawnLsp command="${resolvedServerCmd}" execType=${execMode}`);
       const ret = await NativeTerminal.spawnLsp({
-        command: config.serverCmd,
+        command: resolvedServerCmd,
         execType: execMode,
       });
       const port = ret?.port ?? null;

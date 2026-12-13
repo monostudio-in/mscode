@@ -148,8 +148,126 @@ function optionalBuiltinExtensionsPlugin(): Plugin {
   };
 }
 
+const DOCS_MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.eot': 'application/vnd.ms-fontobject',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.wasm': 'application/wasm',
+};
+
+/**
+ * Serves the static Docusaurus build (`packages/sdk/docs-site/build`) under `/website/`
+ * during Vite dev/preview on port 3000 without bundling docs into Android Capacitor builds.
+ */
+function serveDocsWebsitePlugin(): Plugin {
+  const docsBuildDir = path.resolve(__dirname, '../sdk/docs-site/build');
+
+  const attachMiddleware = (middlewares: {
+    use: (
+      fn: (
+        req: { url?: string; method?: string },
+        res: {
+          statusCode: number;
+          setHeader: (k: string, v: string) => void;
+          end: (body?: Buffer | string) => void;
+        },
+        next: () => void,
+      ) => void,
+    ) => void;
+  }) => {
+    middlewares.use((req, res, next) => {
+      if (!req.url || (req.method && req.method !== 'GET' && req.method !== 'HEAD')) {
+        return next();
+      }
+      const rawUrl = req.url.split('?')[0];
+      if (rawUrl === '/website') {
+        res.statusCode = 302;
+        res.setHeader('Location', '/website/');
+        res.end();
+        return;
+      }
+      if (!rawUrl.startsWith('/website/')) {
+        return next();
+      }
+
+      if (!fs.existsSync(docsBuildDir)) {
+        res.statusCode = 503;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end('Docs site build not found. Run: npm run build --prefix packages/sdk/docs-site');
+        return;
+      }
+
+      const relPath = decodeURIComponent(rawUrl.slice('/website/'.length));
+      const candidate = path.resolve(docsBuildDir, relPath);
+      if (!candidate.startsWith(docsBuildDir)) {
+        res.statusCode = 403;
+        res.end('Forbidden');
+        return;
+      }
+
+      let fileToServe: string | null = null;
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        fileToServe = candidate;
+      } else if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+        const dirIndex = path.join(candidate, 'index.html');
+        if (fs.existsSync(dirIndex)) fileToServe = dirIndex;
+      } else if (fs.existsSync(`${candidate}.html`)) {
+        fileToServe = `${candidate}.html`;
+      } else {
+        const fallback404 = path.join(docsBuildDir, '404.html');
+        const fallbackIndex = path.join(docsBuildDir, 'index.html');
+        fileToServe = fs.existsSync(fallback404)
+          ? fallback404
+          : fs.existsSync(fallbackIndex)
+            ? fallbackIndex
+            : null;
+        if (fileToServe === fallback404) {
+          res.statusCode = 404;
+        }
+      }
+
+      if (!fileToServe) {
+        return next();
+      }
+
+      const ext = path.extname(fileToServe).toLowerCase();
+      res.setHeader('Content-Type', DOCS_MIME_TYPES[ext] || 'application/octet-stream');
+      if (ext === '.js' || ext === '.css' || ext === '.woff2' || ext === '.png' || ext === '.svg') {
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+      } else {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+      res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(fileToServe));
+    });
+  };
+
+  return {
+    name: 'ms-serve-docs-website',
+    configureServer(server) {
+      attachMiddleware(server.middlewares);
+    },
+    configurePreviewServer(server) {
+      attachMiddleware(server.middlewares);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tsLspLibsPlugin(), optionalBuiltinExtensionsPlugin()],
+  plugins: [react(), tsLspLibsPlugin(), optionalBuiltinExtensionsPlugin(), serveDocsWebsitePlugin()],
   resolve: {
     alias: [
       { find: '@', replacement: path.resolve(__dirname, './src') },

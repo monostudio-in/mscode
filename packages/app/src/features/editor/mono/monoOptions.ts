@@ -528,6 +528,7 @@ export function buildMonoEditorOptions(
     cursorWidth,
     cursorSurroundingLines: Math.max(0, num(settings['editor.cursorSurroundingLines'], 0)),
     cursorSurroundingLinesStyle,
+    cursorRevealLines: Math.max(0, Math.round(num(settings['editor.cursorRevealLines'], 1))),
     cursorSmoothCaretAnimation,
     multiCursorModifier,
     multiCursorPaste,

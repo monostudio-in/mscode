@@ -10,6 +10,7 @@ import {
   isVirtualInMemoryPath,
   type DiagnosticRelatedInfo,
 } from '@/features/termis/components/problems/store/problemsStore';
+import { SEMANTIC_LEGEND } from './providers/semanticTokens';
 
 // ─── LSP CAPABILITIES DEFINITIONS ────────────────────────────────────────────
 // Declaring client-supported features up front allows clean expansion patterns 
@@ -17,6 +18,9 @@ import {
 
 const CLIENT_CAPABILITIES = {
   offsetEncoding: ['utf-16', 'utf-8'],
+  general: {
+    positionEncodings: ['utf-16', 'utf-8'],
+  },
   textDocument: {
     synchronization: {
       dynamicRegistration: true,
@@ -120,6 +124,9 @@ const CLIENT_CAPABILITIES = {
     semanticTokens: {
       dynamicRegistration: true,
       requests: { full: true, range: true },
+      tokenTypes: SEMANTIC_LEGEND.tokenTypes,
+      tokenModifiers: SEMANTIC_LEGEND.tokenModifiers,
+      formats: ['relative'],
       multilineTokenSupport: true,
       overlappingTokenSupport: false,
     },

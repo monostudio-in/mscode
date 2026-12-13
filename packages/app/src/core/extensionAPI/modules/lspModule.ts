@@ -3,6 +3,10 @@
 import { lspProcessManager } from '@/features/lsp/LspProcessManager';
 import { lspMockProcessManager } from '@/features/lsp/LspMockProcessManager';
 
+export type LspServerCommandResolver =
+  | string
+  | ((settings: Record<string, unknown>, execMode?: 'native' | 'proot') => string);
+
 export interface LspServerConfig {
   /** Package names for native (Termux $PREFIX / pkg). */
   packages: string[];
@@ -10,10 +14,10 @@ export interface LspServerConfig {
   prootPackages?: string[];
   /** Optional shell commands after packages are installed (e.g. 'npm install -g pyright'). */
   postInstall?: string[];
-  /** Shell command to check if the server is already installed. Must return exit code 0. */
-  checkCmd: string;
-  /** The shell command that boots the LSP server process using standard I/O. */
-  serverCmd: string;
+  /** Shell command (or resolver function) to check if the server is already installed. Must return exit code 0. */
+  checkCmd: LspServerCommandResolver;
+  /** The shell command (or resolver function) that boots the LSP server process using standard I/O. */
+  serverCmd: LspServerCommandResolver;
   /** Optional built-in Web Worker LSP identifier (e.g. 'typescript'). */
   workerId?: string;
   /** Optional extension-supplied Web Worker factory for custom in-browser LSP engines. */

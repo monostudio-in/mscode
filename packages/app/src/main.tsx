@@ -5,7 +5,7 @@ import { initTouchEffectDelegate } from './core/theme/touchEffects'
 import { AppErrorBoundary } from './ui/components/ErrorBoundary/ErrorBoundary'
 import './index.css'
 import './core/theme/touchEffects.css'
-import App from './App.tsx'
+import { PreviewLauncher } from './PreviewLauncher'
 
 initNativeHaptics();
 initTouchEffectDelegate();
@@ -13,7 +13,7 @@ initTouchEffectDelegate();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>
-      <App />
+      <PreviewLauncher />
     </AppErrorBoundary>
   </StrictMode>,
 )

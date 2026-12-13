@@ -4,7 +4,7 @@ import type { LspState } from '../types';
 import { sendRequest } from '../LspTransport';
 import { getDocUri, isNonLspModel } from '../utils/uriHelpers';
 
-const SEMANTIC_LEGEND = {
+export const SEMANTIC_LEGEND = {
   tokenTypes: [
     'namespace', 'type', 'class', 'enum', 'interface', 'struct', 'typeParameter',
     'parameter', 'variable', 'property', 'enumMember', 'event', 'function',
