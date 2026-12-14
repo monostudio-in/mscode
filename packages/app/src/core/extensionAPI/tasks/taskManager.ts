@@ -1,6 +1,7 @@
 // src/core/extensionAPI/tasks/taskManager.ts
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { buildEnvExportPrefix } from './envUtils';
 
 /**
@@ -209,13 +210,12 @@ class TaskManager {
       this.notify();
     }
 
-    /** Lazy injection worker routing streaming data arrays safely to output pipelines. */
+    /** Routes streaming task output directly to the target Output channel. */
     const mirror = (text: string) => {
       if (!channel) return;
       try {
-        const { useOutputStore } = require('@/features/termis/components/output/store/outputStore');
         useOutputStore.getState().appendLog(channel, text);
-      } catch { /* lazy store connection bypass - target cluster layer unmounted */ }
+      } catch { /* ignore if output store unavailable */ }
     };
 
     this.handlers.set(sessionId, (data) => {

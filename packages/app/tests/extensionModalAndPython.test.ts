@@ -309,6 +309,82 @@ describe('Python extension display detection, package profiles, and Doctor', () 
     expect(selector).toContain('command -v python3');
     expect(selector).toContain('exit 127');
   });
+
+  test('buildShellPathExpr expands shell variables and createDisplayController opens modal from ${HOME} handshake', async () => {
+    const { buildShellPathExpr, createDisplayController } = await import(
+      '../../external/python/src/displayController.js'
+    );
+
+    const hsExpr = '${HOME:-${TMPDIR:-/tmp}}/.mscode/run/hs_123.json';
+    expect(buildShellPathExpr(hsExpr)).toBe(`"${hsExpr}"`);
+    expect(buildShellPathExpr("/tmp/my folder/it's.json")).toBe(`'/tmp/my folder/it'\\''s.json'`);
+
+    const polledCommands: string[] = [];
+    const openedModals: Array<{ id?: string; url?: string; title?: string }> = [];
+    const openedHandshakes: Array<{ url?: string }> = [];
+
+    const fakeTasks = {
+      execute(cmd: string, onData: (chunk: string) => void) {
+        polledCommands.push(cmd);
+        onData(
+          'banner line\n' +
+            JSON.stringify({
+              v: 1,
+              mode: 'turtle',
+              url: 'http://127.0.0.1:45678/?t=abc',
+              title: 'Mono Studio Turtle Test',
+            }) +
+            '\n',
+        );
+        return {
+          result: Promise.resolve({ exitCode: 0 }),
+          kill: () => {},
+        };
+      },
+    };
+
+    const fakeWindow = {
+      showCustomModal(opts: { id?: string; url?: string; title?: string }) {
+        openedModals.push(opts);
+        return {
+          onDidClickFooterAction: () => {},
+          onDidReceiveMessage: () => {},
+          onDidClose: () => {},
+          postMessage: () => {},
+          update: () => {},
+          close: () => {},
+        };
+      },
+      showErrorMessage: () => {},
+      showInformationMessage: () => {},
+    };
+
+    const ctrl = createDisplayController({
+      window: fakeWindow,
+      tasks: fakeTasks,
+      workspacePath: '/storage/emulated/0/proj',
+      getSetting: (_k: string, d: unknown) => d,
+      title: 'test.py',
+      handshakePath: hsExpr,
+      execType: 'native',
+      onStopRequested: () => {},
+      onDisplayOpened: (hs: { url?: string }) => openedHandshakes.push(hs),
+    });
+
+    ctrl.startWatching();
+    await new Promise((r) => setTimeout(r, 200));
+    ctrl.dispose();
+
+    expect(polledCommands.length).toBe(1);
+    expect(polledCommands[0]).toContain(`HS_PATH="${hsExpr}"`);
+    expect(openedModals.length).toBe(1);
+    expect(openedModals[0]).toMatchObject({
+      id: 'ms-python.display',
+      url: 'http://127.0.0.1:45678/?t=abc',
+      title: 'Mono Studio Turtle Test',
+    });
+    expect(openedHandshakes.length).toBe(1);
+  });
 });
 
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
