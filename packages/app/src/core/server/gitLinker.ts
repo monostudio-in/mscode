@@ -6,7 +6,8 @@ import { supabase } from '@/core/server/supabaseClient';
 import { mapSupabaseUserToGitHubUser, useGithubAuthStore } from '@/store/githubAuthStore';
 import {
   mapSupabaseUserToGoogleUser,
-  resolveSupabaseProvider,
+  resolveActiveOAuthProvider,
+  setPendingOAuthProvider,
   useGoogleAuthStore,
 } from '@/store/googleAuthStore';
 import { useNotificationStore } from '@/store/notificationStore';
@@ -26,12 +27,14 @@ async function safeCloseBrowser(): Promise<void> {
 }
 
 function clearAuthenticatingSpinners(): void {
+  setPendingOAuthProvider(null);
   useGithubAuthStore.setState({ isAuthenticating: false });
   useGoogleAuthStore.setState({ isAuthenticating: false });
 }
 
 async function applyResolvedOAuthSession(rawUser: any, providerToken: string | null): Promise<void> {
-  const provider = resolveSupabaseProvider(rawUser);
+  const provider = resolveActiveOAuthProvider(rawUser, { providerToken });
+  setPendingOAuthProvider(null);
 
   if (provider === 'google') {
     await useGoogleAuthStore.getState().setSession(rawUser);
@@ -181,10 +184,12 @@ export const setupAuthDeepLinkListener = () => {
       const ghState = useGithubAuthStore.getState();
       if (ghState.isAuthenticating && !ghState.isAuthenticated) {
         useGithubAuthStore.setState({ isAuthenticating: false });
+        setPendingOAuthProvider(null);
       }
       const gState = useGoogleAuthStore.getState();
       if (gState.isAuthenticating && !gState.isAuthenticated) {
         useGoogleAuthStore.setState({ isAuthenticating: false });
+        setPendingOAuthProvider(null);
       }
     }, 1500);
   }).catch(() => {});

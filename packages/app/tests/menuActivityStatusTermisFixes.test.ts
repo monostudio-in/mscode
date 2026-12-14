@@ -293,7 +293,7 @@ describe('menu, activity bar, status panel, and smart terminal fixes', () => {
     expect(notifCss).toContain('.ms-notif-card.is-toast');
   });
 
-  it('uses a top overlay layer on StatusBar in panel mode and prevents immediate close or resize blink on StatusHubModal', () => {
+  it('opens StatusHubModal cleanly without an overlay layer, lowers min resize height, and flashes targeted tiles twice', async () => {
     const statusBarTsx = readFileSync(
       resolve(import.meta.dir, '../src/features/statusbar/StatusBar.tsx'),
       'utf8',
@@ -312,12 +312,121 @@ describe('menu, activity bar, status panel, and smart terminal fixes', () => {
     );
 
     expect(statusBarTsx).toContain("clickAction === 'panel'");
-    expect(statusBarTsx).toContain('className="ms-statusbar-panel-layer"');
-    expect(statusBarCss).toContain('.ms-statusbar-panel-layer');
+    expect(statusBarTsx).not.toContain('ms-statusbar-panel-layer');
+    expect(statusBarCss).not.toContain('ms-statusbar-panel-layer');
+    expect(statusBarTsx).toContain('useStatusHubStore.getState().open(item.id)');
+    expect(hubTsx).toContain('const MIN_SHEET_HEIGHT = 150;');
     expect(hubTsx).toContain('const CLOSE_THRESHOLD_PX = 20;');
     expect(hubTsx).toContain('backdropArmedRef');
-    expect(hubTsx).toContain('ms-status-hub-sheet--entering');
-    expect(hubCss).toContain('.ms-status-hub-sheet--entering');
+    expect(hubTsx).toContain('data-status-hub-target');
+    expect(hubTsx).toContain('ms-status-hub-card--flash');
+    expect(hubCss).toContain('.ms-status-hub-card--flash');
+    expect(hubCss).toContain('ms-status-hub-flash 420ms');
+
+    const { useStatusHubStore } = await import('../src/features/statusbar/store/statusHubStore');
+    useStatusHubStore.getState().close();
+    useStatusHubStore.getState().open('lang-mode');
+    expect(useStatusHubStore.getState().isOpen).toBe(true);
+    expect(useStatusHubStore.getState().highlightedItemId).toBe('lang-mode');
+    const firstSeq = useStatusHubStore.getState().highlightSeq;
+    expect(firstSeq).toBeGreaterThan(0);
+
+    useStatusHubStore.getState().open();
+    expect(useStatusHubStore.getState().isOpen).toBe(true);
+    expect(useStatusHubStore.getState().highlightedItemId).toBeNull();
+    expect(useStatusHubStore.getState().highlightSeq).toBe(firstSeq);
+
+    useStatusHubStore.getState().close();
+    expect(useStatusHubStore.getState().isOpen).toBe(false);
+  });
+
+  it('installs Git automatically in native mode via NativeTerminal.pkgInstall and verifies $PREFIX/bin/git cleanly', () => {
+    const gitRunnerTs = readFileSync(
+      resolve(import.meta.dir, '../src/features/git/core/modules/gitRunner.ts'),
+      'utf8',
+    );
+
+    expect(gitRunnerTs).toContain("NativeTerminal.pkgInstall({ packages: ['git'] })");
+    expect(gitRunnerTs).toContain('[ -f "$PREFIX/bin/git" ] && git --version');
+    expect(gitRunnerTs).toContain("'pkg install -y git && [ -f \"$PREFIX/bin/git\" ] && git --version'");
+    expect(gitRunnerTs).not.toContain('pkg install git; command -v git');
+    expect(gitRunnerTs).toContain("exitCode === 127 || errMessage.toLowerCase().includes('git not installed')");
+  });
+
+  it('routes linked Google+GitHub OAuth sessions to GitHub auth store instead of Google auth store', async () => {
+    const {
+      resolveActiveOAuthProvider,
+      setPendingOAuthProvider,
+      useGoogleAuthStore,
+    } = await import('../src/store/googleAuthStore');
+    const {
+      mapSupabaseUserToGitHubUser,
+      useGithubAuthStore,
+    } = await import('../src/store/githubAuthStore');
+
+    useGoogleAuthStore.setState({ user: null, isAuthenticated: false, isAuthenticating: false });
+    useGithubAuthStore.setState({ user: null, token: null, isAuthenticated: false, isAuthenticating: false });
+    setPendingOAuthProvider(null);
+
+    const linkedSupabaseUser = {
+      id: 'user-linked-1',
+      email: 'cranonic@example.com',
+      app_metadata: {
+        provider: 'google',
+        providers: ['google', 'github'],
+      },
+      user_metadata: {
+        full_name: 'Cranonic',
+        avatar_url: 'https://lh3.googleusercontent.com/avatar',
+        iss: 'https://accounts.google.com',
+      },
+      identities: [
+        {
+          provider: 'google',
+          last_sign_in_at: '2026-12-01T10:00:00Z',
+          identity_data: {
+            email: 'cranonic@example.com',
+            full_name: 'Cranonic Google',
+          },
+        },
+        {
+          provider: 'github',
+          last_sign_in_at: '2026-12-13T12:00:00Z',
+          identity_data: {
+            user_name: 'Cranonic',
+            full_name: 'Cranonic',
+            avatar_url: 'https://avatars.githubusercontent.com/u/12345',
+            email: 'cranonic@example.com',
+          },
+        },
+      ],
+    };
+
+    // 1. Even when Supabase preserves app_metadata.provider === 'google', GitHub resolves active
+    expect(resolveActiveOAuthProvider(linkedSupabaseUser, { providerToken: 'gho_testtoken123' })).toBe('github');
+    expect(resolveActiveOAuthProvider(linkedSupabaseUser)).toBe('github');
+
+    // 2. Pending OAuth provider guarantees GitHub when timestamps match or identities aren't ordered
+    const tiedUser = {
+      ...linkedSupabaseUser,
+      identities: linkedSupabaseUser.identities.map((id) => ({
+        ...id,
+        last_sign_in_at: '2026-12-13T12:00:00Z',
+      })),
+    };
+    setPendingOAuthProvider('github');
+    expect(resolveActiveOAuthProvider(tiedUser)).toBe('github');
+    setPendingOAuthProvider(null);
+
+    const mapped = mapSupabaseUserToGitHubUser(linkedSupabaseUser);
+    expect(mapped.login).toBe('Cranonic');
+    expect(mapped.provider).toBe('github');
+
+    await useGithubAuthStore.getState().setSession(mapped, 'gho_testtoken123');
+    expect(useGithubAuthStore.getState().isAuthenticated).toBe(true);
+    expect(useGithubAuthStore.getState().user?.login).toBe('Cranonic');
+    expect(useGithubAuthStore.getState().token).toBe('gho_testtoken123');
+    expect(useGoogleAuthStore.getState().isAuthenticated).toBe(false);
   });
 
   it('keeps viewportSizeClass stable across 625px-920px horizontal sidebar docking so MainLayout never oscillates', async () => {

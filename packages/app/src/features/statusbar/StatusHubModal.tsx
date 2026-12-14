@@ -16,11 +16,23 @@ import './StatusHubModal.css';
 
 const GIT_IDS = new Set(['git.branch', 'git.sync', 'git.blame']);
 const PROBLEM_IDS = new Set(['problems', 'problems-error', 'problems-warn']);
+const MIN_SHEET_HEIGHT = 150;
 const CLOSE_THRESHOLD_PX = 20;
 const CLOSE_ANIM_MS = 200;
 
+function getMinSheetHeight(viewportHeight: number): number {
+  return Math.max(120, Math.min(MIN_SHEET_HEIGHT, viewportHeight || 720));
+}
+
+function resolveHubTargetKey(itemId: string | null): string | null {
+  if (!itemId) return null;
+  if (PROBLEM_IDS.has(itemId)) return 'problems';
+  if (itemId === 'terminal' || itemId === 'termis') return 'terminal';
+  return itemId;
+}
+
 function getDefaultSheetHeight(viewportHeight: number): number {
-  return Math.max(280, Math.min(Math.round(viewportHeight * 0.64), 560, viewportHeight));
+  return Math.max(240, Math.min(Math.round(viewportHeight * 0.58), 540, viewportHeight));
 }
 
 function getTileMeta(item: StatusBarItem): {
@@ -97,6 +109,9 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
   itemsOverride,
 }) => {
   const storeIsOpen = useStatusHubStore((s) => s.isOpen);
+  const highlightedItemId = useStatusHubStore((s) => s.highlightedItemId);
+  const highlightSeq = useStatusHubStore((s) => s.highlightSeq);
+  const clearHighlight = useStatusHubStore((s) => s.clearHighlight);
   const isOpen = forceOpen ?? storeIsOpen;
   const close = useStatusHubStore((s) => s.close);
   const storeItemsRecord = useStatusBarStore((s) => s.items);
@@ -113,6 +128,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
   const [dragTranslateY, setDragTranslateY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [hasEntered, setHasEntered] = useState(false);
+  const [flashTarget, setFlashTarget] = useState<{ key: string; seq: number } | null>(null);
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
 
   if (isOpen !== prevIsOpen) {
@@ -125,6 +141,8 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
       setSheetHeight(
         typeof window !== 'undefined' ? getDefaultSheetHeight(window.innerHeight) : 440,
       );
+    } else {
+      setFlashTarget(null);
     }
   }
 
@@ -232,6 +250,51 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
     };
   }, [isOpen, requestClose]);
 
+  // Auto-scroll (only if needed) and flash 2x when opened from a specific StatusBar button
+  useEffect(() => {
+    if (!isOpen || !highlightedItemId) {
+      return;
+    }
+    const targetKey = resolveHubTargetKey(highlightedItemId);
+    if (!targetKey) return;
+
+    let clearTimer: ReturnType<typeof setTimeout> | null = null;
+    const startTimer = setTimeout(() => {
+      const bodyEl = bodyRef.current;
+      if (bodyEl) {
+        const candidates = bodyEl.querySelectorAll<HTMLElement>('[data-status-hub-target]');
+        let targetEl: HTMLElement | null = null;
+        candidates.forEach((el) => {
+          if (!targetEl && el.getAttribute('data-status-hub-target') === targetKey) {
+            targetEl = el;
+          }
+        });
+        if (targetEl) {
+          const elRect = (targetEl as HTMLElement).getBoundingClientRect();
+          const bodyRect = bodyEl.getBoundingClientRect();
+          if (elRect.top < bodyRect.top + 8 || elRect.bottom > bodyRect.bottom - 8) {
+            (targetEl as HTMLElement).scrollIntoView?.({
+              behavior: 'smooth',
+              block: 'center',
+              inline: 'nearest',
+            });
+          }
+        }
+      }
+
+      setFlashTarget({ key: targetKey, seq: highlightSeq });
+      clearTimer = setTimeout(() => {
+        setFlashTarget(null);
+        clearHighlight();
+      }, 1050);
+    }, 140);
+
+    return () => {
+      clearTimeout(startTimer);
+      if (clearTimer) clearTimeout(clearTimer);
+    };
+  }, [isOpen, highlightedItemId, highlightSeq, clearHighlight]);
+
   const { gitItems, problemsItem, errorItem, warnItem, metroItems } = useMemo(() => {
     void localeKey;
     void activeTabId;
@@ -320,19 +383,19 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
     g.lastTime = now;
 
     const rawHeight = g.baseHeight - dy;
-    const minFlexHeight = Math.min(g.restingHeight, g.baseHeight);
+    const minResizeHeight = getMinSheetHeight(vh);
 
-    if (rawHeight >= minFlexHeight) {
+    if (rawHeight >= minResizeHeight) {
       const clampedH = Math.min(vh, rawHeight);
       g.currentHeight = clampedH;
       g.currentTranslateY = 0;
       setSheetHeight(clampedH);
       setDragTranslateY(0);
     } else {
-      const translateDown = Math.max(0, minFlexHeight - rawHeight);
-      g.currentHeight = minFlexHeight;
+      const translateDown = Math.max(0, minResizeHeight - rawHeight);
+      g.currentHeight = minResizeHeight;
       g.currentTranslateY = translateDown;
-      setSheetHeight(minFlexHeight);
+      setSheetHeight(minResizeHeight);
       setDragTranslateY(translateDown);
     }
   }, []);
@@ -360,13 +423,14 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
 
       setIsDragging(false);
       const vh = window.innerHeight || 720;
+      const minResizeHeight = getMinSheetHeight(vh);
       const totalDy = e.clientY - g.startY;
-      const shrankSignificantlyBelowResting =
+      const shrankSignificantlyBelowMin =
         g.currentTranslateY >= CLOSE_THRESHOLD_PX ||
-        (g.baseHeight <= g.restingHeight + 16 && totalDy >= CLOSE_THRESHOLD_PX) ||
-        (g.velocityY > 0.65 && g.currentTranslateY > 8);
+        (g.baseHeight <= minResizeHeight + 16 && totalDy >= CLOSE_THRESHOLD_PX) ||
+        (g.velocityY > 0.72 && (g.currentTranslateY > 8 || totalDy > 44));
 
-      if (shrankSignificantlyBelowResting) {
+      if (shrankSignificantlyBelowMin) {
         requestClose();
         return;
       }
@@ -375,7 +439,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
       if (g.currentHeight >= vh * 0.88) {
         setSheetHeight(vh);
       } else {
-        setSheetHeight(Math.max(g.restingHeight, Math.min(vh, g.currentHeight)));
+        setSheetHeight(Math.max(minResizeHeight, Math.min(vh, g.currentHeight)));
       }
     },
     [requestClose],
@@ -535,7 +599,8 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
                   <button
                     key={item.id}
                     type="button"
-                    className={`ms-status-hub-git-card${item.id === 'git.branch' ? ' ms-status-hub-git-card--primary' : ''}`}
+                    data-status-hub-target={item.id}
+                    className={`ms-status-hub-git-card${item.id === 'git.branch' ? ' ms-status-hub-git-card--primary' : ''}${flashTarget?.key === item.id ? ' ms-status-hub-card--flash' : ''}`}
                     title={item.tooltip}
                     onClick={() => invokeItem(item)}
                   >
@@ -573,7 +638,8 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
             <div className="ms-status-hub-priority-grid">
               <button
                 type="button"
-                className="ms-status-hub-diag-card"
+                data-status-hub-target="problems"
+                className={`ms-status-hub-diag-card${flashTarget?.key === 'problems' ? ' ms-status-hub-card--flash' : ''}`}
                 onClick={openProblems}
               >
                 <div className="ms-status-hub-diag-counts">
@@ -591,7 +657,8 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
 
               <button
                 type="button"
-                className="ms-status-hub-terminal-card"
+                data-status-hub-target="terminal"
+                className={`ms-status-hub-terminal-card${flashTarget?.key === 'terminal' ? ' ms-status-hub-card--flash' : ''}`}
                 onClick={openTerminal}
               >
                 <span className="ms-status-hub-terminal-icon">
@@ -616,7 +683,8 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
                     <button
                       key={item.id}
                       type="button"
-                      className={`ms-status-hub-metro-tile${meta.wide ? ' ms-status-hub-metro-tile--wide' : ''}`}
+                      data-status-hub-target={item.id}
+                      className={`ms-status-hub-metro-tile${meta.wide ? ' ms-status-hub-metro-tile--wide' : ''}${flashTarget?.key === item.id ? ' ms-status-hub-card--flash' : ''}`}
                       title={item.tooltip || meta.value}
                       onClick={() => invokeItem(item)}
                     >

@@ -495,3 +495,19 @@
     transform: translate3d(0, 100%, 0);
   }
 }
+
+.ms-status-hub-card--flash {
+  animation: ms-status-hub-flash 420ms cubic-bezier(0.22, 1, 0.36, 1) 2;
+}
+
+@keyframes ms-status-hub-flash {
+  0%, 100% {
+    border-color: var(--ms-border-light);
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    border-color: var(--ms-accent);
+    background: color-mix(in srgb, var(--ms-accent) 26%, var(--ms-bg-side));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ms-accent) 36%, transparent);
+  }
+}

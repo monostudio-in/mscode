@@ -63,11 +63,18 @@ const renderItemInner = (item: StatusBarItem) => {
   );
 };
 
-const StatusBarButton: React.FC<{ item: StatusBarItem; isVertical: boolean }> = ({
-  item,
-  isVertical,
-}) => {
-  const handleClick = () => {
+const StatusBarButton: React.FC<{
+  item: StatusBarItem;
+  isVertical: boolean;
+  clickAction: 'panel' | 'buttons';
+}> = ({ item, isVertical, clickAction }) => {
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (clickAction === 'panel') {
+      e.preventDefault();
+      useStatusHubStore.getState().open(item.id);
+      return;
+    }
     if (item.onClick) {
       item.onClick();
     } else if (item.command) {
@@ -79,6 +86,7 @@ const StatusBarButton: React.FC<{ item: StatusBarItem; isVertical: boolean }> = 
     <button
       type="button"
       className={`ms-statusbar-item${isVertical ? ' ms-statusbar-item--vertical' : ''} ${item.className || ''}`}
+      data-status-item-id={item.id}
       onMouseDown={keepVirtualKeyboardOpen}
       onPointerDown={keepVirtualKeyboardOpen}
       onClick={handleClick}
@@ -100,6 +108,7 @@ interface SideGroupProps {
   overflowMode: 'scroll' | 'more';
   edge: StatusBarPosition;
   isVertical: boolean;
+  clickAction: 'panel' | 'buttons';
   isSole?: boolean;
 }
 
@@ -109,6 +118,7 @@ const SideGroup: React.FC<SideGroupProps> = ({
   overflowMode,
   edge,
   isVertical,
+  clickAction,
   isSole = false,
 }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -237,6 +247,10 @@ const SideGroup: React.FC<SideGroupProps> = ({
         item.id,
       icon: item.icon || item.segments?.find((s) => s.icon)?.icon,
       onClick: () => {
+        if (clickAction === 'panel') {
+          useStatusHubStore.getState().open(item.id);
+          return;
+        }
         if (item.onClick) item.onClick();
         else if (item.command) void commands.executeCommand(item.command);
       },
@@ -294,7 +308,12 @@ const SideGroup: React.FC<SideGroupProps> = ({
         data-pinned-group={align}
       >
         {pinnedItems.map((item) => (
-          <StatusBarButton key={item.id} item={item} isVertical={isVertical} />
+          <StatusBarButton
+            key={item.id}
+            item={item}
+            isVertical={isVertical}
+            clickAction={clickAction}
+          />
         ))}
       </div>
     ) : null;
@@ -337,7 +356,12 @@ const SideGroup: React.FC<SideGroupProps> = ({
       {regularItems.length > 0 && (
         <div className={`ms-statusbar-group${isVertical ? ' is-vertical' : ''}`}>
           {visibleItems.map((item) => (
-            <StatusBarButton key={item.id} item={item} isVertical={isVertical} />
+            <StatusBarButton
+              key={item.id}
+              item={item}
+              isVertical={isVertical}
+              clickAction={clickAction}
+            />
           ))}
         </div>
       )}
@@ -449,7 +473,38 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       data-click-action={clickAction}
       data-mono-keep-focus="true"
       onMouseDown={keepVirtualKeyboardOpen}
-      onPointerDown={keepVirtualKeyboardOpen}
+      onPointerDown={(e) => {
+        keepVirtualKeyboardOpen(e);
+        if (clickAction !== 'panel') return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if ((e.target as Element | null)?.closest('button')) return;
+        panelTapRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+      }}
+      onPointerUp={(e) => {
+        const down = panelTapRef.current;
+        if (!down || down.pointerId !== e.pointerId) return;
+        panelTapRef.current = null;
+        if (clickAction !== 'panel') return;
+        if ((e.target as Element | null)?.closest('button')) return;
+        if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
+        suppressClickOpenRef.current = true;
+        window.setTimeout(() => {
+          suppressClickOpenRef.current = false;
+        }, 320);
+        useStatusHubStore.getState().open();
+      }}
+      onPointerCancel={() => {
+        panelTapRef.current = null;
+      }}
+      onClick={(e) => {
+        if (clickAction !== 'panel') return;
+        if ((e.target as Element | null)?.closest('button')) return;
+        if (suppressClickOpenRef.current) {
+          suppressClickOpenRef.current = false;
+          return;
+        }
+        useStatusHubStore.getState().open();
+      }}
     >
       {role === 'split' ? (
         <SideGroup
@@ -458,6 +513,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           overflowMode={overflowMode}
           edge={position}
           isVertical={isVertical}
+          clickAction={clickAction}
           isSole={true}
         />
       ) : (
@@ -469,6 +525,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
               overflowMode={overflowMode}
               edge={position}
               isVertical={isVertical}
+              clickAction={clickAction}
               isSole={!hasRight}
             />
           )}
@@ -479,61 +536,11 @@ export const StatusBar: React.FC<StatusBarProps> = ({
               overflowMode={overflowMode}
               edge={position}
               isVertical={isVertical}
+              clickAction={clickAction}
               isSole={!hasLeft}
             />
           )}
         </>
-      )}
-
-      {clickAction === 'panel' && (
-        <div
-          className="ms-statusbar-panel-layer"
-          role="button"
-          tabIndex={0}
-          aria-label={t('Open Status Panel')}
-          data-mono-keep-focus="true"
-          onMouseDown={(e) => {
-            keepVirtualKeyboardOpen(e);
-            e.stopPropagation();
-          }}
-          onPointerDown={(e) => {
-            keepVirtualKeyboardOpen(e);
-            e.stopPropagation();
-            if (e.pointerType === 'mouse' && e.button !== 0) return;
-            panelTapRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
-          }}
-          onPointerUp={(e) => {
-            const down = panelTapRef.current;
-            if (!down || down.pointerId !== e.pointerId) return;
-            panelTapRef.current = null;
-            if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
-            e.preventDefault();
-            e.stopPropagation();
-            suppressClickOpenRef.current = true;
-            window.setTimeout(() => {
-              suppressClickOpenRef.current = false;
-            }, 320);
-            useStatusHubStore.getState().open();
-          }}
-          onPointerCancel={() => {
-            panelTapRef.current = null;
-          }}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (suppressClickOpenRef.current) {
-              suppressClickOpenRef.current = false;
-              return;
-            }
-            useStatusHubStore.getState().open();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              useStatusHubStore.getState().open();
-            }
-          }}
-        />
       )}
     </div>
   );

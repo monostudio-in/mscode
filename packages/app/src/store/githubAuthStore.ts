@@ -7,7 +7,13 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
 import { isSupabaseConfigured, supabase } from '@/core/server/supabaseClient';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
-import { resolveSupabaseProvider, useGoogleAuthStore } from '@/store/googleAuthStore';
+import {
+  resolveActiveOAuthProvider,
+  resolveSupabaseProvider,
+  setPendingOAuthProvider,
+  useGoogleAuthStore,
+  userHasLinkedProvider,
+} from '@/store/googleAuthStore';
 import { t } from '@/core/l10n';
 
 export interface GitHubUser {
@@ -30,18 +36,20 @@ export function mapSupabaseUserToGitHubUser(sbUser: any): GitHubUser {
     return { login: 'user', name: 'Mono Studio User', email: '', avatar_url: '' };
   }
   // Already normalized GitHubUser shape
-  if (typeof sbUser.login === 'string' && sbUser.login.trim() && !sbUser.user_metadata) {
+  if (typeof sbUser.login === 'string' && sbUser.login.trim() && !sbUser.user_metadata && !sbUser.identities) {
     return {
       login: sbUser.login,
       name: sbUser.name || sbUser.login,
       email: sbUser.email || '',
       avatar_url: sbUser.avatar_url || '',
-      provider: sbUser.provider,
+      provider: 'github',
     };
   }
-  const meta = sbUser.user_metadata || {};
-  const provider = resolveSupabaseProvider(sbUser) || 'github';
-  const email = sbUser.email || meta.email || '';
+  const githubIdentity = Array.isArray(sbUser.identities)
+    ? sbUser.identities.find((id: any) => String(id?.provider || '').trim().toLowerCase() === 'github')
+    : undefined;
+  const meta = { ...(sbUser.user_metadata || {}), ...(githubIdentity?.identity_data || {}) };
+  const email = meta.email || sbUser.email || '';
   const login =
     meta.user_name ||
     meta.preferred_username ||
@@ -49,7 +57,7 @@ export function mapSupabaseUserToGitHubUser(sbUser: any): GitHubUser {
     'monostudio-user';
   const name = meta.full_name || meta.name || meta.user_name || login;
   const avatar_url = meta.avatar_url || meta.picture || '';
-  return { login, name, email, avatar_url, provider };
+  return { login, name, email, avatar_url, provider: 'github' };
 }
 
 interface GithubAuthState {
@@ -97,13 +105,14 @@ async function startOAuthProvider(provider: 'github' | 'google'): Promise<void> 
     return;
   }
 
-  useGithubAuthStore.setState({ isAuthenticating: true });
-
   try {
     await supabase.auth.signOut({ scope: 'local' });
   } catch {
     // Ignore local sign-out errors if no prior session existed
   }
+
+  setPendingOAuthProvider(provider);
+  useGithubAuthStore.setState({ isAuthenticating: true });
 
   const isNative = Capacitor.isNativePlatform();
   const redirectTo = isNative
@@ -120,6 +129,7 @@ async function startOAuthProvider(provider: 'github' | 'google'): Promise<void> 
   });
 
   if (error) {
+    setPendingOAuthProvider(null);
     useGithubAuthStore.setState({ isAuthenticating: false });
     useNotificationStore.getState().addNotification({
       type: 'error',
@@ -131,6 +141,7 @@ async function startOAuthProvider(provider: 'github' | 'google'): Promise<void> 
   }
 
   if (!data?.url) {
+    setPendingOAuthProvider(null);
     useGithubAuthStore.setState({ isAuthenticating: false });
     return;
   }
@@ -143,6 +154,7 @@ async function startOAuthProvider(provider: 'github' | 'google'): Promise<void> 
       window.location.assign(data.url);
     }
   } catch (openErr: any) {
+    setPendingOAuthProvider(null);
     useGithubAuthStore.setState({ isAuthenticating: false });
     useNotificationStore.getState().addNotification({
       type: 'error',
@@ -193,20 +205,7 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
         }
       }
 
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        const provider = resolveSupabaseProvider(session.user);
-        if (provider === 'github') {
-          activeUser = mapSupabaseUserToGitHubUser(session.user);
-          if (session.provider_token) {
-            activeToken = session.provider_token;
-          }
-        } else if (provider === 'google') {
-          // Keep Google sessions strictly isolated in googleAuthStore
-          await useGoogleAuthStore.getState().setSession(session.user);
-        }
-      }
-
+      let cachedGitHubUser: GitHubUser | null = null;
       try {
         const contents = await Filesystem.readFile({ path: AUTH_FILE, directory: Directory.Data, encoding: Encoding.UTF8 });
         const data = JSON.parse(contents.data as string);
@@ -216,12 +215,36 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
           if (data?.token && !activeToken) {
             activeToken = data.token;
           }
-          if (!activeUser && data?.user) {
-            activeUser = mapSupabaseUserToGitHubUser({ ...data.user, provider: 'github' });
+          if (data?.user) {
+            cachedGitHubUser = mapSupabaseUserToGitHubUser({ ...data.user, provider: 'github' });
           }
           if (data?.trustedExtensions) savedExtensions = data.trustedExtensions;
         }
       } catch { /* No PAT or cached session saved yet */ }
+
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        const activeProvider = resolveActiveOAuthProvider(session.user, {
+          providerToken: session.provider_token,
+        });
+        const hasGithub = userHasLinkedProvider(session.user, 'github');
+        if (
+          activeProvider === 'github' ||
+          (hasGithub && (Boolean(session.provider_token) || Boolean(cachedGitHubUser)))
+        ) {
+          activeUser = mapSupabaseUserToGitHubUser(session.user);
+          if (session.provider_token) {
+            activeToken = session.provider_token;
+          }
+        } else if (activeProvider === 'google') {
+          // Keep Google sessions strictly isolated in googleAuthStore
+          await useGoogleAuthStore.getState().setSession(session.user);
+        }
+      }
+
+      if (!activeUser && cachedGitHubUser) {
+        activeUser = cachedGitHubUser;
+      }
 
       if (activeUser && (!activeUser.provider || activeUser.provider === 'github')) {
         set({ token: activeToken, user: activeUser, isAuthenticated: true, isAuthenticating: false, trustedExtensions: savedExtensions });
@@ -239,9 +262,16 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
 
     supabase.auth.onAuthStateChange(async (event, session) => {
       if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user) {
-        const provider = resolveSupabaseProvider(session.user);
-        if (provider !== 'github') {
-          if (provider === 'google') {
+        const activeProvider = resolveActiveOAuthProvider(session.user, {
+          providerToken: session.provider_token,
+        });
+        const hasGithub = userHasLinkedProvider(session.user, 'github');
+        const isGithubFlow =
+          activeProvider === 'github' ||
+          (hasGithub && (get().isAuthenticating || Boolean(session.provider_token)));
+
+        if (!isGithubFlow) {
+          if (activeProvider === 'google') {
             await useGoogleAuthStore.getState().setSession(session.user);
           }
           set({ isAuthenticating: false });
@@ -251,17 +281,15 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
         const newUser = mapSupabaseUserToGitHubUser(session.user);
         const nextToken = session.provider_token || get().token || null;
         set({ user: newUser, token: nextToken, isAuthenticated: true, isAuthenticating: false });
-        if (session.provider_token) {
-          try {
-            await Filesystem.writeFile({
-              path: AUTH_FILE,
-              data: JSON.stringify({ token: nextToken, user: newUser, trustedExtensions: get().trustedExtensions }),
-              directory: Directory.Data,
-              encoding: Encoding.UTF8,
-              recursive: true,
-            });
-          } catch { /* ignore on web stub */ }
-        }
+        try {
+          await Filesystem.writeFile({
+            path: AUTH_FILE,
+            data: JSON.stringify({ token: nextToken, user: newUser, trustedExtensions: get().trustedExtensions }),
+            directory: Directory.Data,
+            encoding: Encoding.UTF8,
+            recursive: true,
+          });
+        } catch { /* ignore on web stub */ }
         await applyGitConfig(newUser.name || newUser.login, newUser.email);
       } else if (event === 'SIGNED_OUT') {
         if (!get().token) set({ user: null, isAuthenticated: false, isAuthenticating: false, trustedExtensions: {} });
@@ -357,10 +385,15 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
   },
 
   setSession: async (user, token) => {
-    const provider = resolveSupabaseProvider(user);
-    // Strict guard: only GitHub sessions may write to githubAuthStore / git credentials
-    if (provider !== 'github') {
-      if (provider === 'google') {
+    const activeProvider = resolveActiveOAuthProvider(user, { providerToken: token });
+    const hasGithub = userHasLinkedProvider(user, 'github');
+    const allowGitHub =
+      activeProvider === 'github' ||
+      user?.provider === 'github' ||
+      (hasGithub && Boolean(token));
+    // Strict guard: only GitHub sessions (or linked accounts authenticating via GitHub) may write to githubAuthStore
+    if (!allowGitHub) {
+      if (activeProvider === 'google') {
         await useGoogleAuthStore.getState().setSession(user);
       }
       set({ isAuthenticating: false });

@@ -314,29 +314,63 @@ async function ensureGitInstalled(): Promise<GitExecMode> {
             : 'Installing Git in Android (native) terminal…',
       });
 
-      useOutputStore.getState().createChannel('Git Setup');
-      useOutputStore.getState().setActiveChannel('Git Setup');
+      const outStore = useOutputStore.getState();
+      outStore.createChannel('Git Setup');
+      outStore.setActiveChannel('Git Setup');
 
-      const installCmd =
-        preferred === 'proot'
-          ? 'apk add --no-cache git ca-certificates && command -v git'
-          : 'pkg install git; command -v git >/dev/null || ls "$PREFIX/bin/git"';
+      let installedOk = false;
 
-      const install = taskManager.execute(
-        installCmd,
-        '/',
-        () => {},
-        'Git Setup',
-        preferred,
-      );
+      if (
+        preferred === 'native' &&
+        Capacitor.isNativePlatform() &&
+        typeof NativeTerminal.pkgInstall === 'function'
+      ) {
+        outStore.appendLog('Git Setup', '> NativeTerminal.pkgInstall({ packages: ["git"] })\n');
+        try {
+          const pkgRes = await NativeTerminal.pkgInstall({ packages: ['git'] });
+          if (pkgRes?.summary) {
+            outStore.appendLog('Git Setup', `${pkgRes.summary}\n`);
+          }
+          const verify = taskManager.execute(
+            '[ -f "$PREFIX/bin/git" ] && git --version',
+            '/',
+            () => {},
+            'Git Setup',
+            'native',
+          );
+          const verifyRes = await verify.result;
+          installedOk = verifyRes.exitCode === 0;
+        } catch (nativeInstallErr: any) {
+          outStore.appendLog(
+            'Git Setup',
+            `[pkgInstall] ${nativeInstallErr?.message || String(nativeInstallErr)}\n`,
+          );
+          installedOk = false;
+        }
+      } else {
+        const installCmd =
+          preferred === 'proot'
+            ? 'apk update || true; apk add --no-cache git ca-certificates && command -v git && git --version'
+            : 'pkg install -y git && [ -f "$PREFIX/bin/git" ] && git --version';
 
-      const { exitCode: code } = await install.result;
+        const install = taskManager.execute(
+          installCmd,
+          '/',
+          () => {},
+          'Git Setup',
+          preferred,
+        );
+
+        const { exitCode: code } = await install.result;
+        installedOk = code === 0;
+      }
+
       if (loadingId) {
         notif.removeNotification(loadingId);
         loadingId = null;
       }
 
-      if (code === 0) {
+      if (installedOk) {
         verifiedExecModes.add(preferred);
         notif.addNotification({
           type: 'success',
@@ -350,6 +384,7 @@ async function ensureGitInstalled(): Promise<GitExecMode> {
         return preferred;
       }
 
+      verifiedExecModes.delete(preferred);
       const modeLabel = preferred === 'proot' ? 'Alpine Linux' : 'native';
       notif.addNotification({
         type: 'error',
@@ -763,6 +798,17 @@ export async function run(
 
         if (exitCode !== 0) {
           const errMessage = clean || `git ${command} failed (exit ${exitCode})`;
+
+          if (exitCode === 127 || errMessage.toLowerCase().includes('git not installed')) {
+            verifiedExecModes.delete(execMode);
+            if (allowVirtualRetry) {
+              ensureGitInstalled()
+                .then(() => run(command, cwd, hideLog, false))
+                .then(finishResolve)
+                .catch(finishReject);
+              return;
+            }
+          }
 
           if (errMessage.includes('fatal: not a git repository')) {
             const { output: existsOut } = await runShellOutput(
