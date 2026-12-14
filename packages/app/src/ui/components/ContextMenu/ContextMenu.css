@@ -22,7 +22,7 @@
   position: fixed;
   inset: 0;
   background-color: transparent;
-  z-index: 100009;
+  z-index: 200499;
   pointer-events: auto;
   touch-action: none;
 }
@@ -34,7 +34,7 @@
  */
 .ms-context-menu-shell {
   position: fixed;
-  z-index: 100010;
+  z-index: 200500;
   pointer-events: auto;
   max-height: calc(100dvh - 16px);
   max-width: calc(100vw - 16px);

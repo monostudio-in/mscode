@@ -2,6 +2,7 @@
 // Mount once at app root. Keeps the menu DOM alive during exit animation.
 
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useMenuStore } from '@/store/menuStore';
 import { ContextMenu } from './ContextMenu';
 
@@ -17,7 +18,7 @@ export const ContextMenuHost: React.FC = () => {
   if (!isOpen && !isClosing) return null;
   if (!items?.length) return null;
 
-  return (
+  const node = (
     <ContextMenu
       items={items}
       isClosing={isClosing}
@@ -31,4 +32,9 @@ export const ContextMenuHost: React.FC = () => {
       }}
     />
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(node, document.body);
+  }
+  return node;
 };

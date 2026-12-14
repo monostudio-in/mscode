@@ -1,5 +1,7 @@
 // src/core/extensionAPI/registry/commandRegistry.ts
 
+import { contextKeyService } from '@/core/keybindings/contextKeyService';
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type CommandHandler = (...args: any[]) => any;
@@ -36,6 +38,17 @@ class CommandRegistry {
   // Global active editor tracker for falling back to Monaco native actions
   private activeMonacoEditor: any = null;
   private activeEditorDispatchIds = new Set<string>();
+
+  constructor() {
+    this.registerCommand('setContext', (key: string, value: any) => {
+      if (typeof key !== 'string' || !key) return;
+      if (value === undefined) {
+        contextKeyService.removeContext(key);
+      } else {
+        contextKeyService.setContext(key, value);
+      }
+    });
+  }
 
   // ── Active Monaco editor ────────────────────────────────────────────────────
 

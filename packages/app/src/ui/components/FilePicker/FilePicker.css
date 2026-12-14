@@ -72,7 +72,18 @@
   padding: 2px;
 }
 
-/* ── Virtualized Scroll List ── */
+/* ── Virtualized Scroll List + Android Page-Stack Navigation Stage ── */
+.ms-filepicker-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--ms-bg-main);
+  isolation: isolate;
+}
+
 .ms-filepicker-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -83,6 +94,125 @@
   padding: 6px;
   background: var(--ms-bg-main);
   position: relative;
+  z-index: 2;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.ms-filepicker-page-ghost {
+  position: absolute;
+  inset: 0;
+  padding: 6px;
+  background: var(--ms-bg-main);
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.ms-filepicker-ghost-inner {
+  width: 100%;
+  will-change: transform;
+}
+
+.ms-filepicker-ghost-row {
+  box-sizing: border-box;
+  padding: 1px 0;
+}
+
+/* Forward push (entering folder): Android Material 3 activity stack push */
+.ms-filepicker-list.ms-fp-page-enter--forward {
+  z-index: 3;
+  will-change: transform, opacity;
+  animation: ms-fp-push-in 250ms cubic-bezier(0.05, 0.7, 0.1, 1) forwards;
+}
+
+.ms-filepicker-page-ghost.ms-fp-page-exit--forward {
+  z-index: 1;
+  animation: ms-fp-push-out 250ms cubic-bezier(0.05, 0.7, 0.1, 1) forwards;
+}
+
+/* Back pop (returning to parent): Android Material 3 activity stack pop */
+.ms-filepicker-list.ms-fp-page-enter--back {
+  z-index: 1;
+  will-change: transform, opacity;
+  animation: ms-fp-pop-in 235ms cubic-bezier(0.05, 0.7, 0.1, 1) forwards;
+}
+
+.ms-filepicker-page-ghost.ms-fp-page-exit--back {
+  z-index: 3;
+  animation: ms-fp-pop-out 235ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+@keyframes ms-fp-push-in {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(28%, 0, 0) scale3d(0.99, 0.99, 1);
+    box-shadow: -12px 0 28px rgba(0, 0, 0, 0.28);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+  }
+}
+
+@keyframes ms-fp-push-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  100% {
+    opacity: 0.38;
+    transform: translate3d(-14%, 0, 0) scale3d(0.965, 0.965, 1);
+  }
+}
+
+@keyframes ms-fp-pop-in {
+  0% {
+    opacity: 0.42;
+    transform: translate3d(-14%, 0, 0) scale3d(0.965, 0.965, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes ms-fp-pop-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    box-shadow: -12px 0 28px rgba(0, 0, 0, 0.26);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(32%, 0, 0);
+    box-shadow: -4px 0 12px rgba(0, 0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-filepicker-list.ms-fp-page-enter--forward,
+  .ms-filepicker-list.ms-fp-page-enter--back {
+    animation: ms-fp-reduced-in 90ms ease-out forwards;
+  }
+  .ms-filepicker-page-ghost.ms-fp-page-exit--forward,
+  .ms-filepicker-page-ghost.ms-fp-page-exit--back {
+    animation: ms-fp-reduced-out 90ms ease-out forwards;
+  }
+}
+
+@keyframes ms-fp-reduced-in {
+  from { opacity: 0.4; }
+  to { opacity: 1; }
+}
+
+@keyframes ms-fp-reduced-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 .ms-filepicker-virtual-spacer {

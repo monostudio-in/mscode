@@ -718,7 +718,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     >
       {showFileIcon && (
         <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-          <FileIcon name={file.name} isDir={false} filePath={targetPath} />
+          <FileIcon name={file.name} isDir={false} filePath={targetPath} scale={metrics.fileScale} />
         </div>
       )}
 

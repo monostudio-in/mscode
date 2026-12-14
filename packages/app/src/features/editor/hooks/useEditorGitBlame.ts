@@ -236,8 +236,22 @@ export function useEditorGitBlame(
       }, 120);
     });
 
-    const unsubSave = msEvents.on('onDidSaveTextDocument', (savedUri?: string) => {
-      if (!savedUri || savedUri === filePath || savedUri.endsWith(filePath)) {
+    const unsubSave = msEvents.on('onDidSaveTextDocument', (saved?: unknown) => {
+      const savedObj =
+        saved && typeof saved === 'object'
+          ? (saved as { filePath?: unknown; path?: unknown; uri?: unknown })
+          : null;
+      const savedPath =
+        typeof saved === 'string'
+          ? saved
+          : typeof savedObj?.filePath === 'string'
+            ? savedObj.filePath
+            : typeof savedObj?.path === 'string'
+              ? savedObj.path
+              : typeof savedObj?.uri === 'string'
+                ? savedObj.uri
+                : '';
+      if (!savedPath || savedPath === filePath || savedPath.endsWith(filePath)) {
         if (isTabActiveNow()) void loadBlame();
         else blameStale = true;
       }

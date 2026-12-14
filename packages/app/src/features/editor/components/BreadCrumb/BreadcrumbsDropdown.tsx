@@ -1,5 +1,5 @@
 // src/features/editor/components/BreadCrumb/BreadcrumbsDropdown.tsx
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   capPopupMaxWidth,
   haptic,
@@ -39,6 +39,9 @@ interface BreadcrumbsDropdownProps {
   activeItem: IBreadcrumbItem;
   options: ResolvedBreadcrumbsOptions;
   useEditorFontFamily?: boolean;
+  menuAnimation?: string;
+  isClosing?: boolean;
+  onExitComplete?: () => void;
   onClose: (refocusEditor?: boolean) => void;
   onStepSegment: (delta: -1 | 1) => void;
 }
@@ -85,12 +88,29 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
   activeItem,
   options,
   useEditorFontFamily = false,
+  menuAnimation = 'spring',
+  isClosing = false,
+  onExitComplete,
   onClose,
   onStepSegment,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const animRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!isClosing) return;
+    const el = animRef.current;
+    if (!el) return;
+    const computed = getComputedStyle(el);
+    const hasNoExitAnimation =
+      computed.animationName === 'none' ||
+      computed.animationDuration.split(',').every((d) => parseFloat(d) === 0);
+    if (hasNoExitAnimation) {
+      onExitComplete?.();
+    }
+  }, [isClosing, onExitComplete]);
 
   // Long-press tracking for selecting a symbol's full block in the editor
   const longPressTimerRef = useRef<number | null>(null);
@@ -792,6 +812,7 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
   const handleBackdropDismiss = (e: React.SyntheticEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (isClosing) return;
     onClose(false);
     spawnClickShield();
   };
@@ -799,7 +820,7 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
   return (
     <>
       <div
-        className="ms-bc-backdrop"
+        className={`ms-bc-backdrop${isClosing ? ' ms-bc-backdrop--closing' : ''}`}
         aria-hidden="true"
         onPointerDown={handleBackdropDismiss}
         onMouseDown={handleBackdropDismiss}
@@ -809,75 +830,87 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
       />
       <div
         ref={containerRef}
-        className={`ms-bc-dropdown${useEditorFontFamily ? ' ms-bc-editor-font' : ''}`}
+        className={`ms-bc-dropdown${useEditorFontFamily ? ' ms-bc-editor-font' : ''}${isClosing ? ' ms-bc-dropdown--closing' : ''}`}
         style={{ ...cssVars, left: placed.left, top, width: placed.width }}
         tabIndex={-1}
         role="dialog"
         aria-label={isSymbolMode ? 'Document symbols outline' : 'Folder siblings'}
         onKeyDown={handleKeyDown}
       >
-      <span className="ms-bc-arrow" style={{ left: arrowLeft }} aria-hidden="true" />
-      <div className="ms-bc-panel" style={{ maxHeight: maxH }}>
-        <div className={`ms-bc-filter-row${showFilterRow ? '' : ' is-hidden'}`}>
-          {dirStack.length > 0 && (
-            <button
-              type="button"
-              className="ms-bc-back-btn"
-              aria-label="Go up a folder"
-              onClick={() => void stepUpFolder()}
-            >
-              <Icon name="chevron-left" size={14} />
-            </button>
-          )}
-          <input
-            ref={inputRef}
-            type="text"
-            className="ms-bc-filter-input"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder={isSymbolMode ? 'Filter symbols...' : 'Filter files...'}
-            aria-label={isSymbolMode ? 'Filter symbols' : 'Filter files'}
-          />
-          {filter && (
-            <button
-              type="button"
-              className="ms-bc-clear-btn"
-              aria-label="Clear filter"
-              onClick={() => {
-                setFilter('');
-                inputRef.current?.focus();
-              }}
-            >
-              <Icon name="close" size={12} />
-            </button>
-          )}
-        </div>
-
-        <div className="ms-bc-list-wrap">
-          {stickyIndices.length > 0 && (
-            <div className="ms-bc-sticky-overlay" aria-hidden="true">
-              {stickyIndices.map((rowIdx) => {
-                const row = filteredRows[rowIdx];
-                return row ? renderTreeRow(row, rowIdx, true) : null;
-              })}
+        <div
+          ref={animRef}
+          className={`ms-bc-anim-wrap${isClosing ? ' ms-bc-anim-wrap--closing' : ''}`}
+          data-menu-anim={menuAnimation}
+          style={{ transformOrigin: `${arrowLeft + ARROW}px top` }}
+          onAnimationEnd={(e) => {
+            if (isClosing && e.target === e.currentTarget) {
+              onExitComplete?.();
+            }
+          }}
+        >
+          <span className="ms-bc-arrow" style={{ left: arrowLeft }} aria-hidden="true" />
+          <div className="ms-bc-panel" style={{ maxHeight: maxH }}>
+            <div className={`ms-bc-filter-row${showFilterRow ? '' : ' is-hidden'}`}>
+              {dirStack.length > 0 && (
+                <button
+                  type="button"
+                  className="ms-bc-back-btn"
+                  aria-label="Go up a folder"
+                  onClick={() => void stepUpFolder()}
+                >
+                  <Icon name="chevron-left" size={14} />
+                </button>
+              )}
+              <input
+                ref={inputRef}
+                type="text"
+                className="ms-bc-filter-input"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder={isSymbolMode ? 'Filter symbols...' : 'Filter files...'}
+                aria-label={isSymbolMode ? 'Filter symbols' : 'Filter files'}
+              />
+              {filter && (
+                <button
+                  type="button"
+                  className="ms-bc-clear-btn"
+                  aria-label="Clear filter"
+                  onClick={() => {
+                    setFilter('');
+                    inputRef.current?.focus();
+                  }}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              )}
             </div>
-          )}
 
-          <div
-            ref={listRef}
-            className="ms-bc-list"
-            role="listbox"
-            aria-label={isSymbolMode ? 'Outline symbols' : 'Files and folders'}
-            onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-          >
-            {loading && <div className="ms-bc-empty">Loading…</div>}
-            {!loading && filteredRows.length === 0 && (
-              <div className="ms-bc-empty">No matching items</div>
-            )}
-            {!loading && filteredRows.map((row, idx) => renderTreeRow(row, idx, false))}
+            <div className="ms-bc-list-wrap">
+              {stickyIndices.length > 0 && (
+                <div className="ms-bc-sticky-overlay" aria-hidden="true">
+                  {stickyIndices.map((rowIdx) => {
+                    const row = filteredRows[rowIdx];
+                    return row ? renderTreeRow(row, rowIdx, true) : null;
+                  })}
+                </div>
+              )}
+
+              <div
+                ref={listRef}
+                className="ms-bc-list"
+                role="listbox"
+                aria-label={isSymbolMode ? 'Outline symbols' : 'Files and folders'}
+                onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+              >
+                {loading && <div className="ms-bc-empty">Loading…</div>}
+                {!loading && filteredRows.length === 0 && (
+                  <div className="ms-bc-empty">No matching items</div>
+                )}
+                {!loading && filteredRows.map((row, idx) => renderTreeRow(row, idx, false))}
+              </div>
+            </div>
           </div>
         </div>
-      </div>
       </div>
     </>
   );

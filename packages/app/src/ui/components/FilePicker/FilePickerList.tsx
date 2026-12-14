@@ -57,6 +57,20 @@ const DEFAULT_DISPLAY_OPTIONS: FilePickerDisplayOptions = {
   showFolderSize: true,
 };
 
+export interface FilePickerNavTransition {
+  dir: 'forward' | 'back' | 'none';
+  seq: number;
+}
+
+export interface FilePickerOutgoingPage {
+  items: FileStat[];
+  scrollTop: number;
+  isRoot: boolean;
+  isStorageRootView: boolean;
+  dir: 'forward' | 'back';
+  seq: number;
+}
+
 interface FileListProps {
   items: FileStat[];
   currentPath: string;
@@ -75,6 +89,11 @@ interface FileListProps {
   /** Desired scroll restoration target when entering (0) or navigating back (saved offset). */
   pendingScrollTop?: { path: string; top: number; nonce: number } | null;
   onScrollRestored?: () => void;
+  /** Android page-stack folder transition state (forward push / back pop). */
+  navTransition?: FilePickerNavTransition;
+  /** Snapshot of departing folder view rendered underneath/over incoming page during transition. */
+  outgoingPage?: FilePickerOutgoingPage | null;
+  onNavTransitionEnd?: () => void;
   inlineEdit: InlineEditState | null;
   onItemClick: (item: FileStat) => void;
   onItemDoubleClick: (item: FileStat) => void;
@@ -320,6 +339,9 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       refreshVersion = 0,
       pendingScrollTop = null,
       onScrollRestored,
+      navTransition,
+      outgoingPage = null,
+      onNavTransitionEnd,
       inlineEdit,
       onItemClick,
       onItemDoubleClick,
@@ -338,10 +360,13 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
     const longPressFired = useRef(false);
     const touchPos = useRef<{ x: number; y: number } | null>(null);
     const scrollRaf = useRef<number | null>(null);
+    const lastAnimatedSeqRef = useRef(0);
+    const animTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const [scrollTop, setScrollTop] = useState(0);
     const [viewportHeight, setViewportHeight] = useState(480);
     const [folderMetaVersion, setFolderMetaVersion] = useState(0);
+    const [activeAnim, setActiveAnim] = useState<{ dir: 'forward' | 'back'; seq: number } | null>(null);
     const metaRafRef = useRef<number | null>(null);
     const schedulerRef = useRef<FolderMetaScheduler | null>(null);
     const nowMs = useMemo(() => Date.now(), [currentPath, refreshVersion, items.length]);
@@ -349,6 +374,62 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
     if (!schedulerRef.current) {
       schedulerRef.current = new FolderMetaScheduler();
     }
+
+    const finishPageTransition = useCallback(() => {
+      if (animTimerRef.current) {
+        clearTimeout(animTimerRef.current);
+        animTimerRef.current = null;
+      }
+      setActiveAnim(null);
+      onNavTransitionEnd?.();
+    }, [onNavTransitionEnd]);
+
+    // Trigger Android page-stack transition once the target folder's items have arrived
+    useLayoutEffect(() => {
+      if (!navTransition || navTransition.dir === 'none' || navTransition.seq === 0) {
+        lastAnimatedSeqRef.current = 0;
+        if (animTimerRef.current) {
+          clearTimeout(animTimerRef.current);
+          animTimerRef.current = null;
+        }
+        setActiveAnim(null);
+        return;
+      }
+      if (itemsLoadedPath !== undefined && itemsLoadedPath !== currentPath) {
+        return;
+      }
+      if (lastAnimatedSeqRef.current === navTransition.seq) {
+        return;
+      }
+      lastAnimatedSeqRef.current = navTransition.seq;
+      const dir = navTransition.dir;
+      const seq = navTransition.seq;
+      setActiveAnim({ dir, seq });
+      if (animTimerRef.current) clearTimeout(animTimerRef.current);
+      animTimerRef.current = setTimeout(() => {
+        animTimerRef.current = null;
+        setActiveAnim((curr) => (curr && curr.seq === seq ? null : curr));
+        onNavTransitionEnd?.();
+      }, 320);
+    }, [navTransition, currentPath, itemsLoadedPath, onNavTransitionEnd]);
+
+    useLayoutEffect(() => {
+      if (!activeAnim) return;
+      const el = scrollRef.current;
+      if (!el) return;
+      el.style.animation = 'none';
+      void el.offsetWidth;
+      el.style.animation = '';
+    }, [activeAnim]);
+
+    useEffect(() => {
+      return () => {
+        if (animTimerRef.current) {
+          clearTimeout(animTimerRef.current);
+          animTimerRef.current = null;
+        }
+      };
+    }, []);
 
     useImperativeHandle(ref, () => ({
       getScrollTop: () => scrollRef.current?.scrollTop ?? 0,
@@ -518,19 +599,17 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       (e: React.MouseEvent, item: FileStat) => {
         e.preventDefault();
         e.stopPropagation();
-        if (currentPath === 'ROOT') return;
         onContextMenu(e, item);
       },
-      [currentPath, onContextMenu],
+      [onContextMenu],
     );
 
     const handleRowTouchStart = useCallback(
       (e: React.TouchEvent, item: FileStat) => {
-        if (currentPath === 'ROOT') return;
         const t = e.touches[0];
         if (t) startLongPress(item, t.clientX, t.clientY);
       },
-      [currentPath, startLongPress],
+      [startLongPress],
     );
 
     const handleRowTouchMove = useCallback(
@@ -617,44 +696,114 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       );
     }
 
+    const showOutgoingGhost = Boolean(activeAnim && outgoingPage && outgoingPage.seq === activeAnim.seq);
+    const ghostSlice = useMemo(() => {
+      if (!showOutgoingGhost || !outgoingPage) return null;
+      const gStart = Math.max(0, Math.floor(outgoingPage.scrollTop / ROW_HEIGHT) - 1);
+      const gCount = Math.ceil(viewportHeight / ROW_HEIGHT) + 3;
+      const gEnd = Math.min(outgoingPage.items.length, gStart + gCount);
+      return {
+        offsetY: gStart * ROW_HEIGHT - outgoingPage.scrollTop,
+        rows: outgoingPage.items.slice(gStart, gEnd),
+      };
+    }, [showOutgoingGhost, outgoingPage, viewportHeight]);
+
+    const enterAnimClass = activeAnim
+      ? activeAnim.dir === 'forward'
+        ? 'ms-fp-page-enter--forward'
+        : 'ms-fp-page-enter--back'
+      : '';
+
+    const exitAnimClass = activeAnim
+      ? activeAnim.dir === 'forward'
+        ? 'ms-fp-page-exit--forward'
+        : 'ms-fp-page-exit--back'
+      : '';
+
     return (
-      <div
-        ref={scrollRef}
-        className="ms-filepicker-list"
-        onScroll={handleScroll}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onContextMenu(e);
-        }}
-      >
-        {inlineEdit?.isNew && (
-          <div className="ms-filepicker-item ms-filepicker-item--new">
-            <div className="ms-filepicker-icon-wrap" aria-hidden="true">
-              <span className="ms-filepicker-icon-scale">
-                <FileIcon name={inlineEdit.isFolder ? 'folder' : 'file.txt'} isDir={inlineEdit.isFolder} />
-              </span>
-            </div>
-            <div className="ms-filepicker-inline-edit">
-              <input
-                ref={inputRef}
-                className="ms-filepicker-inline-input"
-                defaultValue={inlineEdit.initialName}
-                onKeyDown={handleKeyDown}
-                onBlur={(e) => onInlineEditSubmit(e.target.value)}
-              />
+      <div className="ms-filepicker-stage">
+        {showOutgoingGhost && outgoingPage && ghostSlice && (
+          <div
+            key={`ghost-${outgoingPage.seq}`}
+            className={`ms-filepicker-page-ghost ${exitAnimClass}`}
+            aria-hidden="true"
+          >
+            <div
+              className="ms-filepicker-ghost-inner"
+              style={{ transform: `translate3d(0, ${ghostSlice.offsetY}px, 0)` }}
+            >
+              {ghostSlice.rows.map((gItem, idx) => (
+                <div key={gItem.path || idx} className="ms-filepicker-ghost-row" style={{ height: ROW_HEIGHT }}>
+                  <div className="ms-filepicker-item">
+                    <div className="ms-filepicker-icon-wrap">
+                      {outgoingPage.isRoot ? (
+                        <Icon
+                          name={getRootIcon(gItem.name)}
+                          size={23}
+                          color={gItem.isDirectory ? '#dcb67a' : 'var(--ms-text-main)'}
+                        />
+                      ) : (
+                        <span className="ms-filepicker-icon-scale">
+                          <FileIcon name={gItem.name} isDir={gItem.isDirectory} filePath={gItem.path} />
+                        </span>
+                      )}
+                    </div>
+                    <div className="ms-filepicker-item-body">
+                      <div className="ms-filepicker-item-name">
+                        {outgoingPage.isRoot && ROOT_STORAGE_LABELS.has(gItem.name) ? t(gItem.name) : gItem.name}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}
 
-        {totalCount > 0 && (
-          <div className="ms-filepicker-virtual-spacer" style={{ height: totalHeight }}>
-            {renderedRows}
-          </div>
-        )}
+        <div
+          ref={scrollRef}
+          className={`ms-filepicker-list${enterAnimClass ? ` ${enterAnimClass}` : ''}`}
+          data-fp-anim-seq={activeAnim ? activeAnim.seq : undefined}
+          onAnimationEnd={(e) => {
+            if (activeAnim && e.target === e.currentTarget) {
+              finishPageTransition();
+            }
+          }}
+          onScroll={handleScroll}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            onContextMenu(e);
+          }}
+        >
+          {inlineEdit?.isNew && (
+            <div className="ms-filepicker-item ms-filepicker-item--new">
+              <div className="ms-filepicker-icon-wrap" aria-hidden="true">
+                <span className="ms-filepicker-icon-scale">
+                  <FileIcon name={inlineEdit.isFolder ? 'folder' : 'file.txt'} isDir={inlineEdit.isFolder} />
+                </span>
+              </div>
+              <div className="ms-filepicker-inline-edit">
+                <input
+                  ref={inputRef}
+                  className="ms-filepicker-inline-input"
+                  defaultValue={inlineEdit.initialName}
+                  onKeyDown={handleKeyDown}
+                  onBlur={(e) => onInlineEditSubmit(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
 
-        {totalCount === 0 && !inlineEdit?.isNew && (
-          <div className="ms-filepicker-empty">{t('No files found')}</div>
-        )}
+          {totalCount > 0 && (
+            <div className="ms-filepicker-virtual-spacer" style={{ height: totalHeight }}>
+              {renderedRows}
+            </div>
+          )}
+
+          {totalCount === 0 && !inlineEdit?.isNew && (
+            <div className="ms-filepicker-empty">{t('No files found')}</div>
+          )}
+        </div>
       </div>
     );
   },

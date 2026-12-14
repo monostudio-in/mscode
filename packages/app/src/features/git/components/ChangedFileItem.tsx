@@ -91,7 +91,11 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
     >
       {showFileIcon && (
         <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-          <FileIcon name={file.name} isDir={!!file.isDirectory} scale={file.isDirectory ? metrics.folderScale : 1} />
+          <FileIcon
+            name={file.name}
+            isDir={!!file.isDirectory}
+            scale={file.isDirectory ? metrics.folderScale : metrics.fileScale}
+          />
         </div>
       )}
 

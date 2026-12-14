@@ -13,7 +13,13 @@ import { Icon } from '../Icon/IconRegistry';
 import { installMsxtExtensionWithFeedback, isMsxtFile } from '@/features/extensions/services/msxtIconService';
 
 import { FilePickerToolbar, type SortMode } from './FilePickerToolbar';
-import { FilePickerList, type InlineEditState, type FilePickerListHandle } from './FilePickerList';
+import {
+  FilePickerList,
+  type InlineEditState,
+  type FilePickerListHandle,
+  type FilePickerNavTransition,
+  type FilePickerOutgoingPage,
+} from './FilePickerList';
 import { FilePickerFooter } from './FilePickerFooter';
 import { folderMetaCache } from './filePickerMeta';
 import './FilePicker.css';
@@ -112,10 +118,13 @@ export const FilePickerModal: React.FC = () => {
   const listRef = useRef<FilePickerListHandle>(null);
   const scrollPositionsRef = useRef<Map<string, number>>(new Map());
   const scrollNonceRef = useRef(0);
+  const navSeqRef = useRef(0);
   const readGenRef = useRef(0);
   const [lastReturnedPath, setLastReturnedPath] = useState<string | null>(null);
   const [pendingScrollTop, setPendingScrollTop] = useState<{ path: string; top: number; nonce: number } | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [navTransition, setNavTransition] = useState<FilePickerNavTransition>({ dir: 'none', seq: 0 });
+  const [outgoingPage, setOutgoingPage] = useState<FilePickerOutgoingPage | null>(null);
 
   const scheduleScroll = useCallback((path: string, top: number) => {
     scrollNonceRef.current += 1;
@@ -124,6 +133,10 @@ export const FilePickerModal: React.FC = () => {
 
   const handleScrollRestored = useCallback(() => {
     setPendingScrollTop(null);
+  }, []);
+
+  const handleNavTransitionEnd = useCallback(() => {
+    setOutgoingPage(null);
   }, []);
 
   // ── 1. Init & Reset ──
@@ -138,6 +151,8 @@ export const FilePickerModal: React.FC = () => {
           : ['ROOT', start];
       scrollPositionsRef.current.clear();
       setLastReturnedPath(null);
+      setNavTransition({ dir: 'none', seq: 0 });
+      setOutgoingPage(null);
       setCurrentPath(start);
       setNavStack(initialStack);
       setShowHidden(Boolean(defaultShowHidden));
@@ -154,6 +169,8 @@ export const FilePickerModal: React.FC = () => {
       setMarkMode(options.mode === 'multiFile');
     } else if (!isOpen) {
       setDialogState(null);
+      setOutgoingPage(null);
+      setNavTransition({ dir: 'none', seq: 0 });
       // Release cached folder stats & scroll history after exit animation completes
       const t = setTimeout(() => {
         scrollPositionsRef.current.clear();
@@ -405,11 +422,26 @@ export const FilePickerModal: React.FC = () => {
     return list;
   }, [allItems, activeOptions, showHidden, searchQuery, activeFilterIndex, sortMode]);
 
-  // ── 5. Navigation Handlers (with per-directory scroll memory & return highlight) ──
+  // ── 5. Navigation Handlers (with per-directory scroll memory, return highlight & Android page stack) ──
+  const beginPageTransition = (dir: 'forward' | 'back') => {
+    const seq = ++navSeqRef.current;
+    const prevScroll = listRef.current?.getScrollTop() ?? 0;
+    setOutgoingPage({
+      items: visibleItems,
+      scrollTop: prevScroll,
+      isRoot: currentPath === 'ROOT',
+      isStorageRootView: currentPath === 'ROOT' && rootView === 'storage',
+      dir,
+      seq,
+    });
+    setNavTransition({ dir, seq });
+  };
+
   const navigateTo = (path: string, mode: 'push' | 'replace' | 'reset' = 'push') => {
     // Remember current folder's scroll position before leaving it
     if (path !== currentPath) {
       scrollPositionsRef.current.set(currentPath, listRef.current?.getScrollTop() ?? 0);
+      beginPageTransition(path === 'ROOT' ? 'back' : 'forward');
     }
     setLastReturnedPath(null);
 
@@ -444,6 +476,9 @@ export const FilePickerModal: React.FC = () => {
 
   const navigateBackToParent = (parentPath: string, nextStack: string[]) => {
     const exitedPath = currentPath;
+    if (parentPath !== currentPath) {
+      beginPageTransition('back');
+    }
     const savedScroll = scrollPositionsRef.current.get(parentPath) ?? 0;
     setLastReturnedPath(exitedPath);
     setNavStack(nextStack);
@@ -959,6 +994,9 @@ export const FilePickerModal: React.FC = () => {
           refreshVersion={refreshVersion}
           pendingScrollTop={pendingScrollTop}
           onScrollRestored={handleScrollRestored}
+          navTransition={navTransition}
+          outgoingPage={outgoingPage}
+          onNavTransitionEnd={handleNavTransitionEnd}
           inlineEdit={inlineEdit}
           onItemClick={handleItemClick}
           onItemDoubleClick={handleItemDoubleClick}

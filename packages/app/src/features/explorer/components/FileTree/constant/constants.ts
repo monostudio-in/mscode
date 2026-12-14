@@ -1,6 +1,7 @@
 // src/features/explorer/components/FileTree/constant/constants.ts
 export const ROW_HEIGHT = 38;
-export const DEFAULT_EXPLORER_FOLDER_ICON_SIZE = 130;
+export const DEFAULT_EXPLORER_FOLDER_ICON_SIZE = 120;
+export const DEFAULT_EXPLORER_FILE_ICON_SIZE = 100;
 export const DEFAULT_EXPLORER_FONT_SIZE = 14.3;
 export const DEFAULT_EXPLORER_PADDING_Y = 8;
 export const DEFAULT_EXPLORER_INDENT = 22;
@@ -8,6 +9,8 @@ export const DEFAULT_EXPLORER_INDENT = 22;
 export interface ExplorerMetrics {
   folderIconSize: number;
   folderScale: number;
+  fileIconSize: number;
+  fileScale: number;
   fontSize: number;
   rowPaddingY: number;
   rowHeight: number;
@@ -28,6 +31,12 @@ export function resolveExplorerMetrics(settings: Record<string, any> | undefined
     s['workbench.explorer.folderIconSize'],
     DEFAULT_EXPLORER_FOLDER_ICON_SIZE,
     80,
+    220,
+  );
+  const fileIconSize = clampNumber(
+    s['workbench.explorer.fileIconSize'],
+    DEFAULT_EXPLORER_FILE_ICON_SIZE,
+    60,
     220,
   );
   const fontSize = clampNumber(
@@ -62,6 +71,8 @@ export function resolveExplorerMetrics(settings: Record<string, any> | undefined
   return {
     folderIconSize,
     folderScale: folderIconSize / 100,
+    fileIconSize,
+    fileScale: fileIconSize / 100,
     fontSize,
     rowPaddingY,
     rowHeight,

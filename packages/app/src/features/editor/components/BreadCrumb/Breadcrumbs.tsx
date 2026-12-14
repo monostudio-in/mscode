@@ -23,11 +23,20 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
 }) => {
   const palette = useBreadcrumbPalette();
   const useEditorFontFamily = useSettingsStore((s) => Boolean(s.settings['breadcrumbs.useEditorFontFamily']));
+  const menuAnimation = useSettingsStore((s) => String(s.settings['workbench.contextMenu.animation'] ?? 'spring'));
   const barRef = useRef<HTMLDivElement>(null);
   const segRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
   const [snapshot, setSnapshot] = useState<IBreadcrumbsSnapshot | null>(null);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
   const [hostRect, setHostRect] = useState<DOMRect | null>(null);
+  const [dropdownMounted, setDropdownMounted] = useState(false);
+  const [dropdownClosing, setDropdownClosing] = useState(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cachedDropdownRef = useRef<{
+    activeItem: IBreadcrumbItem;
+    anchorRect: DOMRect;
+    hostRect: DOMRect;
+  } | null>(null);
 
   const model = useMemo(() => editor?.getBreadcrumbs?.() ?? null, [editor]);
 
@@ -91,6 +100,79 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
     }
   }, [snapshot]);
 
+  const items = snapshot?.items ?? [];
+  const activeItem: IBreadcrumbItem | undefined =
+    snapshot && snapshot.focusedIndex >= 0 ? items[snapshot.focusedIndex] : undefined;
+  const isPickerReady = Boolean(
+    showBreadcrumb &&
+      editor &&
+      model &&
+      snapshot?.enabled &&
+      snapshot.pickerOpen &&
+      activeItem &&
+      anchorRect &&
+      hostRect,
+  );
+
+  if (isPickerReady && activeItem && anchorRect && hostRect) {
+    cachedDropdownRef.current = { activeItem, anchorRect, hostRect };
+  }
+
+  const finalizeDropdownClose = useCallback(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setDropdownMounted(false);
+    setDropdownClosing(false);
+  }, []);
+
+  useEffect(() => {
+    if (isPickerReady) {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      setDropdownMounted(true);
+      setDropdownClosing(false);
+      return;
+    }
+
+    if (!dropdownMounted) return;
+
+    let exitMs = 120;
+    try {
+      const raw = getComputedStyle(document.documentElement)
+        .getPropertyValue('--ms-menu-exit-ms')
+        .trim();
+      if (raw) exitMs = parseFloat(raw) || 0;
+    } catch {
+      // ignore SSR / non-DOM environments
+    }
+
+    if (menuAnimation === 'none' || exitMs <= 0) {
+      finalizeDropdownClose();
+      return;
+    }
+
+    setDropdownClosing(true);
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      setDropdownMounted(false);
+      setDropdownClosing(false);
+    }, Math.max(exitMs + 80, 320));
+  }, [isPickerReady, dropdownMounted, menuAnimation, finalizeDropdownClose]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleSegmentClick = useCallback(
     (idx: number) => {
       if (!model || !snapshot) return;
@@ -150,11 +232,11 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
     return null;
   }
 
-  const items = snapshot.items;
   if (items.length === 0) return null;
 
-  const activeItem: IBreadcrumbItem | undefined =
-    snapshot.focusedIndex >= 0 ? items[snapshot.focusedIndex] : undefined;
+  const dropdownData = isPickerReady && activeItem && anchorRect && hostRect
+    ? { activeItem, anchorRect, hostRect }
+    : cachedDropdownRef.current;
 
   return (
     <>
@@ -216,16 +298,19 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
         })}
       </nav>
 
-      {snapshot.pickerOpen && activeItem && anchorRect && hostRect && (
+      {dropdownMounted && dropdownData && (
         <BreadcrumbsDropdown
           editor={editor}
           model={model}
-          anchorRect={anchorRect}
-          hostRect={hostRect}
+          anchorRect={dropdownData.anchorRect}
+          hostRect={dropdownData.hostRect}
           palette={palette}
-          activeItem={activeItem}
+          activeItem={dropdownData.activeItem}
           options={snapshot.options}
           useEditorFontFamily={useEditorFontFamily}
+          menuAnimation={menuAnimation}
+          isClosing={dropdownClosing}
+          onExitComplete={finalizeDropdownClose}
           onClose={handleClose}
           onStepSegment={handleStepSegment}
         />

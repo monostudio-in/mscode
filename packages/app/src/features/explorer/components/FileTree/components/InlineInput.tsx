@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import type { InlineAction } from '@/features/explorer/store/exploreStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { resolveExplorerMetrics } from '../constant/constants';
 import { ExplorerNameInput } from './ExplorerNameInput';
 
 interface InlineInputProps {
@@ -13,6 +15,9 @@ interface InlineInputProps {
 
 export const InlineInput: React.FC<InlineInputProps> = ({ action, onSubmit, onCancel }) => {
   const [val, setVal] = useState(action.initialValue);
+  const settings = useSettingsStore((s) => s.settings);
+  const metrics = resolveExplorerMetrics(settings);
+  const isFolder = action.type === 'newFolder';
 
   return (
     <div
@@ -26,8 +31,9 @@ export const InlineInput: React.FC<InlineInputProps> = ({ action, onSubmit, onCa
     >
       <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
         <FileIcon
-          name={val || (action.type === 'newFolder' ? 'folder' : 'file.txt')}
-          isDir={action.type === 'newFolder'}
+          name={val || (isFolder ? 'folder' : 'file.txt')}
+          isDir={isFolder}
+          scale={isFolder ? metrics.folderScale : metrics.fileScale}
         />
       </div>
 

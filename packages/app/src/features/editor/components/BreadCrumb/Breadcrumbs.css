@@ -110,6 +110,10 @@
   touch-action: none;
 }
 
+.ms-bc-backdrop.ms-bc-backdrop--closing {
+  pointer-events: none;
+}
+
 .ms-bc-dropdown {
   position: absolute;
   z-index: 60;
@@ -119,6 +123,81 @@
   outline: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.ms-bc-dropdown.ms-bc-dropdown--closing {
+  pointer-events: none;
+}
+
+.ms-bc-anim-wrap {
+  position: relative;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  will-change: opacity, transform;
+  animation: ms-menu-in-spring calc(var(--ms-menu-enter-ms, 180) * 1.25ms)
+    cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
+}
+
+.ms-bc-anim-wrap.ms-bc-anim-wrap--closing {
+  animation: ms-menu-out-spring calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.ms-bc-anim-wrap[data-menu-anim="spring"] {
+  animation: ms-menu-in-spring calc(var(--ms-menu-enter-ms, 180) * 1.25ms)
+    cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
+}
+.ms-bc-anim-wrap[data-menu-anim="spring"].ms-bc-anim-wrap--closing {
+  animation: ms-menu-out-spring calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.ms-bc-anim-wrap[data-menu-anim="scale"] {
+  animation: ms-menu-in-scale calc(var(--ms-menu-enter-ms, 180) * 1ms)
+    cubic-bezier(0.0, 0.0, 0.2, 1) forwards;
+}
+.ms-bc-anim-wrap[data-menu-anim="scale"].ms-bc-anim-wrap--closing {
+  animation: ms-menu-out-scale calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.ms-bc-anim-wrap[data-menu-anim="slide"] {
+  animation: ms-menu-in-slide calc(var(--ms-menu-enter-ms, 180) * 1ms)
+    cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.ms-bc-anim-wrap[data-menu-anim="slide"].ms-bc-anim-wrap--closing {
+  animation: ms-menu-out-slide calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.ms-bc-anim-wrap[data-menu-anim="fade"] {
+  animation: ms-menu-in-fade calc(var(--ms-menu-enter-ms, 180) * 1ms)
+    ease-out forwards;
+}
+.ms-bc-anim-wrap[data-menu-anim="fade"].ms-bc-anim-wrap--closing {
+  animation: ms-menu-out-fade calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    ease-in forwards;
+}
+
+.ms-bc-anim-wrap[data-menu-anim="none"],
+.ms-bc-anim-wrap[data-menu-anim="none"].ms-bc-anim-wrap--closing {
+  animation: none !important;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-bc-anim-wrap,
+  .ms-bc-anim-wrap.ms-bc-anim-wrap--closing {
+    animation-duration: 90ms !important;
+    animation-name: ms-menu-in-fade !important;
+  }
+  .ms-bc-anim-wrap.ms-bc-anim-wrap--closing {
+    animation-name: ms-menu-out-fade !important;
+  }
 }
 
 .ms-bc-dropdown.ms-bc-editor-font,

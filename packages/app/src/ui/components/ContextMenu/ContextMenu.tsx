@@ -42,6 +42,7 @@ export interface RootMenuLayout {
 }
 
 const VIEWPORT_MARGIN = 8;
+const CONTEXT_MENU_BASE_Z = 200500;
 
 export function computeRootMenuLayout(params: {
   cursorX: number;
@@ -290,7 +291,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const [scrollMaxHeight, setScrollMaxHeight] = useState<number | undefined>(undefined);
   const [adjustedStyle, setAdjustedStyle] = useState<React.CSSProperties>(() => ({
     position: 'fixed',
-    zIndex: 100010 + depth * 4,
+    zIndex: CONTEXT_MENU_BASE_Z + depth * 4,
     left: style?.left ?? 0,
     top: style?.top ?? 0,
   }));
@@ -359,7 +360,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       setScrollMaxHeight(Math.max(96, layout.maxHeight - menuMetrics.containerPadding * 2));
       setAdjustedStyle({
         position: 'fixed',
-        zIndex: 100010,
+        zIndex: CONTEXT_MENU_BASE_Z,
         left: layout.left,
         top: layout.top,
         maxHeight: layout.maxHeight,
@@ -379,7 +380,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       setScrollMaxHeight(Math.max(96, subLayout.maxHeight - menuMetrics.containerPadding * 2));
       setAdjustedStyle({
         position: 'fixed',
-        zIndex: 100010 + depth * 4,
+        zIndex: CONTEXT_MENU_BASE_Z + depth * 4,
         left: subLayout.left,
         top: subLayout.top,
         maxHeight: subLayout.maxHeight,

@@ -1032,11 +1032,21 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       title: 'Folder Icon Size (%)',
       subCategory: 'Explorer',
       type: 'number',
-      defaultValue: 130,
+      defaultValue: 120,
       minimum: 80,
       maximum: 220,
       tags: ['explorer', 'icon', 'folder', 'size'],
-      markdownDescription: 'Controls the scale percentage of folder icons in Explorer and Source Control (default `130`%).'
+      markdownDescription: 'Controls the scale percentage of folder icons in Explorer and Source Control (default `120`%).'
+    },
+    'workbench.explorer.fileIconSize': {
+      title: 'File Icon Size (%)',
+      subCategory: 'Explorer',
+      type: 'number',
+      defaultValue: 100,
+      minimum: 60,
+      maximum: 220,
+      tags: ['explorer', 'icon', 'file', 'size'],
+      markdownDescription: 'Controls the scale percentage of file icons in Explorer and Source Control (default `100`%).'
     },
     'workbench.explorer.fontSize': {
       title: 'Explorer Font Size (px)',
