@@ -188,8 +188,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
     e.preventDefault();
     const startX     = e.clientX;
     const startWidth = panelWidth || 300;
+    const maxPanelW  = Math.max(220, Math.min(600, window.innerWidth - COLLAPSED_W - 220));
     const onMove = (ev: PointerEvent) =>
-      setPanelWidth(Math.max(180, Math.min(600, startWidth + ev.clientX - startX)));
+      setPanelWidth(Math.max(180, Math.min(maxPanelW, startWidth + ev.clientX - startX)));
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);

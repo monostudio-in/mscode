@@ -319,4 +319,40 @@ describe('menu, activity bar, status panel, and smart terminal fixes', () => {
     expect(hubTsx).toContain('ms-status-hub-sheet--entering');
     expect(hubCss).toContain('.ms-status-hub-sheet--entering');
   });
+
+  it('keeps viewportSizeClass stable across 625px-920px horizontal sidebar docking so MainLayout never oscillates', async () => {
+    const mainLayoutTsx = readFileSync(
+      resolve(import.meta.dir, '../src/ui/layouts/MainLayout.tsx'),
+      'utf8',
+    );
+    expect(mainLayoutTsx).toContain('useDeviceStore((s) => s.viewportSizeClass)');
+    expect(mainLayoutTsx).toContain("const isLargeScreen = viewportSizeClass !== 'compact'");
+
+    const { useDeviceStore } = await import('../src/features/workbench/deviceStore');
+    const winAny = g.window as unknown as { innerWidth?: number; innerHeight?: number };
+    const prevW = winAny.innerWidth;
+    const prevH = winAny.innerHeight;
+
+    try {
+      for (const viewportW of [630, 760, 880, 915]) {
+        winAny.innerWidth = viewportW;
+        winAny.innerHeight = 420;
+
+        useDeviceStore.getState().updateViewportSize(viewportW, 420);
+        useDeviceStore.getState().updateStageSize(viewportW, 420);
+        expect(useDeviceStore.getState().viewportSizeClass).not.toBe('compact');
+
+        // Simulate docked sidebar (344px) shrinking the editor stage below 576px
+        const dockedStageW = viewportW - 344;
+        useDeviceStore.getState().updateStageSize(dockedStageW, 420);
+
+        expect(useDeviceStore.getState().sizeClass).toBe(dockedStageW < 576 ? 'compact' : 'medium');
+        expect(useDeviceStore.getState().viewportWidth).toBe(viewportW);
+        expect(useDeviceStore.getState().viewportSizeClass).not.toBe('compact');
+      }
+    } finally {
+      winAny.innerWidth = prevW;
+      winAny.innerHeight = prevH;
+    }
+  });
 });

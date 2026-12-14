@@ -55,7 +55,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const safeModeBannerDismissed = useSafeModeStore((s) => s.bannerDismissed);
   const dismissSafeModeBanner = useSafeModeStore((s) => s.dismissBanner);
 
-  const sizeClass = useDeviceStore((s) => s.sizeClass);
+  const viewportSizeClass = useDeviceStore((s) => s.viewportSizeClass);
   const zenMode = useDeviceStore((s) => s.zenMode);
   const setZenMode = useDeviceStore((s) => s.setZenMode);
 
@@ -65,7 +65,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const statusBarSplit = normalizeStatusBarSplit(settings['workbench.statusBar.split']);
   const topBarPosition: 'top' | 'bottom' = settings['workbench.topBar.position'] === 'bottom' ? 'bottom' : 'top';
 
-  const isLargeScreen = sizeClass !== 'compact';
+  const isLargeScreen = viewportSizeClass !== 'compact';
 
   // Framer Motion drag controllers
   const dragControls = useDragControls();

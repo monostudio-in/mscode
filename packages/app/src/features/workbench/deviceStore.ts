@@ -89,11 +89,23 @@ function readSafeAreaInsets(): SafeAreaInsets {
   }
 }
 
+function readWindowDimensions(): { width: number; height: number } | null {
+  if (typeof window === 'undefined') return null;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  return { width: w, height: h };
+}
+
 interface DeviceStoreState extends DeviceInfo {
+  viewportWidth: number;
+  viewportHeight: number;
+  viewportSizeClass: SizeClass;
   stageWidth: number;
   stageHeight: number;
   zenMode: boolean;
 
+  updateViewportSize: (width: number, height: number) => void;
   updateStageSize: (width: number, height: number) => void;
   updatePointer: (pointer: PointerType) => void;
   setHardwareKeyboard: (detected: boolean) => void;
@@ -104,8 +116,9 @@ interface DeviceStoreState extends DeviceInfo {
   getSnapshot: () => DeviceInfo;
 }
 
-const initialW = typeof window !== 'undefined' ? window.innerWidth : 1024;
-const initialH = typeof window !== 'undefined' ? window.innerHeight : 768;
+const initialWindowDims = readWindowDimensions();
+const initialW = initialWindowDims?.width ?? 1024;
+const initialH = initialWindowDims?.height ?? 768;
 const initialPointer = detectInitialPointer();
 const initialSizeClass = computeSizeClass(initialW);
 const initialFormFactor = detectFormFactor(initialW, initialH, initialPointer);
@@ -166,6 +179,9 @@ function scheduleDeviceEmit(getState: () => DeviceStoreState, keys: Array<keyof 
 export const useDeviceStore = create<DeviceStoreState>((set, get) => {
   const initialState: DeviceStoreState = {
     sizeClass: initialSizeClass,
+    viewportWidth: initialW,
+    viewportHeight: initialH,
+    viewportSizeClass: initialSizeClass,
     formFactor: initialFormFactor,
     orientation: initialOrientation,
     pointer: initialPointer,
@@ -177,12 +193,59 @@ export const useDeviceStore = create<DeviceStoreState>((set, get) => {
     stageHeight: initialH,
     zenMode: false,
 
+    updateViewportSize: (width, height) => {
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+      const prev = get();
+      const nextViewportSizeClass = computeSizeClass(width, prev.viewportSizeClass);
+      const nextOrientation: DeviceOrientation = width >= height ? 'landscape' : 'portrait';
+      const nextFormFactor = detectFormFactor(width, height, prev.pointer);
+      const nextSafeArea = readSafeAreaInsets();
+
+      const changed: Array<keyof DeviceInfo> = [];
+      if (nextOrientation !== prev.orientation) changed.push('orientation');
+      if (nextFormFactor !== prev.formFactor) changed.push('formFactor');
+      if (
+        nextSafeArea.top !== prev.safeArea.top ||
+        nextSafeArea.bottom !== prev.safeArea.bottom ||
+        nextSafeArea.left !== prev.safeArea.left ||
+        nextSafeArea.right !== prev.safeArea.right
+      ) {
+        changed.push('safeArea');
+      }
+
+      if (
+        changed.length === 0 &&
+        nextViewportSizeClass === prev.viewportSizeClass &&
+        Math.abs(prev.viewportWidth - width) < 1 &&
+        Math.abs(prev.viewportHeight - height) < 1
+      ) {
+        return;
+      }
+
+      set({
+        viewportWidth: Math.round(width),
+        viewportHeight: Math.round(height),
+        viewportSizeClass: nextViewportSizeClass,
+        orientation: nextOrientation,
+        formFactor: nextFormFactor,
+        safeArea: nextSafeArea,
+      });
+
+      const next = get();
+      syncDeviceContextKeys(next);
+      if (changed.length > 0) {
+        scheduleDeviceEmit(get, changed, prev.sizeClass);
+      }
+    },
+
     updateStageSize: (width, height) => {
       if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
       const prev = get();
       const nextSizeClass = computeSizeClass(width, prev.sizeClass);
-      const winW = typeof window !== 'undefined' ? window.innerWidth : width;
-      const winH = typeof window !== 'undefined' ? window.innerHeight : height;
+      const winDims = readWindowDimensions();
+      const winW = winDims ? winDims.width : width;
+      const winH = winDims ? winDims.height : height;
+      const nextViewportSizeClass = computeSizeClass(winW, prev.viewportSizeClass);
       const nextOrientation: DeviceOrientation = winW >= winH ? 'landscape' : 'portrait';
       const nextFormFactor = detectFormFactor(winW, winH, prev.pointer);
       const nextSafeArea = readSafeAreaInsets();
@@ -202,6 +265,9 @@ export const useDeviceStore = create<DeviceStoreState>((set, get) => {
 
       if (
         changed.length === 0 &&
+        nextViewportSizeClass === prev.viewportSizeClass &&
+        Math.abs(prev.viewportWidth - winW) < 1 &&
+        Math.abs(prev.viewportHeight - winH) < 1 &&
         Math.abs(prev.stageWidth - width) < 1 &&
         Math.abs(prev.stageHeight - height) < 1
       ) {
@@ -209,6 +275,9 @@ export const useDeviceStore = create<DeviceStoreState>((set, get) => {
       }
 
       set({
+        viewportWidth: Math.round(winW),
+        viewportHeight: Math.round(winH),
+        viewportSizeClass: nextViewportSizeClass,
         stageWidth: Math.round(width),
         stageHeight: Math.round(height),
         sizeClass: nextSizeClass,
@@ -322,6 +391,13 @@ export function initDeviceObservers(): () => void {
     }
   };
 
+  const onWindowResize = () => {
+    const winDims = readWindowDimensions();
+    if (winDims) {
+      useDeviceStore.getState().updateViewportSize(winDims.width, winDims.height);
+    }
+  };
+
   const onViewportResize = () => {
     const vv = window.visualViewport;
     if (!vv) return;
@@ -342,6 +418,7 @@ export function initDeviceObservers(): () => void {
 
   window.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
   window.addEventListener('keydown', onKeyDown, { passive: true, capture: true });
+  window.addEventListener('resize', onWindowResize);
   window.visualViewport?.addEventListener('resize', onViewportResize);
 
   let nativeDisposed = false;
@@ -384,6 +461,7 @@ export function initDeviceObservers(): () => void {
     nativeHandles.forEach((h) => void h.remove().catch(() => {}));
     window.removeEventListener('pointerdown', onPointerDown, { capture: true } as any);
     window.removeEventListener('keydown', onKeyDown, { capture: true } as any);
+    window.removeEventListener('resize', onWindowResize);
     window.visualViewport?.removeEventListener('resize', onViewportResize);
     if (navAny?.devicePosture && typeof navAny.devicePosture.removeEventListener === 'function') {
       navAny.devicePosture.removeEventListener('change', onDevicePosture);
