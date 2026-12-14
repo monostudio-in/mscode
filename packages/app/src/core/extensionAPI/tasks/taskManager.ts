@@ -1,6 +1,7 @@
 // src/core/extensionAPI/tasks/taskManager.ts
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { buildEnvExportPrefix } from './envUtils';
 
 /**
  * Native bridge interface contract communicating directly with the platform's custom Capacitor shell execution layer.
@@ -187,8 +188,12 @@ class TaskManager {
     onData:        (d: string) => void,
     outputChannel: string | false = false,
     execType:      'native' | 'proot' = 'native',
+    env?:          Record<string, string>,
   ): { result: Promise<{ exitCode: number }>; kill: () => void } {
     this.ensureListeners();
+
+    const envPrefix = buildEnvExportPrefix(env);
+    const effectiveCmd = envPrefix ? `${envPrefix}${cmd}` : cmd;
 
     const sessionId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const channel   = outputChannel === false ? '' : outputChannel;
@@ -236,8 +241,8 @@ class TaskManager {
             ? cwd
             : '';
         const wrapped = safeCwd
-          ? `cd "${safeCwd}" 2>/dev/null || cd "\${TMPDIR:-/data/local/tmp}"; ${cmd}`
-          : cmd;
+          ? `cd "${safeCwd}" 2>/dev/null || cd "\${TMPDIR:-/data/local/tmp}"; ${effectiveCmd}`
+          : effectiveCmd;
         NativeTerminal.streamBackgroundExecute({
           sessionId,
           command: wrapped,

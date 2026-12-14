@@ -37,6 +37,7 @@ import { notifyThemeChanged } from '@/core/native/statusBarSync';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { triggerRestartNormally, useSafeModeStore } from '@/core/services/safeModeService';
 import { BrowserOverlay } from '@/features/browser/components/BrowserOverlay';
+import { ExtensionModalHost } from '@/ui/components/Modal/ExtensionModalHost';
 import { initDeviceObservers, useDeviceStore } from '@/features/workbench/deviceStore';
 import { EditorWorkbenchStage } from '@/features/workbench/components/EditorWorkbenchStage';
 
@@ -384,6 +385,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
 
       <ContextMenuHost />
       <BrowserOverlay />
+      <ExtensionModalHost />
     </div>
   );
 };

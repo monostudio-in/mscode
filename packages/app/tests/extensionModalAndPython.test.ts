@@ -1,0 +1,273 @@
+import { describe, expect, test, beforeEach } from 'bun:test';
+import {
+  isAllowedLoopbackUrl,
+  isValidModalMessageOrigin,
+  registerExtensionPermissions,
+  unregisterExtensionPermissions,
+  useExtensionModalStore,
+} from '@/store/extensionModalStore';
+import { createModalAPI } from '@/core/extensionAPI/modules/window/modalAPI';
+import { buildEnvExportPrefix, posixShellQuote } from '@/core/extensionAPI/tasks/envUtils';
+import { findTracebackLinksInLine } from '@/features/termis/components/terminal/core/tracebackLinkProvider';
+
+describe('Custom Modal loopback URL & origin security', () => {
+  test('accepts strict loopback HTTP URLs with explicit port', () => {
+    expect(isAllowedLoopbackUrl('http://127.0.0.1:43210/?t=secret')).toEqual({
+      allowed: true,
+      origin: 'http://127.0.0.1:43210',
+    });
+    expect(isAllowedLoopbackUrl('http://localhost:8080/')).toEqual({
+      allowed: true,
+      origin: 'http://localhost:8080',
+    });
+  });
+
+  test('rejects non-loopback, non-http, missing-port, or credentialed URLs', () => {
+    expect(isAllowedLoopbackUrl('https://127.0.0.1:8080/').allowed).toBe(false);
+    expect(isAllowedLoopbackUrl('http://127.0.0.1/').allowed).toBe(false);
+    expect(isAllowedLoopbackUrl('http://0.0.0.0:8080/').allowed).toBe(false);
+    expect(isAllowedLoopbackUrl('http://192.168.1.5:8080/').allowed).toBe(false);
+    expect(isAllowedLoopbackUrl('https://example.com:443/').allowed).toBe(false);
+    expect(isAllowedLoopbackUrl('http://user:pass@127.0.0.1:8080/').allowed).toBe(false);
+    expect(isAllowedLoopbackUrl('javascript:alert(1)').allowed).toBe(false);
+    expect(isAllowedLoopbackUrl('file:///etc/passwd').allowed).toBe(false);
+  });
+
+  test('validates postMessage origin and per-modal nonce', () => {
+    expect(
+      isValidModalMessageOrigin('http://127.0.0.1:5000', 'http://127.0.0.1:5000', 'n123', 'n123'),
+    ).toBe(true);
+    expect(
+      isValidModalMessageOrigin('http://127.0.0.1:5001', 'http://127.0.0.1:5000', 'n123', 'n123'),
+    ).toBe(false);
+    expect(
+      isValidModalMessageOrigin('http://127.0.0.1:5000', 'http://127.0.0.1:5000', 'wrong', 'n123'),
+    ).toBe(false);
+    expect(isValidModalMessageOrigin('null', null, 'n123', 'n123')).toBe(true);
+    expect(isValidModalMessageOrigin('https://evil.example', null, 'n123', 'n123')).toBe(false);
+  });
+});
+
+describe('useExtensionModalStore limits, permissions, and cleanup', () => {
+  beforeEach(() => {
+    useExtensionModalStore.getState().resetAll();
+    unregisterExtensionPermissions('ext.a');
+    unregisterExtensionPermissions('ext.b');
+    unregisterExtensionPermissions('ext.c');
+    unregisterExtensionPermissions('ext.d');
+  });
+
+  test('enforces max 1 modal per extension and max 3 total', () => {
+    const closedReasons: string[] = [];
+    const h1 = useExtensionModalStore.getState().openModal('ext.a', {
+      title: 'A1',
+      url: 'http://127.0.0.1:5100/?t=1',
+    });
+    h1.onDidClose((e) => closedReasons.push(`A1:${e.reason}`));
+    expect(useExtensionModalStore.getState().modals[0]?.options.closeOnBackdrop).toBe(false);
+
+    // Second modal from same extension replaces the first
+    const h2 = useExtensionModalStore.getState().openModal('ext.a', {
+      title: 'A2',
+      url: 'http://127.0.0.1:5101/?t=2',
+    });
+    h2.onDidClose((e) => closedReasons.push(`A2:${e.reason}`));
+    expect(useExtensionModalStore.getState().modals.length).toBe(1);
+    expect(closedReasons).toContain('A1:api');
+
+    // Open from 3 more extensions -> max 3 total evicts oldest (ext.a / A2)
+    useExtensionModalStore.getState().openModal('ext.b', { title: 'B', html: '<p>B</p>' });
+    useExtensionModalStore.getState().openModal('ext.c', { title: 'C', html: '<p>C</p>' });
+    expect(useExtensionModalStore.getState().modals.length).toBe(3);
+
+    useExtensionModalStore.getState().openModal('ext.d', { title: 'D', html: '<p>D</p>' });
+    expect(useExtensionModalStore.getState().modals.length).toBe(3);
+    expect(closedReasons).toContain('A2:api');
+    expect(useExtensionModalStore.getState().modals.map((m) => m.extId)).toEqual([
+      'ext.b',
+      'ext.c',
+      'ext.d',
+    ]);
+  });
+
+  test('cleans up extension modals on extension deactivation and Back button', () => {
+    const reasons: string[] = [];
+    const hb = useExtensionModalStore.getState().openModal('ext.b', { title: 'B', html: '<div/>' });
+    const hc = useExtensionModalStore.getState().openModal('ext.c', { title: 'C', html: '<div/>' });
+    hb.onDidClose((e) => reasons.push(`B:${e.reason}`));
+    hc.onDidClose((e) => reasons.push(`C:${e.reason}`));
+
+    // Back closes topmost (C)
+    expect(useExtensionModalStore.getState().closeTopmost('back')).toBe(true);
+    expect(reasons).toEqual(['C:back']);
+
+    // Deactivation closes remaining (B)
+    useExtensionModalStore.getState().closeByExtension('ext.b');
+    expect(reasons).toEqual(['C:back', 'B:extension-disposed']);
+    expect(useExtensionModalStore.getState().modals.length).toBe(0);
+  });
+
+  test('enforces ui.customModal permission via modalAPI while preserving showModalDialog', () => {
+    registerExtensionPermissions('ext.a', []);
+    const apiNoPerm = createModalAPI('ext.a');
+    expect(typeof apiNoPerm.showModalDialog).toBe('function');
+    expect(() => apiNoPerm.showCustomModal({ title: 'Blocked', html: '<p>x</p>' })).toThrow(
+      /ui\.customModal/,
+    );
+
+    registerExtensionPermissions('ext.b', ['ui.customModal']);
+    const apiWithPerm = createModalAPI('ext.b');
+    const handle = apiWithPerm.showCustomModal({
+      title: 'Allowed',
+      url: 'http://127.0.0.1:5200/?t=ok',
+    });
+    expect(handle.id).toBeTruthy();
+    handle.close();
+  });
+});
+
+describe('Task env injection & traceback link parsing', () => {
+  test('serializes safe env variables and rejects shell-injecting keys', () => {
+    expect(posixShellQuote("a'b")).toBe(`'a'\\''b'`);
+    const prefix = buildEnvExportPrefix({
+      PYTHONPATH: '/home/user/.mscode/pylib',
+      MPLBACKEND: 'module://mscode_display.mpl_backend',
+      NOTE: "it's ok",
+    });
+    expect(prefix).toContain(`export PYTHONPATH='/home/user/.mscode/pylib';`);
+    expect(prefix).toContain(`export MPLBACKEND='module://mscode_display.mpl_backend';`);
+    expect(prefix).toContain(`export NOTE='it'\\''s ok';`);
+
+    expect(() => buildEnvExportPrefix({ 'BAD;rm -rf /': '1' })).toThrow(/Invalid environment variable/);
+    expect(() => buildEnvExportPrefix({ '123INVALID': '1' })).toThrow(/Invalid environment variable/);
+  });
+
+  test('parses Python tracebacks and generic file:line references', () => {
+    const pyLine = '  File "/storage/emulated/0/Ay/app.py", line 42, in main';
+    const pyMatches = findTracebackLinksInLine(pyLine);
+    expect(pyMatches.length).toBe(1);
+    expect(pyMatches[0]?.filePath).toBe('/storage/emulated/0/Ay/app.py');
+    expect(pyMatches[0]?.line).toBe(42);
+
+    expect(findTracebackLinksInLine('  File "<stdin>", line 1')).toEqual([]);
+
+    const generic = findTracebackLinksInLine('Error at ./src/calc.py:18:5 failed');
+    expect(generic.length).toBe(1);
+    expect(generic[0]?.filePath).toBe('./src/calc.py');
+    expect(generic[0]?.line).toBe(18);
+    expect(generic[0]?.column).toBe(5);
+  });
+});
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  detectDisplayUsage,
+  detectPipNativeCompileFailure,
+  parseMissingModule,
+  resolveMissingModule,
+  shouldEnableDisplay,
+} from '../../external/python/src/displayDetector.js';
+import {
+  PACKAGE_PROFILES,
+  buildVenvEnsureCommand,
+  resolvePythonBackend,
+} from '../../external/python/src/packageProfiles.js';
+import {
+  DOCTOR_CODES,
+  classifyInterpreterResult,
+} from '../../external/python/src/doctor.js';
+import { resolveRunContext } from '../../external/python/src/runner.js';
+import { buildPylibSyncCommand } from '../../external/python/src/pylibMaterializer.js';
+
+describe('Python extension display detection, package profiles, and Doctor', () => {
+  test('detects turtle, matplotlib, PIL, and tkinter while ignoring comments', () => {
+    expect(detectDisplayUsage('# import turtle\nprint("hi")').needsDisplay).toBe(false);
+    expect(detectDisplayUsage('import turtle\nt = turtle.Turtle()').turtle).toBe(true);
+    expect(detectDisplayUsage('from matplotlib import pyplot as plt').matplotlib).toBe(true);
+    expect(detectDisplayUsage('from PIL import Image').pillow).toBe(true);
+    expect(detectDisplayUsage('import tkinter as tk').tkinter).toBe(true);
+
+    expect(shouldEnableDisplay('print(1)', 'auto', false)).toBe(false);
+    expect(shouldEnableDisplay('print(1)', 'always', false)).toBe(true);
+    expect(shouldEnableDisplay('import turtle', 'off', false)).toBe(false);
+    expect(shouldEnableDisplay('print(1)', 'off', true)).toBe(true);
+  });
+
+  test('parses ModuleNotFoundError and maps imports to profiles or pip packages', () => {
+    expect(parseMissingModule("ModuleNotFoundError: No module named 'PIL.Image'")).toBe('PIL');
+    expect(resolveMissingModule('PIL')).toMatchObject({ profileId: 'image', kind: 'system' });
+    expect(resolveMissingModule('numpy')).toMatchObject({ profileId: 'data-science', kind: 'system' });
+    expect(resolveMissingModule('yaml')).toMatchObject({ pipName: 'pyyaml', kind: 'pip' });
+    expect(resolveMissingModule('bs4')).toMatchObject({ pipName: 'beautifulsoup4', kind: 'pip' });
+    expect(resolveMissingModule('cv2')).toMatchObject({ kind: 'native-unsupported' });
+
+    expect(
+      detectPipNativeCompileFailure('ERROR: Failed building wheel for cryptography\nCargo, the Rust package manager'),
+    ).toBe('crypto-web');
+  });
+
+  test('classifies Python Doctor interpreter/linker failures and builds PEP 668 venv', () => {
+    expect(classifyInterpreterResult(0, 'Python 3.12.3')).toMatchObject({ ok: true, code: DOCTOR_CODES.OK });
+    expect(classifyInterpreterResult(1, 'CANNOT LINK EXECUTABLE "python": library "libc++_shared.so" not found')).toMatchObject({
+      ok: false,
+      code: DOCTOR_CODES.LINKER_FAIL,
+    });
+    expect(classifyInterpreterResult(127, 'sh: python3: not found')).toMatchObject({
+      ok: false,
+      code: DOCTOR_CODES.PYTHON_MISSING,
+    });
+
+    const venvCmd = buildVenvEnsureCommand('/storage/emulated/0/app');
+    expect(venvCmd).toContain('--system-site-packages');
+    expect(venvCmd).toContain('.mscode/venv');
+    expect(PACKAGE_PROFILES.length).toBe(4);
+    expect(resolvePythonBackend((_k, d) => d)).toBe('proot');
+  });
+
+  test('resolves run cwd, pylib sync script, and manifest/settings contracts', () => {
+    const ctx = resolveRunContext(
+      'file:///storage/emulated/0/proj/sub/main.py',
+      '/storage/emulated/0/proj',
+      (k, d) => (k === 'python.run.cwd' ? 'workspace' : d),
+    );
+    expect(ctx.cwd).toBe('/storage/emulated/0/proj');
+    expect(ctx.fileName).toBe('main.py');
+    expect(ctx.addWorkspaceToPath).toBe(true);
+
+    const syncCmd = buildPylibSyncCommand();
+    expect(syncCmd).toContain('mscode_display/__init__.py');
+    expect(syncCmd).toContain('mscode_display/viewer.html');
+
+    const pyRoot = join(import.meta.dir, '../../external/python');
+    const manifest = JSON.parse(readFileSync(join(pyRoot, 'manifest.json'), 'utf-8'));
+    expect(manifest.permissions).toContain('ui.customModal');
+    expect(manifest.permissions).toContain('terminal.exec');
+
+    const settings = JSON.parse(readFileSync(join(pyRoot, 'settings.json'), 'utf-8'));
+    const requiredSettings = [
+      'python.display.mode',
+      'python.display.turtle',
+      'python.display.matplotlib',
+      'python.display.pillow',
+      'python.display.presentation',
+      'python.display.keepOpenAfterExit',
+      'python.display.autoClose',
+      'python.display.maxFps',
+      'python.display.maxDpr',
+      'python.display.saveFolder',
+      'python.packages.backend',
+      'python.venv.mode',
+      'python.packages.confirmInstall',
+      'python.run.restartBehavior',
+      'python.run.interactiveAfterRun',
+      'python.run.cwd',
+      'python.run.addWorkspaceToPath',
+    ];
+    for (const key of requiredSettings) {
+      expect(settings[key]).toBeDefined();
+      expect(typeof settings[key].description).toBe('string');
+      expect(settings[key].description.length).toBeGreaterThan(5);
+    }
+  });
+});

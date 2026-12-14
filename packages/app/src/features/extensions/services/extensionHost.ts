@@ -19,6 +19,11 @@ import {
   getBuiltinExtension,
 } from '../builtin/builtinExtensions';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import {
+  registerExtensionPermissions,
+  unregisterExtensionPermissions,
+  useExtensionModalStore,
+} from '@/store/extensionModalStore';
 import type { Extension, ExtensionContributions } from '../types';
 
 interface ActiveExtension {
@@ -409,6 +414,7 @@ export const ExtensionHost = {
         }
 
         const baseUrl = `${extensionPath}/`;
+        registerExtensionPermissions(extId, Array.isArray(manifest.permissions) ? manifest.permissions : []);
         const mscodeAPI = createMSCodeAPI(extId);
 
         const { activate, deactivate } = executeSandboxed(
@@ -442,6 +448,8 @@ export const ExtensionHost = {
             );
           } catch (activationError) {
             activeMap.delete(extId);
+            useExtensionModalStore.getState().closeByExtension(extId);
+            unregisterExtensionPermissions(extId);
             cleanupSandboxDOM(extId);
             throw activationError;
           }
@@ -491,10 +499,14 @@ export const ExtensionHost = {
         }
       }
 
+      useExtensionModalStore.getState().closeByExtension(extId);
+      unregisterExtensionPermissions(extId);
       cleanupSandboxDOM(extId);
       activeMap.delete(extId);
       logHost(`🛑 Deactivated: ${extId}`);
     } catch (err: any) {
+      useExtensionModalStore.getState().closeByExtension(extId);
+      unregisterExtensionPermissions(extId);
       cleanupSandboxDOM(extId);
       activeMap.delete(extId);
       logHost(`❌ Deactivation error: ${extId} - ${err?.message || err}`, true);

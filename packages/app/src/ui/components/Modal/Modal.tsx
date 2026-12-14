@@ -44,8 +44,25 @@ export interface ModalProps {
    */
   type?: ModalPresentation;
 
+  /**
+   * Dialog size preset (ignored in `type="page"` which is always full-screen).
+   * - `'auto'` (default) — existing 540px dialog width
+   * - `'large'` — wide content dialog (up to 920px × 720px)
+   * - `'fullscreen'` — nearly full-viewport dialog
+   */
+  size?: 'auto' | 'large' | 'fullscreen';
+
+  /** Whether clicking the backdrop closes dialog mode. Defaults to `true` for backward compatibility. */
+  closeOnBackdrop?: boolean;
+
+  /** Whether pressing Escape closes the modal. Defaults to `true`. */
+  closeOnEscape?: boolean;
+
   /** Optional extra class on the dialog/page shell. */
   className?: string;
+
+  /** Optional extra class on the modal body container (e.g., non-scrolling canvas host). */
+  bodyClassName?: string;
 }
 
 const PAGE_EXIT_MS = 210;
@@ -64,10 +81,15 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   footerActions,
   type = 'modal',
+  size = 'auto',
+  closeOnBackdrop = true,
+  closeOnEscape = true,
   className = '',
+  bodyClassName = '',
 }) => {
   const [mounted, setMounted] = useState(isOpen);
   const [closing, setClosing] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -86,19 +108,41 @@ export const Modal: React.FC<ModalProps> = ({
   }, [isOpen, type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!mounted || !closeOnEscape) return;
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen && !closing) onClose();
     };
-    if (mounted) window.addEventListener('keydown', handleEsc);
+    window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [mounted, isOpen, closing, onClose]);
+  }, [mounted, isOpen, closing, closeOnEscape, onClose]);
+
+  // Keyboard-aware height tracking via window.visualViewport for page/fullscreen modals
+  useEffect(() => {
+    if (!mounted || type !== 'page' || typeof window === 'undefined' || !window.visualViewport) {
+      return;
+    }
+    const vv = window.visualViewport;
+    const sync = () => setViewportHeight(Math.round(vv.height));
+    vv.addEventListener('resize', sync);
+    const raf = requestAnimationFrame(sync);
+    return () => {
+      cancelAnimationFrame(raf);
+      vv.removeEventListener('resize', sync);
+    };
+  }, [mounted, type]);
 
   if (!mounted) return null;
 
   const isPage = type === 'page';
+  const sizeClass =
+    !isPage && size === 'large'
+      ? 'ms-modal-dialog--large'
+      : !isPage && size === 'fullscreen'
+        ? 'ms-modal-dialog--fullscreen'
+        : '';
   const shellClass = isPage
     ? `ms-modal-page${closing ? ' ms-modal-page--closing' : ''} ${className}`.trim()
-    : `ms-modal-dialog${closing ? ' ms-modal-dialog--closing' : ''} ${className}`.trim();
+    : `ms-modal-dialog ${sizeClass}${closing ? ' ms-modal-dialog--closing' : ''} ${className}`.trim();
 
   const stopBubble = (e: React.SyntheticEvent) => {
     e.stopPropagation();
@@ -113,10 +157,11 @@ export const Modal: React.FC<ModalProps> = ({
       ]
         .filter(Boolean)
         .join(' ')}
+      style={isPage && viewportHeight ? { height: `${viewportHeight}px` } : undefined}
       onMouseDown={(e) => {
         e.stopPropagation();
-        // click outside closes only for dialog mode
-        if (!isPage && e.target === e.currentTarget && !closing) onClose();
+        // click outside closes only for dialog mode when closeOnBackdrop is true
+        if (!isPage && closeOnBackdrop && e.target === e.currentTarget && !closing) onClose();
       }}
       onClick={stopBubble}
       onTouchStart={stopBubble}
@@ -137,12 +182,18 @@ export const Modal: React.FC<ModalProps> = ({
             {iconName && <Icon name={iconName as any} size={16} />}
             <span>{title}</span>
           </div>
-          <div className="ms-modal-close" onClick={() => !closing && onClose()} title="Close">
+          <button
+            type="button"
+            className="ms-modal-close"
+            onClick={() => !closing && onClose()}
+            title="Close"
+            aria-label="Close"
+          >
             <Icon name="close" size={16} />
-          </div>
+          </button>
         </div>
 
-        <div className="ms-modal-body">{children}</div>
+        <div className={`ms-modal-body ${bodyClassName}`.trim()}>{children}</div>
 
         {footerActions && <div className="ms-modal-footer">{footerActions}</div>}
       </div>

@@ -15,6 +15,7 @@
 //   adapter.dispose();
 
 import type { TerminalProcess } from './TerminalProcess';
+import { registerTracebackLinkProvider } from './tracebackLinkProvider';
 
 // ─── Theme Type ───────────────────────────────────────────────────────────────
 
@@ -326,6 +327,11 @@ export class XtermAdapter {
     if (results[3].status === 'fulfilled') {
       this.webLinksAddon = new results[3].value.WebLinksAddon();
       this.xterm.loadAddon(this.webLinksAddon);
+    }
+
+    const tracebackDisposable = registerTracebackLinkProvider(this.xterm);
+    if (tracebackDisposable) {
+      this.disposables.push(tracebackDisposable);
     }
 
     if (this.options.fontLigatures) {

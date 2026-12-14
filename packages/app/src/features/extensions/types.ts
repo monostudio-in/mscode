@@ -97,6 +97,8 @@ export interface ExtensionManifest {
   license?:    string;
   /** Optional relative folder holding l10n/bundle.l10n(.<locale>).json files (defaults to 'l10n') */
   l10n?:       string;
+  /** Declared capability permissions required by this extension (e.g., 'ui.customModal', 'terminal.exec') */
+  permissions?: string[];
 }
 
 /**

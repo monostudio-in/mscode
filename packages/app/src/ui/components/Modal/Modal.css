@@ -161,9 +161,15 @@
   cursor: pointer;
   opacity: 0.75;
   padding: 6px;
+  min-width: 34px;
+  min-height: 34px;
+  border: none;
+  background: transparent;
+  color: inherit;
   border-radius: 6px;
   display: flex;
   align-items: center;
+  justify-content: center;
   -webkit-tap-highlight-color: transparent;
   transition: transform 100ms ease, opacity 120ms ease;
 }
@@ -178,6 +184,16 @@
   }
 }
 
+.ms-modal-dialog--large {
+  width: min(94vw, 920px);
+  height: min(88dvh, 720px);
+}
+
+.ms-modal-dialog--fullscreen {
+  width: 96vw;
+  height: min(92dvh, 92vh);
+}
+
 .ms-modal-body {
   padding: 0;
   font-size: 13px;
@@ -190,6 +206,70 @@
 .ms-modal-dialog .ms-modal-body {
   min-height: 120px;
   max-height: calc(min(84dvh, 84vh) - 104px);
+}
+
+.ms-modal-dialog--large .ms-modal-body,
+.ms-modal-dialog--fullscreen .ms-modal-body,
+.ms-modal-body.ms-modal-body--canvas {
+  max-height: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  touch-action: none;
+}
+
+.ms-ext-modal-frame-wrap {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  background: var(--ms-bg-main);
+}
+
+.ms-ext-modal-iframe {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  background: var(--ms-bg-main);
+}
+
+.ms-ext-modal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-elevated, var(--ms-bg-main));
+  color: var(--ms-text-main);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ms-ext-modal-btn--primary {
+  background: var(--ms-accent);
+  border-color: var(--ms-accent);
+  color: #ffffff;
+}
+
+.ms-ext-modal-btn--danger {
+  background: color-mix(in srgb, var(--ms-error, #ef4444) 16%, transparent);
+  border-color: var(--ms-error, #ef4444);
+  color: var(--ms-error, #ef4444);
+}
+
+@media (max-width: 600px) {
+  .ms-ext-modal-btn {
+    min-height: 44px;
+    padding: 8px 16px;
+  }
 }
 
 .ms-modal-footer {

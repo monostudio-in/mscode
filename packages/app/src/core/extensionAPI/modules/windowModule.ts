@@ -28,7 +28,7 @@ export const createWindowModule = (extId: string) => {
     createNotificationAPI(extId),
     createToastAPI(extId),
     createFilePickerAPI(),
-    createModalAPI(),
+    createModalAPI(extId),
     createQuickPickAPI(),
     createStatusBarAPI(extId),
     createActivityBarAPI(extId),

@@ -16,6 +16,8 @@ export interface TaskExecuteOptions extends DualBackendOptions {
   channel?: string | false;
   /** Skip resolveExecBackend and force this backend. */
   execType?: TaskExecType;
+  /** Optional environment variables injected for this command execution. */
+  env?: Record<string, string>;
 }
 
 export const createTasksModule = (extId: string) => ({
@@ -26,7 +28,7 @@ export const createTasksModule = (extId: string) => ({
    *   execute(cmd, cwd, onData, channel|false, execType?)
    *
    * Options object (dual terminal):
-   *   execute(cmd, onData, { preferred: 'proot', backends: ['proot','native'], ... })
+   *   execute(cmd, onData, { preferred: 'proot', backends: ['proot','native'], env: {...}, ... })
    */
   execute: (
     cmd: string,
@@ -58,7 +60,7 @@ export const createTasksModule = (extId: string) => ({
           mode = resolved.backend;
         }
         if (cancelled) return { exitCode: 130 };
-        const handle = taskManager.execute(cmd, cwd, onData, channel, mode);
+        const handle = taskManager.execute(cmd, cwd, onData, channel, mode, opts.env);
         killFn = handle.kill;
         if (cancelled) {
           killFn();
@@ -116,6 +118,7 @@ export const createTasksModule = (extId: string) => ({
       execType?: TaskExecType;
       preferred?: TaskExecType;
       backends?: TaskExecType[];
+      env?: Record<string, string>;
     },
   ) => {
     const channel = options?.outputChannel ?? `Task: ${extId}`;
@@ -142,6 +145,7 @@ export const createTasksModule = (extId: string) => ({
         () => {},
         channel,
         mode,
+        options?.env,
       );
       killFn = handle.kill;
       if (cancelled) {
