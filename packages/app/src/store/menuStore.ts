@@ -121,6 +121,7 @@ export interface MenuState {
   
   unregisterMenuItem: (menuPath: string, itemId: string) => void;
   unregisterMenuItems: (menuPath: string, itemIds: string[]) => void;
+  unregisterMenuChildren: (menuPath: string, parentId: string, childIds: string[]) => void;
 }
 
 // ─── CORE LOGIC: DEEP MERGE & IMPLICIT CHILDREN ────────────────────────────
@@ -162,6 +163,25 @@ const normalizeMenuItem = (item: MenuItem): MenuItem => {
 const mergeMenuItem = (existing: MenuItem, incoming: MenuItem): MenuItem => {
   // 1. Shallow merge base properties (incoming overwrites existing if provided)
   const merged: MenuItem = { ...existing, ...incoming };
+
+  // Preserve multi-extension visibility rules when multiple runners share a parent container (e.g. id: 'run')
+  const anySubOnly = Boolean(existing.showOnlyWhenSubOptionAvailable || incoming.showOnlyWhenSubOptionAvailable);
+  if (anySubOnly) {
+    merged.showOnlyWhenSubOptionAvailable = true;
+    // If either extension delegates visibility to its own children (no parent `when`),
+    // do not let another extension's narrower parent `when` hide those children.
+    if (existing.when === undefined || incoming.when === undefined) {
+      delete merged.when;
+    } else if (typeof existing.when === 'string' && typeof incoming.when === 'string' && existing.when !== incoming.when) {
+      merged.when = `${existing.when} || ${incoming.when}`;
+    }
+  } else if (
+    typeof existing.when === 'string' &&
+    typeof incoming.when === 'string' &&
+    existing.when !== incoming.when
+  ) {
+    merged.when = `${existing.when} || ${incoming.when}`;
+  }
 
   // 2. Deep merge children if they exist in either object
   if (existing.children || incoming.children) {
@@ -375,6 +395,24 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
       if (menus[menuPath]) {
         menus[menuPath] = menus[menuPath].filter(i => !itemIds.includes(i.id));
       }
+      return { registeredMenus: menus };
+    });
+  },
+
+  unregisterMenuChildren: (menuPath, parentId, childIds) => {
+    set((state) => {
+      const menus = { ...state.registeredMenus };
+      const list = menus[menuPath];
+      if (!list) return state;
+      menus[menuPath] = list
+        .map((item) => {
+          if (item.id !== parentId || !item.children) return item;
+          return {
+            ...item,
+            children: item.children.filter((c) => !childIds.includes(c.id)),
+          };
+        })
+        .filter((item) => item.id !== parentId || (item.children && item.children.length > 0));
       return { registeredMenus: menus };
     });
   },

@@ -22,8 +22,17 @@ export const createMenusModule = (_extId: string) => ({
      */
     registerItem: (menuPath: string, item: MenuItem) => {
       useMenuStore.getState().registerMenuItem(menuPath, item);
+      const childIds = Array.isArray(item.children) && item.children.length > 0
+        ? item.children.map((c) => c.id)
+        : null;
       return {
-        dispose: () => useMenuStore.getState().unregisterMenuItem(menuPath, item.id),
+        dispose: () => {
+          if (childIds) {
+            useMenuStore.getState().unregisterMenuChildren(menuPath, item.id, childIds);
+          } else {
+            useMenuStore.getState().unregisterMenuItem(menuPath, item.id);
+          }
+        },
       };
     },
     

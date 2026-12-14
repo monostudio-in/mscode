@@ -172,13 +172,14 @@ import {
   PACKAGE_PROFILES,
   buildVenvEnsureCommand,
   resolvePythonBackend,
+  resolveVenvDirExpr,
 } from '../../external/python/src/packageProfiles.js';
 import {
   DOCTOR_CODES,
   classifyInterpreterResult,
 } from '../../external/python/src/doctor.js';
 import { resolveRunContext } from '../../external/python/src/runner.js';
-import { buildPylibSyncCommand } from '../../external/python/src/pylibMaterializer.js';
+import { buildPylibSyncCommand, buildPylibSyncSteps } from '../../external/python/src/pylibMaterializer.js';
 
 describe('Python extension display detection, package profiles, and Doctor', () => {
   test('detects turtle, matplotlib, PIL, and tkinter while ignoring comments', () => {
@@ -220,7 +221,12 @@ describe('Python extension display detection, package profiles, and Doctor', () 
 
     const venvCmd = buildVenvEnsureCommand('/storage/emulated/0/app');
     expect(venvCmd).toContain('--system-site-packages');
-    expect(venvCmd).toContain('.mscode/venv');
+    expect(venvCmd).toContain('.mscode/venvs/');
+    // Must NEVER create venv on Android noexec/no-symlink shared storage
+    expect(venvCmd).not.toContain('/storage/emulated/0/app/.mscode/venv');
+    expect(resolveVenvDirExpr('/storage/emulated/0/Ay/game9')).toContain('.mscode/venvs/game9_');
+    expect(resolveMissingModule('turtle')).toMatchObject({ kind: 'display-builtin' });
+    expect(resolveMissingModule('tkinter')).toMatchObject({ kind: 'native-unsupported' });
     expect(PACKAGE_PROFILES.length).toBe(4);
     expect(resolvePythonBackend((_k, d) => d)).toBe('proot');
   });
@@ -237,12 +243,22 @@ describe('Python extension display detection, package profiles, and Doctor', () 
 
     const syncCmd = buildPylibSyncCommand();
     expect(syncCmd).toContain('mscode_display/__init__.py');
+    expect(syncCmd).toContain('mscode_display/builtin_turtle.py');
     expect(syncCmd).toContain('mscode_display/viewer.html');
+
+    // Every chunked step must stay well below Android's 128 KB MAX_ARG_STRLEN E2BIG limit
+    const steps = buildPylibSyncSteps();
+    expect(steps.length).toBeGreaterThan(5);
+    for (const step of steps) {
+      expect(step.length).toBeLessThan(32768);
+    }
 
     const pyRoot = join(import.meta.dir, '../../external/python');
     const manifest = JSON.parse(readFileSync(join(pyRoot, 'manifest.json'), 'utf-8'));
     expect(manifest.permissions).toContain('ui.customModal');
     expect(manifest.permissions).toContain('terminal.exec');
+    // Python runner pushes into shared Play button via menus API, not duplicate three-dot menu
+    expect(manifest.contributes.menus).toBeUndefined();
 
     const settings = JSON.parse(readFileSync(join(pyRoot, 'settings.json'), 'utf-8'));
     const requiredSettings = [
@@ -288,8 +304,8 @@ describe('Python extension display detection, package profiles, and Doctor', () 
       resolvePythonBackend((k, d) => (k === 'terminal.defaultExecMode' ? 'native' : d), fakeSwitch),
     ).toBe('proot');
 
-    const selector = buildPythonSelector('/ws/.mscode/venv/bin/python', 'auto');
-    expect(selector).toContain('/ws/.mscode/venv/bin/python');
+    const selector = buildPythonSelector('${HOME}/.mscode/venvs/proj/bin/python', 'auto');
+    expect(selector).toContain('MSCODE_VENV_PY');
     expect(selector).toContain('command -v python3');
     expect(selector).toContain('exit 127');
   });
@@ -415,7 +431,7 @@ describe('terminalSwitch per-extension Use/Try policy & session checkbox', () =>
     }
   });
 
-  test('Code Runner policy only pre-offers for kotlin, rust, and dart', () => {
+  test('Code Runner policy only pre-offers for kotlin, rust, and dart and does not delegate Python', () => {
     const crSource = readFileSync(
       join(import.meta.dir, '../../external/coderunner/main.js'),
       'utf-8',
@@ -425,7 +441,83 @@ describe('terminalSwitch per-extension Use/Try policy & session checkbox', () =>
     expect(crSource).toMatch(/rust:\s*\{\s*backends:\s*\['proot',\s*'native'\],\s*preferred:\s*'proot',\s*preRunOffer:\s*true/);
     expect(crSource).toMatch(/dart:\s*\{\s*backends:\s*\['native',\s*'proot'\],\s*preferred:\s*'native',\s*preRunOffer:\s*true/);
     expect(crSource).toMatch(/java:\s*\{\s*backends:\s*\['native',\s*'proot'\],\s*preferred:\s*undefined,\s*preRunOffer:\s*false/);
-    expect(crSource).toContain("commands.executeCommand('python.runFile', { fromCodeRunner: true })");
+    expect(crSource).not.toContain("commands.executeCommand('python.runFile'");
+  });
+
+  test('Shared Play menu merges Code Runner + Python runners and isolates disposal', async () => {
+    const { getResolvedMenu, useMenuStore } = await import('@/store/menuStore');
+    const { createMenusModule } = await import('@/core/extensionAPI/modules/menusModule');
+    const { contextKeyService } = await import('@/core/keybindings/contextKeyService');
+
+    useMenuStore.setState({ registeredMenus: {} });
+    const crMenus = createMenusModule('coderunner');
+    const pyMenus = createMenusModule('ms-python.python');
+
+    const d1 = crMenus.registerItem('editor/title', {
+      id: 'run',
+      label: 'Run Code',
+      icon: 'play',
+      order: -1000,
+      showOnlyWhenSubOptionAvailable: true,
+      children: [
+        {
+          id: 'coderunner.run-action',
+          label: 'Run with Code Runner',
+          icon: 'play',
+          order: 1,
+          when: 'editorLangId == python || editorLangId == c',
+          onClick: () => {},
+        },
+      ],
+    });
+
+    const d2 = pyMenus.registerItem('editor/title', {
+      id: 'run',
+      label: 'Run Code',
+      icon: 'play',
+      order: -1000,
+      showOnlyWhenSubOptionAvailable: true,
+      children: [
+        {
+          id: 'python.run-file',
+          label: 'Run Python File',
+          icon: 'play',
+          order: 10,
+          when: 'editorLangId == python',
+          onClick: () => {},
+        },
+      ],
+    });
+
+    // Python file: dropdown with BOTH Code Runner and Python File
+    contextKeyService.setContext('editorLangId', 'python');
+    const pyItems = getResolvedMenu('editor/title', []);
+    expect(pyItems.length).toBe(1);
+    expect(pyItems[0]?.id).toBe('run');
+    expect(pyItems[0]?.children?.map((c) => c.label)).toEqual([
+      'Run with Code Runner',
+      'Run Python File',
+    ]);
+
+    // C file: auto-flattens to Code Runner directly
+    contextKeyService.setContext('editorLangId', 'c');
+    const cItems = getResolvedMenu('editor/title', []);
+    expect(cItems.length).toBe(1);
+    expect(cItems[0]?.label).toBe('Run with Code Runner');
+
+    // Markdown file: hides Play button completely
+    contextKeyService.setContext('editorLangId', 'markdown');
+    expect(getResolvedMenu('editor/title', [])).toEqual([]);
+
+    // Disposing Python leaves Code Runner intact!
+    d2.dispose();
+    contextKeyService.setContext('editorLangId', 'python');
+    const afterDispose = getResolvedMenu('editor/title', []);
+    expect(afterDispose.length).toBe(1);
+    expect(afterDispose[0]?.label).toBe('Run with Code Runner');
+
+    d1.dispose();
+    expect(getResolvedMenu('editor/title', [])).toEqual([]);
   });
 });
 
