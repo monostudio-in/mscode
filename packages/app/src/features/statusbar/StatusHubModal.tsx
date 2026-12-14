@@ -11,11 +11,12 @@ import { useStatusBarStore, type StatusBarItem } from '@/features/statusbar/stor
 import { useStatusHubStore } from '@/features/statusbar/store/statusHubStore';
 import { resolveCustomStatusBarItems } from './utils/statusBarLayout';
 import { t, useLocale } from '@/core/l10n';
+import { spawnClickShield } from '@/ui/utils/clickShield';
 import './StatusHubModal.css';
 
 const GIT_IDS = new Set(['git.branch', 'git.sync', 'git.blame']);
 const PROBLEM_IDS = new Set(['problems', 'problems-error', 'problems-warn']);
-const CLOSE_THRESHOLD_PX = 30;
+const CLOSE_THRESHOLD_PX = 20;
 const CLOSE_ANIM_MS = 200;
 
 function getDefaultSheetHeight(viewportHeight: number): number {
@@ -111,6 +112,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
   );
   const [dragTranslateY, setDragTranslateY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [hasEntered, setHasEntered] = useState(false);
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
 
   if (isOpen !== prevIsOpen) {
@@ -118,6 +120,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
     if (isOpen) {
       setIsClosing(false);
       setIsDragging(false);
+      setHasEntered(false);
       setDragTranslateY(0);
       setSheetHeight(
         typeof window !== 'undefined' ? getDefaultSheetHeight(window.innerHeight) : 440,
@@ -129,6 +132,8 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
   const bodyRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClickRef = useRef(false);
+  const backdropArmedRef = useRef(false);
+  const backdropPressedRef = useRef(false);
 
   const gestureRef = useRef<{
     pointerId: number;
@@ -165,11 +170,33 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
     }, CLOSE_ANIM_MS);
   }, [clearCloseTimer, close, forceOpen, isClosing]);
 
-  // Cancel pending close timer if re-opened immediately
+  // Cancel pending close timer if re-opened immediately, and arm outside backdrop after trailing tap click clears
   useEffect(() => {
-    if (isOpen) {
-      clearCloseTimer();
+    if (!isOpen) {
+      backdropArmedRef.current = false;
+      backdropPressedRef.current = false;
+      return;
     }
+    clearCloseTimer();
+    backdropArmedRef.current = false;
+    backdropPressedRef.current = false;
+    let cancelled = false;
+    let raf2 = 0;
+    let timer = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        timer = window.setTimeout(() => {
+          if (!cancelled) backdropArmedRef.current = true;
+        }, 60);
+      });
+    });
+    return () => {
+      cancelled = true;
+      backdropArmedRef.current = false;
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+      if (timer) window.clearTimeout(timer);
+    };
   }, [isOpen, clearCloseTimer]);
 
   useEffect(() => clearCloseTimer, [clearCloseTimer]);
@@ -277,6 +304,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
     if (!g.active) {
       if (Math.abs(dy) < 6 || Math.abs(dy) < Math.abs(dx)) return;
       g.active = true;
+      setHasEntered(true);
       setIsDragging(true);
       try {
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -406,21 +434,27 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
       className={`ms-status-hub-backdrop${isClosing ? ' ms-status-hub-backdrop--closing' : ''}`}
       role="presentation"
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
-          e.preventDefault();
-          requestClose();
-        }
+        if (e.target !== e.currentTarget) return;
+        if (!backdropArmedRef.current) return;
+        backdropPressedRef.current = true;
+        e.preventDefault();
+        e.stopPropagation();
+        requestClose();
+        spawnClickShield();
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          requestClose();
-        }
+        if (e.target !== e.currentTarget) return;
+        if (!backdropArmedRef.current) return;
+        if (!backdropPressedRef.current && e.detail !== 0) return;
+        backdropPressedRef.current = false;
+        requestClose();
       }}
     >
       <section
         ref={sheetRef}
         className={[
           'ms-status-hub-sheet',
+          !hasEntered && !isDragging && !isClosing ? 'ms-status-hub-sheet--entering' : '',
           isDragging ? 'ms-status-hub-sheet--dragging' : '',
           isNearFullscreen ? 'ms-status-hub-sheet--fullscreen' : '',
           isClosing ? 'ms-status-hub-sheet--closing' : '',
@@ -434,6 +468,11 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={t('Workspace Status')}
+        onAnimationEnd={(e) => {
+          if (e.target === e.currentTarget && !isClosing) {
+            setHasEntered(true);
+          }
+        }}
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
       >

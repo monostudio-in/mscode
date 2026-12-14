@@ -292,4 +292,31 @@ describe('menu, activity bar, status panel, and smart terminal fixes', () => {
     expect(notifUiTsx).toContain("touchAction: isToast ? 'none' : 'pan-y'");
     expect(notifCss).toContain('.ms-notif-card.is-toast');
   });
+
+  it('uses a top overlay layer on StatusBar in panel mode and prevents immediate close or resize blink on StatusHubModal', () => {
+    const statusBarTsx = readFileSync(
+      resolve(import.meta.dir, '../src/features/statusbar/StatusBar.tsx'),
+      'utf8',
+    );
+    const statusBarCss = readFileSync(
+      resolve(import.meta.dir, '../src/features/statusbar/StatusBar.css'),
+      'utf8',
+    );
+    const hubTsx = readFileSync(
+      resolve(import.meta.dir, '../src/features/statusbar/StatusHubModal.tsx'),
+      'utf8',
+    );
+    const hubCss = readFileSync(
+      resolve(import.meta.dir, '../src/features/statusbar/StatusHubModal.css'),
+      'utf8',
+    );
+
+    expect(statusBarTsx).toContain("clickAction === 'panel'");
+    expect(statusBarTsx).toContain('className="ms-statusbar-panel-layer"');
+    expect(statusBarCss).toContain('.ms-statusbar-panel-layer');
+    expect(hubTsx).toContain('const CLOSE_THRESHOLD_PX = 20;');
+    expect(hubTsx).toContain('backdropArmedRef');
+    expect(hubTsx).toContain('ms-status-hub-sheet--entering');
+    expect(hubCss).toContain('.ms-status-hub-sheet--entering');
+  });
 });

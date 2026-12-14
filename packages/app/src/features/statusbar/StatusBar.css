@@ -23,6 +23,17 @@
   position: relative;
 }
 
+.ms-statusbar-panel-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* ── Horizontal docking (bottom / top) ── */
 .ms-statusbar--horizontal {
   width: 100%;

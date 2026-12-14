@@ -380,7 +380,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     settings['workbench.statusBar.clickAction'] === 'buttons' ? 'buttons' : 'panel';
   const overflowMode =
     settings['workbench.statusBar.overflow'] === 'more' ? 'more' : 'scroll';
-  const pointerDownRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const panelTapRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const suppressClickOpenRef = useRef(false);
   const splitMode = normalizeStatusBarSplit(settings['workbench.statusBar.split']);
   const position: StatusBarPosition =
@@ -449,37 +449,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       data-click-action={clickAction}
       data-mono-keep-focus="true"
       onMouseDown={keepVirtualKeyboardOpen}
-      onPointerDown={(e) => {
-        keepVirtualKeyboardOpen(e);
-        if (clickAction !== 'panel') return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
-        pointerDownRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
-      }}
-      onPointerUp={(e) => {
-        if (clickAction !== 'panel') return;
-        const down = pointerDownRef.current;
-        if (!down || down.pointerId !== e.pointerId) return;
-        pointerDownRef.current = null;
-        if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
-        suppressClickOpenRef.current = true;
-        window.setTimeout(() => {
-          suppressClickOpenRef.current = false;
-        }, 320);
-        useStatusHubStore.getState().open();
-      }}
-      onPointerCancel={() => {
-        pointerDownRef.current = null;
-      }}
-      onClickCapture={(e) => {
-        if (clickAction !== 'panel') return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (suppressClickOpenRef.current) {
-          suppressClickOpenRef.current = false;
-          return;
-        }
-        useStatusHubStore.getState().open();
-      }}
+      onPointerDown={keepVirtualKeyboardOpen}
     >
       {role === 'split' ? (
         <SideGroup
@@ -513,6 +483,57 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             />
           )}
         </>
+      )}
+
+      {clickAction === 'panel' && (
+        <div
+          className="ms-statusbar-panel-layer"
+          role="button"
+          tabIndex={0}
+          aria-label={t('Open Status Panel')}
+          data-mono-keep-focus="true"
+          onMouseDown={(e) => {
+            keepVirtualKeyboardOpen(e);
+            e.stopPropagation();
+          }}
+          onPointerDown={(e) => {
+            keepVirtualKeyboardOpen(e);
+            e.stopPropagation();
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            panelTapRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+          }}
+          onPointerUp={(e) => {
+            const down = panelTapRef.current;
+            if (!down || down.pointerId !== e.pointerId) return;
+            panelTapRef.current = null;
+            if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
+            e.preventDefault();
+            e.stopPropagation();
+            suppressClickOpenRef.current = true;
+            window.setTimeout(() => {
+              suppressClickOpenRef.current = false;
+            }, 320);
+            useStatusHubStore.getState().open();
+          }}
+          onPointerCancel={() => {
+            panelTapRef.current = null;
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (suppressClickOpenRef.current) {
+              suppressClickOpenRef.current = false;
+              return;
+            }
+            useStatusHubStore.getState().open();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              useStatusHubStore.getState().open();
+            }
+          }}
+        />
       )}
     </div>
   );
