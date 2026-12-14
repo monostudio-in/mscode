@@ -1,7 +1,7 @@
 // src/core/extensionAPI/modules/terminalSwitch.ts
 //
-// Dual terminal (native / proot) resolution with optional confirmation.
-// Used by Code Runner, LSP, and other plugins via mscode.terminalSwitch.
+// Dual terminal (native / proot) per-file / per-extension "Use/Try" resolution.
+// Never silently flips global `terminal.defaultExecMode` during per-file runs.
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
@@ -10,7 +10,12 @@ import { useTermisStore } from '@/features/termis/store/termisStore';
 import { useModalStore } from '@/store/modalStore';
 import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
 
-const NativeTerminal = registerPlugin<any>('NativeTerminal');
+interface NativeTerminalSwitchPlugin {
+  ensureProotRootfs?: (opts: Record<string, unknown>) => Promise<{ ready?: boolean }>;
+  killAllSessionsOfType?: (opts: { execType: string }) => Promise<void>;
+}
+
+const NativeTerminal = registerPlugin<NativeTerminalSwitchPlugin>('NativeTerminal');
 
 export type TerminalBackend = 'native' | 'proot';
 
@@ -33,21 +38,28 @@ export interface SwitchResult {
 export interface DualBackendOptions {
   /** Supported backends (order ignored). Default: both. */
   backends?: TerminalBackend[];
-  /** First-priority backend when nothing remembered. Default: proot. */
+  /** Optional preferred backend when `preRunOffer` is enabled. */
   preferred?: TerminalBackend;
   /**
-   * Last backend the user ran this feature on (skip confirm next time).
-   * Caller should persist after a successful run.
+   * File extension (e.g. `'.kt'`, `'.rs'`, `'.dart'`, `'.py'`) used for
+   * session-only terminal preference overrides (resets on app restart).
+   */
+  fileExtension?: string;
+  /**
+   * When true and `preferred !== current` on a dual-capable language (e.g. Kotlin, Rust, Dart),
+   * show a soft "Use preferred / Continue on current" dialog before running.
+   * When false (default for all other languages), run directly on the currently selected terminal
+   * with no pre-run popup unless an error occurs.
+   */
+  preRunOffer?: boolean;
+  /**
+   * Legacy remembered backend (honored only when no session extension override exists).
    */
   remembered?: TerminalBackend | null;
-  /**
-   * When preferred ≠ current enabled terminal:
-   * - dual support → optional confirm (Switch / Stay)
-   * - single support → mandatory confirm (Switch / Cancel)
-   */
+  /** Whether confirmation modals are allowed. Default: true. */
   confirm?: boolean;
   title?: string;
-  /** Soft message when dual + preferred differs from current (Java-style). */
+  /** Soft message when dual + preRunOffer + preferred differs from current. */
   softMessage?: string;
   /** Hard message when command only supports the other backend. */
   hardMessage?: string;
@@ -55,11 +67,65 @@ export interface DualBackendOptions {
 
 export interface DualResolveResult {
   backend: TerminalBackend;
-  /** User cancelled mandatory switch. */
+  /** User cancelled dialog. */
   cancelled?: boolean;
-  /** Whether user explicitly chose to stay on non-preferred. */
+  /** Whether user explicitly chose to continue on the current terminal. */
   stayedOnCurrent?: boolean;
+  /** Kept for compatibility (always false for per-file temporary use). */
   switched?: boolean;
+  /** True when backend came from an active in-memory session override. */
+  fromSessionOverride?: boolean;
+  /** True when user chose the alternate terminal for this run without changing global settings. */
+  usedAlternateBackend?: boolean;
+}
+
+export interface FallbackErrorOptions {
+  currentBackend: TerminalBackend;
+  fileExtension?: string;
+  title?: string;
+  errorSummary?: string;
+}
+
+export interface FallbackErrorResult {
+  retry: boolean;
+  backend: TerminalBackend;
+  savedForSession?: boolean;
+}
+
+// ── Session-only per-extension backend overrides (cleared on app restart) ──
+
+const sessionExtensionOverrides = new Map<string, TerminalBackend>();
+
+export function normalizeFileExtension(ext?: string): string {
+  if (!ext || typeof ext !== 'string') return '';
+  const trimmed = ext.trim().toLowerCase();
+  if (!trimmed) return '';
+  // If a full file path or filename was passed, extract the extension
+  const base = trimmed.split('/').pop() || trimmed;
+  if (base.startsWith('.') && !base.slice(1).includes('.')) {
+    return base;
+  }
+  const dotIdx = base.lastIndexOf('.');
+  if (dotIdx >= 0 && dotIdx < base.length - 1) {
+    return base.slice(dotIdx);
+  }
+  return `.${base.replace(/^\.+/, '')}`;
+}
+
+export function getSessionOverride(ext?: string): TerminalBackend | null {
+  const key = normalizeFileExtension(ext);
+  if (!key) return null;
+  return sessionExtensionOverrides.get(key) ?? null;
+}
+
+export function setSessionOverride(ext: string, backend: TerminalBackend): void {
+  const key = normalizeFileExtension(ext);
+  if (!key) return;
+  sessionExtensionOverrides.set(key, backend);
+}
+
+export function clearSessionOverrides(): void {
+  sessionExtensionOverrides.clear();
 }
 
 function currentDefault(): TerminalBackend {
@@ -68,11 +134,34 @@ function currentDefault(): TerminalBackend {
 }
 
 function label(b: TerminalBackend): string {
-  return b === 'proot' ? 'Linux (Alpine / proot)' : 'Android (native)';
+  return b === 'proot' ? 'Linux (Alpine)' : 'Android (Native)';
+}
+
+function shortLabel(b: TerminalBackend): string {
+  return b === 'proot' ? 'Linux (Alpine)' : 'Android (Native)';
+}
+
+async function ensureBackendReadyWithoutGlobalSwitch(backend: TerminalBackend): Promise<boolean> {
+  if (backend === 'proot' && Capacitor.isNativePlatform()) {
+    try {
+      const ready = await NativeTerminal.ensureProotRootfs?.({});
+      if (ready && ready.ready === false) return true;
+    } catch {
+      useNotificationStore.getState().addNotification({
+        type: 'info',
+        title: 'Linux setup',
+        source: 'Terminal',
+        message: 'Setting up Alpine Linux… Progress is shown in Terminal.',
+      });
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
- * Ensure the active terminal policy matches `preferred`.
+ * Explicitly switch the global default terminal policy (only for deliberate settings actions,
+ * NOT called automatically by per-file Code Runner / language runs).
  */
 export async function requestTerminalBackend(
   options: SwitchOptions = {},
@@ -82,7 +171,7 @@ export async function requestTerminalBackend(
     options.message ??
     (preferred === 'proot'
       ? 'This feature runs in the Linux (Alpine) terminal. Switching…'
-      : 'Switching to Android (native) terminal…');
+      : 'Switching to Android (Native) terminal…');
   const title = options.title ?? 'Terminal';
 
   const before = currentDefault();
@@ -108,21 +197,7 @@ export async function requestTerminalBackend(
     }
   }
 
-  let setupStarted = false;
-  if (preferred === 'proot' && Capacitor.isNativePlatform()) {
-    try {
-      const ready = await NativeTerminal.ensureProotRootfs?.({});
-      if (ready && ready.ready === false) setupStarted = true;
-    } catch {
-      setupStarted = true;
-      useNotificationStore.getState().addNotification({
-        type: 'info',
-        title: 'Linux setup',
-        source: 'Terminal',
-        message: 'Setting up Alpine Linux… Progress is shown in Terminal.',
-      });
-    }
-  }
+  const setupStarted = await ensureBackendReadyWithoutGlobalSwitch(preferred);
 
   if (switched || setupStarted) {
     try {
@@ -136,13 +211,16 @@ export async function requestTerminalBackend(
 }
 
 /**
- * Pick which backend to use for a dual/single-capable command.
+ * Pick which backend to use for a command WITHOUT modifying global `terminal.defaultExecMode`.
  *
- * Rules (user product policy):
- * 1. Dual support + preferred ≠ current → optional modal (Switch / Try current)
- * 2. Single support + current ≠ only backend → mandatory modal (Switch / Cancel)
- * 3. remembered backend in supported list → use it without modal
- * 4. Otherwise use preferred if supported, else first supported
+ * Rules:
+ * 1. Active session override for `fileExtension` wins silently (no modal).
+ * 2. Single-backend command → if current ≠ only backend, show "Use <target>" modal with
+ *    default-checked session override checkbox (never flips global settings).
+ * 3. Dual-backend command:
+ *    - When `preRunOffer` is false/omitted: always use the currently selected terminal silently.
+ *    - When `preRunOffer` is true and `preferred !== current` (e.g. Kotlin, Rust, Dart):
+ *      show soft "Use <preferred> / Continue on <current>" modal with default-checked session checkbox.
  */
 export async function resolveExecBackend(
   options: DualBackendOptions = {},
@@ -156,104 +234,158 @@ export async function resolveExecBackend(
     return { backend: 'proot', cancelled: true };
   }
 
-  const preferred =
-    options.preferred && supported.includes(options.preferred)
-      ? options.preferred
-      : supported[0];
-
-  const remembered =
-    options.remembered && supported.includes(options.remembered)
-      ? options.remembered
-      : null;
-
+  const ext = normalizeFileExtension(options.fileExtension);
   const current = currentDefault();
   const confirm = options.confirm !== false;
   const title = options.title ?? 'Terminal';
 
-  // ── remembered wins (no nag) ───────────────────────────────────────────
-  if (remembered) {
-    if (remembered !== current) {
-      await requestTerminalBackend({
-        preferred: remembered,
-        message: `Using ${label(remembered)} (your last choice for this task).`,
-        title,
-      });
-      return { backend: remembered, switched: true };
+  // ── 1. Session-only override for this file extension wins immediately ────
+  if (ext) {
+    const sessionOverride = sessionExtensionOverrides.get(ext);
+    if (sessionOverride && supported.includes(sessionOverride)) {
+      await ensureBackendReadyWithoutGlobalSwitch(sessionOverride);
+      return {
+        backend: sessionOverride,
+        switched: false,
+        fromSessionOverride: true,
+        usedAlternateBackend: sessionOverride !== current,
+      };
     }
-    return { backend: remembered, switched: false };
   }
 
-  // ── single-backend command ─────────────────────────────────────────────
+  // ── 2. Single-backend command ────────────────────────────────────────────
   if (supported.length === 1) {
     const only = supported[0];
     if (current === only) return { backend: only, switched: false };
 
     if (!confirm) {
-      await requestTerminalBackend({ preferred: only, title });
-      return { backend: only, switched: true };
+      await ensureBackendReadyWithoutGlobalSwitch(only);
+      return { backend: only, switched: false, usedAlternateBackend: true };
     }
 
-    const switchLabel = only === 'proot' ? 'Switch to Linux' : 'Switch to Native';
-    const choice = await useModalStore.getState().showModal({
+    const useLabel = `Use ${shortLabel(only)}`;
+    const modalRes = await useModalStore.getState().showModalWithCheckbox({
       title,
+      iconName: 'terminal',
       message:
         options.hardMessage ||
-        `This command only runs on **${label(only)}**.\n\n` +
-          `Your current terminal is **${label(current)}**.\n\n` +
-          `Switch to ${label(only)} to continue?`,
-      buttons: [switchLabel, 'Cancel'],
+        `This command only runs on ${label(only)}.\n\n` +
+          `Your default terminal (${label(current)}) will NOT be changed — ${label(only)} will only be used for this file.`,
+      buttons: [useLabel, 'Cancel'],
+      checkbox: ext
+        ? {
+            label: `Always use ${shortLabel(only)} for ${ext} files in this session`,
+            defaultChecked: true,
+          }
+        : undefined,
     });
 
-    if (choice !== switchLabel) {
+    if (modalRes.button !== useLabel) {
       return { backend: only, cancelled: true };
     }
-    await requestTerminalBackend({ preferred: only, title });
-    return { backend: only, switched: true };
+    if (ext && modalRes.checked) {
+      sessionExtensionOverrides.set(ext, only);
+    }
+    await ensureBackendReadyWithoutGlobalSwitch(only);
+    return { backend: only, switched: false, usedAlternateBackend: true };
   }
 
-  // ── dual support ───────────────────────────────────────────────────────
-  // Prefer running on currently enabled terminal when it is supported.
-  if (current === preferred) {
+  // ── 3. Dual-backend command ──────────────────────────────────────────────
+  // Default policy: run directly on whichever terminal is currently selected,
+  // unless the language explicitly requests a pre-run preference offer (Kotlin, Rust, Dart).
+  const preferred =
+    options.preferred && supported.includes(options.preferred)
+      ? options.preferred
+      : null;
+
+  if (!options.preRunOffer || !preferred || current === preferred) {
     return { backend: current, switched: false };
   }
 
-  // preferred ≠ current — soft optional confirm
   if (confirm) {
-    const switchLabel =
-      preferred === 'proot' ? 'Switch to Linux' : 'Switch to Native';
-    const stayLabel =
-      current === 'proot' ? 'Stay on Linux' : 'Stay on Native';
-    const choice = await useModalStore.getState().showModal({
+    const useLabel = `Use ${shortLabel(preferred)}`;
+    const stayLabel = `Continue on ${shortLabel(current)}`;
+    const modalRes = await useModalStore.getState().showModalWithCheckbox({
       title,
+      iconName: 'terminal',
       message:
         options.softMessage ||
-        `This can run on both terminals.\n\n` +
-          `**Preferred:** ${label(preferred)}\n` +
-          `**Current:** ${label(current)}\n\n` +
-          `Switch to preferred, or try on the current terminal?`,
-      buttons: [switchLabel, stayLabel, 'Cancel'],
+        `${label(preferred)} is recommended for this file.\n\n` +
+          `Your default terminal (${label(current)}) will remain unchanged for all other files.`,
+      buttons: [useLabel, stayLabel, 'Cancel'],
+      checkbox: ext
+        ? {
+            label: `Always use ${shortLabel(preferred)} for ${ext} files in this session`,
+            defaultChecked: true,
+          }
+        : undefined,
     });
 
-    if (choice === 'Cancel' || choice === null) {
-      return { backend: preferred, cancelled: true };
+    if (modalRes.button === 'Cancel' || modalRes.button === null) {
+      return { backend: current, cancelled: true };
     }
-    if (choice === stayLabel) {
+    if (modalRes.button === stayLabel) {
       return { backend: current, stayedOnCurrent: true, switched: false };
     }
-    await requestTerminalBackend({ preferred, title });
-    return { backend: preferred, switched: true };
+    if (ext && modalRes.checked) {
+      sessionExtensionOverrides.set(ext, preferred);
+    }
+    await ensureBackendReadyWithoutGlobalSwitch(preferred);
+    return { backend: preferred, switched: false, usedAlternateBackend: true };
   }
 
-  // no confirm → use preferred
-  if (current !== preferred) {
-    await requestTerminalBackend({ preferred, title });
-    return { backend: preferred, switched: true };
-  }
-  return { backend: preferred, switched: false };
+  await ensureBackendReadyWithoutGlobalSwitch(preferred);
+  return { backend: preferred, switched: false, usedAlternateBackend: true };
 }
 
 /**
- * Run a shell command on the preferred backend; on failure optionally retry the other.
+ * Offers to try running on the alternate terminal ONLY after an error occurs,
+ * with a default-checked session-only extension checkbox and zero global setting changes.
+ */
+export async function offerFallbackOnError(
+  options: FallbackErrorOptions,
+): Promise<FallbackErrorResult> {
+  const other: TerminalBackend = options.currentBackend === 'proot' ? 'native' : 'proot';
+  const ext = normalizeFileExtension(options.fileExtension);
+  const tryLabel = `Try on ${shortLabel(other)}`;
+
+  const summary = options.errorSummary
+    ? `\n\nError: ${options.errorSummary.trim().slice(0, 220)}`
+    : '';
+
+  const modalRes = await useModalStore.getState().showModalWithCheckbox({
+    title: options.title || 'Run Failed — Try Alternate Terminal?',
+    iconName: 'warning',
+    message:
+      `Running failed on ${label(options.currentBackend)}.\n` +
+      `Would you like to try running this file on ${label(other)}?\n\n` +
+      `Your default terminal setting will stay unchanged for all other files.${summary}`,
+    buttons: [tryLabel, 'Cancel'],
+    checkbox: ext
+      ? {
+          label: `Always use ${shortLabel(other)} for ${ext} files in this session`,
+          defaultChecked: true,
+        }
+      : undefined,
+  });
+
+  if (modalRes.button !== tryLabel) {
+    return { retry: false, backend: options.currentBackend };
+  }
+
+  let savedForSession = false;
+  if (ext && modalRes.checked) {
+    sessionExtensionOverrides.set(ext, other);
+    savedForSession = true;
+  }
+
+  await ensureBackendReadyWithoutGlobalSwitch(other);
+  return { retry: true, backend: other, savedForSession };
+}
+
+/**
+ * Run a shell command on the resolved backend; on failure optionally offer retry on the other
+ * without modifying global `terminal.defaultExecMode`.
  */
 export async function runOnBackend(
   command: string,
@@ -261,30 +393,27 @@ export async function runOnBackend(
     cwd?: string;
     onData?: (d: string) => void;
     backends?: TerminalBackend[];
+    fileExtension?: string;
+    preRunOffer?: boolean;
   } = {},
 ): Promise<{ exitCode: number; backend: TerminalBackend }> {
   const current = currentDefault();
   const preferred = options.preferred ?? current;
-  // Never silently flip terminal.defaultExecMode away from proot on routine exit codes;
-  // callers must explicitly pass fallbackOnError: true if they want cross-backend retry.
   const fallback = options.fallbackOnError === true;
   const backends = options.backends ?? [preferred, preferred === 'proot' ? 'native' : 'proot'];
 
-  let mode: TerminalBackend = preferred;
-  if (options.preferred && options.preferred !== current) {
-    const resolved = await resolveExecBackend({
-      backends: backends as TerminalBackend[],
-      preferred,
-      confirm: options.confirm !== false,
-      title: options.title,
-    });
-    if (resolved.cancelled) {
-      return { exitCode: 130, backend: preferred };
-    }
-    mode = resolved.backend;
+  const resolved = await resolveExecBackend({
+    backends: backends as TerminalBackend[],
+    preferred: options.preferred,
+    preRunOffer: options.preRunOffer,
+    fileExtension: options.fileExtension,
+    confirm: options.confirm !== false,
+    title: options.title,
+  });
+  if (resolved.cancelled) {
+    return { exitCode: 130, backend: current };
   }
-
-  await requestTerminalBackend({ ...options, preferred: mode });
+  const mode = resolved.backend;
 
   const run = (m: TerminalBackend) =>
     taskManager.execute(
@@ -299,31 +428,30 @@ export async function runOnBackend(
   if (res.exitCode !== 0 && fallback) {
     const other: TerminalBackend = mode === 'proot' ? 'native' : 'proot';
     if ((backends as TerminalBackend[]).includes(other)) {
-      useNotificationStore.getState().addNotification({
-        type: 'info',
-        title: options.title ?? 'Terminal',
-        source: 'Terminal',
-        message:
-          options.message ||
-          `Retrying on ${label(other)}…`,
+      const retryChoice = await offerFallbackOnError({
+        currentBackend: mode,
+        fileExtension: options.fileExtension,
+        title: options.title,
       });
-      await requestTerminalBackend({
-        ...options,
-        preferred: other,
-        message: `Switched to ${label(other)} after an error.`,
-      });
-      res = await run(other);
-      return { exitCode: res.exitCode, backend: other };
+      if (retryChoice.retry) {
+        res = await run(retryChoice.backend);
+        return { exitCode: res.exitCode, backend: retryChoice.backend };
+      }
     }
   }
   return { exitCode: res.exitCode, backend: mode };
 }
 
 /** Factory for extension API surface */
-export function createTerminalSwitchModule(_extId: string) {
+export function createTerminalSwitchModule(_extId?: string) {
+  void _extId;
   return {
     requestBackend: requestTerminalBackend,
     resolveBackend: resolveExecBackend,
+    offerFallbackOnError,
+    getSessionOverride,
+    setSessionOverride,
+    clearSessionOverrides,
     run: runOnBackend,
     getDefaultBackend: currentDefault,
   };

@@ -270,4 +270,162 @@ describe('Python extension display detection, package profiles, and Doctor', () 
       expect(settings[key].description.length).toBeGreaterThan(5);
     }
   });
+
+  test('resolves Python backend from terminal.defaultExecMode and session override, and builds safe selector', async () => {
+    const { buildPythonSelector } = await import('../../external/python/src/runner.js');
+
+    // Respects terminal.defaultExecMode when python.packages.backend is auto
+    expect(
+      resolvePythonBackend((k, d) => (k === 'terminal.defaultExecMode' ? 'native' : d)),
+    ).toBe('native');
+
+    // Session override for .py wins over global default without changing settings
+    const fakeSwitch = {
+      getSessionOverride: (ext: string) => (ext === '.py' ? 'proot' : null),
+      getDefaultBackend: () => 'native',
+    };
+    expect(
+      resolvePythonBackend((k, d) => (k === 'terminal.defaultExecMode' ? 'native' : d), fakeSwitch),
+    ).toBe('proot');
+
+    const selector = buildPythonSelector('/ws/.mscode/venv/bin/python', 'auto');
+    expect(selector).toContain('/ws/.mscode/venv/bin/python');
+    expect(selector).toContain('command -v python3');
+    expect(selector).toContain('exit 127');
+  });
 });
+
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { useModalStore } from '@/store/modalStore';
+import {
+  clearSessionOverrides,
+  getSessionOverride,
+  normalizeFileExtension,
+  offerFallbackOnError,
+  resolveExecBackend,
+} from '@/core/extensionAPI/modules/terminalSwitch';
+
+describe('terminalSwitch per-extension Use/Try policy & session checkbox', () => {
+  beforeEach(() => {
+    clearSessionOverrides();
+    useSettingsStore.setState((s) => ({
+      ...s,
+      settings: {
+        ...s.settings,
+        'terminal.defaultExecMode': 'proot',
+      },
+    }));
+  });
+
+  test('normalizes extensions from filenames and bare extensions', () => {
+    expect(normalizeFileExtension('.KT')).toBe('.kt');
+    expect(normalizeFileExtension('main.dart')).toBe('.dart');
+    expect(normalizeFileExtension('/storage/emulated/0/app.py')).toBe('.py');
+    expect(normalizeFileExtension('rs')).toBe('.rs');
+  });
+
+  test('runs non-preRunOffer languages silently on current terminal without mutating global settings', async () => {
+    let modalCalls = 0;
+    const origShow = useModalStore.getState().showModalWithCheckbox;
+    useModalStore.setState({
+      showModalWithCheckbox: async () => {
+        modalCalls++;
+        return { button: null, checked: false };
+      },
+    });
+    try {
+      const res = await resolveExecBackend({
+        backends: ['proot', 'native'],
+        preferred: undefined,
+        preRunOffer: false,
+        fileExtension: '.py',
+      });
+      expect(res.backend).toBe('proot');
+      expect(res.switched).toBe(false);
+      expect(modalCalls).toBe(0);
+      expect(useSettingsStore.getState().settings['terminal.defaultExecMode']).toBe('proot');
+    } finally {
+      useModalStore.setState({ showModalWithCheckbox: origShow });
+    }
+  });
+
+  test('preRunOffer offers preferred backend with default-checked session checkbox and never flips global default', async () => {
+    const capturedModals: Array<{ buttons?: string[]; checkbox?: { label: string; defaultChecked?: boolean } }> = [];
+    const origShow = useModalStore.getState().showModalWithCheckbox;
+    useModalStore.setState({
+      showModalWithCheckbox: async (opts) => {
+        capturedModals.push({ buttons: opts.buttons, checkbox: opts.checkbox });
+        return { button: 'Use Android (Native)', checked: true };
+      },
+    });
+    try {
+      const first = await resolveExecBackend({
+        backends: ['native', 'proot'],
+        preferred: 'native',
+        preRunOffer: true,
+        fileExtension: '.kt',
+        title: 'Code Runner',
+      });
+      expect(first.backend).toBe('native');
+      expect(first.switched).toBe(false);
+      expect(first.usedAlternateBackend).toBe(true);
+      // Global setting MUST remain proot!
+      expect(useSettingsStore.getState().settings['terminal.defaultExecMode']).toBe('proot');
+      // Checkbox was ticked by default
+      expect(capturedModals[0]?.checkbox?.defaultChecked).toBe(true);
+      expect(capturedModals[0]?.checkbox?.label).toContain('.kt');
+      expect(getSessionOverride('.kt')).toBe('native');
+
+      // Second .kt run uses session override silently (no second modal)
+      const second = await resolveExecBackend({
+        backends: ['native', 'proot'],
+        preferred: 'native',
+        preRunOffer: true,
+        fileExtension: '.kt',
+      });
+      expect(second.backend).toBe('native');
+      expect(second.fromSessionOverride).toBe(true);
+      expect(capturedModals.length).toBe(1);
+    } finally {
+      useModalStore.setState({ showModalWithCheckbox: origShow });
+    }
+  });
+
+  test('offerFallbackOnError saves session override on Try without changing global terminal', async () => {
+    const origShow = useModalStore.getState().showModalWithCheckbox;
+    useModalStore.setState({
+      showModalWithCheckbox: async (opts) => {
+        expect(opts.checkbox?.defaultChecked).toBe(true);
+        expect(opts.checkbox?.label).toContain('.dart');
+        return { button: 'Try on Android (Native)', checked: true };
+      },
+    });
+    try {
+      const res = await offerFallbackOnError({
+        currentBackend: 'proot',
+        fileExtension: '.dart',
+        title: 'Code Runner (Dart)',
+        errorSummary: 'dart: not found',
+      });
+      expect(res).toEqual({ retry: true, backend: 'native', savedForSession: true });
+      expect(getSessionOverride('.dart')).toBe('native');
+      expect(useSettingsStore.getState().settings['terminal.defaultExecMode']).toBe('proot');
+    } finally {
+      useModalStore.setState({ showModalWithCheckbox: origShow });
+    }
+  });
+
+  test('Code Runner policy only pre-offers for kotlin, rust, and dart', () => {
+    const crSource = readFileSync(
+      join(import.meta.dir, '../../external/coderunner/main.js'),
+      'utf-8',
+    );
+    expect(crSource).toMatch(/python:\s*\{\s*backends:\s*\['proot',\s*'native'\],\s*preferred:\s*undefined,\s*preRunOffer:\s*false/);
+    expect(crSource).toMatch(/kotlin:\s*\{\s*backends:\s*\['native',\s*'proot'\],\s*preferred:\s*'native',\s*preRunOffer:\s*true/);
+    expect(crSource).toMatch(/rust:\s*\{\s*backends:\s*\['proot',\s*'native'\],\s*preferred:\s*'proot',\s*preRunOffer:\s*true/);
+    expect(crSource).toMatch(/dart:\s*\{\s*backends:\s*\['native',\s*'proot'\],\s*preferred:\s*'native',\s*preRunOffer:\s*true/);
+    expect(crSource).toMatch(/java:\s*\{\s*backends:\s*\['native',\s*'proot'\],\s*preferred:\s*undefined,\s*preRunOffer:\s*false/);
+    expect(crSource).toContain("commands.executeCommand('python.runFile', { fromCodeRunner: true })");
+  });
+});
+
