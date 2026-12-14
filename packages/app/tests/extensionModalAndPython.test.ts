@@ -595,5 +595,50 @@ describe('terminalSwitch per-extension Use/Try policy & session checkbox', () =>
     d1.dispose();
     expect(getResolvedMenu('editor/title', [])).toEqual([]);
   });
+
+  test('Extension modal defaults to popup (not fullscreen), persists user mode, and viewer uses borderless SVG buttons', async () => {
+    const {
+      loadSavedModalPresentation,
+      saveModalPresentation,
+      MODAL_PRESENTATION_STORAGE_KEY,
+    } = await import('@/store/extensionModalStore');
+
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => { store.set(k, v); },
+        removeItem: (k: string) => { store.delete(k); },
+      },
+    };
+    try {
+      store.delete(MODAL_PRESENTATION_STORAGE_KEY);
+      expect(loadSavedModalPresentation()).toBe('modal');
+
+      saveModalPresentation('page');
+      expect(loadSavedModalPresentation()).toBe('page');
+
+      saveModalPresentation('modal');
+      expect(loadSavedModalPresentation()).toBe('modal');
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+
+    const viewerHtml = readFileSync(
+      join(import.meta.dir, '../../external/python/pylib/mscode_display/viewer.html'),
+      'utf-8',
+    );
+    expect(viewerHtml).toContain('gap: 10px');
+    expect(viewerHtml).toContain('border: none');
+    expect(viewerHtml).toContain('background: transparent');
+    expect(viewerHtml).toContain('<svg');
+    expect(viewerHtml).toContain("type: 'haptic'");
+    expect(viewerHtml).toContain('ResizeObserver');
+  });
 });
 

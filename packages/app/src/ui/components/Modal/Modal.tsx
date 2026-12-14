@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../Icon/IconRegistry';
 import type { IconName } from '../Icon/IconRegistry';
+import { Button } from '../Button/Button';
 import './Modal.css';
 
 export type ModalPresentation = 'modal' | 'page';
@@ -31,6 +32,9 @@ export interface ModalProps {
 
   /** Inside markup nodes rendered straight within the scrollable content container body view layer. */
   children: React.ReactNode;
+
+  /** Optional icon actions rendered in the top-right header directly beside the Close button. */
+  headerActions?: React.ReactNode;
 
   /**
    * Target action components (like Buttons) to append sequentially inside the sticky lower bottom panel zone.
@@ -68,6 +72,23 @@ export interface ModalProps {
 const PAGE_EXIT_MS = 210;
 const DIALOG_EXIT_MS = 180;
 
+const CloseSvgIcon: React.FC = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M18 6 6 18" />
+    <path d="m6 6 12 12" />
+  </svg>
+);
+
 /**
  * Native MS Code Modal / Page overlay.
  * Portaled into `document.body` so ancestor transforms/containment never trap `position: fixed`.
@@ -79,6 +100,7 @@ export const Modal: React.FC<ModalProps> = ({
   iconName,
   onClose,
   children,
+  headerActions,
   footerActions,
   type = 'modal',
   size = 'auto',
@@ -182,15 +204,19 @@ export const Modal: React.FC<ModalProps> = ({
             {iconName && <Icon name={iconName as any} size={16} />}
             <span>{title}</span>
           </div>
-          <button
-            type="button"
-            className="ms-modal-close"
-            onClick={() => !closing && onClose()}
-            title="Close"
-            aria-label="Close"
-          >
-            <Icon name="close" size={16} />
-          </button>
+          <div className="ms-modal-header-actions">
+            {headerActions}
+            <Button
+              variant="ghost"
+              iconOnly
+              className="ms-modal-header-btn"
+              onClick={() => !closing && onClose()}
+              title="Close"
+              aria-label="Close"
+            >
+              <CloseSvgIcon />
+            </Button>
+          </div>
         </div>
 
         <div className={`ms-modal-body ${bodyClassName}`.trim()}>{children}</div>

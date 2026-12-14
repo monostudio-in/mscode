@@ -1,15 +1,96 @@
 // src/ui/components/Modal/ExtensionModalHost.tsx
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { haptic } from '@mono/editor';
 import { Modal, type ModalPresentation } from './Modal';
+import { Button } from '../Button/Button';
 import { Icon, type IconName } from '../Icon/IconRegistry';
 import {
   isValidModalMessageOrigin,
+  loadSavedModalPresentation,
+  saveModalPresentation,
   useExtensionModalStore,
   type ExtensionModalEntry,
 } from '@/store/extensionModalStore';
 import { useBackButtonStore } from '@/store/backButtonStore';
-import { useDeviceStore } from '@/features/workbench/deviceStore';
 import { useThemeStore } from '@/core/theme/store/themeStore';
+
+const ExpandFullscreenSvg: React.FC = () => (
+  <svg
+    width="17"
+    height="17"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <polyline points="15 3 21 3 21 9" />
+    <polyline points="9 21 3 21 3 15" />
+    <line x1="21" y1="3" x2="14" y2="10" />
+    <line x1="3" y1="21" x2="10" y2="14" />
+  </svg>
+);
+
+const CollapsePopupSvg: React.FC = () => (
+  <svg
+    width="17"
+    height="17"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <polyline points="4 14 10 14 10 20" />
+    <polyline points="20 10 14 10 14 4" />
+    <line x1="14" y1="10" x2="21" y2="3" />
+    <line x1="3" y1="21" x2="10" y2="14" />
+  </svg>
+);
+
+const FooterActionIcon: React.FC<{ iconName?: string }> = ({ iconName }) => {
+  if (!iconName) return null;
+  if (iconName === 'debug-stop' || iconName === 'stop') {
+    return (
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  }
+  if (iconName === 'close') {
+    return (
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M18 6 6 18" />
+        <path d="m6 6 12 12" />
+      </svg>
+    );
+  }
+  return <Icon name={iconName as IconName} size={15} />;
+};
 
 const THEME_TOKEN_MAP: Record<string, string> = {
   '--ms-bg': '--ms-bg-main',
@@ -53,7 +134,8 @@ function buildIframeSrc(rawUrl: string, nonce: string): string {
 const ExtensionModalItem: React.FC<{
   entry: ExtensionModalEntry;
   presentation: ModalPresentation;
-}> = ({ entry, presentation }) => {
+  onTogglePresentation: () => void;
+}> = ({ entry, presentation, onTogglePresentation }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const closeModal = useExtensionModalStore((s) => s.closeModal);
   const emitMessage = useExtensionModalStore((s) => s.emitMessage);
@@ -123,6 +205,15 @@ const ExtensionModalItem: React.FC<{
       }
       const clean = { ...record };
       delete clean.__mscodeModalNonce;
+      if (clean.type === 'haptic') {
+        const rawStyle = clean.style;
+        const style: NonNullable<Parameters<typeof haptic>[0]> =
+          rawStyle === 'light' || rawStyle === 'medium' || rawStyle === 'selection'
+            ? rawStyle
+            : 'soft';
+        haptic(style);
+        return;
+      }
       emitMessage(entry.id, clean);
     };
     window.addEventListener('message', onMessage);
@@ -134,26 +225,39 @@ const ExtensionModalItem: React.FC<{
     footerActions && footerActions.length > 0 ? (
       <>
         {footerActions.map((act) => {
-          const variantClass =
-            act.variant === 'danger'
-              ? 'ms-ext-modal-btn ms-ext-modal-btn--danger'
-              : act.variant === 'primary'
-                ? 'ms-ext-modal-btn ms-ext-modal-btn--primary'
-                : 'ms-ext-modal-btn';
+          const btnVariant = act.variant === 'danger' ? 'danger' : 'ghost';
+          const extraClass =
+            act.variant === 'primary'
+              ? 'ms-ext-modal-footer-btn ms-ext-modal-footer-btn--primary'
+              : 'ms-ext-modal-footer-btn';
           return (
-            <button
+            <Button
               key={act.id}
-              type="button"
-              className={variantClass}
+              variant={btnVariant}
+              className={extraClass}
+              icon={<FooterActionIcon iconName={act.iconName} />}
               onClick={() => emitFooterAction(entry.id, act.id)}
             >
-              {act.iconName && <Icon name={act.iconName as IconName} size={15} />}
               <span>{act.label}</span>
-            </button>
+            </Button>
           );
         })}
       </>
     ) : undefined;
+
+  const isFullscreen = presentation === 'page';
+  const headerActions = (
+    <Button
+      variant="ghost"
+      iconOnly
+      className="ms-modal-header-btn"
+      onClick={onTogglePresentation}
+      title={isFullscreen ? 'Switch to Popup Modal' : 'Switch to Full Screen'}
+      aria-label={isFullscreen ? 'Switch to Popup Modal' : 'Switch to Full Screen'}
+    >
+      {isFullscreen ? <CollapsePopupSvg /> : <ExpandFullscreenSvg />}
+    </Button>
+  );
 
   const resolvedSize =
     entry.options.size && entry.options.size !== 'auto'
@@ -172,6 +276,7 @@ const ExtensionModalItem: React.FC<{
       closeOnBackdrop={entry.options.closeOnBackdrop ?? false}
       closeOnEscape={entry.options.closeOnEscape ?? true}
       bodyClassName="ms-modal-body--canvas"
+      headerActions={headerActions}
       footerActions={footerNode}
       onClose={() => closeModal(entry.id, 'user')}
     >
@@ -197,7 +302,8 @@ const ExtensionModalItem: React.FC<{
 export const ExtensionModalHost: React.FC = () => {
   const modals = useExtensionModalStore((s) => s.modals);
   const closeTopmost = useExtensionModalStore((s) => s.closeTopmost);
-  const viewportSizeClass = useDeviceStore((s) => s.viewportSizeClass);
+  const [preferredMode, setPreferredMode] = useState<ModalPresentation>(loadSavedModalPresentation);
+  const [perModalOverrides, setPerModalOverrides] = useState<Record<string, ModalPresentation>>({});
 
   const hasModals = modals.length > 0;
 
@@ -215,20 +321,29 @@ export const ExtensionModalHost: React.FC = () => {
     };
   }, [hasModals, closeTopmost]);
 
-  if (!hasModals) return null;
+  const handleTogglePresentation = useCallback((modalKey: string, current: ModalPresentation) => {
+    const next: ModalPresentation = current === 'page' ? 'modal' : 'page';
+    saveModalPresentation(next);
+    setPreferredMode(next);
+    setPerModalOverrides((prev) => ({ ...prev, [modalKey]: next }));
+  }, []);
 
-  const isCompact =
-    viewportSizeClass === 'compact' ||
-    (typeof window !== 'undefined' && window.innerWidth < 600);
+  if (!hasModals) return null;
 
   return (
     <>
       {modals.map((entry) => {
+        const modalKey = `${entry.id}:${entry.nonce}`;
         const pref = entry.options.presentation ?? 'auto';
         const resolved: ModalPresentation =
-          pref === 'auto' ? (isCompact ? 'page' : 'modal') : pref;
+          perModalOverrides[modalKey] ?? (pref === 'auto' ? preferredMode : pref);
         return (
-          <ExtensionModalItem key={entry.id} entry={entry} presentation={resolved} />
+          <ExtensionModalItem
+            key={entry.id}
+            entry={entry}
+            presentation={resolved}
+            onTogglePresentation={() => handleTogglePresentation(modalKey, resolved)}
+          />
         );
       })}
     </>

@@ -415,3 +415,25 @@ export const useExtensionModalStore = create<ExtensionModalState>((set, get) => 
     runtimeChannels.clear();
   },
 }));
+
+export const MODAL_PRESENTATION_STORAGE_KEY = 'mscode.extensionModal.presentationMode';
+
+export function loadSavedModalPresentation(): 'modal' | 'page' {
+  if (typeof window === 'undefined') return 'modal';
+  try {
+    const raw = window.localStorage?.getItem(MODAL_PRESENTATION_STORAGE_KEY);
+    if (raw === 'page' || raw === 'modal') return raw;
+  } catch {
+    // ignore storage access failures
+  }
+  return 'modal';
+}
+
+export function saveModalPresentation(mode: 'modal' | 'page'): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage?.setItem(MODAL_PRESENTATION_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage access failures
+  }
+}

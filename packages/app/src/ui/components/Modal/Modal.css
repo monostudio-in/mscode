@@ -155,38 +155,31 @@
   font-size: 14px;
   font-weight: 600;
   color: var(--ms-text-main);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.ms-modal-close {
-  cursor: pointer;
-  opacity: 0.75;
-  padding: 6px;
-  min-width: 34px;
-  min-height: 34px;
-  border: none;
-  background: transparent;
-  color: inherit;
-  border-radius: 6px;
-  display: flex;
+.ms-modal-header-actions {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  -webkit-tap-highlight-color: transparent;
-  transition: transform 100ms ease, opacity 120ms ease;
+  gap: 10px;
+  flex-shrink: 0;
 }
-.ms-modal-close:active {
-  transform: scale(0.9);
-  opacity: 1;
-}
-@media (hover: hover) {
-  .ms-modal-close:hover {
-    opacity: 1;
-    background: var(--ms-icon-hover-bg, rgba(127, 127, 127, 0.2));
-  }
+
+.ms-modal-header-btn {
+  border: none !important;
+  background: transparent !important;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px !important;
 }
 
 .ms-modal-dialog--large {
   width: min(94vw, 920px);
-  height: min(88dvh, 720px);
+  height: min(76dvh, 720px);
+  border-radius: 16px;
 }
 
 .ms-modal-dialog--fullscreen {
@@ -237,50 +230,41 @@
   background: var(--ms-bg-main);
 }
 
-.ms-ext-modal-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+.ms-ext-modal-footer-btn {
+  border: none !important;
+  background: transparent !important;
   min-height: 36px;
-  padding: 6px 14px;
-  border-radius: 6px;
-  border: 1px solid var(--ms-border-light);
-  background: var(--ms-bg-elevated, var(--ms-bg-main));
-  color: var(--ms-text-main);
+  padding: 6px 10px !important;
   font-size: 13px;
   font-weight: 500;
-  cursor: pointer;
 }
 
-.ms-ext-modal-btn--primary {
-  background: var(--ms-accent);
-  border-color: var(--ms-accent);
-  color: #ffffff;
-}
-
-.ms-ext-modal-btn--danger {
-  background: color-mix(in srgb, var(--ms-error, #ef4444) 16%, transparent);
-  border-color: var(--ms-error, #ef4444);
-  color: var(--ms-error, #ef4444);
+.ms-ext-modal-footer-btn--primary {
+  color: var(--ms-accent);
 }
 
 @media (max-width: 600px) {
-  .ms-ext-modal-btn {
-    min-height: 44px;
-    padding: 8px 16px;
+  .ms-modal-dialog--large {
+    width: 94vw;
+    height: min(72dvh, 620px);
+    border-radius: 16px;
+  }
+  .ms-ext-modal-footer-btn {
+    min-height: 40px;
+    padding: 8px 12px !important;
   }
 }
 
 .ms-modal-footer {
-  padding: 10px 16px;
+  padding: 8px 16px;
   border-top: 1px solid var(--ms-border-light);
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
   background: var(--ms-bg-side);
   flex-shrink: 0;
-  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
 }
 
 @media (prefers-reduced-motion: reduce) {
