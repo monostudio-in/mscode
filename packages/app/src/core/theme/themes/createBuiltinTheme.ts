@@ -9,6 +9,9 @@ export interface BuiltinThemePaletteSpec {
   bgSide: string;
   bgActivity: string;
   activityBarBg?: string;
+  activityWidth?: string;
+  activityRadius?: string;
+  activityGap?: string;
   bgHover: string;
   bgSelect: string;
   bgLineHighlight: string;
@@ -131,6 +134,9 @@ export function createBuiltinTheme(p: BuiltinThemePaletteSpec): ThemeDefinition 
       lightTextOnStatusBar
         ? `color-mix(in srgb, ${b1} 65%, #ffffff)`
         : `color-mix(in srgb, ${b1} 60%, #111111)`,
+    ...(p.activityWidth ? { 'ms-activity-width': p.activityWidth } : {}),
+    ...(p.activityRadius ? { 'ms-activity-radius': p.activityRadius } : {}),
+    ...(p.activityGap ? { 'ms-activity-gap': p.activityGap } : {}),
   };
 
   return {

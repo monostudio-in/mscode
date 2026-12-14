@@ -46,7 +46,7 @@
 /* ── Dialog (type=modal) — Material 3 emphasized scale + fade ── */
 .ms-modal-dialog {
   background: var(--ms-bg-main);
-  border: 1px solid var(--ms-border-light);
+  border: none;
   border-radius: 12px;
   width: min(94vw, 540px);
   max-width: 100%;

@@ -2,7 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { Icon } from '../Icon/IconRegistry';
 import { InputAction } from '../InputBox/InputBox';
-import { useMenuStore, type MenuItem } from '@/store/menuStore';
+import { rectToMenuAnchor, useMenuStore, type MenuAnchorRect, type MenuItem } from '@/store/menuStore';
 import { t, useLocale } from '@/core/l10n';
 
 /** Decode SAF / normal paths for display — last `maxSegments` parts only. */
@@ -137,16 +137,18 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
   const anchorFromEvent = (e?: React.MouseEvent | React.SyntheticEvent) => {
     let x = Math.round(window.innerWidth / 2 - 110);
     let y = 72;
+    let anchorRect: MenuAnchorRect | undefined;
     const target = (e?.currentTarget || e?.target) as HTMLElement | null;
     if (target && typeof target.getBoundingClientRect === 'function') {
       const r = target.getBoundingClientRect();
       x = r.left;
-      y = r.bottom + 4;
+      y = r.top;
+      anchorRect = rectToMenuAnchor(r);
     } else if (e && 'clientX' in e && typeof (e as React.MouseEvent).clientX === 'number') {
       x = (e as React.MouseEvent).clientX;
       y = (e as React.MouseEvent).clientY;
     }
-    return { x, y };
+    return { x, y, anchorRect };
   };
 
   /**
@@ -156,9 +158,9 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
    */
   const openSortMenu = (e?: React.MouseEvent | React.SyntheticEvent) => {
     e?.stopPropagation?.();
-    const { x, y } = anchorFromEvent(e);
+    const { x, y, anchorRect } = anchorFromEvent(e);
     // Pass children as top-level items — each is a leaf with onClick
-    openMenu(x, y, sortChildren );
+    openMenu(x, y, sortChildren, 'top-left', { anchorRect });
   };
 
   const actions: ActionDef[] = useMemo(() => {
@@ -272,7 +274,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
   const openOverflow = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!overflow.length) return;
-    const { x, y } = anchorFromEvent(e);
+    const { x, y, anchorRect } = anchorFromEvent(e);
     const items: MenuItem[] = overflow.map((a) => {
       // Sort → parent with children (submenu). Do NOT put onClick on parent.
       if (a.id === 'sort') {
@@ -290,7 +292,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
         onClick: () => a.onClick(e),
       };
     });
-    openMenu(x, y, items , "top-right");
+    openMenu(x, y, items, 'top-right', { anchorRect });
   };
 
   return (

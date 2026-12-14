@@ -2,8 +2,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStatusBarStore, type StatusBarItem } from './store/statusBarStore';
 import { useStatusBarSync } from './hooks/useStatusBarSync';
+import { useStatusHubStore } from './store/statusHubStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
-import { useMenuStore, type MenuItem, type MenuOrigin } from '@/store/menuStore';
+import { rectToMenuAnchor, useMenuStore, type MenuItem, type MenuOrigin } from '@/store/menuStore';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
 import { useTabStore } from '@/store/tabStore';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
@@ -264,7 +265,10 @@ const SideGroup: React.FC<SideGroupProps> = ({
       origin = 'top-right';
     }
 
-    openMenu(`statusbar/overflow/${align}`, x, y, menuItems, origin, { keepFocus: true });
+    openMenu(`statusbar/overflow/${align}`, x, y, menuItems, origin, {
+      keepFocus: true,
+      anchorRect: rectToMenuAnchor(rect),
+    });
   };
 
   const moreButton =
@@ -372,8 +376,12 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   const localeKey = useLocale();
 
   const visible = settings['workbench.statusBar.visible'] !== false;
+  const clickAction: 'panel' | 'buttons' =
+    settings['workbench.statusBar.clickAction'] === 'buttons' ? 'buttons' : 'panel';
   const overflowMode =
     settings['workbench.statusBar.overflow'] === 'more' ? 'more' : 'scroll';
+  const pointerDownRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const suppressClickOpenRef = useRef(false);
   const splitMode = normalizeStatusBarSplit(settings['workbench.statusBar.split']);
   const position: StatusBarPosition =
     edge ??
@@ -438,9 +446,40 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       style={barStyle}
       data-role={role}
       data-position={position}
+      data-click-action={clickAction}
       data-mono-keep-focus="true"
       onMouseDown={keepVirtualKeyboardOpen}
-      onPointerDown={keepVirtualKeyboardOpen}
+      onPointerDown={(e) => {
+        keepVirtualKeyboardOpen(e);
+        if (clickAction !== 'panel') return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        pointerDownRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+      }}
+      onPointerUp={(e) => {
+        if (clickAction !== 'panel') return;
+        const down = pointerDownRef.current;
+        if (!down || down.pointerId !== e.pointerId) return;
+        pointerDownRef.current = null;
+        if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
+        suppressClickOpenRef.current = true;
+        window.setTimeout(() => {
+          suppressClickOpenRef.current = false;
+        }, 320);
+        useStatusHubStore.getState().open();
+      }}
+      onPointerCancel={() => {
+        pointerDownRef.current = null;
+      }}
+      onClickCapture={(e) => {
+        if (clickAction !== 'panel') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (suppressClickOpenRef.current) {
+          suppressClickOpenRef.current = false;
+          return;
+        }
+        useStatusHubStore.getState().open();
+      }}
     >
       {role === 'split' ? (
         <SideGroup

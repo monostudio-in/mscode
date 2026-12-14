@@ -19,7 +19,7 @@ import { TerminalInstance } from './components/terminal/components/TerminalInsta
 import { terminalProcessRegistry } from './components/terminal/core/TerminalRegistry';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Select } from '@/ui/components/Select/Select';
-import { useMenuStore, type MenuItem } from '@/store/menuStore';
+import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore';
 import { Modal } from '@/ui/components/Modal/Modal';
 import './TermisPanel.css';
 
@@ -420,7 +420,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     // Both allowed → show picker
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const x = Math.round(rect.left);
-    const y = Math.round(rect.bottom + 4);
+    const y = Math.round(rect.top);
 
     const items: MenuItem[] = [
       {
@@ -439,7 +439,10 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
       },
     ];
 
-    openMenuDirect(x, y, items);
+    openMenuDirect(x, y, items, 'top-left', {
+      keepFocus: true,
+      anchorRect: rectToMenuAnchor(rect),
+    });
   };
 
   const handleDockPositionClick = (e: React.MouseEvent) => {
@@ -505,7 +508,10 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
       },
     ];
 
-    openMenuDirect(x, y, items, openUpward ? 'bottom-right' : 'top-right');
+    openMenuDirect(x, y, items, openUpward ? 'bottom-right' : 'top-right', {
+      keepFocus: true,
+      anchorRect: rectToMenuAnchor(rect),
+    });
   };
 
   const handleClear = (e: React.MouseEvent) => {
@@ -605,7 +611,12 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
         {isSideDock && isMinimizedBar ? (
           <div
             className="ms-panel-right-minimized-rail"
+            data-mono-keep-focus="true"
             title="Click to restore Termis"
+            onMouseDown={e => e.preventDefault()}
+            onPointerDown={e => {
+              if (e.pointerType !== 'touch') e.preventDefault();
+            }}
             onClick={() => {
               haptic('soft');
               restorePanel();
@@ -652,6 +663,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
           <div
             ref={headerRef}
             className={`ms-panel-header${isMinimizedBar ? ' is-minimized' : ''}${isBottomFloatingDock ? ' is-floating-dock' : ''}${isHeaderResizable ? ' is-header-resizable' : ''}`}
+            data-mono-keep-focus="true"
             title={
               isMinimizedBar
                 ? 'Click anywhere to restore Termis'
@@ -659,7 +671,22 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
                   ? 'Drag header to resize Termis'
                   : undefined
             }
-            onPointerDown={handleHeaderResizePointerDown}
+            onMouseDown={e => {
+              const target = e.target as HTMLElement | null;
+              if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+                return;
+              }
+              e.preventDefault();
+            }}
+            onPointerDown={e => {
+              if (e.pointerType !== 'touch') {
+                const target = e.target as HTMLElement | null;
+                if (!(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'))) {
+                  e.preventDefault();
+                }
+              }
+              handleHeaderResizePointerDown(e);
+            }}
             onClick={
               isMinimizedBar
                 ? () => {
@@ -951,6 +978,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
         createPortal(
           <button
             type="button"
+            data-mono-keep-focus="true"
             className={`ms-termis-floating-btn${isDraggingFloating ? ' is-dragging' : ''}`}
             style={{
               left: `${floatingPos.x}px`,
@@ -958,6 +986,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
             }}
             title="Restore Termis (drag to move)"
             aria-label="Restore Termis"
+            onMouseDown={e => e.preventDefault()}
             onPointerDown={handleFloatingPointerDown}
             onKeyDown={e => {
               if (e.key === 'Enter' || e.key === ' ') {

@@ -100,6 +100,8 @@ interface TermisState {
   panelHeight: number;
   /** Resizable horizontal panel width in px (for right panel). */
   panelWidth: number;
+  /** True when minimized automatically by tapping into editor under smartFloatingCollapse. */
+  autoMinimizedByEditor: boolean;
   activeView: TermisView;
 
   // ── Actions ──
@@ -107,6 +109,8 @@ interface TermisState {
   closePanel: () => void;
   togglePanel: () => void;
   minimizePanel: () => void;
+  minimizeByEditor: () => void;
+  restoreFromEditorCollapse: () => void;
   restorePanel: (view?: TermisView) => void;
   toggleMinimize: () => void;
   setPanelHeight: (height: number) => void;
@@ -131,6 +135,7 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   lastDockedLocation: loadSavedLastDockedLocation(),
   panelHeight: loadSavedBottomHeight(),
   panelWidth: loadSavedRightWidth(),
+  autoMinimizedByEditor: false,
   activeView: 'terminal',
 
   openPanel: () => {
@@ -139,7 +144,7 @@ export const useTermisStore = create<TermisState>((set, get) => ({
 
   closePanel: () => {
     if (get().isOpen || get().isMinimized) {
-      set({ isOpen: false, isMinimized: false });
+      set({ isOpen: false, isMinimized: false, autoMinimizedByEditor: false });
       msEvents.emit('onDidCloseTermisPanel');
       notifyLayoutResize();
     }
@@ -157,7 +162,28 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   minimizePanel: () => {
     const { isOpen, location } = get();
     if (isOpen && isDockedLocation(location)) {
-      set({ isMinimized: true });
+      set({ isMinimized: true, autoMinimizedByEditor: false });
+      notifyLayoutResize();
+    }
+  },
+
+  minimizeByEditor: () => {
+    const { isOpen, isMinimized, location } = get();
+    if (isOpen && !isMinimized && location === 'bottom-floating') {
+      set({ isMinimized: true, autoMinimizedByEditor: true });
+      notifyLayoutResize();
+    }
+  },
+
+  restoreFromEditorCollapse: () => {
+    const { autoMinimizedByEditor, isOpen, isMinimized, location, panelHeight, panelWidth } = get();
+    if (autoMinimizedByEditor && isOpen && isMinimized && location === 'bottom-floating') {
+      set({
+        isMinimized: false,
+        autoMinimizedByEditor: false,
+        panelHeight: clampPanelHeight(panelHeight),
+        panelWidth: clampPanelWidth(panelWidth),
+      });
       notifyLayoutResize();
     }
   },
@@ -170,6 +196,7 @@ export const useTermisStore = create<TermisState>((set, get) => ({
       isOpen: true,
       location: targetDock,
       isMinimized: false,
+      autoMinimizedByEditor: false,
       activeView: nextView,
       panelHeight: clampPanelHeight(panelHeight),
       panelWidth: clampPanelWidth(panelWidth),
@@ -231,6 +258,7 @@ export const useTermisStore = create<TermisState>((set, get) => ({
       set({
         isOpen: true,
         isMinimized: false,
+        autoMinimizedByEditor: false,
         location: resolvedLocation,
         lastDockedLocation: resolvedLocation,
         activeView: targetView,
@@ -242,10 +270,21 @@ export const useTermisStore = create<TermisState>((set, get) => ({
     } else {
       // Close docked panel if open, then open/focus the Termis tab
       if (wasDockedOpen) {
-        set({ isOpen: false, isMinimized: false, location: 'tab', activeView: targetView });
+        set({
+          isOpen: false,
+          isMinimized: false,
+          autoMinimizedByEditor: false,
+          location: 'tab',
+          activeView: targetView,
+        });
         notifyLayoutResize();
       } else {
-        set({ isMinimized: false, location: 'tab', activeView: targetView });
+        set({
+          isMinimized: false,
+          autoMinimizedByEditor: false,
+          location: 'tab',
+          activeView: targetView,
+        });
       }
       tabStore.addTab({
         id: 'terminal-main',
@@ -308,4 +347,32 @@ export function maybeMinimizeFloatingTermisOnErrorClick(): void {
   if (state.isOpen && !state.isMinimized && state.location === 'bottom-floating') {
     state.minimizePanel();
   }
+}
+
+/**
+ * When `termis.smartFloatingCollapse` is enabled (default: false), tapping inside the
+ * editor automatically collapses an open bottom-floating Termis panel so the user gets
+ * unobstructed editor space.
+ */
+export function maybeAutoCollapseFloatingTermisOnEditorTap(): void {
+  const enabled = Boolean(useSettingsStore.getState().settings['termis.smartFloatingCollapse']);
+  if (!enabled) return;
+  const state = useTermisStore.getState();
+  if (state.isOpen && !state.isMinimized && state.location === 'bottom-floating') {
+    state.minimizeByEditor();
+  }
+}
+
+/**
+ * Restores a bottom-floating Termis panel that was auto-collapsed by editor tap once
+ * the virtual keyboard hides (`true -> false`), unless the user manually minimized it.
+ */
+export function handleSmartFloatingCollapseKeyboardChange(
+  prevVisible: boolean,
+  nextVisible: boolean,
+): void {
+  if (!prevVisible || nextVisible) return;
+  const enabled = Boolean(useSettingsStore.getState().settings['termis.smartFloatingCollapse']);
+  if (!enabled) return;
+  useTermisStore.getState().restoreFromEditorCollapse();
 }

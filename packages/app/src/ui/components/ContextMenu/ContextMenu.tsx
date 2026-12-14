@@ -1,12 +1,20 @@
 // src/ui/components/ContextMenu/ContextMenu.tsx
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { haptic } from '@mono/editor';
 import './ContextMenu.css';
 import { Icon } from '../Icon/IconRegistry';
-import { useMenuStore, type MenuItem, type MenuOrigin } from '@/store/menuStore';
+import {
+  useMenuStore,
+  type MenuAnchorRect,
+  type MenuItem,
+  type MenuOrigin,
+  rectToMenuAnchor,
+} from '@/store/menuStore';
 import { useBackButtonStore } from '@/store/backButtonStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { resolveContextMenuMetrics } from '@/core/theme/editorCssVars';
 import { spawnClickShield } from '@/ui/utils/clickShield';
 import { isRtl, t, useLocale } from '@/core/l10n';
 
@@ -26,9 +34,168 @@ export const menuOriginToCss = (origin: MenuOrigin): string => {
   }
 };
 
-/**
- * Interface definition holding requirements for the ContextMenu context layer.
- */
+export interface RootMenuLayout {
+  left: number;
+  top: number;
+  maxHeight: number;
+  effectiveOrigin: MenuOrigin;
+}
+
+const VIEWPORT_MARGIN = 8;
+
+export function computeRootMenuLayout(params: {
+  cursorX: number;
+  cursorY: number;
+  anchorRect?: MenuAnchorRect;
+  menuWidth: number;
+  menuHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  origin: MenuOrigin;
+}): RootMenuLayout {
+  const {
+    cursorX,
+    cursorY,
+    anchorRect,
+    menuWidth,
+    menuHeight,
+    viewportWidth,
+    viewportHeight,
+    origin,
+  } = params;
+
+  const maxHeight = Math.max(120, viewportHeight - VIEWPORT_MARGIN * 2);
+  const clampedW = Math.min(menuWidth, Math.max(120, viewportWidth - VIEWPORT_MARGIN * 2));
+  const clampedH = Math.min(menuHeight, maxHeight);
+  const maxLeft = Math.max(VIEWPORT_MARGIN, viewportWidth - clampedW - VIEWPORT_MARGIN);
+  const maxTop = Math.max(VIEWPORT_MARGIN, viewportHeight - clampedH - VIEWPORT_MARGIN);
+
+  if (!anchorRect) {
+    return {
+      left: Math.max(VIEWPORT_MARGIN, Math.min(cursorX, maxLeft)),
+      top: Math.max(VIEWPORT_MARGIN, Math.min(cursorY, maxTop)),
+      maxHeight,
+      effectiveOrigin: origin,
+    };
+  }
+
+  let effectiveOrigin: MenuOrigin = origin;
+
+  // Horizontal: cover clicked button from matching edge
+  let left: number;
+  const preferRightEdge = origin.endsWith('right');
+  const preferCenterX = origin === 'center' || origin === 'top' || origin === 'bottom';
+
+  if (preferCenterX) {
+    left = anchorRect.left + anchorRect.width / 2 - clampedW / 2;
+  } else if (preferRightEdge) {
+    left = anchorRect.right - clampedW;
+    if (left < VIEWPORT_MARGIN && anchorRect.left + clampedW <= viewportWidth - VIEWPORT_MARGIN) {
+      left = anchorRect.left;
+      effectiveOrigin = effectiveOrigin.replace('right', 'left') as MenuOrigin;
+    }
+  } else {
+    left = anchorRect.left;
+    if (left + clampedW > viewportWidth - VIEWPORT_MARGIN && anchorRect.right - clampedW >= VIEWPORT_MARGIN) {
+      left = anchorRect.right - clampedW;
+      effectiveOrigin = effectiveOrigin.replace('left', 'right') as MenuOrigin;
+    }
+  }
+  left = Math.max(VIEWPORT_MARGIN, Math.min(left, maxLeft));
+
+  // Vertical: cover clicked button directly from matching top/bottom corner
+  let top: number;
+  const preferBottomEdge = origin.startsWith('bottom');
+
+  if (origin === 'center') {
+    top = anchorRect.top + anchorRect.height / 2 - clampedH / 2;
+  } else if (preferBottomEdge) {
+    top = anchorRect.bottom - clampedH;
+    if (top < VIEWPORT_MARGIN) {
+      const spaceAbove = anchorRect.bottom - VIEWPORT_MARGIN;
+      const spaceBelow = viewportHeight - anchorRect.top - VIEWPORT_MARGIN;
+      if (spaceBelow > spaceAbove) {
+        top = anchorRect.top;
+        effectiveOrigin = effectiveOrigin.replace('bottom', 'top') as MenuOrigin;
+      }
+    }
+  } else {
+    top = anchorRect.top;
+    if (top + clampedH > viewportHeight - VIEWPORT_MARGIN) {
+      const spaceAbove = anchorRect.bottom - VIEWPORT_MARGIN;
+      const spaceBelow = viewportHeight - anchorRect.top - VIEWPORT_MARGIN;
+      if (spaceAbove > spaceBelow && anchorRect.bottom - clampedH >= VIEWPORT_MARGIN) {
+        top = anchorRect.bottom - clampedH;
+        effectiveOrigin = effectiveOrigin.startsWith('top')
+          ? (effectiveOrigin.replace('top', 'bottom') as MenuOrigin)
+          : effectiveOrigin;
+      }
+    }
+  }
+  top = Math.max(VIEWPORT_MARGIN, Math.min(top, maxTop));
+
+  return { left, top, maxHeight, effectiveOrigin };
+}
+
+export function computeSubmenuLayout(params: {
+  parentItemRect: MenuAnchorRect;
+  menuWidth: number;
+  menuHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  preferredSide: 'right' | 'left';
+}): { left: number; top: number; maxHeight: number; resolvedSide: 'right' | 'left' } {
+  const {
+    parentItemRect,
+    menuWidth,
+    menuHeight,
+    viewportWidth,
+    viewportHeight,
+    preferredSide,
+  } = params;
+
+  const maxHeight = Math.max(120, viewportHeight - VIEWPORT_MARGIN * 2);
+  const clampedH = Math.min(menuHeight, maxHeight);
+  const minOverlap = menuWidth * 0.1;
+  let resolvedSide = preferredSide;
+  let left =
+    preferredSide === 'right'
+      ? parentItemRect.right - 2
+      : parentItemRect.left - menuWidth + 2;
+
+  if (preferredSide === 'right' && left + menuWidth > viewportWidth - VIEWPORT_MARGIN) {
+    if (parentItemRect.left > viewportWidth - parentItemRect.right) {
+      resolvedSide = 'left';
+      left = parentItemRect.left - menuWidth + 2;
+      if (left < VIEWPORT_MARGIN) {
+        left = Math.max(VIEWPORT_MARGIN, parentItemRect.left - menuWidth + minOverlap);
+      }
+    } else {
+      left = Math.min(
+        viewportWidth - menuWidth - VIEWPORT_MARGIN,
+        Math.max(VIEWPORT_MARGIN, parentItemRect.right - minOverlap),
+      );
+    }
+  } else if (preferredSide === 'left' && left < VIEWPORT_MARGIN) {
+    if (viewportWidth - parentItemRect.right > parentItemRect.left) {
+      resolvedSide = 'right';
+      left = parentItemRect.right - 2;
+      if (left + menuWidth > viewportWidth - VIEWPORT_MARGIN) {
+        left = viewportWidth - menuWidth - VIEWPORT_MARGIN;
+      }
+    } else {
+      left = VIEWPORT_MARGIN;
+    }
+  }
+
+  left = Math.max(VIEWPORT_MARGIN, Math.min(left, Math.max(VIEWPORT_MARGIN, viewportWidth - menuWidth - VIEWPORT_MARGIN)));
+  const rawTop = parentItemRect.top - 4;
+  const maxTop = Math.max(VIEWPORT_MARGIN, viewportHeight - clampedH - VIEWPORT_MARGIN);
+  const top = Math.max(VIEWPORT_MARGIN, Math.min(rawTop, maxTop));
+
+  return { left, top, maxHeight, resolvedSide };
+}
+
 export interface ContextMenuProps {
   /** Array containing actionable hierarchical options or divider structures. */
   items: MenuItem[];
@@ -36,24 +203,28 @@ export interface ContextMenuProps {
   /** Initial anchoring vector context (such as pixel mapping coordinates: `left`, `top`). */
   style?: React.CSSProperties;
 
+  /** Trigger button bounding rect when opened via button / three-dot click. */
+  anchorRect?: MenuAnchorRect;
+
   /** Flag signaling if the current component instance is spawned as a child sub-menu flyout. */
   isNested?: boolean;
+
+  /** Nesting depth (0 for root, 1+ for submenus). */
+  depth?: number;
+
+  /** Parent menu item rect used to portal nested submenus cleanly to document.body. */
+  parentAnchorRect?: MenuAnchorRect;
 
   /** True while the exit animation should play (forwarded from the store's isClosing). */
   isClosing?: boolean;
 
   /**
    * Scale-animation anchor for this panel.
-   * Prefer `origin` over legacy `openSide`.
-   * - `top-left` / `top-right` — standard context menus
-   * - `bottom-left` / `bottom-right` — activity-bar / bottom chrome
-   * - `top` / `bottom` / `left` / `right` / `center` — edge & center
    */
   origin?: MenuOrigin;
 
   /**
    * @deprecated Use `origin` instead.
-   * Legacy submenu side: `'right'` → origin `top-left`, `'left'` → origin `top-right`.
    */
   openSide?: 'right' | 'left';
 
@@ -61,94 +232,90 @@ export interface ContextMenuProps {
   keepFocus?: boolean;
 }
 
-/**
- * Native MS Code Context Menu Engine.
- * Features an intelligent dynamic positioning system with automatic screen-boundary guardrails.
- * * * **Smart Boundary Matrix:** Automatically flips (`left`/`right`) or clamps sub-menus near screen edges while enforcing a minimum 10% overlap connection to ensure layout integrity.
- * * **Hardware Back Button Interceptor:** Mounts a virtual hierarchical lifecycle layer onto the native mobile stack, allowing users to dismiss flyouts level-by-level without exiting the app frame.
- * * @example
- * ```tsx
- * const { ContextMenu } = mscode.ui.components;
- * * // Spawning a standalone root Context Menu
- * <ContextMenu 
- * items={[
- * { id: 'copy', label: 'Copy Text', icon: 'copy', onClick: () => {} },
- * { id: 'sep1', type: 'separator' },
- * { id: 'ref', label: 'Find References...', children: [...] }
- * ]} 
- * style={{ top: 120, left: 45 }} 
- * />
- * ```
- */
 // ── Separator guard ───────────────────────────────────────────────────────────
 // Removes: leading separators, trailing separators, consecutive separators.
 export const trimSeparators = (items: MenuItem[]): MenuItem[] =>
   items
     .reduce<MenuItem[]>((acc, item) => {
       if (item.type === 'separator') {
-        if (acc.length === 0) return acc;                          // leading
-        if (acc[acc.length - 1]?.type === 'separator') return acc; // consecutive
+        if (acc.length === 0) return acc;
+        if (acc[acc.length - 1]?.type === 'separator') return acc;
       }
       acc.push(item);
       return acc;
     }, [])
-    .filter((item, idx, arr) =>                                    // trailing
-      item.type !== 'separator' || arr.slice(idx + 1).some(r => r.type !== 'separator')
+    .filter((item, idx, arr) =>
+      item.type !== 'separator' || arr.slice(idx + 1).some((r) => r.type !== 'separator'),
     );
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({
   items,
   style,
-  isNested,
+  anchorRect,
+  isNested = false,
+  depth = 0,
+  parentAnchorRect,
   isClosing,
   origin,
   openSide,
   keepFocus = false,
 }) => {
-  // Selector (not the whole store) so this component only re-renders when
-  // closeMenu itself changes identity — not on every unrelated store mutation
-  // (e.g. registerMenuItem calls happening anywhere else in the app).
   const closeMenu = useMenuStore((s) => s.closeMenu);
-  const menuAnimation = useSettingsStore(
-    (s) => String(s.settings['workbench.contextMenu.animation'] ?? 'scale'),
+  const settings = useSettingsStore((s) => s.settings);
+  const userOverrides = useSettingsStore((s) => s.userOverrides);
+  const workspaceOverrides = useSettingsStore((s) => s.workspaceOverrides);
+
+  const overriddenKeys = useMemo(
+    () => new Set([...Object.keys(userOverrides), ...Object.keys(workspaceOverrides)]),
+    [userOverrides, workspaceOverrides],
   );
-  const menuFontSize = useSettingsStore(
-    (s) => Number(s.settings['workbench.contextMenu.fontSize'] ?? 13) || 13,
+  const menuMetrics = useMemo(
+    () => resolveContextMenuMetrics(settings, overriddenKeys),
+    [settings, overriddenKeys],
   );
-  const menuIconSize = Math.max(12, Math.min(20, Math.round(menuFontSize * 1.08)));
+  const menuAnimation = String(settings['workbench.contextMenu.animation'] ?? 'spring');
+  const menuIconSize = menuMetrics.iconSize;
+
   useLocale();
   const rtl = isRtl();
-  
+
   const menuRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const [adjustedStyle, setAdjustedStyle] = useState<React.CSSProperties>(
-    isNested ? (style || {}) : { position: 'fixed', ...style }
-  );
-  
-  const [activeSubId, setActiveSubId] = useState<string | null>(null);
-  const [subPosition, setSubPosition] = useState<'right' | 'left'>(rtl ? 'left' : 'right');
-  // Overlay starts with pointer-events:none so the opening contextmenu event
-  // is not retargeted onto it (would close the menu immediately). After the
-  // opening gesture finishes, we arm it so it blocks the app underneath and
-  // swallows further contextmenu/mousedown — otherwise the overlay is a no-op
-  // and "disable while menu open" never works.
-  const overlayArmedRef = useRef(false);
 
-  // Resolve animation origin:
-  // 1) explicit `origin` prop  2) legacy openSide  3) default top-left
-  const resolvedOrigin: MenuOrigin =
+  const initialOrigin: MenuOrigin =
     origin ??
     (openSide === 'left' ? 'top-right' : openSide === 'right' ? 'top-left' : 'top-left');
-  const transformOrigin = menuOriginToCss(resolvedOrigin);
+
+  const [resolvedOrigin, setResolvedOrigin] = useState<MenuOrigin>(initialOrigin);
+  const [scrollMaxHeight, setScrollMaxHeight] = useState<number | undefined>(undefined);
+  const [adjustedStyle, setAdjustedStyle] = useState<React.CSSProperties>(() => ({
+    position: 'fixed',
+    zIndex: 100010 + depth * 4,
+    left: style?.left ?? 0,
+    top: style?.top ?? 0,
+  }));
+
+  const [activeSub, setActiveSub] = useState<{
+    id: string;
+    rect: MenuAnchorRect;
+    side: 'right' | 'left';
+  } | null>(null);
+
+  const overlayArmedRef = useRef(false);
+  const pointerDownRef = useRef<{
+    id: string;
+    pointerId: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const suppressClickRef = useRef<string | null>(null);
+
+  // Reset submenu when root items change
+  useEffect(() => {
+    setActiveSub(null);
+  }, [items]);
 
   // ─── 0. INSTANT-CLOSE SAFEGUARD (root menu only) ────────────────────────
-  // If the exit animation is effectively zero-length (duration 0, or no
-  // animation at all), don't wait on `animationend` -- some browsers are
-  // inconsistent about firing that event for a 0s animation. Checking the
-  // computed style here, synchronously before paint, guarantees the close
-  // is genuinely instant with zero perceptible lag whenever the stylesheet
-  // says it should be, and still defers to the animationend handler below
-  // for any real (>0s) exit animation.
   useLayoutEffect(() => {
     if (isNested || !isClosing) return;
     const el = panelRef.current;
@@ -162,120 +329,96 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     }
   }, [isClosing, isNested]);
 
-  // ─── 1. BOUNDARY LOGIC & SMART OVERLAP ───────────────────────────────────
-  // useLayoutEffect fires synchronously after DOM mutations and before the
-  // browser paints, so the corrected position is applied in the same frame as
-  // the initial render — eliminating the jump/blink caused by useEffect.
-  useLayoutEffect(() => {
-    if (menuRef.current) {
-      const rect = menuRef.current.getBoundingClientRect();
+  // ─── 1. BOUNDARY LOGIC, AUTO-HEIGHT & ANCHOR POSITIONING ────────────────
+  const recalculatePosition = useCallback(() => {
+    const shell = menuRef.current;
+    const panel = panelRef.current;
+    if (!shell) return;
 
-      if (!isNested && style) {
-        // ── Main Menu: Absolute Constraints ──
-        let newLeft = Number(style.left) || 0;
-        let newTop = Number(style.top) || 0;
+    const rect = shell.getBoundingClientRect();
+    const measuredW = rect.width || menuMetrics.minWidth;
+    const scrollEl = panel?.querySelector('.ms-context-menu-scroll') as HTMLElement | null;
+    const contentH = scrollEl
+      ? scrollEl.scrollHeight + menuMetrics.containerPadding * 2
+      : rect.height;
+    const measuredH = Math.max(rect.height, contentH);
 
-        if (newLeft + rect.width > window.innerWidth) newLeft = window.innerWidth - rect.width - 10;
-        if (newLeft < 0) newLeft = 10; // Left Side Protection
+    if (!isNested) {
+      const layout = computeRootMenuLayout({
+        cursorX: Number(style?.left) || 0,
+        cursorY: Number(style?.top) || 0,
+        anchorRect,
+        menuWidth: measuredW,
+        menuHeight: measuredH,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        origin: initialOrigin,
+      });
 
-        if (newTop + rect.height > window.innerHeight) newTop = window.innerHeight - rect.height - 10;
-        if (newTop < 0) newTop = 10; // Top Side Protection
+      setResolvedOrigin(layout.effectiveOrigin);
+      setScrollMaxHeight(Math.max(96, layout.maxHeight - menuMetrics.containerPadding * 2));
+      setAdjustedStyle({
+        position: 'fixed',
+        zIndex: 100010,
+        left: layout.left,
+        top: layout.top,
+        maxHeight: layout.maxHeight,
+      });
+    } else if (parentAnchorRect) {
+      const preferredSide = openSide ?? (initialOrigin.endsWith('right') ? 'left' : 'right');
+      const subLayout = computeSubmenuLayout({
+        parentItemRect: parentAnchorRect,
+        menuWidth: measuredW,
+        menuHeight: measuredH,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        preferredSide,
+      });
 
-        setAdjustedStyle({ position: 'fixed', ...style, left: newLeft, top: newTop });
-      } else if (isNested) {
-        // ── Sub-Menu: Transform Shift Constraints ──
-        let xOffset = 0;
-        let yOffset = 0;
-
-        // Vertical Check
-        if (rect.bottom > window.innerHeight) yOffset = window.innerHeight - rect.bottom - 10;
-        if (rect.top + yOffset < 0) yOffset = -rect.top + 10;
-
-        // Horizontal Check with Smart Overlap (Minimum 10% touch, no blind centering)
-        const parentItem = menuRef.current.parentElement?.closest('.ms-context-menu-item');
-        const parentMenu = parentItem?.closest('.ms-context-menu-shell');
-
-        if (parentItem && parentMenu) {
-          const parentItemRect = parentItem.getBoundingClientRect();
-          const parentMenuRect = parentMenu.getBoundingClientRect();
-          
-          // Current absolute position without xOffset
-          const currentLeft = subPosition === 'right' ? parentItemRect.right : parentItemRect.left - rect.width;
-          const currentRight = currentLeft + rect.width;
-
-          let targetLeft = currentLeft;
-          const minOverlap = rect.width * 0.1; // 10% minimum touch connection
-
-          if (subPosition === 'right') {
-            if (currentRight > window.innerWidth) {
-              // If there's more space on the left side of the screen, flip it completely
-              if (parentItemRect.left > (window.innerWidth - parentItemRect.right)) {
-                targetLeft = parentItemRect.left - rect.width;
-                if (targetLeft < 10) {
-                  targetLeft = 10;
-                  // Ensure minimum 10% overlap touch with parent menu left boundary
-                  const minRight = parentMenuRect.left + minOverlap;
-                  if (targetLeft + rect.width < minRight) targetLeft = minRight - rect.width;
-                }
-              } else {
-                // Stay on right but clamp to screen edge
-                targetLeft = window.innerWidth - rect.width - 10;
-                // Keep at least 10% touch connection with parent menu right edge
-                const maxLeft = parentMenuRect.right - minOverlap;
-                if (targetLeft > maxLeft) targetLeft = maxLeft;
-              }
-            }
-          } else {
-            // subPosition === 'left'
-            if (currentLeft < 0) {
-              // If there's more space on the right side of the screen, flip it completely
-              if ((window.innerWidth - parentItemRect.right) > parentItemRect.left) {
-                targetLeft = parentItemRect.right;
-                if (targetLeft + rect.width > window.innerWidth - 10) {
-                  targetLeft = window.innerWidth - rect.width - 10;
-                  // Keep at least 10% touch connection with parent menu right side
-                  const minLeft = parentMenuRect.right - minOverlap;
-                  if (targetLeft < minLeft) targetLeft = minLeft;
-                }
-              } else {
-                // Stay on left but clamp to screen edge
-                targetLeft = 10;
-                // Ensure minimum 10% overlap touch with parent menu left side
-                const minRight = parentMenuRect.left + minOverlap;
-                if (targetLeft + rect.width < minRight) targetLeft = minRight - rect.width;
-              }
-            }
-          }
-
-          const naturalLeft = subPosition === 'right' ? parentItemRect.right : parentItemRect.left - rect.width;
-          xOffset = targetLeft - naturalLeft;
-        } else {
-          // Fallback if DOM hierarchy fails
-          if (rect.right > window.innerWidth) xOffset = window.innerWidth - rect.right - 10;
-          if (rect.left < 0) xOffset = -rect.left + 10;
-        }
-
-        setAdjustedStyle({ ...style, transform: `translate(${xOffset}px, ${yOffset}px)` });
-      }
+      setResolvedOrigin(subLayout.resolvedSide === 'right' ? 'top-left' : 'top-right');
+      setScrollMaxHeight(Math.max(96, subLayout.maxHeight - menuMetrics.containerPadding * 2));
+      setAdjustedStyle({
+        position: 'fixed',
+        zIndex: 100010 + depth * 4,
+        left: subLayout.left,
+        top: subLayout.top,
+        maxHeight: subLayout.maxHeight,
+      });
     }
-  }, [style, isNested, items, subPosition]);
-  
+  }, [
+    anchorRect,
+    depth,
+    initialOrigin,
+    isNested,
+    menuMetrics.containerPadding,
+    menuMetrics.minWidth,
+    openSide,
+    parentAnchorRect,
+    style?.left,
+    style?.top,
+  ]);
+
+  useLayoutEffect(() => {
+    recalculatePosition();
+  }, [recalculatePosition, items]);
+
+  useEffect(() => {
+    window.addEventListener('resize', recalculatePosition);
+    return () => window.removeEventListener('resize', recalculatePosition);
+  }, [recalculatePosition]);
+
   // ─── 1b. ARM OVERLAY (root only) ─────────────────────────────────────────
-  // Mount with pointer-events:none; arm only after the opening gesture has
-  // fully dispatched so we never close on the same contextmenu that opened us.
   useEffect(() => {
     if (isNested) return;
     overlayArmedRef.current = false;
     let cancelled = false;
     let raf2 = 0;
     let timer = 0;
-    // Double-rAF: after layout + paint, then a short delay for WebView
-    // long-press → contextmenu ordering quirks.
     const raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(() => {
         timer = window.setTimeout(() => {
           if (!cancelled) overlayArmedRef.current = true;
-        }, 50);
+        }, 40);
       });
     });
     return () => {
@@ -288,13 +431,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   }, [isNested, items]);
 
   // ─── 1c. OUTSIDE-INTERACTION CLOSE (root menu only) ─────────────────────
-  // Document capture listeners close the menu on outside mousedown/contextmenu.
-  // Overlay (when armed) also blocks the app and swallows those events.
   useEffect(() => {
-    if (isNested) return; // only the root menu owns this; submenus render inside its DOM subtree
+    if (isNested) return;
 
     const isInside = (target: EventTarget | null) =>
-      !!menuRef.current && target instanceof Node && menuRef.current.contains(target);
+      target instanceof Element && !!target.closest('.ms-context-menu-shell');
 
     const handleOutsideMouseDown = (e: MouseEvent) => {
       if (!isInside(e.target)) {
@@ -314,8 +455,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       }
     };
 
-    // Capture phase: runs before the event can bubble anywhere else,
-    // including through the overlay.
     document.addEventListener('mousedown', handleOutsideMouseDown, true);
     document.addEventListener('contextmenu', handleOutsideContextMenu, true);
 
@@ -333,7 +472,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
       useBackButtonStore.getState().push(handlerId, () => {
         closeMenu();
-        return true; // prevent from app exit
+        return true;
       });
 
       return () => {
@@ -344,170 +483,266 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   // ─── 3. SUB-MENU HIERARCHICAL BACK BUTTON HANDLE ───────────────────────────
   useEffect(() => {
-    if (activeSubId) {
-      const handlerId = `context-menu-sub-${activeSubId}`;
+    if (activeSub?.id) {
+      const handlerId = `context-menu-sub-${depth}-${activeSub.id}`;
 
-      // Push sub-menu closer to stack layer
       useBackButtonStore.getState().push(handlerId, () => {
-        setActiveSubId(null); // Just close the sub menu layer first
-        return true;          // Consume event
+        setActiveSub(null);
+        return true;
       });
 
       return () => {
         useBackButtonStore.getState().remove(handlerId);
       };
     }
-  }, [activeSubId]);
+  }, [activeSub?.id, depth]);
+
+  const computeSubSide = useCallback(
+    (rect: DOMRect): 'right' | 'left' => {
+      if (rtl) {
+        if (rect.left - 220 < 0 && rect.right + 220 < window.innerWidth) return 'right';
+        return 'left';
+      }
+      if (rect.right + 220 > window.innerWidth && rect.left - 220 > 0) return 'left';
+      return 'right';
+    },
+    [rtl],
+  );
+
+  const activateItem = useCallback(
+    (item: MenuItem, el: HTMLElement | null) => {
+      if (item.disabled) return;
+      const hasChildren = !!item.children?.length;
+      if (hasChildren) {
+        if (activeSub?.id === item.id) {
+          setActiveSub(null);
+          return;
+        }
+        const rect = el?.getBoundingClientRect();
+        const anchor = rectToMenuAnchor(rect);
+        if (anchor && rect) {
+          setActiveSub({
+            id: item.id,
+            rect: anchor,
+            side: computeSubSide(rect),
+          });
+        }
+        return;
+      }
+      if (item.onClick) item.onClick(item.data);
+      closeMenu();
+    },
+    [activeSub?.id, closeMenu, computeSubSide],
+  );
 
   if (items.length === 0 && !isNested) return null;
 
-  return (
-    <>
-      {!isNested && (
-        // Blocks interaction with the underlying app whenever the menu is open.
-        // Always intercepts events so underlying controls cannot be touched;
-        // waits until overlayArmed before dismissing so opening long-press doesn't close it.
-        <div
-          className="ms-context-menu-overlay"
-          aria-hidden="true"
-          data-mono-keep-focus={keepFocus ? 'true' : undefined}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!overlayArmedRef.current) return;
-            closeMenu();
-            spawnClickShield();
-          }}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!overlayArmedRef.current) return;
-            closeMenu();
-            spawnClickShield();
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!overlayArmedRef.current) return;
-            closeMenu();
-            spawnClickShield();
-          }}
-          onTouchStart={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!overlayArmedRef.current) return;
-            closeMenu();
-            spawnClickShield();
-          }}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!overlayArmedRef.current) return;
-            closeMenu();
-            spawnClickShield();
-          }}
-        />
-      )}
+  const transformOrigin = menuOriginToCss(resolvedOrigin);
+  const visibleItems = trimSeparators(items);
+  const activeChildItem = activeSub
+    ? visibleItems.find((it) => it.id === activeSub.id && it.children?.length)
+    : undefined;
 
-      <div
-        ref={menuRef}
-        className="ms-context-menu-shell"
-        style={adjustedStyle}
-        data-mono-keep-focus={keepFocus ? 'true' : undefined}
-        onMouseDown={keepFocus ? (e) => { e.preventDefault(); } : undefined}
-        onPointerDown={keepFocus ? (e) => { if (e.pointerType !== 'touch') e.preventDefault(); } : undefined}
-      >
+  const menuShell = (
+    <div
+      ref={menuRef}
+      className="ms-context-menu-shell"
+      style={adjustedStyle}
+      data-mono-keep-focus={keepFocus ? 'true' : undefined}
+      onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
+      onPointerDown={
+        keepFocus
+          ? (e) => {
+              if (e.pointerType !== 'touch') e.preventDefault();
+            }
+          : undefined
+      }
+    >
       <div
         ref={panelRef}
         data-menu-anim={menuAnimation}
+        data-menu-style={menuMetrics.style}
         className={`ms-context-menu${isClosing ? ' ms-context-menu--closing' : ''}`}
-        style={{ overflow: 'visible', transformOrigin }}
+        style={{ transformOrigin }}
         onAnimationEnd={() => {
-          // Only the root menu owns the store's isOpen/isClosing lifecycle;
-          // a nested submenu's own animationend (e.g. its opening animation)
-          // must never tear down the whole menu tree.
           if (!isNested && isClosing) {
             useMenuStore.getState().finalizeClose();
           }
         }}
       >
-        {trimSeparators(items).map((item, index) => {
-          if (item.type === 'separator') return <div key={`sep-${item.id}-${index}`} className="ms-menu-separator" />;
+        <div
+          className="ms-context-menu-scroll"
+          style={scrollMaxHeight ? { maxHeight: `${scrollMaxHeight}px` } : undefined}
+        >
+          {visibleItems.map((item, index) => {
+            if (item.type === 'separator') {
+              return <div key={`sep-${item.id}-${index}`} className="ms-menu-separator" />;
+            }
 
-          const hasChildren = !!item.children?.length;
+            const hasChildren = !!item.children?.length;
+            const isSubOpen = activeSub?.id === item.id;
 
-          return (
-            <div 
-              key={item.id} 
-              className={`ms-context-menu-item ms-touch-item ${item.disabled ? 'disabled' : ''} ${activeSubId === item.id ? 'active-sub' : ''}`} 
-              style={{ position: 'relative' }} 
-              onMouseEnter={(e) => {
-                if (hasChildren) {
-                  setActiveSubId(item.id);
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  if (rtl) {
-                    if (rect.left - 220 < 0 && rect.right + 220 < window.innerWidth) {
-                      setSubPosition('right');
-                    } else {
-                      setSubPosition('left');
+            return (
+              <div
+                key={item.id}
+                role="menuitem"
+                aria-disabled={item.disabled || undefined}
+                aria-haspopup={hasChildren || undefined}
+                aria-expanded={hasChildren ? isSubOpen : undefined}
+                className={`ms-context-menu-item ms-touch-item ${item.disabled ? 'disabled' : ''} ${isSubOpen ? 'active-sub' : ''}`}
+                onMouseEnter={(e) => {
+                  if (hasChildren) {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const anchor = rectToMenuAnchor(rect);
+                    if (anchor) {
+                      setActiveSub({
+                        id: item.id,
+                        rect: anchor,
+                        side: computeSubSide(rect),
+                      });
                     }
-                  } else if (rect.right + 220 > window.innerWidth && rect.left - 220 > 0) {
-                    setSubPosition('left');
-                  } else {
-                    setSubPosition('right');
+                  } else if (activeSub) {
+                    setActiveSub(null);
                   }
-                }
-              }}
-              onMouseLeave={() => hasChildren && setActiveSubId(null)}
-              onClick={(e) => {
-                e.preventDefault(); e.stopPropagation();
-                if (item.disabled) return; 
-                if (hasChildren) {
-                  setActiveSubId(activeSubId === item.id ? null : item.id);
-                  return;
-                }
-                if (item.onClick) item.onClick(item.data);
-                closeMenu(); 
-              }}
-            >
-             <div className="ms-menu-icon-slot" style={{ width: '24px', flexShrink: 0 }}>
-               {item.checked ? <Icon name="check" size={menuIconSize} /> : item.icon ? <Icon name={item.icon as any} size={menuIconSize} /> : null}
-             </div>
+                }}
+                onPointerDown={(e) => {
+                  if (e.pointerType === 'mouse' && e.button !== 0) return;
+                  if (keepFocus && e.pointerType !== 'touch') e.preventDefault();
+                  pointerDownRef.current = {
+                    id: item.id,
+                    pointerId: e.pointerId,
+                    x: e.clientX,
+                    y: e.clientY,
+                  };
+                }}
+                onPointerUp={(e) => {
+                  const down = pointerDownRef.current;
+                  if (!down || down.id !== item.id || down.pointerId !== e.pointerId) return;
+                  pointerDownRef.current = null;
+                  const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+                  if (dist > 8) return;
 
-              <div className="ms-menu-label">{item.label ? t(item.label) : ''}</div>
-              {item.shortcut && <div className="ms-menu-shortcut">{item.shortcut}</div>}
+                  suppressClickRef.current = item.id;
+                  window.setTimeout(() => {
+                    if (suppressClickRef.current === item.id) {
+                      suppressClickRef.current = null;
+                    }
+                  }, 320);
 
-              {hasChildren && (
-                <div className="ms-menu-icon-slot" style={{ width: '16px', marginInlineStart: '10px' }}>
-                  <Icon name={rtl ? 'chevron-left' : 'chevron-right'} size={menuIconSize} />
+                  e.preventDefault();
+                  e.stopPropagation();
+                  activateItem(item, e.currentTarget);
+                }}
+                onPointerCancel={() => {
+                  pointerDownRef.current = null;
+                }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (suppressClickRef.current === item.id) {
+                    suppressClickRef.current = null;
+                    return;
+                  }
+                  activateItem(item, e.currentTarget);
+                }}
+              >
+                <div
+                  className="ms-menu-icon-slot"
+                  style={{ width: `${Math.max(20, menuIconSize + 4)}px`, flexShrink: 0 }}
+                >
+                  {item.checked ? (
+                    <Icon name="check" size={menuIconSize} />
+                  ) : item.icon ? (
+                    <Icon name={item.icon as any} size={menuIconSize} />
+                  ) : null}
                 </div>
-              )}
 
-              {hasChildren && activeSubId === item.id && item.children && (
-                <div style={{
-                    position: 'absolute',
-                    top: '-4px',
-                    left: subPosition === 'right' ? '100%' : 'auto',
-                    right: subPosition === 'left' ? '100%' : 'auto',
-                    padding: subPosition === 'right' ? '0 0 0 4px' : '0 4px 0 0',
-                    zIndex: 1000
-                }}>
-                  <ContextMenu
-                    items={trimSeparators(item.children)}
-                    isNested={true}
-                    isClosing={isClosing}
-                    keepFocus={keepFocus}
-                    style={{ position: 'relative', left: 'auto', top: 'auto' }}
-                    // Sub-menu to the right grows from top-left; to the left from top-right
-                    origin={subPosition === 'right' ? 'top-left' : 'top-right'}
-                  />
-                </div>
-              )}
-            </div>
-          );
-        })}
+                <div className="ms-menu-label">{item.label ? t(item.label) : ''}</div>
+                {item.shortcut && <div className="ms-menu-shortcut">{item.shortcut}</div>}
+
+                {hasChildren && (
+                  <div className="ms-menu-icon-slot" style={{ width: '16px', marginInlineStart: '10px' }}>
+                    <Icon name={rtl ? 'chevron-left' : 'chevron-right'} size={menuIconSize} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
-      </div>
+    </div>
+  );
+
+  const subPortal =
+    activeSub && activeChildItem?.children?.length && typeof document !== 'undefined'
+      ? createPortal(
+          <ContextMenu
+            items={trimSeparators(activeChildItem.children)}
+            isNested={true}
+            depth={depth + 1}
+            parentAnchorRect={activeSub.rect}
+            isClosing={isClosing}
+            keepFocus={keepFocus}
+            openSide={activeSub.side}
+            origin={activeSub.side === 'right' ? 'top-left' : 'top-right'}
+          />,
+          document.body,
+        )
+      : null;
+
+  if (isNested) {
+    return (
+      <>
+        {menuShell}
+        {subPortal}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div
+        className="ms-context-menu-overlay"
+        aria-hidden="true"
+        data-mono-keep-focus={keepFocus ? 'true' : undefined}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!overlayArmedRef.current) return;
+          closeMenu();
+          spawnClickShield();
+        }}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!overlayArmedRef.current) return;
+          closeMenu();
+          spawnClickShield();
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!overlayArmedRef.current) return;
+          closeMenu();
+          spawnClickShield();
+        }}
+        onTouchStart={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!overlayArmedRef.current) return;
+          closeMenu();
+          spawnClickShield();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!overlayArmedRef.current) return;
+          closeMenu();
+          spawnClickShield();
+        }}
+      />
+      {menuShell}
+      {subPortal}
     </>
   );
 };

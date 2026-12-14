@@ -1,5 +1,7 @@
 // src/features/workbench/deviceStore.ts
 import { create } from 'zustand';
+import { Capacitor } from '@capacitor/core';
+import { Keyboard } from '@capacitor/keyboard';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import type {
@@ -342,6 +344,34 @@ export function initDeviceObservers(): () => void {
   window.addEventListener('keydown', onKeyDown, { passive: true, capture: true });
   window.visualViewport?.addEventListener('resize', onViewportResize);
 
+  let nativeDisposed = false;
+  const nativeHandles: Array<{ remove: () => Promise<void> }> = [];
+  if (Capacitor.isNativePlatform()) {
+    const attachNativeKb = async () => {
+      try {
+        const showSub = await Keyboard.addListener('keyboardDidShow', (info) => {
+          const prevH = useDeviceStore.getState().keyboard.height;
+          useDeviceStore.getState().setKeyboardState(true, Math.max(prevH, info?.keyboardHeight || 280));
+        });
+        const hideSub = await Keyboard.addListener('keyboardDidHide', () => {
+          useDeviceStore.getState().setKeyboardState(false, 0);
+        });
+        const willHideSub = await Keyboard.addListener('keyboardWillHide', () => {
+          useDeviceStore.getState().setKeyboardState(false, 0);
+        });
+        const handles = [showSub, hideSub, willHideSub];
+        if (nativeDisposed) {
+          handles.forEach((h) => void h.remove().catch(() => {}));
+        } else {
+          nativeHandles.push(...handles);
+        }
+      } catch {
+        // Ignore outside native Capacitor runtime
+      }
+    };
+    void attachNativeKb();
+  }
+
   const navAny = navigator as any;
   if (navAny?.devicePosture && typeof navAny.devicePosture.addEventListener === 'function') {
     onDevicePosture();
@@ -350,6 +380,8 @@ export function initDeviceObservers(): () => void {
 
   return () => {
     deviceListenersAttached = false;
+    nativeDisposed = true;
+    nativeHandles.forEach((h) => void h.remove().catch(() => {}));
     window.removeEventListener('pointerdown', onPointerDown, { capture: true } as any);
     window.removeEventListener('keydown', onKeyDown, { capture: true } as any);
     window.visualViewport?.removeEventListener('resize', onViewportResize);

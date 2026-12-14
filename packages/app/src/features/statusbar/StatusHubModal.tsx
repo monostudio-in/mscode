@@ -1,5 +1,5 @@
 // src/features/statusbar/StatusHubModal.tsx
-import React, { useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { haptic } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
@@ -15,6 +15,12 @@ import './StatusHubModal.css';
 
 const GIT_IDS = new Set(['git.branch', 'git.sync', 'git.blame']);
 const PROBLEM_IDS = new Set(['problems', 'problems-error', 'problems-warn']);
+const CLOSE_THRESHOLD_PX = 30;
+const CLOSE_ANIM_MS = 200;
+
+function getDefaultSheetHeight(viewportHeight: number): number {
+  return Math.max(280, Math.min(Math.round(viewportHeight * 0.64), 560, viewportHeight));
+}
 
 function getTileMeta(item: StatusBarItem): {
   title: string;
@@ -99,18 +105,97 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
   const tabs = useTabStore((s) => s.tabs);
   const localeKey = useLocale();
 
+  const [isClosing, setIsClosing] = useState(false);
+  const [sheetHeight, setSheetHeight] = useState<number>(() =>
+    typeof window !== 'undefined' ? getDefaultSheetHeight(window.innerHeight) : 440,
+  );
+  const [dragTranslateY, setDragTranslateY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setIsClosing(false);
+      setIsDragging(false);
+      setDragTranslateY(0);
+      setSheetHeight(
+        typeof window !== 'undefined' ? getDefaultSheetHeight(window.innerHeight) : 440,
+      );
+    }
+  }
+
+  const sheetRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressClickRef = useRef(false);
+
+  const gestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    baseHeight: number;
+    restingHeight: number;
+    active: boolean;
+    lastY: number;
+    lastTime: number;
+    velocityY: number;
+    currentHeight: number;
+    currentTranslateY: number;
+  } | null>(null);
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const requestClose = useCallback(() => {
+    if (forceOpen) return;
+    if (isClosing) return;
+    setIsClosing(true);
+    setIsDragging(false);
+    setDragTranslateY(0);
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      setIsClosing(false);
+      close();
+    }, CLOSE_ANIM_MS);
+  }, [clearCloseTimer, close, forceOpen, isClosing]);
+
+  // Cancel pending close timer if re-opened immediately
+  useEffect(() => {
+    if (isOpen) {
+      clearCloseTimer();
+    }
+  }, [isOpen, clearCloseTimer]);
+
+  useEffect(() => clearCloseTimer, [clearCloseTimer]);
+
+  // Keep height bounded cleanly on viewport resize
+  useEffect(() => {
+    if (!isOpen) return;
+    const onResize = () => {
+      setSheetHeight((prev) => Math.min(prev, window.innerHeight));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [isOpen]);
+
   // Android hardware back button & Escape dismissal
   useEffect(() => {
     if (!isOpen) return;
     const handlerId = 'status-hub-modal-handler';
     useBackButtonStore.getState().push(handlerId, () => {
-      close();
+      requestClose();
       return true;
     });
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        close();
+        requestClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -118,7 +203,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
       useBackButtonStore.getState().remove(handlerId);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, close]);
+  }, [isOpen, requestClose]);
 
   const { gitItems, problemsItem, errorItem, warnItem, metroItems } = useMemo(() => {
     void localeKey;
@@ -153,11 +238,127 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
     return { gitItems: git, problemsItem: problems, errorItem: err, warnItem: warn, metroItems: rest };
   }, [itemsRecord, settings, activeTabId, tabs, localeKey]);
 
-  if (!isOpen) return null;
+  const handleSheetPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      if (isClosing) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if ((e.target as Element | null)?.closest('button, a, input, select, textarea')) {
+        return;
+      }
+
+      const vh = window.innerHeight || 720;
+      const resting = getDefaultSheetHeight(vh);
+
+      gestureRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        baseHeight: sheetHeight,
+        restingHeight: resting,
+        active: false,
+        lastY: e.clientY,
+        lastTime: performance.now(),
+        velocityY: 0,
+        currentHeight: sheetHeight,
+        currentTranslateY: 0,
+      };
+    },
+    [isClosing, sheetHeight],
+  );
+
+  const handleSheetPointerMove = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+    const vh = window.innerHeight || 720;
+
+    if (!g.active) {
+      if (Math.abs(dy) < 6 || Math.abs(dy) < Math.abs(dx)) return;
+      g.active = true;
+      setIsDragging(true);
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore on synthetic events
+      }
+    }
+
+    const now = performance.now();
+    const dt = Math.max(1, now - g.lastTime);
+    g.velocityY = (e.clientY - g.lastY) / dt;
+    g.lastY = e.clientY;
+    g.lastTime = now;
+
+    const rawHeight = g.baseHeight - dy;
+    const minFlexHeight = Math.min(g.restingHeight, g.baseHeight);
+
+    if (rawHeight >= minFlexHeight) {
+      const clampedH = Math.min(vh, rawHeight);
+      g.currentHeight = clampedH;
+      g.currentTranslateY = 0;
+      setSheetHeight(clampedH);
+      setDragTranslateY(0);
+    } else {
+      const translateDown = Math.max(0, minFlexHeight - rawHeight);
+      g.currentHeight = minFlexHeight;
+      g.currentTranslateY = translateDown;
+      setSheetHeight(minFlexHeight);
+      setDragTranslateY(translateDown);
+    }
+  }, []);
+
+  const finishSheetGesture = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      const g = gestureRef.current;
+      if (!g || g.pointerId !== e.pointerId) return;
+      gestureRef.current = null;
+
+      try {
+        if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
+          (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+
+      if (!g.active) return;
+
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 280);
+
+      setIsDragging(false);
+      const vh = window.innerHeight || 720;
+      const totalDy = e.clientY - g.startY;
+      const shrankSignificantlyBelowResting =
+        g.currentTranslateY >= CLOSE_THRESHOLD_PX ||
+        (g.baseHeight <= g.restingHeight + 16 && totalDy >= CLOSE_THRESHOLD_PX) ||
+        (g.velocityY > 0.65 && g.currentTranslateY > 8);
+
+      if (shrankSignificantlyBelowResting) {
+        requestClose();
+        return;
+      }
+
+      setDragTranslateY(0);
+      if (g.currentHeight >= vh * 0.88) {
+        setSheetHeight(vh);
+      } else {
+        setSheetHeight(Math.max(g.restingHeight, Math.min(vh, g.currentHeight)));
+      }
+    },
+    [requestClose],
+  );
+
+  if (!isOpen && !isClosing) return null;
 
   const invokeItem = (item: StatusBarItem) => {
+    if (suppressClickRef.current) return;
     haptic('light');
-    close();
+    requestClose();
     if (item.onClick) {
       item.onClick();
     } else if (item.command) {
@@ -166,8 +367,9 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
   };
 
   const openProblems = () => {
+    if (suppressClickRef.current) return;
     haptic('light');
-    close();
+    requestClose();
     if (problemsItem?.onClick) {
       problemsItem.onClick();
     } else if (errorItem?.onClick) {
@@ -180,78 +382,111 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
   };
 
   const openTerminal = () => {
+    if (suppressClickRef.current) return;
     haptic('light');
-    close();
+    requestClose();
     void commands.executeCommand('termis.open.terminal');
   };
 
   const openStatusBarSettings = () => {
+    if (suppressClickRef.current) return;
     haptic('light');
-    close();
+    requestClose();
     void commands.executeCommand('workbench.action.openSettings', 'workbench.statusBar');
   };
 
   const errorCount = problemsItem?.segments?.[0]?.label ?? errorItem?.label ?? '0';
   const warnCount = problemsItem?.segments?.[1]?.label ?? warnItem?.label ?? '0';
   const statusBarHidden = settings['workbench.statusBar.visible'] === false;
+  const isNearFullscreen =
+    typeof window !== 'undefined' && sheetHeight >= window.innerHeight - 16 && dragTranslateY === 0;
 
   return (
     <div
-      className="ms-status-hub-backdrop"
+      className={`ms-status-hub-backdrop${isClosing ? ' ms-status-hub-backdrop--closing' : ''}`}
       role="presentation"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close();
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) {
+          e.preventDefault();
+          requestClose();
+        }
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          requestClose();
+        }
       }}
     >
       <section
-        className="ms-status-hub-sheet"
+        ref={sheetRef}
+        className={[
+          'ms-status-hub-sheet',
+          isDragging ? 'ms-status-hub-sheet--dragging' : '',
+          isNearFullscreen ? 'ms-status-hub-sheet--fullscreen' : '',
+          isClosing ? 'ms-status-hub-sheet--closing' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        style={{
+          height: `${sheetHeight}px`,
+          transform: dragTranslateY > 0 ? `translate3d(0, ${dragTranslateY}px, 0)` : undefined,
+        }}
         role="dialog"
         aria-modal="true"
         aria-label={t('Workspace Status')}
+        onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="ms-status-hub-handle-row" aria-hidden="true">
-          <span className="ms-status-hub-handle" />
+        <div
+          className="ms-status-hub-drag-zone"
+          onPointerDown={handleSheetPointerDown}
+          onPointerMove={handleSheetPointerMove}
+          onPointerUp={finishSheetGesture}
+          onPointerCancel={finishSheetGesture}
+        >
+          <div className="ms-status-hub-handle-row" aria-hidden="true">
+            <span className="ms-status-hub-handle" />
+          </div>
+
+          <header className="ms-status-hub-header">
+            <div className="ms-status-hub-title-wrap">
+              <span className="ms-status-hub-title-icon">
+                <Icon name="pulse" size={18} />
+              </span>
+              <div className="ms-status-hub-title-text">
+                <h2 className="ms-status-hub-title">{t('Status')}</h2>
+                <p className="ms-status-hub-subtitle">
+                  {statusBarHidden
+                    ? t('Status bar hidden · Tap any tile to act')
+                    : t('Quick controls & live workspace status')}
+                </p>
+              </div>
+            </div>
+
+            <div className="ms-status-hub-header-actions">
+              <button
+                type="button"
+                className="ms-status-hub-icon-btn"
+                title={t('Status Bar Settings')}
+                aria-label={t('Status Bar Settings')}
+                onClick={openStatusBarSettings}
+              >
+                <Icon name="settings" size={16} />
+              </button>
+              <button
+                type="button"
+                className="ms-status-hub-icon-btn"
+                title={t('Close')}
+                aria-label={t('Close')}
+                onClick={requestClose}
+              >
+                <Icon name="close" size={17} />
+              </button>
+            </div>
+          </header>
         </div>
 
-        <header className="ms-status-hub-header">
-          <div className="ms-status-hub-title-wrap">
-            <span className="ms-status-hub-title-icon">
-              <Icon name="pulse" size={18} />
-            </span>
-            <div className="ms-status-hub-title-text">
-              <h2 className="ms-status-hub-title">{t('Status')}</h2>
-              <p className="ms-status-hub-subtitle">
-                {statusBarHidden
-                  ? t('Status bar hidden · Tap any tile to act')
-                  : t('Quick controls & live workspace status')}
-              </p>
-            </div>
-          </div>
-
-          <div className="ms-status-hub-header-actions">
-            <button
-              type="button"
-              className="ms-status-hub-icon-btn"
-              title={t('Status Bar Settings')}
-              aria-label={t('Status Bar Settings')}
-              onClick={openStatusBarSettings}
-            >
-              <Icon name="settings" size={16} />
-            </button>
-            <button
-              type="button"
-              className="ms-status-hub-icon-btn"
-              title={t('Close')}
-              aria-label={t('Close')}
-              onClick={close}
-            >
-              <Icon name="close" size={17} />
-            </button>
-          </div>
-        </header>
-
-        <div className="ms-status-hub-body">
+        <div ref={bodyRef} className="ms-status-hub-body">
           {/* 1. Git Hero Section (always first when Git info is active) */}
           {gitItems.length > 0 && (
             <div className="ms-status-hub-section">

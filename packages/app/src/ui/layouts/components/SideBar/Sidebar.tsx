@@ -6,7 +6,7 @@
 //   3. ActivityBarItem exists but no component       → DefaultPanelFallback
 //   4. Nothing matches                               → null
 
-import React, { useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
+import React, { useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { motion, useAnimation, AnimatePresence } from 'framer-motion';
 import { useBackButtonStore }     from '@/store/backButtonStore';
 import { useSidebarStore }        from "@/store/sidebarStore";
@@ -15,7 +15,15 @@ import { sidebarRegistry }        from '@/core/extensionAPI/registry/sidebarRegi
 import { SidebarEngine }          from '@/ui/components/SidebarEngine/SidebarEngine';
 import { ActivityBar }            from '../ActivityBar/ActivityBar';
 import { PanelErrorBoundary }     from '@/ui/components/ErrorBoundary/ErrorBoundary';
+import { useThemeStore }          from '@/core/theme/store/themeStore';
 import { t, useLocale }           from '@/core/l10n';
+
+function readThemeActivityWidth(): number {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return 44;
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--ms-activity-width').trim();
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 44;
+}
 
 // ─── Fallback ─────────────────────────────────────────────────────────────────
 
@@ -68,20 +76,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
   
   const registryPanel = useSyncExternalStore(subscribe, getSnapshot);
 
+  const activeThemeId = useThemeStore((s) => s.activeThemeId);
   const controls    = useAnimation();
-  const COLLAPSED_W = 44;
+  const COLLAPSED_W = useMemo(() => {
+    void activeThemeId;
+    return readThemeActivityWidth();
+  }, [activeThemeId]);
   const resolvedPanelW = !isLargeScreen
-    ? Math.min(panelWidth || 300, Math.max(240, window.innerWidth - 52))
+    ? Math.min(panelWidth || 300, Math.max(240, window.innerWidth - (COLLAPSED_W + 8)))
     : (panelWidth || 300);
-  const SIDEBAR_W   = 44 + resolvedPanelW;
+  const SIDEBAR_W   = COLLAPSED_W + resolvedPanelW;
 
   // ── Active item from ActivityBar ───────────────────────────────────────────
   const allItems   = [...topItems, ...bottomItems];
   const activeItem = allItems.find(i => i.id === activePanel && i.openSidebarContent);
 
-  // ── Animation ──────────────────────────────────────────────────────────────
+  // ── Animation (GPU-composited Android spring) ─────────────────────────────
   const snapTo = (x: number, width: number) =>
-    controls.start({ x, width, transition: { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } });
+    controls.start({ x, width, transition: { type: 'spring', damping: 28, stiffness: 420, mass: 0.45 } });
 
   const initialW = lastActiveState === 'expanded' ? SIDEBAR_W : COLLAPSED_W;
   const initialPose =
@@ -237,13 +249,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
         position:  'absolute', top: 0, left: 0, bottom: 0, zIndex: 100001,
         display:   'flex', backgroundColor: 'var(--ms-bg-side)',
         touchAction: 'pan-y', overflow: 'hidden',
+        willChange: 'transform, width',
+        backfaceVisibility: 'hidden',
       }}
     >
       {/* Activity Bar */}
-      <div style={{
-        width: '44px', minWidth: '44px', flexShrink: 0,
-        height: '100%', zIndex: 2, backgroundColor: 'var(--ms-bg-activity)',
-      }}>
+      <div className="sidebar-activity-slot">
         <ActivityBar />
       </div>
 

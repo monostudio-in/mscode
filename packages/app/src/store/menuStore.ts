@@ -48,11 +48,39 @@ export type MenuOrigin =
   | 'right'
   | 'center';
 
+export interface MenuAnchorRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+export function rectToMenuAnchor(rect: DOMRect | MenuAnchorRect | null | undefined): MenuAnchorRect | undefined {
+  if (!rect) return undefined;
+  return {
+    left: rect.left,
+    right: rect.right,
+    top: rect.top,
+    bottom: rect.bottom,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
+export interface MenuOpenOptions {
+  keepFocus?: boolean;
+  anchorRect?: MenuAnchorRect;
+}
+
 export interface MenuState {
   isOpen: boolean;
   /** True while exit animation plays — host should keep menu mounted. */
   isClosing: boolean;
   position: { x: number; y: number };
+  /** Optional trigger button bounding rect for button-covering positioning (three-dot / toolbar clicks). */
+  anchorRect?: MenuAnchorRect;
   /** Transform-origin for open/close scale animation. */
   origin: MenuOrigin;
   items: MenuItem[];
@@ -66,14 +94,14 @@ export interface MenuState {
     y: number,
     defaultItems?: MenuGroup[] | MenuItem[],
     origin?: MenuOrigin,
-    options?: { keepFocus?: boolean },
+    options?: MenuOpenOptions,
   ) => void;
   openMenuDirect: (
     x: number,
     y: number,
     items: MenuItem[],
     origin?: MenuOrigin,
-    options?: { keepFocus?: boolean },
+    options?: MenuOpenOptions,
   ) => void;
   closeMenu: () => void;
   /**
@@ -181,6 +209,7 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
   isOpen: false,
   isClosing: false,
   position: { x: 0, y: 0 },
+  anchorRect: undefined,
   origin: 'top-left' as MenuOrigin,
   items: [],
   keepFocus: false,
@@ -223,6 +252,7 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
       isOpen: true,
       isClosing: false,
       position: { x, y },
+      anchorRect: options?.anchorRect,
       origin,
       items: resolvedItems,
       keepFocus: Boolean(options?.keepFocus),
@@ -237,6 +267,7 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
         isOpen: true,
         isClosing: false,
         position: { x, y },
+        anchorRect: options?.anchorRect,
         origin,
         items,
         keepFocus: Boolean(options?.keepFocus),
@@ -260,7 +291,7 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
 
     if (exitMs <= 0) {
       if (closeSafetyTimer) { clearTimeout(closeSafetyTimer); closeSafetyTimer = null; }
-      set({ isOpen: false, isClosing: false, items: [], keepFocus: false });
+      set({ isOpen: false, isClosing: false, items: [], keepFocus: false, anchorRect: undefined });
       return;
     }
 
@@ -269,7 +300,7 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
     if (closeSafetyTimer) clearTimeout(closeSafetyTimer);
     closeSafetyTimer = setTimeout(() => {
       closeSafetyTimer = null;
-      set({ isOpen: false, isClosing: false, items: [], keepFocus: false });
+      set({ isOpen: false, isClosing: false, items: [], keepFocus: false, anchorRect: undefined });
     }, Math.max(exitMs + 50, CLOSE_SAFETY_FALLBACK_MS));
   },
 
@@ -277,12 +308,12 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
     if (closeSafetyTimer) { clearTimeout(closeSafetyTimer); closeSafetyTimer = null; }
     const { isOpen, isClosing } = _get();
     if (!isOpen && !isClosing) return; // already finalized (e.g. safety timer beat us to it)
-    set({ isOpen: false, isClosing: false, items: [], keepFocus: false });
+    set({ isOpen: false, isClosing: false, items: [], keepFocus: false, anchorRect: undefined });
   },
 
   forceCloseMenu: () => {
     if (closeSafetyTimer) { clearTimeout(closeSafetyTimer); closeSafetyTimer = null; }
-    set({ isOpen: false, isClosing: false, items: [], keepFocus: false });
+    set({ isOpen: false, isClosing: false, items: [], keepFocus: false, anchorRect: undefined });
   },
 
   // Using Smart Merge System

@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
-import { useMenuStore, type MenuItem } from '@/store/menuStore' ;
+import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore';
 import { t, useLocale } from '@/core/l10n';
 import type { ExtensionFilter } from '../types';
 
@@ -24,7 +24,7 @@ export const ExtensionSearch: React.FC<ExtensionSearchProps> = ({ filter, setFil
     // Calculate dynamic anchor position right under the filter icon
     const rect = filterButtonRef.current.getBoundingClientRect();
     const x = rect.left;
-    const y = rect.bottom + 4;
+    const y = rect.top;
 
     // Dynamically map categories into native MenuItem schema
     const menuItems: MenuItem[] = CATEGORIES.map(cat => ({
@@ -35,7 +35,9 @@ export const ExtensionSearch: React.FC<ExtensionSearchProps> = ({ filter, setFil
     }));
 
     // Launch the core menu subsystem
-    openMenu('sidebar/extensions/filter', x, y, menuItems, "top");
+    openMenu('sidebar/extensions/filter', x, y, menuItems, 'top-left', {
+      anchorRect: rectToMenuAnchor(rect),
+    });
   };
 
   return (

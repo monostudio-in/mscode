@@ -5,46 +5,84 @@
   inset: 0;
   z-index: 100020;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  padding: 16px;
+  padding: 0;
   background: rgba(0, 0, 0, 0.56);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   box-sizing: border-box;
   overflow: hidden;
-  animation: ms-status-hub-fade-in 150ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  touch-action: none;
+  will-change: opacity;
+  animation: ms-status-hub-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ms-status-hub-backdrop--closing {
+  animation: ms-status-hub-fade-out 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
 }
 
 .ms-status-hub-sheet {
   width: 100%;
-  max-width: 540px;
-  max-height: min(84dvh, 660px);
+  max-width: 680px;
+  max-height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--ms-bg-main);
   color: var(--ms-text-main);
-  border: 1px solid var(--ms-border-light);
-  border-radius: 20px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48);
+  border: none;
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 -10px 42px rgba(0, 0, 0, 0.48);
   overflow: hidden;
   box-sizing: border-box;
-  animation: ms-status-hub-pop-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  touch-action: pan-y;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  will-change: transform, height;
+  transform: translate3d(0, 0, 0);
+  animation: ms-status-hub-sheet-in 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transition:
+    height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 180ms ease;
+}
+
+.ms-status-hub-sheet--dragging {
+  animation: none !important;
+  transition: border-radius 120ms ease !important;
+}
+
+.ms-status-hub-sheet--fullscreen {
+  border-radius: 0;
+}
+
+.ms-status-hub-sheet--closing {
+  animation: ms-status-hub-sheet-out 195ms cubic-bezier(0.4, 0, 1, 1) forwards !important;
+  pointer-events: none;
+}
+
+.ms-status-hub-drag-zone {
+  flex-shrink: 0;
+  touch-action: none;
+  user-select: none;
 }
 
 .ms-status-hub-handle-row {
-  display: none;
+  display: flex;
   justify-content: center;
-  padding: 10px 0 2px;
+  padding: 10px 0 4px;
   flex-shrink: 0;
+  cursor: grab;
+  touch-action: none;
 }
 
 .ms-status-hub-handle {
-  width: 36px;
+  width: 38px;
   height: 4px;
   border-radius: 999px;
-  background: var(--ms-border-light);
-  opacity: 0.9;
+  background: var(--ms-text-faded);
+  opacity: 0.42;
 }
 
 .ms-status-hub-header {
@@ -52,9 +90,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px 12px;
+  padding: 8px 16px 12px;
   border-bottom: 1px solid var(--ms-border-light);
   flex-shrink: 0;
+  touch-action: none;
 }
 
 .ms-status-hub-title-wrap {
@@ -138,6 +177,7 @@
   width: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
@@ -415,25 +455,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Mobile Android Material You Bottom Sheet presentation */
 @media (max-width: 640px) {
-  .ms-status-hub-backdrop {
-    align-items: flex-end;
-    padding: 0;
-  }
-
-  .ms-status-hub-sheet {
-    max-width: 100%;
-    max-height: 86dvh;
-    border-radius: 24px 24px 0 0;
-    border-bottom: none;
-    animation: ms-status-hub-sheet-in 190ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  }
-
-  .ms-status-hub-handle-row {
-    display: flex;
-  }
-
   .ms-status-hub-metro-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -444,24 +466,29 @@
   to { opacity: 1; }
 }
 
-@keyframes ms-status-hub-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+@keyframes ms-status-hub-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 @keyframes ms-status-hub-sheet-in {
   from {
-    opacity: 0.7;
-    transform: translateY(36px);
+    opacity: 0.72;
+    transform: translate3d(0, 100%, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ms-status-hub-sheet-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0.65;
+    transform: translate3d(0, 100%, 0);
   }
 }

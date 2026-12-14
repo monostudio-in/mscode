@@ -67,6 +67,9 @@ const CSS_VAR_MAP: Record<keyof MSCodeUIColors, string> = {
   'ms-statusbar-error-fg':      '--ms-statusbar-error-fg',
   'ms-statusbar-warning-fg':    '--ms-statusbar-warning-fg',
   'ms-statusbar-lsp-brace-fg':  '--ms-statusbar-lsp-brace-fg',
+  'ms-activity-width':          '--ms-activity-width',
+  'ms-activity-radius':         '--ms-activity-radius',
+  'ms-activity-gap':            '--ms-activity-gap',
 };
 
 /** Optional tokens — removed (falling back to theme.css defaults) when the active theme omits them. */
@@ -85,6 +88,9 @@ const OPTIONAL_UI_KEYS = new Set<string>([
   'ms-statusbar-error-fg',
   'ms-statusbar-warning-fg',
   'ms-statusbar-lsp-brace-fg',
+  'ms-activity-width',
+  'ms-activity-radius',
+  'ms-activity-gap',
 ]);
 
 /**

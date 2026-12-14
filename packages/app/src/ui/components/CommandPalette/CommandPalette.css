@@ -17,7 +17,7 @@
   width: 88%;
   max-width: 600px;
   background-color: var(--ms-bg-side);
-  border: 1px solid var(--ms-menu-border);
+  border: none;
   box-shadow: 0 8px 16px var(--ms-shadow);
   border-radius: 6px;
   overflow: hidden;

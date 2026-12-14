@@ -1205,6 +1205,84 @@ export function getSettingOptionSvg(
       );
     }
 
+    case 'workbench.contextMenu.style': {
+      const isMaterial = val === 'android-material';
+      const isTablet = val === 'mono-tablet';
+      const rx = isMaterial ? 12 : isTablet ? 8 : 4;
+      const w = isTablet ? 90 : isMaterial ? 82 : 74;
+      const x = (120 - w) / 2;
+      const rowH = isMaterial ? 18 : isTablet ? 15 : 12;
+      const gap = isMaterial ? 6 : 4;
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x={x} y="16" width={w} height="86" rx={rx} fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" opacity="0.96" />
+          {[0, 1, 2].map((i) => {
+            const ry = 26 + i * (rowH + gap);
+            const active = i === 1;
+            return (
+              <g key={i}>
+                {active && (
+                  <rect
+                    x={x + 6}
+                    y={ry - 2}
+                    width={w - 12}
+                    height={rowH}
+                    rx={isMaterial ? 7 : 4}
+                    fill={SVG_ACCENT}
+                    opacity="0.22"
+                  />
+                )}
+                <circle
+                  cx={x + (isMaterial ? 16 : 13)}
+                  cy={ry + rowH / 2 - 2}
+                  r={isMaterial ? 4 : 3}
+                  fill={active ? SVG_ACCENT : SVG_TEXT}
+                  opacity={active ? 1 : 0.72}
+                />
+                <rect
+                  x={x + (isMaterial ? 25 : 21)}
+                  y={ry + rowH / 2 - 4.5}
+                  width={w - (isMaterial ? 37 : 31)}
+                  height={isMaterial ? 5.5 : 4.5}
+                  rx="2"
+                  fill={active ? SVG_BRIGHT : SVG_TEXT}
+                  opacity={active ? 0.95 : 0.72}
+                />
+              </g>
+            );
+          })}
+        </svg>
+      );
+    }
+
+    case 'workbench.statusBar.clickAction': {
+      const isPanel = val === 'panel';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="10" y="96" width="100" height="14" rx="3" fill={SVG_ACCENT} opacity="0.9" />
+          {isPanel ? (
+            <>
+              <rect x="14" y="28" width="92" height="64" rx="12" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.3" />
+              <rect x="50" y="34" width="20" height="3" rx="1.5" fill={SVG_FADED} />
+              <rect x="22" y="45" width="36" height="16" rx="5" fill={SVG_ACCENT} opacity="0.25" />
+              <rect x="62" y="45" width="36" height="16" rx="5" fill={SVG_BG} opacity="0.85" />
+              <rect x="22" y="66" width="76" height="16" rx="5" fill={SVG_BG} opacity="0.85" />
+            </>
+          ) : (
+            <>
+              <rect x="16" y="100" width="20" height="6" rx="2" fill={SVG_BRIGHT} opacity="0.9" />
+              <rect x="44" y="100" width="22" height="6" rx="2" fill={SVG_BRIGHT} opacity="0.9" />
+              <rect x="74" y="100" width="28" height="6" rx="2" fill={SVG_BRIGHT} opacity="0.9" />
+              <circle cx="55" cy="96" r="10" fill={SVG_ACCENT} opacity="0.22" />
+              <path d="M55 76 V88 M51 84 L55 89 L59 84" fill="none" stroke={SVG_ACCENT} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </>
+          )}
+        </svg>
+      );
+    }
+
     default:
       return null;
   }

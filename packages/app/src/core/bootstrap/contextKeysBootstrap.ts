@@ -89,7 +89,11 @@ export function registerGlobalContexts(): () => void {
   // 3. editor.fontFamily / size / weight → CSS vars (--ms-editor-font-*)
   //    Diagnostic popup + extension UI: font-family: var(--ms-editor-font-family)
   const syncEditorCssVars = (state: ReturnType<typeof useSettingsStore.getState>) => {
-    applyEditorCssVars(state.settings);
+    const overriddenKeys = new Set<string>([
+      ...Object.keys(state.userOverrides || {}),
+      ...Object.keys(state.workspaceOverrides || {}),
+    ]);
+    applyEditorCssVars(state.settings, overriddenKeys);
   };
 
   // ── Initial Boot Sync ──

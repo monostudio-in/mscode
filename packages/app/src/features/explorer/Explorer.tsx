@@ -177,6 +177,7 @@ export function bootstrapExplorer() {
       {
         id: 'files',
         title: 'Files',
+        permanent: true,
         content: FileTree,
         fillHeight: true,
         defaultHeight:300,

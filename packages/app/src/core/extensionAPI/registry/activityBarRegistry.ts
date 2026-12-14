@@ -55,7 +55,7 @@ export interface ActivityBarItem {
    * Called every time the icon is clicked (regardless of openSidebarContent).
    * Use for: opening palette, showing context menu, auth flows, etc.
    */
-  onClick?: () => void;
+  onClick?: (e?: MouseEvent) => void;
   
   when?: string;
 }

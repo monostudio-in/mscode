@@ -12,7 +12,8 @@ import { useBackButtonStore } from '@/store/backButtonStore';
 import { Sidebar } from './components/SideBar/Sidebar';
 import { TopBar } from './components/TopBar/TopBar';
 
-import { ContextMenu } from '@/ui/components/ContextMenu';
+import { ContextMenuHost } from '@/ui/components/ContextMenu';
+import { useThemeStore } from '@/core/theme/store/themeStore';
 import { NotificationUI } from '@/ui/components/Notification/NotificationUI';
 import { QuickKeyboardBar } from '@/ui/components/QuickKeyboard/QuickKeyboardBar';
 import { StatusBar, StatusBarController } from '@/features/statusbar/StatusBar';
@@ -22,7 +23,10 @@ import {
   normalizeStatusBarSplit,
 } from '@/features/statusbar/utils/statusBarLayout';
 import { TermisPanel } from '@/features/termis/TermisPanel';
-import { useTermisStore } from '@/features/termis/store/termisStore';
+import {
+  handleSmartFloatingCollapseKeyboardChange,
+  useTermisStore,
+} from '@/features/termis/store/termisStore';
 
 import { guardActiveTabIfBinaryOrOversized } from '@/core/services/binaryFileGuard';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
@@ -40,8 +44,9 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const { tabs, activeTabId, addTab } = useTabStore();
   const { state: sidebarState, setState: setSidebarState, width: panelWidth, initialized: sidebarInitialized } = useSidebarStore();
 
-  const { isOpen, isClosing, position, origin, items, closeMenu } = useMenuStore();
+  const closeMenu = useMenuStore((s) => s.closeMenu);
   const { settings } = useSettingsStore();
+  const activeThemeId = useThemeStore((s) => s.activeThemeId);
   const termisIsOpen = useTermisStore((s) => s.isOpen);
   const termisLocation = useTermisStore((s) => s.location);
   const safeModeActive = useSafeModeStore((s) => s.active);
@@ -64,7 +69,13 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
 
   // Framer Motion drag controllers
   const dragControls = useDragControls();
-  const SIDEBAR_WIDTH = 44 + (panelWidth || 300); // Dynamic calculation based on current state variables
+  const activityWidth = React.useMemo(() => {
+    if (typeof document === 'undefined') return 44;
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--ms-activity-width').trim();
+    const parsed = parseFloat(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 44;
+  }, [activeThemeId, currentTheme]);
+  const SIDEBAR_WIDTH = activityWidth + (panelWidth || 300); // Dynamic calculation based on current state variables
 
   const handleEditorClick = () => {
     if (sidebarState === 'expanded') {
@@ -74,6 +85,17 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   };
 
   useEffect(() => initDeviceObservers(), []);
+
+  useEffect(() => {
+    let prevVisible = useDeviceStore.getState().keyboard.visible;
+    return useDeviceStore.subscribe((state) => {
+      const nextVisible = state.keyboard.visible;
+      if (nextVisible !== prevVisible) {
+        handleSmartFloatingCollapseKeyboardChange(prevVisible, nextVisible);
+        prevVisible = nextVisible;
+      }
+    });
+  }, []);
 
   useEffect(() => {
     document.body.setAttribute('data-theme', currentTheme);
@@ -218,7 +240,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
           <motion.div
             initial={false}
             animate={{ 
-              width: sidebarState === 'hidden' ? 0 : (sidebarState === 'collapsed' ? 44 : (isLargeScreen ? SIDEBAR_WIDTH : 0)) 
+              width: sidebarState === 'hidden' ? 0 : (sidebarState === 'collapsed' ? activityWidth : (isLargeScreen ? SIDEBAR_WIDTH : 0)) 
             }}
             transition={allowSidebarSpacerAnim ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } : { duration: 0 }}
             style={{ flexShrink: 0, height: '100%' }}
@@ -360,14 +382,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
 
       <StatusHubModal />
 
-      {(isOpen || isClosing) && items.length > 0 && (
-        <ContextMenu
-          items={items}
-          isClosing={isClosing}
-          origin={origin}
-          style={{ position: 'fixed', top: position.y, left: position.x, zIndex: 999999 }}
-        />
-      )}
+      <ContextMenuHost />
       <BrowserOverlay />
     </div>
   );

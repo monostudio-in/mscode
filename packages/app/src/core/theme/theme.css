@@ -65,6 +65,11 @@
   --ms-statusbar-error-fg: var(--ms-statusbar-bar-fg);
   --ms-statusbar-warning-fg: var(--ms-statusbar-bar-fg);
   --ms-statusbar-lsp-brace-fg: #ffd866;
+
+  /* Activity bar geometry defaults */
+  --ms-activity-width: 44px;
+  --ms-activity-radius: 0px;
+  --ms-activity-gap: 0px;
 }
 
 /* Global App Bold Control (excludes editor, file icons, collapsible chevrons, product icons) */

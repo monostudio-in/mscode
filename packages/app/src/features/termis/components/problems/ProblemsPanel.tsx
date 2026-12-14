@@ -10,7 +10,7 @@ import {
   isVirtualInMemoryPath,
   type DiagnosticRelatedInfo,
 } from './store/problemsStore';
-import { useMenuStore, type MenuItem } from '@/store/menuStore';
+import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore';
 import { useTabStore } from '@/store/tabStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { maybeMinimizeFloatingTermisOnErrorClick } from '../../store/termisStore';
@@ -455,7 +455,9 @@ export const ProblemsPanel: React.FC = () => {
       { id: 'toggle-exclude', label: 'Exclude Files...', checked: showExcludeInput, onClick: toggleExcludeInput },
     ];
 
-    openMenu('termis/problems/filter', rect.left - 130, rect.bottom + 8, menuItems);
+    openMenu('termis/problems/filter', rect.left - 130, rect.top, menuItems, 'top-right', {
+      anchorRect: rectToMenuAnchor(rect),
+    });
   };
 
   return (

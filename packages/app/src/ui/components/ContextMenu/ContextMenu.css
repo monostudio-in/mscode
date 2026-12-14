@@ -1,11 +1,13 @@
 /* src/ui/components/ContextMenu/ContextMenu.css */
 
 :root {
-  /* Set > 0 (e.g. 120) to enable exit scale/fade. 0 = instant unmount. */
   --ms-menu-exit-ms: 120;
   --ms-menu-enter-ms: 180;
   --ms-menu-padding-y: 4px;
   --ms-menu-padding-x: 0px;
+  --ms-menu-item-gap: 0px;
+  --ms-menu-icon-gap: 6px;
+  --ms-menu-icon-size: 15px;
   --ms-menu-item-height: 40px;
   --ms-menu-item-padding-y: 4px;
   --ms-menu-item-padding-x: 12px;
@@ -13,6 +15,7 @@
   --ms-menu-min-width: 220px;
   --ms-menu-max-width: 340px;
   --ms-menu-border-radius: 6px;
+  --ms-menu-item-radius: 3px;
 }
 
 .ms-context-menu-overlay {
@@ -25,57 +28,76 @@
 }
 
 /*
- * Position-only wrapper. Carries whatever left/top (root) or translate()
- * boundary-clamp offset (submenu) React computes, and NEVER carries the
- * scale animation. Keeping it untransformed means:
- *  - getBoundingClientRect() on this element (see ContextMenu.tsx's
- *    useLayoutEffect) always reports the real, un-scaled box, even while
- *    the inner .ms-context-menu panel is mid open/close animation.
- *  - its own transform: translate(...) is never fought over by the CSS
- *    keyframe animation below (which only ever touches the inner panel's
- *    transform), so the boundary correction actually stays visible.
+ * Position-only wrapper. Never carries CSS transform animations so bounding
+ * rects reported by getBoundingClientRect() remain stable and GPU keyframes on
+ * .ms-context-menu run exclusively on compositor layers.
  */
 .ms-context-menu-shell {
-  position: relative;
+  position: fixed;
   z-index: 100010;
   pointer-events: auto;
+  max-height: calc(100dvh - 16px);
+  max-width: calc(100vw - 16px);
 }
 
 .ms-context-menu {
   background-color: var(--ms-bg-side);
-  border: 1px solid var(--ms-menu-border);
-  box-shadow: 0 6px 18px var(--ms-shadow);
+  border: none;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.34),
+    0 3px 10px var(--ms-shadow, rgba(0, 0, 0, 0.22));
   color: var(--ms-text-main);
   border-radius: var(--ms-menu-border-radius, 6px);
   padding: var(--ms-menu-padding-y, 4px) var(--ms-menu-padding-x, 0px);
   min-width: var(--ms-menu-min-width, 220px);
-  max-width: var(--ms-menu-max-width, 340px);
+  max-width: min(var(--ms-menu-max-width, 340px), calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
   font-size: var(--ms-menu-font-size, 13px);
   text-align: start;
-
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  isolation: isolate;
   transform-origin: top left;
+
+  /* Hardware acceleration hints */
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  will-change: opacity, transform;
+  animation: ms-menu-in-spring calc(var(--ms-menu-enter-ms, 180) * 1.25ms)
+    cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
+}
+
+.ms-context-menu[data-menu-style="android-material"] {
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.38),
+    0 4px 12px var(--ms-shadow, rgba(0, 0, 0, 0.24));
 }
 
 html[dir="rtl"] .ms-context-menu {
   transform-origin: top right;
 }
 
-.ms-context-menu {
-
-  opacity: 1;
-  transform: scale(1);
-  will-change: opacity, transform;
-  animation: ms-menu-in-scale calc(var(--ms-menu-enter-ms, 180) * 1ms)
-    cubic-bezier(0.0, 0.0, 0.2, 1) forwards;
-}
-
 .ms-context-menu.ms-context-menu--closing {
-  animation: ms-menu-out-scale calc(var(--ms-menu-exit-ms, 120) * 1ms)
+  animation: ms-menu-out-spring calc(var(--ms-menu-exit-ms, 120) * 1ms)
     cubic-bezier(0.4, 0, 1, 1) forwards;
   pointer-events: none;
 }
 
-/* ── Animation Variant 1: Scale (Material / Android Pop) ── */
+/* ── Animation Variant 1: Spring (Default smooth Android bounce) ── */
+.ms-context-menu[data-menu-anim="spring"] {
+  animation: ms-menu-in-spring calc(var(--ms-menu-enter-ms, 180) * 1.25ms)
+    cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
+}
+.ms-context-menu[data-menu-anim="spring"].ms-context-menu--closing {
+  animation: ms-menu-out-spring calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+/* ── Animation Variant 2: Scale (Material / Android Pop) ── */
 .ms-context-menu[data-menu-anim="scale"] {
   animation: ms-menu-in-scale calc(var(--ms-menu-enter-ms, 180) * 1ms)
     cubic-bezier(0.0, 0.0, 0.2, 1) forwards;
@@ -85,7 +107,7 @@ html[dir="rtl"] .ms-context-menu {
     cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
-/* ── Animation Variant 2: Slide (Smooth Vertical Drop) ── */
+/* ── Animation Variant 3: Slide (Smooth Vertical Drop) ── */
 .ms-context-menu[data-menu-anim="slide"] {
   animation: ms-menu-in-slide calc(var(--ms-menu-enter-ms, 180) * 1ms)
     cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -95,7 +117,7 @@ html[dir="rtl"] .ms-context-menu {
     cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
-/* ── Animation Variant 3: Fade (Minimal Subtle Dissolve) ── */
+/* ── Animation Variant 4: Fade (Minimal Subtle Dissolve) ── */
 .ms-context-menu[data-menu-anim="fade"] {
   animation: ms-menu-in-fade calc(var(--ms-menu-enter-ms, 180) * 1ms)
     ease-out forwards;
@@ -105,69 +127,84 @@ html[dir="rtl"] .ms-context-menu {
     ease-in forwards;
 }
 
-/* ── Animation Variant 4: Spring (Elastic Bounce Pop) ── */
-.ms-context-menu[data-menu-anim="spring"] {
-  animation: ms-menu-in-spring calc(var(--ms-menu-enter-ms, 220) * 1.25ms)
-    cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-}
-.ms-context-menu[data-menu-anim="spring"].ms-context-menu--closing {
-  animation: ms-menu-out-spring calc(var(--ms-menu-exit-ms, 120) * 1ms)
-    cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-
 /* ── Animation Variant 5: None (Instant) ── */
 .ms-context-menu[data-menu-anim="none"],
 .ms-context-menu[data-menu-anim="none"].ms-context-menu--closing {
   animation: none !important;
   opacity: 1;
-  transform: none;
+  transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
 }
 
 @keyframes ms-menu-in-scale {
-  0% { opacity: 0; transform: scale(0.84); }
-  100% { opacity: 1; transform: scale(1); }
+  0% { opacity: 0; transform: translate3d(0, 0, 0) scale3d(0.86, 0.86, 1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
 }
 @keyframes ms-menu-out-scale {
-  0% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(0.88); }
+  0% { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+  100% { opacity: 0; transform: translate3d(0, 0, 0) scale3d(0.9, 0.9, 1); }
 }
 
 @keyframes ms-menu-in-slide {
-  0% { opacity: 0; transform: translateY(-10px) scaleY(0.95); }
-  100% { opacity: 1; transform: translateY(0) scaleY(1); }
+  0% { opacity: 0; transform: translate3d(0, -10px, 0) scale3d(1, 0.95, 1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
 }
 @keyframes ms-menu-out-slide {
-  0% { opacity: 1; transform: translateY(0) scaleY(1); }
-  100% { opacity: 0; transform: translateY(-8px) scaleY(0.96); }
+  0% { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+  100% { opacity: 0; transform: translate3d(0, -8px, 0) scale3d(1, 0.96, 1); }
 }
 
 @keyframes ms-menu-in-fade {
-  0% { opacity: 0; }
-  100% { opacity: 1; }
+  0% { opacity: 0; transform: translate3d(0, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @keyframes ms-menu-out-fade {
-  0% { opacity: 1; }
-  100% { opacity: 0; }
+  0% { opacity: 1; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes ms-menu-in-spring {
-  0% { opacity: 0; transform: scale(0.76) translateY(-6px); }
-  100% { opacity: 1; transform: scale(1) translateY(0); }
+  0% { opacity: 0; transform: translate3d(0, -6px, 0) scale3d(0.82, 0.82, 1); }
+  65% { opacity: 1; transform: translate3d(0, 1px, 0) scale3d(1.015, 1.015, 1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
 }
 @keyframes ms-menu-out-spring {
-  0% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(0.86) translateY(-4px); }
+  0% { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+  100% { opacity: 0; transform: translate3d(0, -4px, 0) scale3d(0.88, 0.88, 1); }
+}
+
+/* Invisible internal scroll container so tall menus stay inside 100dvh */
+.ms-context-menu-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ms-menu-item-gap, 0px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  max-height: calc(100dvh - 16px - var(--ms-menu-padding-y, 4px) * 2);
+}
+
+.ms-context-menu-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .ms-context-menu-item {
+  position: relative;
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   min-height: var(--ms-menu-item-height, 40px);
   padding: var(--ms-menu-item-padding-y, 4px) var(--ms-menu-item-padding-x, 12px);
   box-sizing: border-box;
   cursor: pointer;
   user-select: none;
-  border-radius: max(0px, calc(var(--ms-menu-border-radius, 6px) - 3px));
+  opacity: 1;
+  touch-action: pan-y;
+  border-radius: var(--ms-menu-item-radius, max(0px, calc(var(--ms-menu-border-radius, 6px) - 3px)));
 }
 
 .ms-context-menu-item.disabled {
@@ -181,15 +218,16 @@ html[dir="rtl"] .ms-context-menu {
 }
 
 .ms-menu-icon-slot {
-  width: 22px;
+  width: 24px;
   display: flex;
   justify-content: center;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .ms-menu-label {
   flex: 1;
-  margin-inline-start: 5px;
+  margin-inline-start: var(--ms-menu-icon-gap, 6px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -204,6 +242,7 @@ html[dir="rtl"] .ms-context-menu {
 
 .ms-menu-separator {
   height: 1px;
+  flex-shrink: 0;
   background-color: var(--ms-separator);
   margin: 4px 10px;
 }

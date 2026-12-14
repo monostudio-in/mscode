@@ -9,6 +9,7 @@ import {
 import { PanelErrorBoundary } from '@/ui/components/ErrorBoundary/ErrorBoundary';
 import { StartPage } from '@/ui/layouts/components/StartPage/StartPage';
 import { useDeviceStore } from '../deviceStore';
+import { maybeAutoCollapseFloatingTermisOnEditorTap } from '@/features/termis/store/termisStore';
 import { useEditorPartStore } from '../editorPartStore';
 import { getLeafGroupIds } from '../gridUtils';
 import {
@@ -672,6 +673,7 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
                 if (useEditorPartStore.getState().activeGroupId !== groupId) {
                   useEditorPartStore.getState().focusGroup(groupId);
                 }
+                maybeAutoCollapseFloatingTermisOnEditorTap();
               }}
             >
               <PanelErrorBoundary

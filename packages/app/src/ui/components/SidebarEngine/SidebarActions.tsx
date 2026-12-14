@@ -11,7 +11,14 @@
 import React, { useRef, useState } from 'react';
 import { haptic } from '@mono/editor';
 import { Icon }             from '@/ui/components/Icon/IconRegistry';
-import { useMenuStore, getResolvedMenu, type MenuItem, type MenuOrigin } from '@/store/menuStore';
+import {
+  getResolvedMenu,
+  rectToMenuAnchor,
+  useMenuStore,
+  type MenuItem,
+  type MenuOpenOptions,
+  type MenuOrigin,
+} from '@/store/menuStore';
 import { t, useLocale }     from '@/core/l10n';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
@@ -74,6 +81,7 @@ const ActionButton: React.FC<{
     y: number,
     defaultItems?: any[],
     origin?: MenuOrigin,
+    options?: MenuOpenOptions,
   ) => void;
 }> = ({ item, menuId, menuOrigin = 'top-left', iconSize, buttonPadding, openMenu }) => {
   const btnRef = useRef<HTMLSpanElement>(null);
@@ -97,8 +105,10 @@ const ActionButton: React.FC<{
         menuOrigin === 'top-right' || menuOrigin === 'bottom-right'
           ? (rect?.right ?? e.clientX) - MENU_MIN_W
           : (rect?.left ?? e.clientX);
-      const y = rect?.bottom ?? e.clientY + 4;
-      openMenu(`${menuId}/sub-${item.id}`, x, y, item.children, menuOrigin);
+      const y = rect?.top ?? e.clientY;
+      openMenu(`${menuId}/sub-${item.id}`, x, y, item.children, menuOrigin, {
+        anchorRect: rectToMenuAnchor(rect),
+      });
     } else {
       item.onClick?.(item.data);
     }
@@ -219,14 +229,16 @@ export const SidebarActions: React.FC<SidebarActionsProps> = ({
     overflowTimerRef.current = window.setTimeout(() => setOverflowPopping(false), 240);
 
     const fresh = partitionMenuActions(computeResolved(), maxOverflow).overflowItems;
-    const rect = anchorRef.current?.getBoundingClientRect();
+    const triggerRect =
+      (e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : undefined) ??
+      anchorRef.current?.getBoundingClientRect();
     const MENU_MIN_W = 220;
     const x =
       menuOrigin === 'top-right' || menuOrigin === 'bottom-right'
-        ? (rect?.right ?? e.clientX) - MENU_MIN_W
-        : (rect?.left ?? e.clientX);
-    const y = rect?.bottom ?? e.clientY + 4;
-    openMenuDirect(x, y, fresh, menuOrigin);
+        ? (triggerRect?.right ?? e.clientX) - MENU_MIN_W
+        : (triggerRect?.left ?? e.clientX);
+    const y = triggerRect?.top ?? e.clientY;
+    openMenuDirect(x, y, fresh, menuOrigin, { anchorRect: rectToMenuAnchor(triggerRect) });
   };
 
   // ── Render ────────────────────────────────────────────────────────────────

@@ -80,12 +80,12 @@ export const ActivityBar: React.FC = () => {
 
   const handlePress = (
     item: ActivityBarItem,
-    _e: React.MouseEvent<HTMLDivElement>
+    e: React.MouseEvent<HTMLDivElement>
   ) => {
     haptic('light');
     triggerPop(item.id);
     // Fire item's own action
-    item.onClick?.();
+    item.onClick?.(e.nativeEvent);
 
     // Toggle sidebar panel if supported
     if (item.openSidebarContent) {

@@ -64,7 +64,6 @@
   max-width: 100%;
   margin: 0 auto;
   text-align: start;
-  border-inline: 1px solid var(--border);
   height: 100vh;
   height: 100dvh; /* tracks the soft keyboard / dynamic toolbars; 100vh stays as fallback */
   min-height: 0;

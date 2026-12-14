@@ -42,7 +42,7 @@
   inset-inline-start: 0;
   width: 100%;
   background-color: var(--ms-bg-main);
-  border: 1px solid var(--ms-border-light);
+  border: none;
   box-shadow: 0 4px 12px rgba(0,0,0,0.4);
   border-radius: 4px;
   z-index: 1000;

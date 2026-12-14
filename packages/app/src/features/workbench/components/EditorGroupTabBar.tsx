@@ -5,7 +5,7 @@ import type { Tab } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useDecorationStore } from '@/features/explorer/store/decorationStore';
-import { useMenuStore } from '@/store/menuStore';
+import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { useEditorPartStore } from '../editorPartStore';
@@ -241,7 +241,9 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
 
     useMenuStore
       .getState()
-      .openMenu('editor-group/actions', rect.right - 220, rect.bottom + 4, items);
+      .openMenu('editor-group/actions', rect.right - 220, rect.top, items, 'top-right', {
+        anchorRect: rectToMenuAnchor(rect),
+      });
   };
 
   if (isCollapsedStrip) {

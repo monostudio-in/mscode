@@ -10,6 +10,8 @@ import { Capacitor } from '@capacitor/core';
 import { Keyboard } from '@capacitor/keyboard';
 import { App as CapacitorApp } from '@capacitor/app';
 
+import { useBackButtonStore } from '@/store/backButtonStore';
+
 function blurActiveEditor() {
   const el = document.activeElement as HTMLElement;
   if (el && (el.tagName === 'TEXTAREA' || el.classList.contains('native-edit-context'))) {
@@ -18,7 +20,6 @@ function blurActiveEditor() {
 }
 
 export function useKeyboardHandler() {
-  // return;
   useEffect(() => {
     let cleanup: (() => void) | undefined;
 
@@ -26,7 +27,10 @@ export function useKeyboardHandler() {
       // ── Native: Capacitor keyboard + hardware back ──────────────────────
       (async () => {
         const kbListener   = await Keyboard.addListener('keyboardWillHide', blurActiveEditor);
-        const backListener = await CapacitorApp.addListener('backButton',    blurActiveEditor);
+        const backListener = await CapacitorApp.addListener('backButton', () => {
+          if (useBackButtonStore.getState().handlers.length > 0) return;
+          blurActiveEditor();
+        });
         cleanup = () => {
           kbListener.remove();
           backListener.remove();

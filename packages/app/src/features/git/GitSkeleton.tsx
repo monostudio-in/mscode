@@ -8,6 +8,7 @@ import { useGitStore } from './store/gitStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 
 import { getChangesActions } from './menu/actions';
+import type { MenuItem } from '@/store/menuStore';
 
 import { GitChangesSection } from './components/GitChangesSection';
 import { GitRepositoriesSection } from './components/GitRepositoriesSection';
@@ -86,13 +87,14 @@ export function bootstrapGitPanel() {
       activityBarId: 'git',
       header: {
         title: headerTitle,
-        maxOverflow: 2,
+        maxOverflow: hasLocalRepo ? 1 : 2,
         actions: isEnabled ? () => {
-          const actions = [
+          const actions: MenuItem[] = [
             {
               id: 'git-refresh',
               icon: 'refresh',
               label: 'Refresh',
+              order: 0,
               onClick: () => useGitStore.getState().refresh({ userInitiated: true }),
             },
           ];
@@ -101,9 +103,30 @@ export function bootstrapGitPanel() {
               id: 'git-init-local',
               icon: 'repo',
               label: 'Initialize Repository in Current Folder',
+              order: 0,
               onClick: () => useGitStore.getState().initRepo(),
             });
           }
+          actions.push({
+            id: 'git-views-container',
+            label: 'Views',
+            flat: true,
+            order: 1,
+            views: [
+              {
+                id: 'toggle-git-sections',
+                packIn: null,
+                order: 1,
+                children: [
+                  { id: 'repositories', label: 'Repositories', order: 1 },
+                  { id: 'changes', label: 'Changes', disabled: true, order: 2 },
+                  { id: 'commits', label: 'Commit History', order: 3 },
+                  { id: 'stashes', label: 'Stashes', order: 4 },
+                  { id: 'tags', label: 'Tags', order: 5 },
+                ],
+              },
+            ],
+          });
           return actions;
         } : [],
       },
@@ -156,6 +179,7 @@ export function bootstrapGitPanel() {
         {
           id: 'changes',
           title: 'Changes',
+          permanent: true,
           content: GitChangesSection,
           fillHeight: true,
           defaultExpanded: true,
@@ -170,6 +194,7 @@ export function bootstrapGitPanel() {
         {
           id: 'commits',
           title: <CommitsTitle />,
+          viewLabel: 'Commit History',
           content: GitHistorySection,
           defaultExpanded: false,
           maxOverflow: 1,
@@ -191,6 +216,7 @@ export function bootstrapGitPanel() {
         {
           id: 'stashes',
           title: <StashesTitle />,
+          viewLabel: 'Stashes',
           content: GitStashesSection,
           defaultExpanded: false,
           maxOverflow: 1,
@@ -212,6 +238,7 @@ export function bootstrapGitPanel() {
         {
           id: 'tags',
           title: <TagsTitle />,
+          viewLabel: 'Tags',
           content: GitTagsSection,
           defaultExpanded: false,
           maxOverflow: 2,

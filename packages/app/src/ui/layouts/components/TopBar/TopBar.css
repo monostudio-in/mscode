@@ -62,7 +62,7 @@
   cursor: pointer;
   color: var(--ms-text-main);
   }
-.top-bar .hamburger-menu { width: 44px; background: transparent; }
+.top-bar .hamburger-menu { width: var(--ms-activity-width, 44px); flex-shrink: 0; background: transparent; }
 .top-bar .hamburger-menu:hover { background: var(--ms-icon-hover-bg); }
 
 /* --- Tabs --- */
@@ -305,7 +305,7 @@
 
 .tab-bar-overview-header {
   position: absolute;
-  inset-inline-start: 44px; /* Hamburger menu width */
+  inset-inline-start: var(--ms-activity-width, 44px); /* Hamburger menu width */
   height: 100%;
   display: flex;
   align-items: center;
@@ -347,7 +347,7 @@
 /* PEEK MODE HEADER (Replaces OPEN EDITORS header when long-pressing a tab in overview) */
 .tab-bar-peek-header {
   position: absolute;
-  inset-inline-start: 44px;
+  inset-inline-start: var(--ms-activity-width, 44px);
   inset-inline-end: 0;
   height: 100%;
   display: flex;

@@ -24,6 +24,8 @@ import { keybindingManager } from '@/core/keybindings/keybindingManager';
 import { userKeybindingStore } from '@/core/keybindings/userKeybindingStore';
 
 import { useBackButtonStore } from '@/store/backButtonStore';
+import { useDeviceStore } from '@/features/workbench/deviceStore';
+import { useTermisStore } from '@/features/termis/store/termisStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 
 import { bootstrapAction } from './core/bootstrap/actionsRegistration';
@@ -308,6 +310,41 @@ const App = () => {
           for (let i = handlers.length - 1; i >= 0; i--) {
             const handled = await handlers[i]!.callback();
             if (handled) return;
+          }
+
+          // Dismiss open soft keyboard / focused text input first
+          const active = document.activeElement as HTMLElement | null;
+          const isEditableFocused = Boolean(
+            active &&
+              (active.tagName === 'TEXTAREA' ||
+                active.tagName === 'INPUT' ||
+                active.isContentEditable ||
+                active.classList.contains('native-edit-context')),
+          );
+          if (useDeviceStore.getState().keyboard.visible || isEditableFocused) {
+            if (isEditableFocused) active?.blur();
+            try {
+              const { Capacitor } = await import('@capacitor/core');
+              if (Capacitor.isNativePlatform()) {
+                const { Keyboard } = await import('@capacitor/keyboard');
+                await Keyboard.hide().catch(() => {});
+              }
+            } catch {
+              // Ignore outside native Capacitor runtime
+            }
+            useDeviceStore.getState().setKeyboardState(false, 0);
+            return;
+          }
+
+          // Close open bottom-floating Termis panel before exiting
+          const termisState = useTermisStore.getState();
+          if (
+            termisState.isOpen &&
+            !termisState.isMinimized &&
+            termisState.location === 'bottom-floating'
+          ) {
+            termisState.closePanel();
+            return;
           }
 
           // Default global application exit sequence trigger when interception stack is cleared

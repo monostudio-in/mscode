@@ -1,0 +1,295 @@
+// packages/app/tests/menuActivityStatusTermisFixes.test.ts
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+interface TestGlobal {
+  window?: Window;
+  document?: unknown;
+  localStorage?: Storage;
+}
+
+const g = globalThis as unknown as TestGlobal;
+
+if (typeof g.window === 'undefined') {
+  g.window = globalThis as unknown as Window;
+}
+if (typeof g.document === 'undefined') {
+  g.document = {
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+    getElementById: () => null,
+    createElement: () => ({ id: '', textContent: '', setAttribute: () => {}, style: {} }),
+    head: { appendChild: () => {} },
+    visibilityState: 'visible',
+    documentElement: {
+      setAttribute: () => {},
+      getAttribute: () => null,
+      dataset: {} as Record<string, string>,
+      style: { setProperty: () => {}, removeProperty: () => {} },
+      classList: { contains: () => false, add: () => {}, remove: () => {} },
+    },
+    body: { setAttribute: () => {}, style: {} },
+  };
+}
+if (typeof g.localStorage === 'undefined') {
+  const store = new Map<string, string>();
+  g.localStorage = {
+    get length() {
+      return store.size;
+    },
+    key(i: number) {
+      return Array.from(store.keys())[i] ?? null;
+    },
+    getItem(k: string) {
+      return store.get(k) ?? null;
+    },
+    setItem(k: string, v: string) {
+      store.set(k, String(v));
+    },
+    removeItem(k: string) {
+      store.delete(k);
+    },
+    clear() {
+      store.clear();
+    },
+  };
+}
+
+const { resolveContextMenuMetrics } = await import('../src/core/theme/editorCssVars');
+const { computeRootMenuLayout, computeSubmenuLayout } = await import(
+  '../src/ui/components/ContextMenu/ContextMenu'
+);
+const { getDefaultSettings } = await import('../src/features/settings/config/settingsSchema');
+const { useSettingsStore } = await import('../src/features/settings/store/settingsStore');
+const {
+  useTermisStore,
+  maybeAutoCollapseFloatingTermisOnEditorTap,
+  handleSmartFloatingCollapseKeyboardChange,
+} = await import('../src/features/termis/store/termisStore');
+const { draculaTheme } = await import('../src/core/theme/themes/builtinExtraThemes');
+const { mscodeDarkTheme } = await import('../src/core/theme/themes/mscode-dark');
+
+describe('menu, activity bar, status panel, and smart terminal fixes', () => {
+  beforeEach(() => {
+    useSettingsStore.setState({
+      settings: getDefaultSettings(),
+      userOverrides: {},
+      workspaceOverrides: {},
+    });
+    useTermisStore.setState({
+      isOpen: false,
+      isMinimized: false,
+      autoMinimizedByEditor: false,
+      location: 'bottom-floating',
+    });
+  });
+
+  it('uses spring menu animation, panel statusbar clickAction, and disabled smartFloatingCollapse by default', () => {
+    const defaults = getDefaultSettings();
+    expect(defaults['workbench.contextMenu.animation']).toBe('spring');
+    expect(defaults['workbench.contextMenu.style']).toBe('mono-compact');
+    expect(defaults['workbench.statusBar.clickAction']).toBe('panel');
+    expect(defaults['termis.smartFloatingCollapse']).toBe(false);
+  });
+
+  it('resolves Android Material, Mono Compact, and Mono Tablet context menu presets while respecting overrides', () => {
+    const defaults = getDefaultSettings();
+    const android = resolveContextMenuMetrics(
+      { ...defaults, 'workbench.contextMenu.style': 'android-material' },
+      new Set(['workbench.contextMenu.style']),
+    );
+    expect(android.style).toBe('android-material');
+    expect(android.iconSize).toBe(20);
+    expect(android.iconGap).toBe(14);
+    expect(android.borderRadius).toBe(16);
+    expect(android.itemHeight).toBe(48);
+
+    const tablet = resolveContextMenuMetrics(
+      { ...defaults, 'workbench.contextMenu.style': 'mono-tablet' },
+      new Set(['workbench.contextMenu.style']),
+    );
+    expect(tablet.style).toBe('mono-tablet');
+    expect(tablet.minWidth).toBe(256);
+    expect(tablet.itemHeight).toBe(44);
+
+    const overriddenAndroid = resolveContextMenuMetrics(
+      { ...defaults, 'workbench.contextMenu.style': 'android-material', 'workbench.contextMenu.borderRadius': 10 },
+      new Set(['workbench.contextMenu.style', 'workbench.contextMenu.borderRadius']),
+    );
+    expect(overriddenAndroid.borderRadius).toBe(10);
+  });
+
+  it('anchors button/three-dot menus over trigger rect and keeps tall menus within viewport height', () => {
+    const rightAnchored = computeRootMenuLayout({
+      cursorX: 300,
+      cursorY: 40,
+      anchorRect: { left: 320, right: 356, top: 12, bottom: 40, width: 36, height: 28 },
+      menuWidth: 220,
+      menuHeight: 240,
+      viewportWidth: 380,
+      viewportHeight: 600,
+      origin: 'top-right',
+    });
+    expect(rightAnchored.left + 220).toBe(356);
+    expect(rightAnchored.top).toBe(12);
+    expect(rightAnchored.maxHeight).toBe(584);
+
+    const tallSub = computeSubmenuLayout({
+      parentItemRect: { left: 20, right: 240, top: 180, bottom: 220, width: 220, height: 40 },
+      menuWidth: 220,
+      menuHeight: 900,
+      viewportWidth: 360,
+      viewportHeight: 500,
+      preferredSide: 'right',
+    });
+    expect(tallSub.maxHeight).toBe(484);
+    expect(tallSub.top).toBe(8);
+  });
+
+  it('handles smart floating terminal collapse & keyboard-hide restore without overriding manual minimize', () => {
+    // 1. Default OFF: tapping editor does not minimize
+    useTermisStore.setState({
+      isOpen: true,
+      isMinimized: false,
+      autoMinimizedByEditor: false,
+      location: 'bottom-floating',
+    });
+    maybeAutoCollapseFloatingTermisOnEditorTap();
+    expect(useTermisStore.getState().isMinimized).toBe(false);
+
+    // 2. Enabled: tapping editor minimizes with autoMinimizedByEditor=true; keyboard close restores
+    useSettingsStore.setState((s) => ({
+      settings: { ...s.settings, 'termis.smartFloatingCollapse': true },
+    }));
+    maybeAutoCollapseFloatingTermisOnEditorTap();
+    expect(useTermisStore.getState().isMinimized).toBe(true);
+    expect(useTermisStore.getState().autoMinimizedByEditor).toBe(true);
+
+    handleSmartFloatingCollapseKeyboardChange(true, false);
+    expect(useTermisStore.getState().isMinimized).toBe(false);
+    expect(useTermisStore.getState().autoMinimizedByEditor).toBe(false);
+
+    // 3. Manual minimize suppresses auto-restore when keyboard hides
+    useTermisStore.getState().minimizePanel();
+    expect(useTermisStore.getState().isMinimized).toBe(true);
+    expect(useTermisStore.getState().autoMinimizedByEditor).toBe(false);
+
+    handleSmartFloatingCollapseKeyboardChange(true, false);
+    expect(useTermisStore.getState().isMinimized).toBe(true);
+  });
+
+  it('defines activity bar layout tokens on selected built-in themes and removes outer borders from root & modals', () => {
+    expect(mscodeDarkTheme.uiColors['ms-activity-radius']).toBeUndefined();
+    expect(draculaTheme.uiColors['ms-activity-radius']).toBe('22px');
+    expect(draculaTheme.uiColors['ms-activity-width']).toBe('52px');
+    expect(draculaTheme.uiColors['ms-activity-gap']).toBe('4px');
+
+    const rootCss = readFileSync(resolve(import.meta.dir, '../src/index.css'), 'utf8');
+    const modalCss = readFileSync(resolve(import.meta.dir, '../src/ui/components/Modal/Modal.css'), 'utf8');
+    const menuCss = readFileSync(
+      resolve(import.meta.dir, '../src/ui/components/ContextMenu/ContextMenu.css'),
+      'utf8',
+    );
+    const hubCss = readFileSync(
+      resolve(import.meta.dir, '../src/features/statusbar/StatusHubModal.css'),
+      'utf8',
+    );
+    const hubTsx = readFileSync(
+      resolve(import.meta.dir, '../src/features/statusbar/StatusHubModal.tsx'),
+      'utf8',
+    );
+
+    expect(rootCss).not.toContain('border-inline: 1px solid');
+    expect(modalCss).toContain('border: none;');
+    expect(menuCss).toContain('border: none;');
+    expect(hubCss).toContain('border: none;');
+    expect(hubCss).toContain('.ms-status-hub-drag-zone');
+    expect(hubTsx).toContain('className="ms-status-hub-drag-zone"');
+    expect(hubTsx.indexOf('className="ms-status-hub-drag-zone"')).toBeLessThan(
+      hubTsx.indexOf('className="ms-status-hub-body"'),
+    );
+  });
+
+  it('aligns Explorer header and Files section three-dot padding and provides Source Control section visibility menu', async () => {
+    const sidebarHeaderCss = readFileSync(
+      resolve(import.meta.dir, '../src/ui/components/SidebarHeader/SidebarHeader.css'),
+      'utf8',
+    );
+    const collapsibleCss = readFileSync(
+      resolve(import.meta.dir, '../src/ui/components/Collapsible/Collapsible.css'),
+      'utf8',
+    );
+    const gitSkeletonTsx = readFileSync(
+      resolve(import.meta.dir, '../src/features/git/GitSkeleton.tsx'),
+      'utf8',
+    );
+
+    expect(sidebarHeaderCss).toContain('padding-inline: 20px 10px;');
+    expect(collapsibleCss).toContain('padding-inline-end: 10px;');
+
+    expect(gitSkeletonTsx).toContain("id: 'git-views-container'");
+    expect(gitSkeletonTsx).toContain("id: 'changes', label: 'Changes', disabled: true");
+    expect(gitSkeletonTsx).toContain("viewLabel: 'Commit History'");
+    expect(gitSkeletonTsx).toContain("viewLabel: 'Stashes'");
+    expect(gitSkeletonTsx).toContain("viewLabel: 'Tags'");
+
+    const { sidebarRegistry } = await import('../src/core/extensionAPI/registry/sidebarRegistry');
+    sidebarRegistry.registerPanel({
+      activityBarId: 'test-git',
+      header: { title: 'Source Control' },
+      sections: [
+        { id: 'changes', title: 'Changes', permanent: true, content: 'Changes' },
+        { id: 'stashes', title: 'Stashes', content: 'Stashes' },
+      ],
+    });
+    sidebarRegistry.setSectionVisibility('test-git', 'stashes', false);
+    expect(sidebarRegistry.getPanel('test-git')?.sections.find((s) => s.id === 'stashes')?.hidden).toBe(true);
+
+    // Re-registering preserves user-toggled visibility
+    sidebarRegistry.registerPanel({
+      activityBarId: 'test-git',
+      header: { title: 'Source Control' },
+      sections: [
+        { id: 'changes', title: 'Changes', permanent: true, content: 'Changes' },
+        { id: 'stashes', title: 'Stashes', content: 'Stashes' },
+      ],
+    });
+    expect(sidebarRegistry.getPanel('test-git')?.sections.find((s) => s.id === 'stashes')?.hidden).toBe(true);
+    sidebarRegistry.unregisterPanel('test-git');
+  });
+
+  it('caps active floating toasts to 3 max and configures unobstructed horizontal swipe on toast cards', async () => {
+    const { MAX_VISIBLE_TOASTS, useNotificationStore } = await import('../src/store/notificationStore');
+    expect(MAX_VISIBLE_TOASTS).toBe(3);
+
+    useNotificationStore.getState().clearAll();
+    useNotificationStore.getState().addNotification({ id: 't1', type: 'info', title: 'One', source: 'Test' });
+    useNotificationStore.getState().addNotification({ id: 't2', type: 'info', title: 'Two', source: 'Test' });
+    useNotificationStore.getState().addNotification({ id: 't3', type: 'loading', title: 'Loading', source: 'Test' });
+    useNotificationStore.getState().addNotification({ id: 't4', type: 'warning', title: 'Four', source: 'Test' });
+    useNotificationStore.getState().addNotification({ id: 't5', type: 'success', title: 'Five', source: 'Test' });
+
+    const all = useNotificationStore.getState().notifications;
+    const active = all.filter((n) => n.isToast);
+    expect(all.length).toBe(5);
+    expect(active.length).toBe(3);
+    // Loading toast + two newest transient toasts kept active
+    expect(active.map((n) => n.id)).toEqual(['t5', 't4', 't3']);
+
+    useNotificationStore.getState().clearAll();
+
+    const notifUiTsx = readFileSync(
+      resolve(import.meta.dir, '../src/ui/components/Notification/NotificationUI.tsx'),
+      'utf8',
+    );
+    const notifCss = readFileSync(
+      resolve(import.meta.dir, '../src/ui/components/Notification/Notification.css'),
+      'utf8',
+    );
+    expect(notifUiTsx).toContain('.slice(0, MAX_VISIBLE_TOASTS)');
+    expect(notifUiTsx).toContain("touchAction: isToast ? 'none' : 'pan-y'");
+    expect(notifCss).toContain('.ms-notif-card.is-toast');
+  });
+});

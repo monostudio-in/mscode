@@ -469,6 +469,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         switch (setting.id) {
           case 'editor.fontSize':
             return <EditorFontSizeLivePreview fontSize={value} />;
+          case 'workbench.contextMenu.style':
           case 'workbench.contextMenu.animationDuration':
           case 'workbench.contextMenu.fontSize':
           case 'workbench.contextMenu.itemHeight':

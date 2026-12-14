@@ -25,7 +25,7 @@ import { SettingItem, notifySettingsScrolled } from './components/SettingItem';
 import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { PanelErrorBoundary } from '@/ui/components/ErrorBoundary/ErrorBoundary';
-import { useMenuStore } from '@/store/menuStore';
+import { rectToMenuAnchor, useMenuStore } from '@/store/menuStore';
 import { useBackButtonStore } from '@/store/backButtonStore';
 import { useTabStore } from '@/store/tabStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
@@ -794,12 +794,20 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
         setSearchQuery(`${filterText} ${cleaned}`.trim());
       };
 
-      openMenu('settings/filter', e.clientX, e.clientY + 15, [
-        { id: 'ext', label: t('Extension ID...'), onClick: () => applyFilter('@ext:') },
-        { id: 'sid', label: t('Setting ID...'), onClick: () => applyFilter('@id:') },
-        { id: 'exp', label: t('Experimental'), onClick: () => applyFilter('@exp') },
-        { id: 'na', label: t('Not Available (Mono)'), onClick: () => applyFilter('@not-available') },
-      ]);
+      const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect?.();
+      openMenu(
+        'settings/filter',
+        rect?.right ?? e.clientX,
+        rect?.top ?? e.clientY,
+        [
+          { id: 'ext', label: t('Extension ID...'), onClick: () => applyFilter('@ext:') },
+          { id: 'sid', label: t('Setting ID...'), onClick: () => applyFilter('@id:') },
+          { id: 'exp', label: t('Experimental'), onClick: () => applyFilter('@exp') },
+          { id: 'na', label: t('Not Available (Mono)'), onClick: () => applyFilter('@not-available') },
+        ],
+        'top-right',
+        { anchorRect: rectToMenuAnchor(rect) },
+      );
     },
     [openMenu, searchQuery],
   );

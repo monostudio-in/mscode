@@ -186,16 +186,48 @@ export const workbenchSection: IConfigurationSection = {
     },
 
     // --- Global Context Menu (Mono Studio UI Chrome — not Mono Editor menu) ---
+    'workbench.contextMenu.style': {
+      title: 'Context Menu Style',
+      subCategory: 'Context Menu',
+      type: 'image_select_option',
+      defaultValue: 'mono-compact',
+      order: 0.5,
+      tags: ['menu', 'contextMenu', 'style', 'preset', 'android', 'material', 'compact', 'tablet', 'workbench', 'ui'],
+      markdownDescription:
+        'Select the overall visual preset for Mono Studio context menus (icon size, spacing, corner radius, and row proportions).',
+      options: [
+        {
+          value: 'android-material',
+          label: 'Android Material',
+          description: 'Material 3 spacious rows, larger icons, wide padding, and rounded 16px corners.',
+        },
+        {
+          value: 'mono-compact',
+          label: 'Mono Compact (Default)',
+          description: 'Crisp, compact layout with balanced touch targets and subtle 6px corners.',
+        },
+        {
+          value: 'mono-tablet',
+          label: 'Mono Tablet',
+          description: 'Roomy tablet proportions with wider menu bounds and comfortable spacing.',
+        },
+      ],
+    },
     'workbench.contextMenu.animation': {
       title: 'Context Menu Animation',
       subCategory: 'Context Menu',
       type: 'image_select_option',
-      defaultValue: 'scale',
+      defaultValue: 'spring',
       order: 1,
       tags: ['menu', 'contextMenu', 'animation', 'workbench', 'ui'],
       markdownDescription:
         'Controls the open/close animation style for Mono Studio global context menus (Explorer, Tabs, File Picker, Settings, Top Bar).',
       options: [
+        {
+          value: 'spring',
+          label: 'Spring Bounce (Default)',
+          description: 'Smooth hardware-accelerated Android spring overshoot with tactile pop.',
+        },
         {
           value: 'scale',
           label: 'Scale Pop',
@@ -210,11 +242,6 @@ export const workbenchSection: IConfigurationSection = {
           value: 'fade',
           label: 'Fade Dissolve',
           description: 'Minimal opacity dissolve without motion shift.',
-        },
-        {
-          value: 'spring',
-          label: 'Spring Bounce',
-          description: 'Snappy elastic spring overshoot with tactile pop.',
         },
         {
           value: 'none',
@@ -547,6 +574,29 @@ export const workbenchSection: IConfigurationSection = {
       markdownDescription: 'How many times per second a non-modifier quick key repeats while held down (default: 12/sec). Individual keys can disable repeat by setting `"repeatable": false`.',
     },
   
+  'workbench.statusBar.clickAction': {
+    title: 'On Clicking Status Bar',
+    subCategory: 'Status Bar',
+    type: 'image_select_option',
+    defaultValue: 'panel',
+    order: 0.5,
+    tags: ['workbench', 'layout', 'statusBar', 'activityBar', 'click', 'panel', 'bottomPanel', 'buttons'],
+    markdownDescription:
+      'Choose what happens when tapping anywhere on the Status Bar: open the swipeable Status Bottom Panel (default) or trigger each individual button.',
+    options: [
+      {
+        value: 'panel',
+        label: 'Open Status Bottom Panel (Default)',
+        description: 'Clicking anywhere on the status bar opens the smooth swipeable bottom status sheet.',
+      },
+      {
+        value: 'buttons',
+        label: 'Work as Each Button',
+        description: 'Each item on the status bar triggers its own individual action when tapped.',
+      },
+    ],
+  },
+
   'workbench.statusBar.visible': {
     title: 'Status Bar Visibility',
     subCategory: 'Status Bar',

@@ -23,6 +23,10 @@ export interface SidebarSectionContext {
 export interface SidebarSectionDef {
   id:      string;
   title:   string | React.ReactNode;   // empty string '' → static block (no collapsible)
+  /** Plain string label used in the view-visibility menu when `title` is a custom ReactNode. */
+  viewLabel?: string;
+  /** When true, the section stays permanently visible (shown ticked and faded/disabled in view toggles). */
+  permanent?: boolean;
   content: SidebarSectionContent;
   hidden?: boolean;
 
@@ -104,9 +108,17 @@ class SidebarRegistry {
     const existingPanel = this.panels.get(panel.activityBarId);
     
     if (existingPanel && existingPanel.sections) {
+      const prevHiddenById = new Map(
+        existingPanel.sections.map((s) => [s.id, s.hidden]),
+      );
       const injectedSections = existingPanel.sections.filter(s => (s as any)._injected);
 
-      panel.sections = [...(panel.sections || []), ...injectedSections];
+      panel.sections = [...(panel.sections || []), ...injectedSections].map((s) => {
+        const prevHidden = prevHiddenById.get(s.id);
+        return s.hidden === undefined && prevHidden !== undefined
+          ? { ...s, hidden: prevHidden }
+          : s;
+      });
       
       if (!panel.header && existingPanel.header) {
           panel.header = existingPanel.header;

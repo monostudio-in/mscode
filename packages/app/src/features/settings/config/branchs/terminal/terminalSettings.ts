@@ -84,6 +84,17 @@ export const terminalSection: IConfigurationSection = {
         'When Termis is in **Bottom Floating** mode, automatically minimize the panel after clicking an error/problem or using **Go to Problem** so the target line in the editor is immediately visible.',
     },
 
+    'termis.smartFloatingCollapse': {
+      title: 'Smart Floating Terminal Collapse',
+      subCategory: 'Layout',
+      type: 'boolean',
+      defaultValue: false,
+      order: 0.85,
+      tags: ['terminal', 'termis', 'floating', 'collapse', 'smart', 'keyboard', 'editor', 'layout'],
+      markdownDescription:
+        'When Termis is open in **Bottom Floating** mode, tapping into the editor automatically minimizes it to give full editing space, and closing the keyboard automatically restores it (unless minimized manually).',
+    },
+
     // ── Prompt / identity ────────────────────────────────────────────────────
     'terminal.integrated.username': {
       title: 'Terminal Username',

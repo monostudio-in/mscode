@@ -39,14 +39,38 @@
 }
 
 /* Activity Bar */
+.sidebar-activity-slot {
+  width: var(--ms-activity-width, 44px);
+  min-width: var(--ms-activity-width, 44px);
+  flex-shrink: 0;
+  height: 100%;
+  z-index: 2;
+  display: flex;
+  box-sizing: border-box;
+  padding: min(var(--ms-activity-radius, 0px), 6px) min(var(--ms-activity-radius, 0px), 4px);
+  background: var(--ms-bg-side);
+}
+
 .activity-bar {
-  width: 44px;
+  width: 100%;
+  height: 100%;
   background: var(--ms-bg-activity);
   color: var(--ms-text-activity, var(--ms-text-main));
   display: flex;
   flex-direction: column;
   align-items: center;
+  border-radius: var(--ms-activity-radius, 0px);
   overflow-x: hidden;
+  overflow-y: hidden;
+}
+
+.activity-bar-middle,
+.activity-bar-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  gap: var(--ms-activity-gap, 0px);
 }
 
 /* Sidebar Panel */
@@ -87,10 +111,11 @@
   cursor: pointer;
   color: inherit;
   opacity: 0.72;
-  width: 44px;
+  width: 100%;
   display: flex;
   justify-content: center;
   align-items: center;
+  border-radius: min(var(--ms-activity-radius, 0px), 14px);
   -webkit-tap-highlight-color: transparent;
   transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;
 }
@@ -216,7 +241,8 @@
 
 /* when inside Top Bar (Sidebar - Hidden ) */
 .top-bar .hamburger-menu {
-  width: 44px; 
+  width: var(--ms-activity-width, 44px);
+  flex-shrink: 0;
   background: transparent;
   -webkit-tap-highlight-color: transparent;
   transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);

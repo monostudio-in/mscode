@@ -13,6 +13,7 @@ import { useThemeStore } from '@/core/theme/store/themeStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { ImageSelect, type ImageSelectOption } from '@/ui/components/ImageSelect/ImageSelect';
 import { Button } from '@/ui/components/Button/Button';
+import { resolveContextMenuMetrics } from '@/core/theme/editorCssVars';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import type { ThemeDefinition } from '@/core/theme/types';
 
@@ -1462,19 +1463,20 @@ export const SuggestWidgetLiveDemo: React.FC = memo(() => {
 export const GlobalContextMenuLivePreview: React.FC = memo(() => {
   useLocale();
   const settings = useSettingsStore((s) => s.settings);
+  const userOverrides = useSettingsStore((s) => s.userOverrides);
+  const workspaceOverrides = useSettingsStore((s) => s.workspaceOverrides);
   const [replayNonce, setReplayNonce] = useState(0);
 
-  const animation = String(settings['workbench.contextMenu.animation'] ?? 'scale');
+  const overriddenKeys = useMemo(
+    () => new Set([...Object.keys(userOverrides), ...Object.keys(workspaceOverrides)]),
+    [userOverrides, workspaceOverrides],
+  );
+  const metrics = useMemo(
+    () => resolveContextMenuMetrics(settings, overriddenKeys),
+    [settings, overriddenKeys],
+  );
+  const animation = String(settings['workbench.contextMenu.animation'] ?? 'spring');
   const durationMs = Number(settings['workbench.contextMenu.animationDuration'] ?? 180) || 180;
-  const fontSize = Math.max(10, Math.min(22, Number(settings['workbench.contextMenu.fontSize'] ?? 13) || 13));
-  const itemHeight = Math.max(20, Math.min(56, Number(settings['workbench.contextMenu.itemHeight'] ?? 40) || 40));
-  const padY = Math.max(0, Math.min(20, Number(settings['workbench.contextMenu.itemPaddingY'] ?? 4)));
-  const padX = Math.max(4, Math.min(32, Number(settings['workbench.contextMenu.itemPaddingX'] ?? 12)));
-  const containerPad = Math.max(0, Math.min(20, Number(settings['workbench.contextMenu.containerPadding'] ?? 4)));
-  const minWidth = Math.max(140, Math.min(420, Number(settings['workbench.contextMenu.minWidth'] ?? 220) || 220));
-  const maxWidth = Math.max(minWidth, Math.min(560, Number(settings['workbench.contextMenu.maxWidth'] ?? 340) || 340));
-  const borderRadius = Math.max(0, Math.min(20, Number(settings['workbench.contextMenu.borderRadius'] ?? 6)));
-  const iconPx = Math.max(12, Math.min(20, Math.round(fontSize * 1.08)));
 
   const previewItems = [
     { id: 'new-file', label: t('New File…'), icon: 'new-file', shortcut: 'Ctrl+N' },
@@ -1490,7 +1492,7 @@ export const GlobalContextMenuLivePreview: React.FC = memo(() => {
         <span>{t('Global Context Menu Preview')}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <strong>
-            {animation} · {fontSize}px · {itemHeight}px · {minWidth}–{maxWidth}px
+            {metrics.style} · {animation} · {metrics.fontSize}px · {metrics.itemHeight}px
           </strong>
           <button
             type="button"
@@ -1522,41 +1524,50 @@ export const GlobalContextMenuLivePreview: React.FC = memo(() => {
         }}
       >
         <div
-          key={`${animation}-${durationMs}-${replayNonce}`}
+          key={`${metrics.style}-${animation}-${durationMs}-${replayNonce}`}
           data-menu-anim={animation}
+          data-menu-style={metrics.style}
           className="ms-context-menu"
           style={{
             position: 'relative',
-            minWidth: `${Math.min(minWidth, 320)}px`,
-            maxWidth: `${Math.min(maxWidth, 380)}px`,
-            fontSize: `${fontSize}px`,
-            borderRadius: `${borderRadius}px`,
-            padding: `${containerPad}px ${Math.min(12, Math.floor(containerPad / 2))}px`,
+            minWidth: `${Math.min(metrics.minWidth, 320)}px`,
+            maxWidth: `${Math.min(metrics.maxWidth, 380)}px`,
+            fontSize: `${metrics.fontSize}px`,
+            borderRadius: `${metrics.borderRadius}px`,
+            padding: `${metrics.containerPadding}px ${Math.min(12, Math.floor(metrics.containerPadding / 2))}px`,
             pointerEvents: 'auto',
             transformOrigin: 'top left',
+            border: 'none',
           }}
         >
-          {previewItems.map((it) =>
-            it.separator ? (
-              <div key={it.id} className="ms-menu-separator" />
-            ) : (
-              <div
-                key={it.id}
-                className={`ms-context-menu-item${it.active ? ' active-sub' : ''}`}
-                style={{
-                  minHeight: `${itemHeight}px`,
-                  padding: `${padY}px ${padX}px`,
-                  borderRadius: `${Math.max(0, borderRadius - 3)}px`,
-                }}
-              >
-                <div className="ms-menu-icon-slot" style={{ width: '24px', flexShrink: 0 }}>
-                  <Icon name={it.icon || 'file'} size={iconPx} />
+          <div className="ms-context-menu-scroll" style={{ gap: `${metrics.itemGap}px` }}>
+            {previewItems.map((it) =>
+              it.separator ? (
+                <div key={it.id} className="ms-menu-separator" />
+              ) : (
+                <div
+                  key={it.id}
+                  className={`ms-context-menu-item ms-touch-item${it.active ? ' active-sub' : ''}`}
+                  style={{
+                    minHeight: `${metrics.itemHeight}px`,
+                    padding: `${metrics.itemPaddingY}px ${metrics.itemPaddingX}px`,
+                    borderRadius: `${metrics.itemRadius}px`,
+                  }}
+                >
+                  <div
+                    className="ms-menu-icon-slot"
+                    style={{ width: `${Math.max(20, metrics.iconSize + 4)}px`, flexShrink: 0 }}
+                  >
+                    <Icon name={it.icon || 'file'} size={metrics.iconSize} />
+                  </div>
+                  <div className="ms-menu-label" style={{ marginInlineStart: `${metrics.iconGap}px` }}>
+                    {it.label}
+                  </div>
+                  {it.shortcut && <div className="ms-menu-shortcut">{it.shortcut}</div>}
                 </div>
-                <div className="ms-menu-label">{it.label}</div>
-                {it.shortcut && <div className="ms-menu-shortcut">{it.shortcut}</div>}
-              </div>
-            ),
-          )}
+              ),
+            )}
+          </div>
         </div>
       </div>
     </div>

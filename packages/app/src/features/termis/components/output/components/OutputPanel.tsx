@@ -18,7 +18,7 @@ import {
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Select } from '@/ui/components/Select/Select';
 import { InputBox } from '@/ui/components/InputBox/InputBox';
-import { useMenuStore } from '@/store/menuStore';
+import { rectToMenuAnchor, useMenuStore } from '@/store/menuStore';
 import './OutputPanel.css';
 
 const FILTER_MODEL_URI = Uri.parse('output://filtered-preview');
@@ -216,7 +216,9 @@ export const OutputPanel: React.FC = () => {
         onClick: () => triggerKill(activeChannel),
       });
     }
-    openMenu('output/context', rect.left - 150, rect.bottom + 8, items);
+    openMenu('output/context', rect.left - 150, rect.top, items, 'top-right', {
+      anchorRect: rectToMenuAnchor(rect),
+    });
   };
 
   return (

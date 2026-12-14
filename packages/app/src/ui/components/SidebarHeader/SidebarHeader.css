@@ -3,7 +3,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 5px 15px 5px 20px;
+  padding-block: 5px;
+  padding-inline: 20px 10px;
   font-size: 11px;
   text-transform: uppercase;
   color: var(--ms-text-main);

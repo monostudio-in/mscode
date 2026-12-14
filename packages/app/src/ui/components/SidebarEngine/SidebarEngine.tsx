@@ -325,13 +325,19 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
             const override = overrides.find((o: any) => o.id === sec.id) || {};
             if (override.keep === false) return; 
 
+            const fallbackTitle = typeof sec.title === 'string'
+              ? sec.title
+              : (sec.viewLabel || sec.id);
+            const isPermanent = Boolean(override.disabled ?? sec.permanent);
+
             generatedItems.push({
               id: `toggle-${sec.id}`,
-              label: override.label || sec.title,
-              checked: !sec.hidden,
-              disabled: override.disabled || false,
-              order: override.order ?? 1, 
+              label: override.label || fallbackTitle,
+              checked: isPermanent ? true : !sec.hidden,
+              disabled: isPermanent,
+              order: override.order ?? 10, 
               onClick: (e) => {
+                if (isPermanent) return;
                 if (override.onClick) override.onClick(e);
                 sidebarRegistry.setSectionVisibility(panelDef.activityBarId, sec.id, !!sec.hidden);
               }

@@ -268,6 +268,7 @@
 .ms-notif-fullmsg {
   overflow-y: auto;
   max-height: 140px;
+  touch-action: pan-y;
   white-space: pre-wrap;
   word-break: break-word;
   background: rgba(0, 0, 0, 0.25);
@@ -343,6 +344,10 @@
 .ms-notif-card {
   will-change: transform, opacity;
   touch-action: pan-y;
+}
+
+.ms-notif-card.is-toast {
+  touch-action: none;
 }
 
 

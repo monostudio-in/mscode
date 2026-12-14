@@ -95,6 +95,14 @@ export interface MSCodeUIColors {
   'ms-statusbar-warning-fg':    string;
   /** Curly-brace accent colour for active LSP status bar item `{HTML}`. */
   'ms-statusbar-lsp-brace-fg':  string;
+
+  // ── Activity Bar geometry (optional — defaults live in theme.css) ──
+  /** Activity bar rail width. Default: `44px`. */
+  'ms-activity-width':          string;
+  /** Activity bar corner radius. Default: `0px` (some themes use e.g. `22px`–`24px`). */
+  'ms-activity-radius':         string;
+  /** Vertical gap between activity bar icons. Default: `0px`. */
+  'ms-activity-gap':            string;
 }
 
 // Editor typography CSS vars live on :root via editorCssVars.ts

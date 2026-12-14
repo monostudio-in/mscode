@@ -63,8 +63,55 @@ interface NotificationState {
   toggleCollapse: (id: string) => void;
 }
 
+/** Maximum number of floating toasts displayed at once. */
+export const MAX_VISIBLE_TOASTS = 3;
+
 // Track timeouts globally to prevent premature toast dismissal during grouping
 const toastTimeouts = new Map<string, NodeJS.Timeout>();
+
+function enforceToastCap(
+  notifications: AppNotification[],
+  maxToasts = MAX_VISIBLE_TOASTS,
+): { list: AppNotification[]; demotedIds: string[] } {
+  const activeIndices: number[] = [];
+  for (let i = 0; i < notifications.length; i++) {
+    if (notifications[i]!.isToast) activeIndices.push(i);
+  }
+  if (activeIndices.length <= maxToasts) {
+    return { list: notifications, demotedIds: [] };
+  }
+
+  let excess = activeIndices.length - maxToasts;
+  const demoteIdxSet = new Set<number>();
+
+  // First demote oldest transient toasts so active loading/confirmation stay visible if possible
+  for (let j = activeIndices.length - 1; j >= 0 && excess > 0; j--) {
+    const idx = activeIndices[j]!;
+    const type = notifications[idx]!.type;
+    if (type !== 'loading' && type !== 'confirmation') {
+      demoteIdxSet.add(idx);
+      excess--;
+    }
+  }
+
+  // If still over the limit (e.g. > 3 loading/confirmation), demote oldest remaining toasts
+  for (let j = activeIndices.length - 1; j >= 0 && excess > 0; j--) {
+    const idx = activeIndices[j]!;
+    if (!demoteIdxSet.has(idx)) {
+      demoteIdxSet.add(idx);
+      excess--;
+    }
+  }
+
+  const demotedIds: string[] = [];
+  const list = notifications.map((n, idx) => {
+    if (!demoteIdxSet.has(idx)) return n;
+    demotedIds.push(n.id);
+    return { ...n, isToast: false };
+  });
+
+  return { list, demotedIds };
+}
 
 /**
  * Global store handling system-wide notifications, toast lifecycle, 
@@ -95,6 +142,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => {
   addNotification: (n) => {
     let resolvedId = n.id;
     let isGroupedOrNew = false;
+    let demotedIds: string[] = [];
 
     set((state) => {
       //️ 1. FINGERPRINT MATCHING: Check if an identical notification already exists
@@ -130,7 +178,9 @@ export const useNotificationStore = create<NotificationState>((set, get) => {
           newNotifications.splice(existingIndex, 1); // Remove from old position
           newNotifications.unshift(updatedNotif); // Bring to the top (most recent)
 
-          return { notifications: newNotifications };
+          const capped = enforceToastCap(newNotifications);
+          demotedIds = capped.demotedIds;
+          return { notifications: capped.list };
         }
       }
 
@@ -141,7 +191,9 @@ export const useNotificationStore = create<NotificationState>((set, get) => {
       if (existsIndex !== -1) {
         const newNotifications = [...state.notifications];
         newNotifications[existsIndex] = { ...newNotifications[existsIndex], ...n };
-        return { notifications: newNotifications };
+        const capped = enforceToastCap(newNotifications);
+        demotedIds = capped.demotedIds;
+        return { notifications: capped.list };
       }
 
       //  3. NEW NOTIFICATION
@@ -156,14 +208,20 @@ export const useNotificationStore = create<NotificationState>((set, get) => {
         count: 1 // Default count
       };
       
-      return { notifications: [newNotif, ...state.notifications] };
+      const capped = enforceToastCap([newNotif, ...state.notifications]);
+      demotedIds = capped.demotedIds;
+      return { notifications: capped.list };
     });
+
+    for (const demotedId of demotedIds) {
+      clearToastTimer(demotedId);
+    }
 
     // TIMEOUT MANAGEMENT: Auto-dismiss transient notifications
     if (isGroupedOrNew) {
       const addedNotif = get().notifications.find(x => x.id === resolvedId);
       
-      if (addedNotif && addedNotif.type !== 'loading' && addedNotif.type !== 'confirmation') {
+      if (addedNotif && addedNotif.isToast && addedNotif.type !== 'loading' && addedNotif.type !== 'confirmation') {
         // Clear previous timeout if this is a grouped notification
         if (toastTimeouts.has(resolvedId!)) {
           clearToastTimer(resolvedId!);
@@ -176,9 +234,18 @@ export const useNotificationStore = create<NotificationState>((set, get) => {
     return resolvedId!;
   },
 
-  updateNotification: (id, updates) => set((state) => ({
-    notifications: state.notifications.map(n => n.id === id ? { ...n, ...updates } : n)
-  })),
+  updateNotification: (id, updates) => {
+    let demotedIds: string[] = [];
+    set((state) => {
+      const next = state.notifications.map(n => n.id === id ? { ...n, ...updates } : n);
+      const capped = enforceToastCap(next);
+      demotedIds = capped.demotedIds;
+      return { notifications: capped.list };
+    });
+    for (const demotedId of demotedIds) {
+      clearToastTimer(demotedId);
+    }
+  },
 
   dismissToast: (id) => {
     clearToastTimer(id);

@@ -1,7 +1,7 @@
 // src/ui/components/Notification/NotificationUI.tsx
 import React, { useEffect, useRef, useCallback, useState, useLayoutEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useNotificationStore, type AppNotification } from '@/store/notificationStore';
+import { MAX_VISIBLE_TOASTS, useNotificationStore, type AppNotification } from '@/store/notificationStore';
 import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Button } from '@/ui/components/Button/Button';
@@ -99,9 +99,9 @@ const NotificationGlyph: React.FC<{
 };
 
 /** Min distance (px) to commit a swipe-dismiss. */
-const SWIPE_DISMISS_THRESHOLD = 96;
+const SWIPE_DISMISS_THRESHOLD = 64;
 /** Velocity (px/ms) above which a flick dismisses even below distance threshold. */
-const SWIPE_FLICK_VELOCITY = 0.55;
+const SWIPE_FLICK_VELOCITY = 0.38;
 
 type NotificationCardProps = {
   notif: AppNotification;
@@ -121,6 +121,7 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
 
   const cardRef = useRef<HTMLDivElement>(null);
   const fullMsgRef = useRef<HTMLDivElement>(null);
+  const pointerIdRef = useRef<number | null>(null);
   const startX = useRef(0);
   const startY = useRef(0);
   const lastX = useRef(0);
@@ -129,6 +130,7 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
   const dragging = useRef(false);
   const axisLocked = useRef<'x' | 'y' | null>(null);
   const offsetX = useRef(0);
+  const suppressClickRef = useRef(false);
 
   useEffect(() => {
     if (!notif.collapsed && notif.type === 'loading' && fullMsgRef.current) {
@@ -141,20 +143,20 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
     if (!el) return;
     const abs = Math.abs(x);
     // Fade more as it travels (YouTube-like)
-    const opacity = Math.max(0.15, 1 - abs / 220);
+    const opacity = Math.max(0.15, 1 - abs / 210);
     el.style.transition = withTransition
-      ? 'transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.28s ease'
+      ? 'transform 0.26s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.26s ease'
       : 'none';
-    el.style.transform = `translateX(${x}px)`;
+    el.style.transform = `translate3d(${x}px, 0, 0)`;
     el.style.opacity = String(opacity);
   }, []);
 
   const finishDismiss = useCallback((dir: number) => {
     const el = cardRef.current;
     if (!el) return;
-    const fly = dir * (window.innerWidth || 400);
-    el.style.transition = 'transform 0.22s cubic-bezier(0.4, 0, 1, 1), opacity 0.22s ease';
-    el.style.transform = `translateX(${fly}px)`;
+    const fly = dir * Math.max(320, window.innerWidth || 400);
+    el.style.transition = 'transform 0.2s cubic-bezier(0.4, 0, 1, 1), opacity 0.2s ease';
+    el.style.transform = `translate3d(${fly}px, 0, 0)`;
     el.style.opacity = '0';
     const id = notif.id;
     window.setTimeout(() => {
@@ -166,7 +168,7 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
         el.style.transform = '';
         el.style.opacity = '';
       }
-    }, 220);
+    }, 200);
   }, [notif.id, isToast, dismissToast, removeNotification]);
 
   const snapBack = useCallback(() => {
@@ -174,10 +176,21 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
     offsetX.current = 0;
   }, [applyTransform]);
 
+  const releaseCaptureSafe = (pointerId: number | null) => {
+    if (pointerId === null) return;
+    try {
+      if (cardRef.current?.hasPointerCapture(pointerId)) {
+        cardRef.current.releasePointerCapture(pointerId);
+      }
+    } catch { /* ignore */ }
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
-    // Don't steal clicks from buttons / close
-    if ((e.target as HTMLElement).closest('button, .ms-notif-close, .ms-notif-actions')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Don't steal clicks from interactive buttons or close trigger
+    if ((e.target as HTMLElement).closest('button, a, .ms-notif-close')) return;
     dragging.current = true;
+    pointerIdRef.current = e.pointerId;
     axisLocked.current = null;
     startX.current = e.clientX;
     startY.current = e.clientY;
@@ -185,24 +198,28 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
     lastT.current = e.timeStamp;
     velocity.current = 0;
     offsetX.current = 0;
-    try {
-      cardRef.current?.setPointerCapture(e.pointerId);
-    } catch { /* ignore */ }
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!dragging.current) return;
+    if (!dragging.current || pointerIdRef.current !== e.pointerId) return;
     const dx = e.clientX - startX.current;
     const dy = e.clientY - startY.current;
 
     if (!axisLocked.current) {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      axisLocked.current = Math.abs(dx) > Math.abs(dy) * 1.15 ? 'x' : 'y';
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      const horizontalIntent = isToast
+        ? Math.abs(dx) >= Math.abs(dy)
+        : Math.abs(dx) > Math.abs(dy) * 1.15;
+      axisLocked.current = horizontalIntent ? 'x' : 'y';
       if (axisLocked.current === 'y') {
-        // Let vertical scroll in center body work
         dragging.current = false;
+        pointerIdRef.current = null;
         return;
       }
+      suppressClickRef.current = true;
+      try {
+        cardRef.current?.setPointerCapture(e.pointerId);
+      } catch { /* ignore */ }
     }
 
     if (axisLocked.current !== 'x') return;
@@ -217,15 +234,22 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
     applyTransform(dx, false);
   };
 
-  const onPointerUp = () => {
-    if (!dragging.current) return;
+  const endSwipe = (e: React.PointerEvent, cancelled = false) => {
+    if (!dragging.current || pointerIdRef.current !== e.pointerId) return;
     dragging.current = false;
+    releaseCaptureSafe(pointerIdRef.current);
+    pointerIdRef.current = null;
 
     if (axisLocked.current !== 'x') {
       axisLocked.current = null;
+      if (offsetX.current !== 0) snapBack();
       return;
     }
     axisLocked.current = null;
+
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 260);
 
     const x = offsetX.current;
     const v = velocity.current;
@@ -236,9 +260,8 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
     // Momentum nudge: project a bit further in the flick direction
     const projected = absX + absV * 120;
     const shouldDismiss =
-      absX >= SWIPE_DISMISS_THRESHOLD ||
-      absV >= SWIPE_FLICK_VELOCITY ||
-      projected >= SWIPE_DISMISS_THRESHOLD * 1.15;
+      (!cancelled && (absX >= SWIPE_DISMISS_THRESHOLD || absV >= SWIPE_FLICK_VELOCITY || projected >= SWIPE_DISMISS_THRESHOLD * 1.15)) ||
+      (cancelled && absX >= SWIPE_DISMISS_THRESHOLD);
 
     if (shouldDismiss) {
       finishDismiss(dir);
@@ -253,11 +276,17 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
       className={`ms-notif-card ${isToast ? 'is-toast' : ''}${notif.progress !== undefined ? ' has-progress' : ''}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      style={{ touchAction: 'pan-y' }}
+      onPointerUp={(e) => endSwipe(e, false)}
+      onPointerCancel={(e) => endSwipe(e, true)}
+      style={{ touchAction: isToast ? 'none' : 'pan-y' }}
     >
-      <div className="ms-notif-header ms-touch-item" onClick={() => hasDetails && toggleCollapse(notif.id)}>
+      <div
+        className="ms-notif-header ms-touch-item"
+        onClick={() => {
+          if (suppressClickRef.current) return;
+          if (hasDetails) toggleCollapse(notif.id);
+        }}
+      >
         <div className="ms-notif-icon">
           <NotificationGlyph notif={notif} size={16} surface="card" />
         </div>
@@ -419,7 +448,7 @@ const ToastStack: React.FC<{ toasts: AppNotification[] }> = ({ toasts }) => {
 
 export const NotificationUI: React.FC = () => {
   const { notifications, isCenterOpen, toggleCenter, clearAll } = useNotificationStore();
-  const activeToasts = notifications.filter(n => n.isToast);
+  const activeToasts = notifications.filter(n => n.isToast).slice(0, MAX_VISIBLE_TOASTS);
 
   useEffect(() => {
     const unreadCount = notifications.filter(n => !n.read).length;

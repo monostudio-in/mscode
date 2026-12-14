@@ -14,7 +14,7 @@
 
 import { useActivityBarStore }  from '@/store/activityBarStore';
 import { commands }             from '@/core/extensionAPI/registry/commandRegistry';
-import { useMenuStore }         from '@/store/menuStore';
+import { rectToMenuAnchor, useMenuStore } from '@/store/menuStore';
 import { usePaletteStore }      from '@/store/paletteStore';
 import { bootstrapExplorer }    from '@/features/explorer/Explorer.tsx';
 import { SearchPanel }          from '@/features/search/SearchPanel';
@@ -62,8 +62,12 @@ export function bootstrapActivity() {
 // ─── Account Handler (Context Menu) ──────────────────────────────────────────
 
 function _handleAccountClick(e?: MouseEvent) {
-  const x = e?.clientX ?? 60;
-  const y = e?.clientY ?? window.innerHeight - 150;
+  const triggerEl =
+    (e?.currentTarget instanceof Element ? e.currentTarget : null) ??
+    (e?.target instanceof Element ? e.target.closest('.action-icon') : null);
+  const anchorRect = rectToMenuAnchor(triggerEl?.getBoundingClientRect());
+  const x = anchorRect?.left ?? e?.clientX ?? 60;
+  const y = anchorRect?.bottom ?? e?.clientY ?? window.innerHeight - 150;
 
   const { isAuthenticated, user, signInWithGitHub } = useGithubAuthStore.getState();
   const isGitHubSession = isAuthenticated && user && (!user.provider || user.provider === 'github');
@@ -77,7 +81,7 @@ function _handleAccountClick(e?: MouseEvent) {
       { id: 'acc-manage', label: t('Manage Trusted Extensions'), icon: 'shield', onClick: () => _manageTrustedExtensions() },
       { type: 'separator', id: 'sep2' },
       { id: 'acc-logout', label: t('Sign Out'), icon: 'sign-out', onClick: () => commands.executeCommand('github.signOut') }
-    ], 'bottom-left');
+    ], 'bottom-left', { anchorRect });
   } else {
     const items = [
       { id: 'acc-login-github', label: t('Sign in with GitHub'), icon: 'github', onClick: () => signInWithGitHub() },
@@ -90,7 +94,7 @@ function _handleAccountClick(e?: MouseEvent) {
         onClick: () => useGoogleAuthStore.getState().signInWithGoogle(),
       });
     }
-    useMenuStore.getState().openMenu('activitybar/account', x, y, items, 'bottom-left');
+    useMenuStore.getState().openMenu('activitybar/account', x, y, items, 'bottom-left', { anchorRect });
   }
 }
 
@@ -134,11 +138,15 @@ function _manageTrustedExtensions() {
 
 
 function _handleSettingsClick(e?: MouseEvent) {
-  const x = e?.clientX ?? 60;
-  const y = e?.clientY ?? window.innerHeight - 150;
-  
+  const triggerEl =
+    (e?.currentTarget instanceof Element ? e.currentTarget : null) ??
+    (e?.target instanceof Element ? e.target.closest('.action-icon') : null);
+  const anchorRect = rectToMenuAnchor(triggerEl?.getBoundingClientRect());
+  const x = anchorRect?.left ?? e?.clientX ?? 60;
+  const y = anchorRect?.bottom ?? e?.clientY ?? window.innerHeight - 150;
+
   // Settings sits at bottom of activity bar → open with bottom-left scale origin
-  useMenuStore.getState().openMenu('activitybar/settings', x, y, undefined, 'bottom-left');
+  useMenuStore.getState().openMenu('activitybar/settings', x, y, undefined, 'bottom-left', { anchorRect });
 }
 
 // ─── Usage examples ───────────────────────────────────────────────────────────
