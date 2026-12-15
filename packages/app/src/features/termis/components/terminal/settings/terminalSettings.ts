@@ -23,7 +23,8 @@ export interface TerminalSettingsSchema {
   'terminal.integrated.rightClickSelectsWord': boolean;
   'terminal.integrated.fastScrollModifier': 'alt' | 'ctrl' | 'shift';
 
-  'terminal.defaultExecMode': 'proot' | 'proot';
+  'terminal.defaultExecMode': 'native' | 'proot';
+  'terminal.alpine.autoCheckUpdates': boolean;
   'terminal.exclusiveMode': boolean;
   'terminal.confirmBeforeKill': boolean;
   'terminal.skipConfirmIfIdle': boolean;
@@ -56,6 +57,7 @@ export const TERMINAL_SETTINGS_DEFAULTS: TerminalSettingsSchema = {
   'terminal.integrated.fastScrollModifier': 'alt',
 
   'terminal.defaultExecMode': 'proot',
+  'terminal.alpine.autoCheckUpdates': true,
   'terminal.exclusiveMode': true,
   'terminal.confirmBeforeKill': true,
   'terminal.skipConfirmIfIdle': true,

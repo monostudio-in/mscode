@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useNotificationStore } from '@/store/notificationStore';
 import { NativeTerminal } from '../core/TerminalProcess';
+import { checkForAlpineUpdate } from '../proot/alpineUpdateService';
 
 /**
  * Custom hook managing the terminal environment lifecycle during application boot.
@@ -15,13 +16,21 @@ export function useTerminalBoot(): void {
         // Initialization routines are exclusively required for native device platform hosts
         if (!Capacitor.isNativePlatform()) return;
 
+        let updateTimer: ReturnType<typeof setTimeout> | null = null;
+        const scheduleAlpineUpdateCheck = () => {
+            if (updateTimer) clearTimeout(updateTimer);
+            updateTimer = setTimeout(() => {
+                void checkForAlpineUpdate({ force: false, silent: true });
+            }, 6000);
+        };
+
         const bootSetup = async (): Promise<void> => {
             try {
                 // 1. Verify if the system root environment is already staged
                 const { isReady } = await NativeTerminal.checkSetup();
                 
                 if (isReady) {
-                    // console.log("✅ [Terminal] Rootfs is already setup.");
+                    scheduleAlpineUpdateCheck();
                     return; 
                 }
 
@@ -73,6 +82,8 @@ export function useTerminalBoot(): void {
                     useNotificationStore.getState().dismissToast(notifId);
                 }, 3000);
 
+                scheduleAlpineUpdateCheck();
+
             } catch (error: any) {
                 // 5. Catch and log terminal startup failures to the diagnostic notification stack
                 console.error("❌ [Terminal] Boot setup failed:", error);
@@ -86,5 +97,9 @@ export function useTerminalBoot(): void {
         };
 
         bootSetup();
+
+        return () => {
+            if (updateTimer) clearTimeout(updateTimer);
+        };
     }, []);
 }

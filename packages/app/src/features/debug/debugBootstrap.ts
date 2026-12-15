@@ -134,6 +134,7 @@ export function bootstrapDebug(): void {
         defaultExpanded: true,
         fillHeight: false,
         defaultHeight: 'auto',
+        showGuideLine: false,
       },
       {
         id: 'debug-variables',
@@ -142,6 +143,7 @@ export function bootstrapDebug(): void {
         defaultExpanded: true,
         fillHeight: true,
         defaultHeight: 200,
+        showGuideLine: false,
       },
       {
         id: 'debug-watch',
@@ -150,6 +152,7 @@ export function bootstrapDebug(): void {
         defaultExpanded: true,
         fillHeight: false,
         defaultHeight: 140,
+        showGuideLine: false,
       },
       {
         id: 'debug-callstack',
@@ -158,6 +161,7 @@ export function bootstrapDebug(): void {
         defaultExpanded: true,
         fillHeight: true,
         defaultHeight: 180,
+        showGuideLine: false,
       },
       {
         id: 'debug-breakpoints',
@@ -166,6 +170,7 @@ export function bootstrapDebug(): void {
         defaultExpanded: true,
         fillHeight: false,
         defaultHeight: 180,
+        showGuideLine: false,
       },
     ],
   });

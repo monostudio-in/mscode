@@ -65,6 +65,21 @@ interface NativeTerminalPlugin {
   ensureProotRootfs?(options?: Record<string, unknown>): Promise<{ ready?: boolean; path?: string }>;
 
   /**
+   * Optional native bridge hook returning installed Alpine rootfs status & version.
+   */
+  getAlpineInfo?(): Promise<{ installed: boolean; version?: string; arch?: string }>;
+
+  /**
+   * Optional native bridge hook to upgrade the Alpine rootfs to a newer stable release.
+   */
+  upgradeProotRootfs?(options: {
+    version: string;
+    branch: string;
+    url: string;
+    sha256?: string;
+  }): Promise<{ ok?: boolean; version?: string }>;
+
+  /**
    * Rewrites internal machine naming domains registered inside host identification parameters.
    * 
    * @param options Structure mapping the designated host destination string.

@@ -22,6 +22,7 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Select } from '@/ui/components/Select/Select';
 import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore';
 import { Modal } from '@/ui/components/Modal/Modal';
+import { useTerminalOnboardingStore } from './components/terminal/onboarding/terminalOnboardingStore';
 import './TermisPanel.css';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -155,6 +156,29 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   const [confirmMsg, setConfirmMsg] = useState('');
   const [pendingMode, setPendingMode] = useState<ExecMode | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const onboardingCompleted = useTerminalOnboardingStore(s => s.completed);
+
+  // First-time Terminal usage after fresh install: pop up non-ignorable backend chooser
+  const isTerminalVisible =
+    activeView === 'terminal' &&
+    !isPanelMinimized &&
+    (mode === 'fullscreen' || (isOpen && isDockedLocation(location)));
+
+  useEffect(() => {
+    if (!isTerminalVisible || onboardingCompleted) return;
+    useTerminalOnboardingStore.getState().requireOnboarding((chosenMode) => {
+      const store = useTerminalStore.getState();
+      if (store.instances.length === 0) {
+        const res = store.requestSpawn(chosenMode, {
+          workingDir: useExplorerStore.getState().workspacePath || '/storage/emulated/0',
+          title: 'Terminal',
+        });
+        if (res.ok) {
+          useTermisStore.getState().setActiveView('terminal');
+        }
+      }
+    });
+  }, [isTerminalVisible, onboardingCompleted]);
 
   useEffect(() => {
     if (editingId && renameInputRef.current) {
@@ -395,7 +419,9 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
   /** Spawn using Settings → Default Terminal Backend (no picker). */
   const handleNewTerminal = () => {
-    void openNewTerminal(defaultExecMode);
+    useTerminalOnboardingStore.getState().requireOnboarding((chosenMode) => {
+      void openNewTerminal(chosenMode);
+    });
   };
 
   /**
@@ -409,6 +435,13 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     haptic('soft');
     if (isSwitchingMode) {
       setStatusToast('Cleaning up other sessions… please wait.');
+      return;
+    }
+
+    if (!useTerminalOnboardingStore.getState().completed) {
+      useTerminalOnboardingStore.getState().requireOnboarding((chosenMode) => {
+        void openNewTerminal(chosenMode);
+      });
       return;
     }
 

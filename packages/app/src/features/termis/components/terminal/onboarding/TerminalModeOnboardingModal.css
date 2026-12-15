@@ -1,0 +1,50 @@
+/* src/features/termis/components/terminal/onboarding/TerminalModeOnboardingModal.css */
+
+.ms-terminal-onboarding-modal .ms-modal-body {
+  padding: 0;
+}
+
+.ms-terminal-onboarding-body {
+  margin-top: -8px;
+}
+
+.ms-terminal-onboarding-body .ms-image-select-strip {
+  justify-content: flex-start;
+  gap: 14px;
+}
+
+.ms-terminal-onboarding-footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ms-terminal-onboarding-hint {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ms-text-faded);
+  transition: color 160ms ease;
+}
+
+.ms-terminal-onboarding-hint.is-emphasized {
+  color: var(--ms-accent);
+  font-weight: 500;
+}
+
+.ms-terminal-onboarding-go-btn {
+  min-width: 88px;
+  min-height: 38px;
+  padding: 0 20px !important;
+  font-size: 13px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .ms-terminal-onboarding-go-btn {
+    min-height: 44px;
+    min-width: 96px;
+  }
+}

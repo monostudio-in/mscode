@@ -267,6 +267,60 @@
   padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
 }
 
+/* ── Non-ignorable modal attention shake + accent blink ── */
+.ms-modal-dialog.ms-modal-dialog--attention {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  animation: ms-modal-dialog-attention 440ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ms-modal-dialog-attention {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    box-shadow: 0 0 0 0 var(--ms-accent), 0 12px 40px var(--ms-shadow, rgba(0, 0, 0, 0.45));
+  }
+  16% {
+    transform: translate3d(-7px, 0, 0) scale(1.008);
+    box-shadow:
+      0 0 0 2px var(--ms-accent),
+      0 0 22px color-mix(in srgb, var(--ms-accent) 42%, transparent),
+      0 12px 40px var(--ms-shadow, rgba(0, 0, 0, 0.45));
+  }
+  34% {
+    transform: translate3d(6px, 0, 0) scale(1);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ms-accent) 30%, transparent), 0 12px 40px var(--ms-shadow, rgba(0, 0, 0, 0.45));
+  }
+  52% {
+    transform: translate3d(-5px, 0, 0) scale(1.005);
+    box-shadow:
+      0 0 0 2px var(--ms-accent),
+      0 0 18px color-mix(in srgb, var(--ms-accent) 36%, transparent),
+      0 12px 40px var(--ms-shadow, rgba(0, 0, 0, 0.45));
+  }
+  70% {
+    transform: translate3d(3px, 0, 0) scale(1);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ms-accent) 22%, transparent), 0 12px 40px var(--ms-shadow, rgba(0, 0, 0, 0.45));
+  }
+  86% {
+    transform: translate3d(-1.5px, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    box-shadow: 0 12px 40px var(--ms-shadow, rgba(0, 0, 0, 0.45));
+  }
+}
+
+@keyframes ms-modal-dialog-attention-reduced {
+  0%, 100% {
+    box-shadow: 0 12px 40px var(--ms-shadow, rgba(0, 0, 0, 0.45));
+  }
+  30%, 65% {
+    box-shadow:
+      0 0 0 2px var(--ms-accent),
+      0 12px 40px var(--ms-shadow, rgba(0, 0, 0, 0.45));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ms-modal-backdrop,
   .ms-modal-backdrop.ms-modal-backdrop--page {
@@ -283,5 +337,10 @@
     transform: none;
     animation-name: ms-modal-backdrop-out;
     animation-duration: 90ms;
+  }
+  .ms-modal-dialog.ms-modal-dialog--attention {
+    transform: none;
+    animation-name: ms-modal-dialog-attention-reduced;
+    animation-duration: 360ms;
   }
 }

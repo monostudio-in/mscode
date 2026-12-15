@@ -1283,6 +1283,101 @@ export function getSettingOptionSvg(
       );
     }
 
+    case 'terminal.defaultExecMode': {
+      const isNative = val === 'native';
+      if (isNative) {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <circle cx="60" cy="52" r="34" fill="#3DDC84" opacity="0.1" />
+            {/* Android antennas */}
+            <line
+              x1="44"
+              y1="26"
+              x2="49.5"
+              y2="35.5"
+              stroke="#3DDC84"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+            />
+            <line
+              x1="76"
+              y1="26"
+              x2="70.5"
+              y2="35.5"
+              stroke="#3DDC84"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+            />
+            {/* Android robot head dome */}
+            <path
+              d="M34 62 C34 45.5 45.6 34 60 34 C74.4 34 86 45.5 86 62 L86 66 C86 67.7 84.7 69 83 69 L37 69 C35.3 69 34 67.7 34 66 Z"
+              fill="#3DDC84"
+            />
+            {/* Eyes */}
+            <circle cx="49" cy="52" r="3.4" fill={SVG_BG} />
+            <circle cx="71" cy="52" r="3.4" fill={SVG_BG} />
+            {/* Subtle shell prompt bar */}
+            <line x1="22" y1="84" x2="98" y2="84" stroke={SVG_BORDER} strokeWidth="1" opacity="0.7" />
+            <text
+              x="60"
+              y="102"
+              textAnchor="middle"
+              fill={SVG_FADED}
+              fontSize="10"
+              fontFamily="monospace"
+            >
+              pkg · bionic
+            </text>
+          </svg>
+        );
+      }
+
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <circle cx="60" cy="52" r="34" fill="#0D597F" opacity="0.16" />
+          {/* Alpine Linux geometric crest */}
+          <polygon
+            points="60,20 88,36 88,68 60,80 32,68 32,36"
+            fill="#0D597F"
+            stroke="#38BDF8"
+            strokeWidth="1.5"
+          />
+          {/* Twin Alpine mountain peaks */}
+          <path
+            d="M36 64 L52.5 39 L63 54.5 L71 44 L84 64 Z"
+            fill="#FFFFFF"
+            opacity="0.95"
+          />
+          {/* Left mountain shadow facet */}
+          <path
+            d="M52.5 39 L63 54.5 L57 64 L47 64 Z"
+            fill="#7DD3FC"
+            opacity="0.55"
+          />
+          {/* Secondary peak ridge detail */}
+          <path
+            d="M71 44 L76.5 64 L68.5 64 Z"
+            fill="#38BDF8"
+            opacity="0.45"
+          />
+          {/* Subtle shell prompt divider */}
+          <line x1="22" y1="88" x2="98" y2="88" stroke={SVG_BORDER} strokeWidth="1" opacity="0.7" />
+          <text
+            x="60"
+            y="104"
+            textAnchor="middle"
+            fill={SVG_FADED}
+            fontSize="10"
+            fontFamily="monospace"
+          >
+            apk · linux
+          </text>
+        </svg>
+      );
+    }
+
     default:
       return null;
   }

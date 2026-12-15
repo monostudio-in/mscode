@@ -368,6 +368,11 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
       const action = (e as CustomEvent).detail?.action as string | undefined;
       if (action === 'terminal.clearData.proot') setClearDataTarget('proot');
       if (action === 'terminal.clearData.native') setClearDataTarget('native');
+      if (action === 'terminal.alpine.checkForUpdates') {
+        void import('@/features/termis/components/terminal/proot/alpineUpdateService').then((m) =>
+          m.checkForAlpineUpdate({ force: true, silent: false }),
+        );
+      }
       if (action === 'terminal.resetFallbacks') {
         void (async () => {
           try {

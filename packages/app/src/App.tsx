@@ -18,6 +18,7 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import { CommandPalette } from '@/ui/components/CommandPalette/CommandPalette';
 import { GitIdentityModal } from '@/features/git/components/GitIdentityModal';
+import { TerminalModeOnboardingModal } from '@/features/termis/components/terminal/onboarding/TerminalModeOnboardingModal';
 import { useAppPaletteProviders } from '@/features/editor/hooks/registerAppPaletteProviders';
 
 import { keybindingManager } from '@/core/keybindings/keybindingManager';
@@ -422,6 +423,7 @@ const App = () => {
       <MainLayout />
       <CommandPalette />
       <GlobalModal />
+      <TerminalModeOnboardingModal />
       <GitIdentityModal />
       <RenameFileModal />
       <FilePickerModal />

@@ -9,6 +9,8 @@ import {
 } from '@/core/extensionAPI/modules/terminalSwitch';
 import { usePaletteStore } from '@/store/paletteStore';
 import { useNotificationStore } from '@/store/notificationStore';
+import { checkForAlpineUpdate } from '@/features/termis/components/terminal/proot/alpineUpdateService';
+import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
 
 const openTermisView = (view: TermisView, location: TermisLocation | 'auto' = 'auto'): void => {
   useTermisStore.getState().openTermis(view, location);
@@ -192,6 +194,30 @@ export function registerTermisActions(): void {
       title: 'Terminal: Reset Per-Extension Run Backend Overrides',
       category: 'Terminal',
       icon: 'refresh',
+    },
+  );
+
+  commands.registerCommand(
+    'terminal.alpine.checkForUpdates',
+    () => {
+      void checkForAlpineUpdate({ force: true, silent: false });
+    },
+    {
+      title: 'Alpine Linux: Check for Updates',
+      category: 'Terminal',
+      icon: 'cloud-download',
+    },
+  );
+
+  commands.registerCommand(
+    'terminal.chooseDefaultBackend',
+    () => {
+      useTerminalOnboardingStore.getState().openModal();
+    },
+    {
+      title: 'Terminal: Choose Default Backend',
+      category: 'Terminal',
+      icon: 'terminal',
     },
   );
 }

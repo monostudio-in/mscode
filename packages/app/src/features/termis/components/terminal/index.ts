@@ -33,7 +33,29 @@ export {
 export { NativeCommandBuilder } from './native/NativeCommandBuilder';
 export { NATIVE_ENV } from './native/nativeEnv';
 export { ProotCommandBuilder } from './proot/ProotCommandBuilder';
-export { PROOT_ENV, alpineUrlForArch } from './proot/prootEnv';
+export {
+  PROOT_ENV,
+  alpineUrlForArch,
+  alpineLatestReleasesUrl,
+  normalizeAlpineArch,
+  type AlpineArch,
+} from './proot/prootEnv';
+export {
+  checkForAlpineUpdate,
+  performAlpineUpdate,
+  restartAlpineTerminalSessions,
+  parseAlpineLatestReleaseYaml,
+  compareAlpineVersions,
+  buildAlpineUpgradeCommand,
+  type AlpineReleaseInfo,
+  type AlpineUpdateCheckResult,
+} from './proot/alpineUpdateService';
+export {
+  useTerminalOnboardingStore,
+  hasCompletedTerminalOnboarding,
+  markTerminalOnboardingCompleted,
+  clearTerminalOnboardingFlag,
+} from './onboarding/terminalOnboardingStore';
 
 export {
   TERMINAL_SETTINGS_DEFAULTS,

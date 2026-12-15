@@ -17,18 +17,34 @@ export const PROOT_ENV = {
   guestShell: '/bin/sh',
 } as const;
 
-export function alpineUrlForArch(arch: string): string {
-  const map: Record<string, string> = {
+export type AlpineArch = 'aarch64' | 'armhf' | 'armv7' | 'x86_64' | 'x86';
+
+export function normalizeAlpineArch(arch?: string): AlpineArch {
+  const key = (arch || '').trim().toLowerCase();
+  const map: Record<string, AlpineArch> = {
     aarch64: 'aarch64',
     arm64: 'aarch64',
+    arm64_v8a: 'aarch64',
+    'arm64-v8a': 'aarch64',
     arm: 'armhf',
-    armv7: 'armhf',
-    armv7l: 'armhf',
+    armhf: 'armhf',
+    armv7: 'armv7',
+    armv7l: 'armv7',
+    'armeabi-v7a': 'armv7',
     x86_64: 'x86_64',
     amd64: 'x86_64',
     i686: 'x86',
     x86: 'x86',
   };
-  const a = map[arch] || 'aarch64';
+  return map[key] || 'aarch64';
+}
+
+export function alpineUrlForArch(arch: string): string {
+  const a = normalizeAlpineArch(arch);
   return PROOT_ENV.alpineUrlTemplate.replace(/\{arch\}/g, a);
+}
+
+export function alpineLatestReleasesUrl(arch: string = 'aarch64'): string {
+  const a = normalizeAlpineArch(arch);
+  return `https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/${a}/latest-releases.yaml`;
 }

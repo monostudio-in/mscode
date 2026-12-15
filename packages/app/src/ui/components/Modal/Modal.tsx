@@ -1,6 +1,7 @@
 // src/ui/components/Modal/Modal.tsx
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { haptic } from '@mono/editor';
 import { Icon } from '../Icon/IconRegistry';
 import type { IconName } from '../Icon/IconRegistry';
 import { Button } from '../Button/Button';
@@ -62,6 +63,21 @@ export interface ModalProps {
   /** Whether pressing Escape closes the modal. Defaults to `true`. */
   closeOnEscape?: boolean;
 
+  /** Hides the top-right close (X) button for mandatory/non-ignorable prompts. */
+  hideCloseButton?: boolean;
+
+  /**
+   * When `true` and dismiss is blocked (`closeOnBackdrop={false}` / `closeOnEscape={false}`),
+   * plays a subtle shake + accent highlight blink animation on the dialog.
+   */
+  shakeOnBlockedDismiss?: boolean;
+
+  /** Called whenever a blocked dismiss attempt occurs (backdrop tap, Escape, or attentionNonce). */
+  onBlockedDismiss?: () => void;
+
+  /** Increment to programmatically replay the attention shake/blink animation (e.g. hardware Back). */
+  attentionNonce?: number;
+
   /** Optional extra class on the dialog/page shell. */
   className?: string;
 
@@ -71,6 +87,7 @@ export interface ModalProps {
 
 const PAGE_EXIT_MS = 210;
 const DIALOG_EXIT_MS = 180;
+const ATTENTION_ANIM_MS = 460;
 
 const CloseSvgIcon: React.FC = () => (
   <svg
@@ -106,12 +123,61 @@ export const Modal: React.FC<ModalProps> = ({
   size = 'auto',
   closeOnBackdrop = true,
   closeOnEscape = true,
+  hideCloseButton = false,
+  shakeOnBlockedDismiss = false,
+  onBlockedDismiss,
+  attentionNonce = 0,
   className = '',
   bodyClassName = '',
 }) => {
   const [mounted, setMounted] = useState(isOpen);
   const [closing, setClosing] = useState(false);
+  const [attentionActive, setAttentionActive] = useState(false);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const attentionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const attentionRafRef = useRef<number | null>(null);
+  const lastNonceRef = useRef(attentionNonce);
+
+  const triggerBlockedAttention = useCallback(() => {
+    if (shakeOnBlockedDismiss) {
+      haptic('medium');
+      if (attentionTimerRef.current) {
+        clearTimeout(attentionTimerRef.current);
+        attentionTimerRef.current = null;
+      }
+      if (attentionRafRef.current !== null) {
+        cancelAnimationFrame(attentionRafRef.current);
+        attentionRafRef.current = null;
+      }
+      // Toggle off then on next frame so rapid taps always replay the keyframe cleanly
+      setAttentionActive(false);
+      attentionRafRef.current = requestAnimationFrame(() => {
+        attentionRafRef.current = null;
+        setAttentionActive(true);
+        attentionTimerRef.current = setTimeout(() => {
+          setAttentionActive(false);
+          attentionTimerRef.current = null;
+        }, ATTENTION_ANIM_MS);
+      });
+    }
+    onBlockedDismiss?.();
+  }, [shakeOnBlockedDismiss, onBlockedDismiss]);
+
+  useEffect(() => {
+    return () => {
+      if (attentionTimerRef.current) clearTimeout(attentionTimerRef.current);
+      if (attentionRafRef.current !== null) cancelAnimationFrame(attentionRafRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (attentionNonce !== lastNonceRef.current) {
+      lastNonceRef.current = attentionNonce;
+      if (isOpen && !closing) {
+        triggerBlockedAttention();
+      }
+    }
+  }, [attentionNonce, isOpen, closing, triggerBlockedAttention]);
 
   useEffect(() => {
     if (isOpen) {
@@ -130,13 +196,20 @@ export const Modal: React.FC<ModalProps> = ({
   }, [isOpen, type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!mounted || !closeOnEscape) return;
+    if (!mounted) return;
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen && !closing) onClose();
+      if (e.key !== 'Escape' || !isOpen || closing) return;
+      if (closeOnEscape) {
+        onClose();
+      } else if (shakeOnBlockedDismiss || onBlockedDismiss) {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerBlockedAttention();
+      }
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [mounted, isOpen, closing, closeOnEscape, onClose]);
+  }, [mounted, isOpen, closing, closeOnEscape, onClose, shakeOnBlockedDismiss, onBlockedDismiss, triggerBlockedAttention]);
 
   // Keyboard-aware height tracking via window.visualViewport for page/fullscreen modals
   useEffect(() => {
@@ -162,9 +235,10 @@ export const Modal: React.FC<ModalProps> = ({
       : !isPage && size === 'fullscreen'
         ? 'ms-modal-dialog--fullscreen'
         : '';
+  const attentionClass = !isPage && attentionActive ? 'ms-modal-dialog--attention' : '';
   const shellClass = isPage
     ? `ms-modal-page${closing ? ' ms-modal-page--closing' : ''} ${className}`.trim()
-    : `ms-modal-dialog ${sizeClass}${closing ? ' ms-modal-dialog--closing' : ''} ${className}`.trim();
+    : `ms-modal-dialog ${sizeClass} ${attentionClass}${closing ? ' ms-modal-dialog--closing' : ''} ${className}`.trim();
 
   const stopBubble = (e: React.SyntheticEvent) => {
     e.stopPropagation();
@@ -182,8 +256,12 @@ export const Modal: React.FC<ModalProps> = ({
       style={isPage && viewportHeight ? { height: `${viewportHeight}px` } : undefined}
       onMouseDown={(e) => {
         e.stopPropagation();
-        // click outside closes only for dialog mode when closeOnBackdrop is true
-        if (!isPage && closeOnBackdrop && e.target === e.currentTarget && !closing) onClose();
+        if (isPage || e.target !== e.currentTarget || closing) return;
+        if (closeOnBackdrop) {
+          onClose();
+        } else if (shakeOnBlockedDismiss || onBlockedDismiss) {
+          triggerBlockedAttention();
+        }
       }}
       onClick={stopBubble}
       onTouchStart={stopBubble}
@@ -204,19 +282,23 @@ export const Modal: React.FC<ModalProps> = ({
             {iconName && <Icon name={iconName as any} size={16} />}
             <span>{title}</span>
           </div>
-          <div className="ms-modal-header-actions">
-            {headerActions}
-            <Button
-              variant="ghost"
-              iconOnly
-              className="ms-modal-header-btn"
-              onClick={() => !closing && onClose()}
-              title="Close"
-              aria-label="Close"
-            >
-              <CloseSvgIcon />
-            </Button>
-          </div>
+          {(headerActions || !hideCloseButton) && (
+            <div className="ms-modal-header-actions">
+              {headerActions}
+              {!hideCloseButton && (
+                <Button
+                  variant="ghost"
+                  iconOnly
+                  className="ms-modal-header-btn"
+                  onClick={() => !closing && onClose()}
+                  title="Close"
+                  aria-label="Close"
+                >
+                  <CloseSvgIcon />
+                </Button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className={`ms-modal-body ${bodyClassName}`.trim()}>{children}</div>

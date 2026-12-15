@@ -367,15 +367,27 @@ export const terminalSection: IConfigurationSection = {
     // ── Backend / exclusive native ↔ proot ───────────────────────────────────
     'terminal.defaultExecMode': {
       title: 'Default Terminal Backend',
-      type: 'select',
+      type: 'image_select',
       subCategory: 'Backend',
       defaultValue: 'proot',
       order: 50,
-      tags: ['terminal', 'backend'],
+      tags: ['terminal', 'backend', 'alpine', 'android', 'native', 'proot'],
       markdownDescription:
-        'Default backend for **New Terminal**, Git, and most plugins.\n\n**Linux Alpine (proot)** is the recommended default for everyday work.\n**Android bionic (native)** is kept for heavier native-only tasks (future Android build / Java tooling).\n\nBoth backends remain available; only the default changes.',
-      enum: ['native', 'proot'],
-      enumItemLabels: ['Android bionic (native)', 'Linux Alpine (proot)'],
+        'Choose the default Linux/Android shell backend for **New Terminal**, Git, and extensions.\n\n**Alpine Linux (Recommended)** gives full `apk` Linux packages, Node.js, Python wheels, and standard POSIX tooling.\n**Android Native** runs direct bionic binaries (`pkg`) faster with lower overhead, best for lightweight shell workflows.',
+      options: [
+        {
+          value: 'proot',
+          label: 'Alpine Linux',
+          markdownDescription:
+            '**Recommended default.** Full Linux userspace (`apk`) with reliable Python, Node.js, Git, C/C++, and language server support.',
+        },
+        {
+          value: 'native',
+          label: 'Android Native',
+          markdownDescription:
+            'Direct Android bionic execution (`pkg`) with minimal startup latency. Some Linux packages or wheels may still fall back to Alpine.',
+        },
+      ],
     },
 
     'terminal.exclusiveMode': {
@@ -387,6 +399,30 @@ export const terminalSection: IConfigurationSection = {
       tags: ['terminal', 'backend'],
       markdownDescription:
         '**ON (default):** only one backend type may have live sessions. Opening the other type closes existing sessions of the previous type (see Confirm Before Exclusive Kill).\n\n**OFF:** both native and proot may run side-by-side. The Termis `+` button then shows a picker (Android bionic / Linux proot) instead of spawning the default only.',
+    },
+
+    'terminal.alpine.autoCheckUpdates': {
+      title: 'Alpine Linux: Auto-Check Stable Updates',
+      type: 'boolean',
+      subCategory: 'Backend',
+      defaultValue: true,
+      order: 51.5,
+      tags: ['terminal', 'alpine', 'update', 'proot'],
+      markdownDescription:
+        'Automatically check for newer **Alpine Linux stable** releases and notify you when an upgrade is available.',
+    },
+
+    'terminal.alpine.checkUpdatesNow': {
+      title: 'Check for Alpine Linux Updates',
+      type: 'button',
+      subCategory: 'Backend',
+      defaultValue: null,
+      order: 51.6,
+      tags: ['terminal', 'alpine', 'update', 'upgrade', 'proot'],
+      buttonLabel: 'Check Updates',
+      buttonAction: 'terminal.alpine.checkForUpdates',
+      markdownDescription:
+        'Check your installed **Alpine Linux** release against the latest official Alpine stable release and upgrade packages if a newer version is available.',
     },
 
     'terminal.clearDataProot': {
