@@ -68,24 +68,92 @@ export function shellQuote(arg: string): string {
   return `'${String(arg).replace(/'/g, `'\\''`)}'`;
 }
 
+export const DEFAULT_ANDROID_DATA_DIR = '/data/user/0/com.editor.mscode/files';
+export const PROOT_DATA_MOUNT_DIR = '/root';
+
+/**
+ * Translates internal `ms-storage://...` URIs (stored in Android `Directory.Data`)
+ * to real POSIX paths visible inside the target execution environment:
+ * - `proot` / `alpine`: bind-mounted at `/root/...`
+ * - `native`: physical Android app files dir (`/data/user/0/<pkg>/files/...`)
+ */
+export function resolveDebugStoragePath(
+  value: string,
+  execType: DebugAdapterExecEnv = 'proot',
+  nativeDataDir: string = DEFAULT_ANDROID_DATA_DIR,
+): string {
+  if (!value || !value.includes('ms-storage://')) return value;
+  const targetBase = (
+    execType === 'proot' || execType === 'alpine'
+      ? PROOT_DATA_MOUNT_DIR
+      : nativeDataDir || DEFAULT_ANDROID_DATA_DIR
+  ).replace(/\/+$/, '');
+
+  return value.replace(/ms-storage:\/\/\/?([^\s'"]*)/g, (_m, relPath: string) => {
+    const cleanRel = String(relPath || '').replace(/^\/+/, '');
+    return cleanRel ? `${targetBase}/${cleanRel}` : targetBase;
+  });
+}
+
+export function resolveDescriptorPaths<T extends DebugAdapterDescriptor>(
+  descriptor: T,
+  nativeDataDir?: string,
+): T {
+  if (descriptor.type !== 'executable') return descriptor;
+  const execType = descriptor.options?.execType ?? 'proot';
+  const resolvedCommand = resolveDebugStoragePath(descriptor.command, execType, nativeDataDir);
+  const resolvedArgs = descriptor.args?.map((arg) =>
+    resolveDebugStoragePath(arg, execType, nativeDataDir),
+  );
+  const resolvedCwd = descriptor.options?.cwd
+    ? resolveDebugStoragePath(descriptor.options.cwd, execType, nativeDataDir)
+    : undefined;
+  const resolvedEnv = descriptor.options?.env
+    ? Object.fromEntries(
+        Object.entries(descriptor.options.env).map(([k, v]) => [
+          k,
+          resolveDebugStoragePath(String(v), execType, nativeDataDir),
+        ]),
+      )
+    : undefined;
+
+  return {
+    ...descriptor,
+    command: resolvedCommand,
+    ...(resolvedArgs !== undefined ? { args: resolvedArgs } : {}),
+    ...(descriptor.options
+      ? {
+          options: {
+            ...descriptor.options,
+            ...(resolvedCwd !== undefined ? { cwd: resolvedCwd } : {}),
+            ...(resolvedEnv !== undefined ? { env: resolvedEnv } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 export function buildAdapterShellCommand(
   command: string,
   args: string[] = [],
-  options?: { cwd?: string; env?: Record<string, string> },
+  options?: { cwd?: string; env?: Record<string, string>; execType?: DebugAdapterExecEnv; nativeDataDir?: string },
 ): string {
+  const execType = options?.execType ?? 'proot';
   const parts: string[] = [];
   if (options?.cwd) {
-    parts.push(`cd ${shellQuote(options.cwd)}`);
+    parts.push(`cd ${shellQuote(resolveDebugStoragePath(options.cwd, execType, options.nativeDataDir))}`);
   }
   if (options?.env && Object.keys(options.env).length > 0) {
     const exportsList = Object.entries(options.env)
       .filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
-      .map(([k, v]) => `${k}=${shellQuote(String(v))}`);
+      .map(([k, v]) => `${k}=${shellQuote(resolveDebugStoragePath(String(v), execType, options.nativeDataDir))}`);
     if (exportsList.length > 0) {
       parts.push(`export ${exportsList.join(' ')}`);
     }
   }
-  const execLine = ['exec', shellQuote(command), ...args.map(shellQuote)].join(' ');
+  const resolvedCmd = resolveDebugStoragePath(command, execType, options?.nativeDataDir);
+  const resolvedArgs = args.map((a) => resolveDebugStoragePath(a, execType, options?.nativeDataDir));
+  const execLine = ['exec', shellQuote(resolvedCmd), ...resolvedArgs.map(shellQuote)].join(' ');
   parts.push(execLine);
   return parts.join(' && ');
 }
@@ -386,6 +454,7 @@ export function createTransportFromDescriptor(
     const relayCmd = buildLoopbackTcpRelayCommand(descriptor.port, descriptor.host);
     return new WebSocketStdioDapTransport('server', relayCmd, descriptor.execType ?? 'proot', spawner);
   }
-  const cmd = buildAdapterShellCommand(descriptor.command, descriptor.args ?? [], descriptor.options);
-  return new WebSocketStdioDapTransport('executable', cmd, descriptor.options?.execType ?? 'proot', spawner);
+  const normalized = resolveDescriptorPaths(descriptor);
+  const cmd = buildAdapterShellCommand(normalized.command, normalized.args ?? [], normalized.options);
+  return new WebSocketStdioDapTransport('executable', cmd, normalized.options?.execType ?? 'proot', spawner);
 }

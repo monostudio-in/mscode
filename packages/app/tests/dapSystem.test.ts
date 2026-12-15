@@ -5,6 +5,9 @@ import {
   DapFrameParser,
   encodeDapMessage,
   assertLoopbackHost,
+  buildAdapterShellCommand,
+  resolveDebugStoragePath,
+  resolveDescriptorPaths,
   BreakpointManager,
   ConfigurationManager,
   parseLaunchJsonc,
@@ -14,6 +17,11 @@ import {
   type DapRequest,
   type InlineDebugAdapter,
 } from '@/core/debug';
+import {
+  ensureDebugAdapterRuntime,
+  resolveDebugRuntimeSpec,
+  type DebugRuntimeExecutor,
+} from '@/features/debug/debugRuntimeInstaller';
 import { createDebugModule } from '@/core/extensionAPI/modules/debugModule';
 import {
   registerExtensionPermissions,
@@ -403,5 +411,213 @@ describe('DebugSessionManager E2E Lifecycle & Permissions', () => {
     expect(
       matchesActivationEvent(['onDebug'], 'onDebug:python'),
     ).toBe(true);
+  });
+
+  test('translates ms-storage:// URIs for proot (/root) and native Android data dir', () => {
+    const adapterUri = 'ms-storage://extensions/language-support.typescript/adapters/mono-node-debug.mjs';
+    expect(resolveDebugStoragePath(adapterUri, 'proot')).toBe(
+      '/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
+    );
+    expect(resolveDebugStoragePath(adapterUri, 'alpine')).toBe(
+      '/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
+    );
+    expect(
+      resolveDebugStoragePath(adapterUri, 'native', '/data/user/0/com.editor.mscode/files'),
+    ).toBe(
+      '/data/user/0/com.editor.mscode/files/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
+    );
+    expect(resolveDebugStoragePath(`--adapter=${adapterUri}`, 'proot')).toBe(
+      '--adapter=/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
+    );
+
+    const resolvedDescriptor = resolveDescriptorPaths({
+      type: 'executable',
+      command: 'node',
+      args: [adapterUri],
+      options: {
+        cwd: '/storage/emulated/0/Ay/game9',
+        env: { ADAPTER_HOME: 'ms-storage://extensions/language-support.typescript' },
+        execType: 'proot',
+      },
+    });
+    expect(resolvedDescriptor.args?.[0]).toBe(
+      '/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
+    );
+    expect(resolvedDescriptor.options?.env?.ADAPTER_HOME).toBe(
+      '/root/extensions/language-support.typescript',
+    );
+
+    const shellCmd = buildAdapterShellCommand('node', [adapterUri], {
+      cwd: '/storage/emulated/0/Ay/game9',
+      execType: 'proot',
+    });
+    expect(shellCmd).toBe(
+      `cd '/storage/emulated/0/Ay/game9' && exec 'node' '/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs'`,
+    );
+  });
+
+  test('DebugSessionManager resolves ms-storage:// before confirmCommand and invokes ensureAdapterRuntime after confirmation', async () => {
+    const mgr = new DebugSessionManager();
+    const events: string[] = [];
+    const notifications: Array<{ level: string; title: string; message: string }> = [];
+
+    mgr.configurations.registerContributedDebugger({
+      extensionId: 'language-support.typescript',
+      type: 'node',
+      label: 'Node Debug',
+      runtime: 'node',
+      program: 'ms-storage://extensions/language-support.typescript/adapters/mono-node-debug.mjs',
+    });
+
+    mgr.setHostHooks({
+      confirmCommand: async (req) => {
+        events.push(`confirm:${req.command}`);
+        return true;
+      },
+      ensureAdapterRuntime: async (descriptor) => {
+        events.push(
+          `ensure:${descriptor.type === 'executable' ? descriptor.args?.[0] ?? '' : ''}`,
+        );
+        throw new Error('apk install failed');
+      },
+      notify: (level, title, message) => {
+        notifications.push({ level, title, message });
+      },
+    });
+
+    const started = await mgr.startDebugging('/storage/emulated/0/Ay/game9', {
+      type: 'node',
+      request: 'launch',
+      name: 'Debug dbg.js',
+    });
+
+    expect(started).toBe(false);
+    expect(events).toEqual([
+      'confirm:node /root/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
+      'ensure:/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
+    ]);
+    expect(notifications.some((n) => n.level === 'error' && n.title === 'Debug Runtime Setup Failed')).toBe(
+      true,
+    );
+    expect(mgr.repl.getEntries().some((e) => e.text.includes('apk install failed'))).toBe(true);
+  });
+
+  test('ensureDebugAdapterRuntime installs missing proot nodejs runtime with progress and checks adapter script', async () => {
+    expect(resolveDebugRuntimeSpec('node').prootPackages).toEqual(['nodejs', 'npm']);
+
+    let nodeInstalled = false;
+    let rootfsEnsured = false;
+    const cmds: string[] = [];
+    const notifyEvents: Array<{ kind: string; title?: string; message?: string; progress?: number }> = [];
+
+    const mockExec: DebugRuntimeExecutor = {
+      async ensureProotRootfs() {
+        rootfsEnsured = true;
+      },
+      async runCommand(cmd, _execType, onChunk) {
+        cmds.push(cmd);
+        if (cmd.includes('command -v node')) {
+          return { exitCode: nodeInstalled ? 0 : 127 };
+        }
+        if (cmd.includes('apk add --no-cache nodejs npm')) {
+          onChunk?.('(1/2) Installing libstdc++\n');
+          onChunk?.('(2/2) Installing nodejs\n');
+          nodeInstalled = true;
+          return { exitCode: 0 };
+        }
+        if (cmd.includes('test -f')) {
+          return { exitCode: 0 };
+        }
+        return { exitCode: 1 };
+      },
+      notify(payload) {
+        notifyEvents.push({
+          kind: 'notify',
+          title: payload.title,
+          message: payload.message,
+          progress: payload.progress,
+        });
+      },
+      updateNotify(_id, payload) {
+        notifyEvents.push({
+          kind: 'update',
+          title: payload.title,
+          message: payload.message,
+          progress: payload.progress,
+        });
+      },
+      removeNotify() {
+        notifyEvents.push({ kind: 'remove' });
+      },
+    };
+
+    const result = await ensureDebugAdapterRuntime(
+      {
+        type: 'executable',
+        command: 'node',
+        args: ['/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs'],
+        options: { execType: 'proot' },
+      },
+      mockExec,
+      true,
+    );
+
+    expect(rootfsEnsured).toBe(true);
+    expect(result.type).toBe('executable');
+    expect(cmds.some((c) => c.includes('apk add --no-cache nodejs npm'))).toBe(true);
+    expect(
+      cmds.some((c) =>
+        c.includes("test -f '/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs'"),
+      ),
+    ).toBe(true);
+    expect(notifyEvents[0]?.kind).toBe('notify');
+    expect(notifyEvents.some((e) => e.progress === 100 && e.title === 'Node.js Ready')).toBe(true);
+  });
+
+  test('ensureDebugAdapterRuntime resolves python -> python3 fallback and rejects missing adapter scripts', async () => {
+    const pyExec: DebugRuntimeExecutor = {
+      async runCommand(cmd) {
+        if (cmd === 'command -v python >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1') {
+          return { exitCode: 0 };
+        }
+        if (cmd === "command -v 'python' >/dev/null 2>&1") return { exitCode: 127 };
+        if (cmd === "command -v 'python3' >/dev/null 2>&1") return { exitCode: 0 };
+        if (cmd.includes('test -f')) return { exitCode: 0 };
+        return { exitCode: 1 };
+      },
+    };
+
+    const resolved = await ensureDebugAdapterRuntime(
+      {
+        type: 'executable',
+        command: 'python',
+        args: ['/root/extensions/py/adapter.py'],
+        options: { execType: 'proot' },
+      },
+      pyExec,
+      true,
+    );
+    expect(resolved.type === 'executable' && resolved.command).toBe('python3');
+
+    const missingScriptExec: DebugRuntimeExecutor = {
+      async runCommand(cmd) {
+        if (cmd.includes('command -v node')) return { exitCode: 0 };
+        if (cmd.includes('test -f')) return { exitCode: 1 };
+        return { exitCode: 0 };
+      },
+    };
+
+    await expect(
+      ensureDebugAdapterRuntime(
+        {
+          type: 'executable',
+          command: 'node',
+          args: ['/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs'],
+          options: { execType: 'proot' },
+        },
+        missingScriptExec,
+        true,
+      ),
+    ).rejects.toThrow('Debug adapter script not found');
   });
 });

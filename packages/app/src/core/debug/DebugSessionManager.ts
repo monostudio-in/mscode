@@ -15,6 +15,7 @@ import { DebugSession } from './DebugSession';
 import { DapClient, type DebugAdapterTracker } from './dap/DapClient';
 import {
   createTransportFromDescriptor,
+  resolveDescriptorPaths,
   type DebugAdapterDescriptor,
   type NativeBridgeSpawner,
 } from './dap/DapTransport';
@@ -75,6 +76,8 @@ export interface DebugHostHooks {
   revealLocation?: (source: DapSource, line: number, column?: number, session?: DebugSession) => Promise<void>;
   notify?: (level: 'info' | 'warning' | 'error', title: string, message: string) => void;
   spawner?: NativeBridgeSpawner;
+  getNativeDataDir?: () => Promise<string | undefined>;
+  ensureAdapterRuntime?: (descriptor: DebugAdapterDescriptor) => Promise<DebugAdapterDescriptor | void>;
 }
 
 export interface StartDebuggingOptions {
@@ -341,8 +344,8 @@ export class DebugSessionManager {
       configuration: finalConfig,
     };
 
-    const descriptor = await this.resolveAdapterDescriptor(descriptorInput);
-    if (!descriptor) {
+    const rawDescriptor = await this.resolveAdapterDescriptor(descriptorInput);
+    if (!rawDescriptor) {
       this.hostHooks.notify?.(
         'error',
         'Debug Adapter Not Found',
@@ -350,6 +353,12 @@ export class DebugSessionManager {
       );
       return false;
     }
+
+    const nativeDataDir =
+      rawDescriptor.type === 'executable' && rawDescriptor.options?.execType === 'native'
+        ? await this.hostHooks.getNativeDataDir?.().catch(() => undefined)
+        : undefined;
+    let descriptor = resolveDescriptorPaths(rawDescriptor, nativeDataDir);
 
     // Security confirmation before launching an external executable adapter if hook provided
     if (descriptor.type === 'executable' && this.hostHooks.confirmCommand) {
@@ -361,6 +370,24 @@ export class DebugSessionManager {
         reason: 'adapter',
       });
       if (!allowed) return false;
+    }
+
+    if (descriptor.type === 'executable' && this.hostHooks.ensureAdapterRuntime) {
+      try {
+        const prepared = await this.hostHooks.ensureAdapterRuntime(descriptor);
+        if (prepared) {
+          descriptor = resolveDescriptorPaths(prepared, nativeDataDir);
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.repl.append({
+          kind: 'error',
+          text: `Failed to prepare debug runtime for "${finalConfig.name}": ${message}`,
+        });
+        this.hostHooks.notify?.('error', 'Debug Runtime Setup Failed', message);
+        this.notifyChange();
+        return false;
+      }
     }
 
     const trackers = await this.createTrackersForSession(descriptorInput);
@@ -611,7 +638,7 @@ export class DebugSessionManager {
     input: DebugSessionDescriptorInput,
   ): Promise<DebugAdapterDescriptor | null> {
     const contributed = this.configurations.getContributedDebugger(input.type);
-    const defaultExec: Extract<DebugAdapterDescriptor, { type: 'executable' }> | undefined =
+    const rawExec: Extract<DebugAdapterDescriptor, { type: 'executable' }> | undefined =
       contributed?.program
         ? {
             type: 'executable',
@@ -620,6 +647,7 @@ export class DebugSessionManager {
             options: { cwd: input.workspaceFolder, execType: 'proot' },
           }
         : undefined;
+    const defaultExec = rawExec ? resolveDescriptorPaths(rawExec) : undefined;
 
     const factory = this.descriptorFactories.get(input.type);
     if (factory) {

@@ -18,14 +18,34 @@ import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { fs } from '@/core/fileSystem';
 import { getLocale, t } from '@/core/l10n';
+import { Capacitor } from '@capacitor/core';
 import { bindDebugStore, debugSessionManager, useDebugStore } from '@/core/debug';
 import type { LaunchFileSourceMode } from '@/core/debug';
+import { ensureDebugAdapterRuntime } from './debugRuntimeInstaller';
 import { DebugLauncherHeader } from './components/DebugLauncherHeader';
 import { VariablesSection } from './components/VariablesSection';
 import { WatchSection } from './components/WatchSection';
 import { CallStackSection } from './components/CallStackSection';
 import { BreakpointsSection } from './components/BreakpointsSection';
 import './Debug.css';
+
+let cachedNativeDataDir: string | undefined;
+
+async function getAndroidNativeDataDir(): Promise<string | undefined> {
+  if (cachedNativeDataDir) return cachedNativeDataDir;
+  if (!Capacitor.isNativePlatform()) return undefined;
+  try {
+    const { Filesystem, Directory } = await import('@capacitor/filesystem');
+    const { uri } = await Filesystem.getUri({ directory: Directory.Data, path: '' });
+    if (uri) {
+      cachedNativeDataDir = uri.replace(/^file:\/\//, '').replace(/\/+$/, '');
+      return cachedNativeDataDir;
+    }
+  } catch {
+    /* fallback to default Android data dir */
+  }
+  return undefined;
+}
 
 let debugBootstrapped = false;
 
@@ -291,6 +311,10 @@ export function bootstrapDebug(): void {
         source: t('Debug'),
       });
     },
+
+    getNativeDataDir: getAndroidNativeDataDir,
+
+    ensureAdapterRuntime: (descriptor) => ensureDebugAdapterRuntime(descriptor),
   });
 
   // Auto-open Debug view / console on session start according to settings
