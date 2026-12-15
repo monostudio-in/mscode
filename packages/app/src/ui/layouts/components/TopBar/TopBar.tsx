@@ -42,8 +42,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, []);
 
   const effectiveControlsHidden = mobileAutoHideEnabled && controlsHidden;
-  const reserveHamburgerSpace =
-    !effectiveControlsHidden && shouldReserveTopBarHamburgerSpace(sidebarState, resolvedIsLargeScreen);
+  const reserveHamburgerSpace = shouldReserveTopBarHamburgerSpace(sidebarState, resolvedIsLargeScreen);
 
   const topBarClassName = [
     'top-bar',

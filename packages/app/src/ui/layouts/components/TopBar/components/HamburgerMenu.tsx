@@ -23,7 +23,7 @@ export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
   const viewportSizeClass = useDeviceStore((s) => s.viewportSizeClass);
   const resolvedIsLargeScreen = isLargeScreen ?? viewportSizeClass !== 'compact';
   const isVisible = sidebarState === 'hidden' && !forceHidden;
-  const reserveSpace = !forceHidden && shouldReserveTopBarHamburgerSpace(sidebarState, resolvedIsLargeScreen);
+  const reserveSpace = shouldReserveTopBarHamburgerSpace(sidebarState, resolvedIsLargeScreen);
 
   return (
     <motion.div
@@ -34,12 +34,12 @@ export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
       animate={{
         width: reserveSpace ? activityWidth : 0,
         opacity: isVisible ? 1 : 0,
-        x: forceHidden ? -10 : 0,
+        scale: forceHidden ? 0.9 : 1,
       }}
       transition={
         allowSpacerAnim
           ? forceHidden
-            ? { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+            ? { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
             : { type: 'spring', damping: 26, stiffness: 380, mass: 0.55 }
           : { duration: 0 }
       }

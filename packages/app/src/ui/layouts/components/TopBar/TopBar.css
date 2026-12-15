@@ -268,23 +268,17 @@
 }
 
 .top-bar.top-bar--mobile-autohide .toptitle-container {
-  max-width: 240px;
-  overflow: hidden;
   opacity: 1;
-  transform: translate3d(0, 0, 0);
+  transform: scale(1);
   transition:
-    max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    padding-inline-start 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: max-width, opacity, transform;
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
 }
 
 .top-bar.top-bar--mobile-autohide.top-bar--controls-hidden .toptitle-container {
-  max-width: 0;
-  padding-inline-start: 0;
   opacity: 0;
-  transform: translate3d(10px, 0, 0);
+  transform: scale(0.92);
   pointer-events: none;
 }
 
