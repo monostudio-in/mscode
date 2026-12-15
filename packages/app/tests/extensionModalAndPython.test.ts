@@ -640,20 +640,34 @@ describe('terminalSwitch per-extension Use/Try policy & session checkbox', () =>
     expect(viewerHtml).toContain('ResizeObserver');
   });
 
-  test('Native Termux installs python-numpy + matplotlib directly without forcing Alpine fallback, and CMake/iconv compile errors map to data-science', async () => {
+  test('Native Termux installs python-numpy + matplotlib and pure-Python wheel deps without forcing Alpine fallback', async () => {
     const { installPackageProfile } = await import('../../external/python/src/packageProfiles.js');
+    const { resolveMissingModule } = await import('../../external/python/src/displayDetector.js');
     expect(
       detectPipNativeCompileFailure('CMake Error: Problem while running initial CMake\niconv is required, but was not found\nmatplotlib-3.11.2.tar.gz'),
     ).toBe('data-science');
 
+    // Pure-Python runtime deps of Termux matplotlib map directly to PyPI pip packages
+    expect(resolveMissingModule('packaging')).toMatchObject({ pipName: 'packaging', kind: 'pip' });
+    expect(resolveMissingModule('pyparsing')).toMatchObject({ pipName: 'pyparsing', kind: 'pip' });
+    expect(resolveMissingModule('cycler')).toMatchObject({ pipName: 'cycler', kind: 'pip' });
+    expect(resolveMissingModule('fontTools')).toMatchObject({ pipName: 'fonttools', kind: 'pip' });
+    expect(resolveMissingModule('dateutil')).toMatchObject({ pipName: 'python-dateutil', kind: 'pip' });
+    expect(resolveMissingModule('six')).toMatchObject({ pipName: 'six', kind: 'pip' });
+
     const executed: Array<{ cmd: string; execType?: string }> = [];
     let modalShown = false;
+    let failPipDeps = false;
     const infos: string[] = [];
+    const errors: string[] = [];
 
     const fakeTasks = {
       execute(cmd: string, onData: (d: string) => void, opts: { execType?: string }) {
         executed.push({ cmd, execType: opts?.execType });
         if (cmd.startsWith('df -Pm')) onData('2048\n');
+        if (failPipDeps && cmd.includes('pip install')) {
+          return { result: Promise.resolve({ exitCode: 1 }), kill: () => {} };
+        }
         return { result: Promise.resolve({ exitCode: 0 }), kill: () => {} };
       },
     };
@@ -664,10 +678,10 @@ describe('terminalSwitch per-extension Use/Try policy & session checkbox', () =>
       },
       showInformationMessage: (msg: string) => { infos.push(msg); },
       showWarningMessage: () => {},
-      showErrorMessage: () => {},
+      showErrorMessage: (msg: string) => { errors.push(msg); },
     };
 
-    // matplotlib / numpy on Native -> installs via pkg install -y python-numpy matplotlib
+    // matplotlib / numpy on Native -> installs via pkg + pure-Python wheels, then verifies import numpy, matplotlib
     const nativeRes = await installPackageProfile({
       profileId: 'data-science',
       requestedModule: 'matplotlib',
@@ -682,7 +696,40 @@ describe('terminalSwitch per-extension Use/Try policy & session checkbox', () =>
     expect(modalShown).toBe(false);
     expect(nativeRes).toMatchObject({ ok: true, backend: 'native', available: ['python-numpy', 'matplotlib'] });
     expect(executed.some((e) => e.cmd === 'pkg install -y python-numpy matplotlib' && e.execType === 'native')).toBe(true);
+    const pipStep = executed.find((e) => e.cmd.includes('pip install') && e.execType === 'native');
+    expect(pipStep?.cmd).toContain('--only-binary=:all:');
+    expect(pipStep?.cmd).toContain('packaging pyparsing cycler python-dateutil fonttools');
+    expect(pipStep?.cmd).toContain('PIP_CERT');
+    expect(pipStep?.cmd).toContain('import packaging, pyparsing, cycler, dateutil, fontTools');
+    expect(executed.some((e) => e.cmd.includes('import numpy, matplotlib') && e.execType === 'native')).toBe(true);
     expect(infos[0]).toContain('Android (Native)');
+
+    // Failing the pure-Python wheel step surfaces PIP_DEPS_FAILED cleanly
+    failPipDeps = true;
+    const pipFailRes = await installPackageProfile({
+      profileId: 'data-science',
+      requestedModule: 'matplotlib',
+      window: fakeWindow,
+      tasks: fakeTasks,
+      settingsApi: { update: () => {} },
+      terminalSwitch: { getDefaultBackend: () => 'native', getSessionOverride: () => null },
+      workspacePath: '/storage/emulated/0/proj',
+      getSetting: (k: string, d: unknown) => (k === 'terminal.defaultExecMode' ? 'native' : d),
+      setProgress: () => {},
+    });
+    expect(pipFailRes).toMatchObject({ ok: false, code: 'PIP_DEPS_FAILED', backend: 'native' });
+    expect(errors.some((e) => e.includes('Python dependencies'))).toBe(true);
+    failPipDeps = false;
+
+    // PkgShellFragment runs _pkg_post_install for manual `pkg install matplotlib` AND heals already-installed matplotlib
+    const pkgShell = readFileSync(
+      join(import.meta.dir, '../android/app/src/main/java/com/editor/mscode/terminal/initenv/PkgShellFragment.java'),
+      'utf-8',
+    );
+    expect(pkgShell).toContain('_pkg_post_install()');
+    expect(pkgShell).toContain('[ \\"$_p\\" = \\"matplotlib\\" ] && _pkg_post_install \\"$_p\\"');
+    expect(pkgShell).toContain('packaging pyparsing cycler python-dateutil fonttools');
+    expect(pkgShell).toContain('elf \\"$_pkg_py\\" -m pip install --no-input --only-binary=:all:');
 
     // pandas on Native -> offers Alpine fallback because pandas is not in termux-main
     const pandasRes = await installPackageProfile({
