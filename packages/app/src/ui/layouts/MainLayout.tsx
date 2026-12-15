@@ -251,7 +251,14 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
         {!zenMode && termisIsOpen && termisLocation === 'left' && <TermisPanel mode="panel" />}
 
         <div className="content-area" style={{ position: 'relative', zIndex: 1 }} onClick={handleEditorClick}>
-          {!zenMode && topBarPosition === 'top' && <TopBar position="top" />}
+          {!zenMode && topBarPosition === 'top' && (
+            <TopBar
+              position="top"
+              activityWidth={activityWidth}
+              isLargeScreen={isLargeScreen}
+              allowSpacerAnim={allowSidebarSpacerAnim}
+            />
+          )}
           {safeModeActive && !safeModeBannerDismissed && (
             <div
               role="status"
@@ -355,7 +362,14 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
           </div>
           {!zenMode && termisIsOpen && termisLocation === 'bottom' && <TermisPanel mode="panel" />}
           <QuickKeyboardBar />
-          {!zenMode && topBarPosition === 'bottom' && <TopBar position="bottom" />}
+          {!zenMode && topBarPosition === 'bottom' && (
+            <TopBar
+              position="bottom"
+              activityWidth={activityWidth}
+              isLargeScreen={isLargeScreen}
+              allowSpacerAnim={allowSidebarSpacerAnim}
+            />
+          )}
         </div>
         {!zenMode && termisIsOpen && termisLocation === 'right' && <TermisPanel mode="panel" />}
       </div>

@@ -464,4 +464,34 @@ describe('menu, activity bar, status panel, and smart terminal fixes', () => {
       winAny.innerHeight = prevH;
     }
   });
+
+  it('omits TopBar hamburger space in activity-bar-only (collapsed) mode while keeping it when overlay sidebar opens', async () => {
+    const { shouldReserveTopBarHamburgerSpace } = await import('../src/store/sidebarStore');
+
+    // Hidden: hamburger is visible and takes space on all screen sizes
+    expect(shouldReserveTopBarHamburgerSpace('hidden', false)).toBe(true);
+    expect(shouldReserveTopBarHamburgerSpace('hidden', true)).toBe(true);
+
+    // Collapsed (Activity Bar icons only): Activity Bar is already on the left → no extra TopBar space
+    expect(shouldReserveTopBarHamburgerSpace('collapsed', false)).toBe(false);
+    expect(shouldReserveTopBarHamburgerSpace('collapsed', true)).toBe(false);
+
+    // Expanded: mobile overlay keeps space so tabs never jump left; desktop docked sidebar omits dead gap
+    expect(shouldReserveTopBarHamburgerSpace('expanded', false)).toBe(true);
+    expect(shouldReserveTopBarHamburgerSpace('expanded', true)).toBe(false);
+
+    // Compact-screen invariant: MainLayout spacer + TopBar hamburger slot always equals activityWidth
+    const activityWidth = 44;
+    for (const state of ['hidden', 'collapsed', 'expanded'] as const) {
+      const spacerW = state === 'collapsed' ? activityWidth : 0;
+      const hamburgerW = shouldReserveTopBarHamburgerSpace(state, false) ? activityWidth : 0;
+      expect(spacerW + hamburgerW).toBe(activityWidth);
+    }
+
+    const topBarCss = readFileSync(
+      resolve(import.meta.dir, '../src/ui/layouts/components/TopBar/TopBar.css'),
+      'utf8',
+    );
+    expect(topBarCss).toContain('inset-inline-start: var(--ms-topbar-leading-inset');
+  });
 });

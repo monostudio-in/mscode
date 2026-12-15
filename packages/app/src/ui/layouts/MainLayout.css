@@ -243,6 +243,7 @@
 .top-bar .hamburger-menu {
   width: var(--ms-activity-width, 44px);
   flex-shrink: 0;
+  overflow: hidden;
   background: transparent;
   -webkit-tap-highlight-color: transparent;
   transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);

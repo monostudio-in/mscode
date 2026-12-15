@@ -12,6 +12,24 @@ import { msEvents } from '@/core/extensionAPI/events/EventManager';
  */
 export type SidebarState = 'expanded' | 'collapsed' | 'hidden';
 
+/**
+ * Determines whether the TopBar should reserve horizontal leading space for the hamburger button.
+ * - `'hidden'`: Sidebar and Activity Bar are hidden → show interactive hamburger button.
+ * - `'collapsed'` (Activity Bar icons-only): Activity Bar already renders the hamburger on the left
+ *   and MainLayout's spacer occupies its width → do not reserve extra space in TopBar.
+ * - `'expanded'` on compact/mobile screens: Sidebar overlays content (MainLayout spacer is 0) →
+ *   keep invisible placeholder width so tabs never jump left when opening/closing the sidebar.
+ * - `'expanded'` on large screens: Docked sidebar spacer already pushes content → no dead gap.
+ */
+export function shouldReserveTopBarHamburgerSpace(
+  sidebarState: SidebarState,
+  isLargeScreen: boolean,
+): boolean {
+  if (sidebarState === 'hidden') return true;
+  if (sidebarState === 'expanded' && !isLargeScreen) return true;
+  return false;
+}
+
 /** Unique semantic token taxonomy matching registered workflow channels (e.g., `'explorer'`, `'search'`, `'git'`). */
 export type PanelType = string;
 
