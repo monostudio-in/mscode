@@ -77,6 +77,25 @@ export const registerCoreMenus = (forceRefresh = false): void => {
   // ── §1  Editor Title Bar ────────────────────────────────────────────────────
 
   registerMenuItem('editor/title', {
+    id:    'run',
+    label: t('Run'),
+    icon:  'play',
+    order: -10,
+    showOnlyWhenSubOptionAvailable: true,
+    children: [
+      {
+        id: 'run-debug',
+        label: t('Run and Debug'),
+        icon: 'debug-alt',
+        shortcut: 'F5',
+        order: 20,
+        when: 'debuggersAvailable',
+        onClick: () => commands.executeCommand('workbench.action.debug.start'),
+      },
+    ],
+  });
+
+  registerMenuItem('editor/title', {
     id:    'run-preview',
     label: t('Preview in Mono Browser'),
     icon:  'play',

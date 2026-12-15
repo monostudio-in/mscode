@@ -73,6 +73,21 @@ export const defaultKeybindings: Keybinding[] = [
 
   { key: 'f2', command: 'workbench.action.renameActiveFile', when: "activeTabType == 'code'" },
   { key: 'ctrl+k ctrl+t', command: 'workbench.action.selectTheme' },
+
+  // ════════════════════════════════════════════════════════════════════════
+  // DEBUG ACTIONS (DAP)
+  // ════════════════════════════════════════════════════════════════════════
+  { key: 'f5',             command: 'workbench.action.debug.start',       when: '!inDebugMode' },
+  { key: 'f5',             command: 'workbench.action.debug.continue',    when: "debugState == 'stopped'" },
+  { key: 'ctrl+f5',        command: 'workbench.action.debug.run',         when: '!inDebugMode' },
+  { key: 'shift+f5',       command: 'workbench.action.debug.stop',        when: 'inDebugMode' },
+  { key: 'ctrl+shift+f5',  command: 'workbench.action.debug.restart',     when: 'inDebugMode' },
+  { key: 'f6',             command: 'workbench.action.debug.pause',       when: "debugState == 'running'" },
+  { key: 'f9',             command: 'editor.debug.action.toggleBreakpoint', when: 'editorTextFocus' },
+  { key: 'f10',            command: 'workbench.action.debug.stepOver',    when: "debugState == 'stopped'" },
+  { key: 'f11',            command: 'workbench.action.debug.stepInto',    when: "debugState == 'stopped'" },
+  { key: 'shift+f11',      command: 'workbench.action.debug.stepOut',     when: "debugState == 'stopped'" },
+  { key: 'ctrl+shift+y',   command: 'workbench.debug.action.toggleRepl' },
   
   // .. MONO STUDIO ADDING MORE 
 ];

@@ -70,6 +70,14 @@ const CSS_VAR_MAP: Record<keyof MSCodeUIColors, string> = {
   'ms-activity-width':          '--ms-activity-width',
   'ms-activity-radius':         '--ms-activity-radius',
   'ms-activity-gap':            '--ms-activity-gap',
+  'ms-debug-toolbar-bg':               '--ms-debug-toolbar-bg',
+  'ms-debug-breakpoint-fg':            '--ms-debug-breakpoint-fg',
+  'ms-debug-breakpoint-disabled-fg':   '--ms-debug-breakpoint-disabled-fg',
+  'ms-debug-breakpoint-unverified-fg': '--ms-debug-breakpoint-unverified-fg',
+  'ms-debug-line-current-bg':          '--ms-debug-line-current-bg',
+  'ms-debug-line-focused-bg':          '--ms-debug-line-focused-bg',
+  'ms-debug-statusbar-bg':             '--ms-debug-statusbar-bg',
+  'ms-debug-statusbar-fg':             '--ms-debug-statusbar-fg',
 };
 
 /** Optional tokens — removed (falling back to theme.css defaults) when the active theme omits them. */
@@ -91,6 +99,14 @@ const OPTIONAL_UI_KEYS = new Set<string>([
   'ms-activity-width',
   'ms-activity-radius',
   'ms-activity-gap',
+  'ms-debug-toolbar-bg',
+  'ms-debug-breakpoint-fg',
+  'ms-debug-breakpoint-disabled-fg',
+  'ms-debug-breakpoint-unverified-fg',
+  'ms-debug-line-current-bg',
+  'ms-debug-line-focused-bg',
+  'ms-debug-statusbar-bg',
+  'ms-debug-statusbar-fg',
 ]);
 
 /**

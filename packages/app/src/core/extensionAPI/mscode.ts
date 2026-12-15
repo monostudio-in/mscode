@@ -21,6 +21,7 @@ import { createMediaPlayerModule } from './modules/mediaPlayerModule';
 import { createTerminalSwitchModule } from './modules/terminalSwitch';
 import { createAnalyticsModule } from './modules/analyticsModule';
 import { createL10nModule } from './modules/l10nModule';
+import { createDebugModule } from './modules/debugModule';
 
 
 export interface Disposable {
@@ -191,6 +192,13 @@ export const createMSCodeAPI = (extId: string) => ({
    * Exposes `t()`, live `locale`, and `onDidChangeLocale`.
    */
   l10n: createL10nModule(extId),
+
+  /**
+   * Debug Adapter Protocol (DAP) debugging API.
+   * Register debug adapter descriptor factories, configuration providers,
+   * trackers, breakpoints, and control debug sessions.
+   */
+  debug: createDebugModule(extId),
 
 });
 

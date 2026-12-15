@@ -70,6 +70,16 @@
   --ms-activity-width: 44px;
   --ms-activity-radius: 0px;
   --ms-activity-gap: 0px;
+
+  /* Debug UI defaults */
+  --ms-debug-toolbar-bg: var(--ms-bg-side);
+  --ms-debug-breakpoint-fg: #e51400;
+  --ms-debug-breakpoint-disabled-fg: #848484;
+  --ms-debug-breakpoint-unverified-fg: #848484;
+  --ms-debug-line-current-bg: rgba(255, 204, 0, 0.2);
+  --ms-debug-line-focused-bg: rgba(144, 238, 144, 0.14);
+  --ms-debug-statusbar-bg: #cc6633;
+  --ms-debug-statusbar-fg: #ffffff;
 }
 
 /* Global App Bold Control (excludes editor, file icons, collapsible chevrons, product icons) */

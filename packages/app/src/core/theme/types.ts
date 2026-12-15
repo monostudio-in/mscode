@@ -103,6 +103,16 @@ export interface MSCodeUIColors {
   'ms-activity-radius':         string;
   /** Vertical gap between activity bar icons. Default: `0px`. */
   'ms-activity-gap':            string;
+
+  // ── Debug UI tokens (optional — defaults live in theme.css) ──
+  'ms-debug-toolbar-bg':                string;
+  'ms-debug-breakpoint-fg':             string;
+  'ms-debug-breakpoint-disabled-fg':    string;
+  'ms-debug-breakpoint-unverified-fg':  string;
+  'ms-debug-line-current-bg':           string;
+  'ms-debug-line-focused-bg':           string;
+  'ms-debug-statusbar-bg':              string;
+  'ms-debug-statusbar-fg':              string;
 }
 
 // Editor typography CSS vars live on :root via editorCssVars.ts

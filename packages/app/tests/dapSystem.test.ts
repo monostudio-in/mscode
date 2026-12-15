@@ -1,0 +1,407 @@
+// packages/app/tests/dapSystem.test.ts
+import { describe, expect, test } from 'bun:test';
+
+import {
+  DapFrameParser,
+  encodeDapMessage,
+  assertLoopbackHost,
+  BreakpointManager,
+  ConfigurationManager,
+  parseLaunchJsonc,
+  DebugSessionManager,
+  diffVariables,
+  type DapMessage,
+  type DapRequest,
+  type InlineDebugAdapter,
+} from '@/core/debug';
+import { createDebugModule } from '@/core/extensionAPI/modules/debugModule';
+import {
+  registerExtensionPermissions,
+  unregisterExtensionPermissions,
+} from '@/store/extensionModalStore';
+
+function createMockInlineAdapter(options?: {
+  triggerChildOnce?: boolean;
+  triggerRunInTerminal?: boolean;
+}): InlineDebugAdapter {
+  const listeners = new Set<(msg: DapMessage) => void>();
+  let seq = 1;
+  let localCounter = 41;
+  let spawnedChild = false;
+
+  const send = (msg: DapMessage) => {
+    for (const l of listeners) l(msg);
+  };
+
+  const respond = (req: DapRequest, body?: Record<string, unknown>, success = true, message?: string) => {
+    send({
+      seq: seq++,
+      type: 'response',
+      request_seq: req.seq,
+      command: req.command,
+      success,
+      message,
+      body,
+    });
+  };
+
+  const emit = (event: string, body?: Record<string, unknown>) => {
+    send({
+      seq: seq++,
+      type: 'event',
+      event,
+      body,
+    });
+  };
+
+  return {
+    onDidSendMessage(listener) {
+      listeners.add(listener);
+      return { dispose: () => listeners.delete(listener) };
+    },
+    handleMessage(message) {
+      if (message.type !== 'request') return;
+      const req = message as DapRequest;
+
+      switch (req.command) {
+        case 'initialize':
+          respond(req, {
+            supportsConfigurationDoneRequest: true,
+            supportsSetVariable: true,
+            supportsRestartFrame: true,
+            supportsFunctionBreakpoints: true,
+            exceptionBreakpointFilters: [
+              { filter: 'uncaught', label: 'Uncaught Exceptions', default: true },
+            ],
+          });
+          setTimeout(() => emit('initialized'), 0);
+          break;
+
+        case 'setBreakpoints': {
+          const bps = Array.isArray(req.arguments?.breakpoints)
+            ? (req.arguments!.breakpoints as Array<{ line: number }>)
+            : [];
+          respond(req, {
+            breakpoints: bps.map((b, idx) => ({
+              id: idx + 1,
+              verified: true,
+              line: b.line,
+            })),
+          });
+          break;
+        }
+
+        case 'setFunctionBreakpoints':
+        case 'setExceptionBreakpoints':
+        case 'configurationDone':
+          respond(req, {});
+          break;
+
+        case 'launch':
+        case 'attach':
+          respond(req, {});
+          if (options?.triggerRunInTerminal) {
+            send({
+              seq: seq++,
+              type: 'request',
+              command: 'runInTerminal',
+              arguments: { kind: 'integrated', title: 'Mock Run', args: ['echo', 'hi'] },
+            });
+          }
+          if (options?.triggerChildOnce && !spawnedChild) {
+            spawnedChild = true;
+            send({
+              seq: seq++,
+              type: 'request',
+              command: 'startDebugging',
+              arguments: {
+                request: 'attach',
+                configuration: { type: 'mock-child', name: 'Child Worker', request: 'attach' },
+              },
+            });
+          }
+          setTimeout(() => {
+            emit('output', { category: 'stdout', output: 'hello from mock\n' });
+            emit('stopped', { reason: 'breakpoint', threadId: 1 });
+          }, 5);
+          break;
+
+        case 'threads':
+          respond(req, { threads: [{ id: 1, name: 'Main Thread' }] });
+          break;
+
+        case 'stackTrace':
+          respond(req, {
+            stackFrames: [
+              {
+                id: 100,
+                name: 'main',
+                source: { name: 'app.js', path: '/ws/app.js' },
+                line: 10,
+                column: 1,
+              },
+            ],
+            totalFrames: 1,
+          });
+          break;
+
+        case 'scopes':
+          respond(req, {
+            scopes: [{ name: 'Locals', variablesReference: 500, expensive: false }],
+          });
+          break;
+
+        case 'variables':
+          respond(req, {
+            variables: [
+              { name: 'counter', value: String(localCounter), type: 'number', variablesReference: 0 },
+            ],
+          });
+          break;
+
+        case 'setVariable':
+          localCounter = Number(req.arguments?.value ?? localCounter);
+          respond(req, { value: String(localCounter), type: 'number', variablesReference: 0 });
+          break;
+
+        case 'evaluate': {
+          const expr = String(req.arguments?.expression ?? '');
+          respond(req, {
+            result: expr === 'counter + 1' ? String(localCounter + 1) : `eval(${expr})`,
+            type: 'number',
+            variablesReference: 0,
+          });
+          break;
+        }
+
+        case 'next':
+          respond(req, {});
+          setTimeout(() => emit('stopped', { reason: 'step', threadId: 1 }), 2);
+          break;
+
+        case 'continue':
+          respond(req, { allThreadsContinued: true });
+          setTimeout(() => emit('terminated'), 2);
+          break;
+
+        case 'disconnect':
+        case 'terminate':
+          respond(req, {});
+          break;
+
+        default:
+          respond(req, {});
+          break;
+      }
+    },
+    dispose() {
+      listeners.clear();
+    },
+  };
+}
+
+describe('DAP Framing & Transport Security', () => {
+  test('encodes and parses multi-byte UTF-8 and chunked back-to-back messages', () => {
+    const msg1: DapMessage = {
+      seq: 1,
+      type: 'event',
+      event: 'output',
+      body: { output: 'হ্যালো 🚀 Mono Studio' },
+    };
+    const msg2: DapMessage = {
+      seq: 2,
+      type: 'response',
+      request_seq: 1,
+      command: 'initialize',
+      success: true,
+    };
+
+    const raw1 = encodeDapMessage(msg1);
+    const raw2 = encodeDapMessage(msg2);
+    const combined = new Uint8Array(raw1.length + raw2.length);
+    combined.set(raw1, 0);
+    combined.set(raw2, raw1.length);
+
+    const parser = new DapFrameParser();
+    const out: DapMessage[] = [];
+    // Feed in tiny 7-byte slices to verify streaming reassembly
+    for (let i = 0; i < combined.length; i += 7) {
+      out.push(...parser.push(combined.slice(i, i + 7)));
+    }
+
+    expect(out.length).toBe(2);
+    expect((out[0] as any).body.output).toBe('হ্যালো 🚀 Mono Studio');
+    expect((out[1] as any).command).toBe('initialize');
+  });
+
+  test('assertLoopbackHost enforces loopback-only addresses', () => {
+    expect(assertLoopbackHost('127.0.0.1')).toBe('127.0.0.1');
+    expect(assertLoopbackHost('localhost')).toBe('127.0.0.1');
+    expect(assertLoopbackHost('::1')).toBe('127.0.0.1');
+    expect(() => assertLoopbackHost('0.0.0.0')).toThrow();
+    expect(() => assertLoopbackHost('192.168.1.50')).toThrow();
+  });
+});
+
+describe('Launch Configuration & Breakpoints', () => {
+  test('parses JSONC, merges .mscode over .vscode, and substitutes variables', async () => {
+    const cm = new ConfigurationManager();
+    const files: Record<string, string> = {
+      '/proj/.vscode/launch.json': `{
+        // VS Code launch
+        "version": "0.2.0",
+        "configurations": [
+          { "type": "node", "request": "launch", "name": "App", "program": "\${workspaceFolder}/old.js", },
+          { "type": "node", "request": "attach", "name": "Attach", "port": 9229 }
+        ],
+      }`,
+      '/proj/.mscode/launch.json': `{
+        /* Mono Studio override */
+        "configurations": [
+          {
+            "type": "node",
+            "request": "launch",
+            "name": "App",
+            "program": "\${workspaceFolder}/\${fileBasenameNoExtension}.js",
+            "env": { "MODE": "\${env:NODE_ENV}", "TAG": "\${input:tag}" }
+          }
+        ],
+        "inputs": [{ "id": "tag", "type": "promptString", "default": "v1" }]
+      }`,
+    };
+
+    const parsed = parseLaunchJsonc(files['/proj/.vscode/launch.json']!);
+    expect(parsed.configurations?.length).toBe(2);
+
+    const loaded = await cm.loadWorkspaceLaunchFiles('/proj', async (p) => files[p] ?? null, 'both');
+    expect(loaded.configurations.map((c) => c.name)).toEqual(['App', 'Attach']);
+
+    const resolved = await cm.substituteVariables(loaded.configurations[0]!, {
+      workspaceFolder: '/proj',
+      activeFile: '/proj/src/index.ts',
+      env: { NODE_ENV: 'test' },
+      inputs: loaded.inputs,
+    });
+    expect(resolved.program).toBe('/proj/index.js');
+    expect((resolved.env as Record<string, string>).MODE).toBe('test');
+    expect((resolved.env as Record<string, string>).TAG).toBe('v1');
+  });
+
+  test('BreakpointManager shifts lines on edits and reconciles verification', () => {
+    const bm = new BreakpointManager();
+    const bp = bm.addSourceBreakpoint({ filePath: '/ws/app.js', line: 10, condition: 'x > 0' });
+    bm.applyDocumentEdits('/ws/app.js', [
+      { startLineNumber: 5, endLineNumber: 5, newLineCount: 4 },
+    ]);
+    expect(bm.getBreakpointById(bp.id)).toMatchObject({ line: 13 });
+
+    bm.reconcileSourceBreakpoints('/ws/app.js', [{ id: 7, verified: true, line: 14 }]);
+    const updated = bm.getBreakpointById(bp.id);
+    expect(updated?.verified).toBe(true);
+    expect(updated?.kind === 'source' && updated.adapterLine).toBe(14);
+  });
+});
+
+describe('DebugSessionManager E2E Lifecycle & Permissions', () => {
+  test('runs initialize → breakpoints → stop → inspect → setVariable → eval → child session → terminate', async () => {
+    const mgr = new DebugSessionManager();
+    let runInTerminalConfirmed = false;
+
+    mgr.setHostHooks({
+      confirmCommand: async () => {
+        runInTerminalConfirmed = true;
+        return true;
+      },
+      runInTerminal: async () => ({ processId: 4242 }),
+    });
+
+    mgr.registerDebugAdapterDescriptorFactory('mock', {
+      createDebugAdapterDescriptor: () => ({
+        type: 'inline',
+        implementation: createMockInlineAdapter({
+          triggerChildOnce: true,
+          triggerRunInTerminal: true,
+        }),
+      }),
+    });
+
+    mgr.registerDebugAdapterDescriptorFactory('mock-child', {
+      createDebugAdapterDescriptor: () => ({
+        type: 'inline',
+        implementation: createMockInlineAdapter({ triggerChildOnce: false }),
+      }),
+    });
+
+    mgr.breakpoints.addSourceBreakpoint({ filePath: '/ws/app.js', line: 10 });
+    mgr.watches.add('counter + 1');
+
+    const started = await mgr.startDebugging('/ws', {
+      type: 'mock',
+      request: 'launch',
+      name: 'Mock Parent',
+    });
+    expect(started).toBe(true);
+
+    // Wait briefly for stopped event + child session spawn
+    await new Promise((r) => setTimeout(r, 40));
+
+    expect(runInTerminalConfirmed).toBe(true);
+    const sessions = mgr.getSessions();
+    expect(sessions.length).toBe(2);
+    const parent = sessions.find((s) => s.name === 'Mock Parent')!;
+    const child = sessions.find((s) => s.name === 'Child Worker')!;
+    expect(child.parentSession?.id).toBe(parent.id);
+
+    // Inspect variables & mutate via setVariable
+    const scopes = await parent.fetchScopes(100);
+    expect(scopes[0]?.name).toBe('Locals');
+    const beforeVars = await parent.fetchVariables(scopes[0]!.variablesReference);
+    expect(beforeVars[0]?.value).toBe('41');
+
+    await parent.setVariable(scopes[0]!.variablesReference, 'counter', '99');
+    const afterVars = await parent.fetchVariables(scopes[0]!.variablesReference);
+    expect(afterVars[0]?.value).toBe('99');
+    expect(diffVariables(beforeVars, afterVars).has('counter')).toBe(true);
+
+    // Evaluate REPL expression
+    mgr.setActiveSession(parent.id);
+    await mgr.evaluateRepl('counter + 1');
+    const replTexts = mgr.repl.getEntries().map((e) => e.text);
+    expect(replTexts.some((txt) => txt.includes('100'))).toBe(true);
+
+    await mgr.stopAll();
+    expect(mgr.getSessions().length).toBe(0);
+  });
+
+  test('enforces "debug" manifest permission and matches onDebug activation events', async () => {
+    const extId = 'test.unauthorized-debugger';
+    registerExtensionPermissions(extId, []);
+    const api = createDebugModule(extId);
+
+    expect(() =>
+      api.registerDebugConfigurationProvider('node', {}),
+    ).toThrow(/debug/i);
+
+    registerExtensionPermissions(extId, ['debug']);
+    const disp = api.registerDebugConfigurationProvider('node', {});
+    disp.dispose();
+    unregisterExtensionPermissions(extId);
+
+    const { matchesActivationEvent } = await import(
+      '@/features/extensions/services/activationMatcher'
+    );
+    expect(
+      matchesActivationEvent(['onDebug:node'], 'onDebug:node', {
+        debuggers: [{ type: 'node' }],
+      }),
+    ).toBe(true);
+    expect(
+      matchesActivationEvent([], 'onDebugResolve:node', {
+        debuggers: [{ type: 'node' }],
+      }),
+    ).toBe(true);
+    expect(
+      matchesActivationEvent(['onDebug'], 'onDebug:python'),
+    ).toBe(true);
+  });
+});

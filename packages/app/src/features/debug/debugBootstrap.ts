@@ -1,0 +1,341 @@
+// src/features/debug/debugBootstrap.ts
+// Registers the Run & Debug Activity Bar view, Sidebar sections, Status Bar indicator,
+// DebugSessionManager host hooks, and workspace launch.json loader.
+
+import { useActivityBarStore } from '@/store/activityBarStore';
+import { sidebarRegistry } from '@/core/extensionAPI/registry/sidebarRegistry';
+import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
+import { useExplorerStore } from '@/features/explorer/store/exploreStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { useTabStore } from '@/store/tabStore';
+import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
+import { useNotificationStore } from '@/store/notificationStore';
+import { useSidebarStore } from '@/store/sidebarStore';
+import { useTermisStore } from '@/features/termis/store/termisStore';
+import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
+import { useDeviceStore } from '@/features/workbench/deviceStore';
+import { useExtensionStore } from '@/features/extensions/store/extensionStore';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+import { fs } from '@/core/fileSystem';
+import { getLocale, t } from '@/core/l10n';
+import { bindDebugStore, debugSessionManager, useDebugStore } from '@/core/debug';
+import type { LaunchFileSourceMode } from '@/core/debug';
+import { DebugLauncherHeader } from './components/DebugLauncherHeader';
+import { VariablesSection } from './components/VariablesSection';
+import { WatchSection } from './components/WatchSection';
+import { CallStackSection } from './components/CallStackSection';
+import { BreakpointsSection } from './components/BreakpointsSection';
+import './Debug.css';
+
+let debugBootstrapped = false;
+
+async function reloadWorkspaceLaunchConfigs(): Promise<void> {
+  const workspacePath = useExplorerStore.getState().workspacePath;
+  const modeRaw = useSettingsStore.getState().settings['debug.launchFileSources'];
+  const mode: LaunchFileSourceMode =
+    modeRaw === 'mscode' || modeRaw === 'vscode' ? modeRaw : 'both';
+
+  const data = await debugSessionManager.configurations.loadWorkspaceLaunchFiles(
+    workspacePath || undefined,
+    async (p) => {
+      try {
+        return await fs.readFile(p);
+      } catch {
+        return null;
+      }
+    },
+    mode,
+  );
+  useDebugStore.getState().setLaunchData(data);
+
+  if (workspacePath) {
+    debugSessionManager.breakpoints.setWorkspace(workspacePath);
+  }
+}
+
+function syncDebugStatusBar(): void {
+  const { inDebugMode, debugState, sessions, activeSessionId } = useDebugStore.getState();
+  const statusBar = useStatusBarStore.getState();
+
+  if (!inDebugMode) {
+    statusBar.removeItem('debug.status');
+    return;
+  }
+
+  const active = sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
+  const label = active
+    ? `${active.name}${debugState === 'stopped' ? ` (${t('Paused')})` : ''}`
+    : t('Debugging');
+
+  const item = {
+    id: 'debug.status',
+    alignment: 'left' as const,
+    priority: 10100,
+    icon: debugState === 'stopped' ? 'debug-pause' : 'debug-alt',
+    label,
+    tooltip: t('Focus Run and Debug view'),
+    onClick: () => {
+      if (useDeviceStore.getState().viewportSizeClass === 'compact') {
+        useDebugStore.getState().togglePhoneSheet();
+      } else {
+        void commands.executeCommand('workbench.view.debug');
+      }
+    },
+  };
+
+  if (!statusBar.items['debug.status']) {
+    statusBar.registerItem(item);
+  } else {
+    statusBar.updateItem('debug.status', item);
+  }
+}
+
+export function bootstrapDebug(): void {
+  if (debugBootstrapped) return;
+  debugBootstrapped = true;
+
+  bindDebugStore();
+
+  // Register Activity Bar icon & Sidebar Panel
+  useActivityBarStore.getState().registerItem({
+    id: 'debug',
+    icon: 'debug-alt',
+    label: t('Run and Debug'),
+    priority: 35,
+    position: 'top',
+    openSidebarContent: true,
+  });
+
+  sidebarRegistry.registerPanel({
+    activityBarId: 'debug',
+    header: {
+      title: t('Run and Debug'),
+      maxOverflow: 2,
+      actions: () => [
+        {
+          id: 'debug-open-launch',
+          icon: 'gear',
+          label: t('Open launch.json'),
+          onClick: () => void commands.executeCommand('workbench.action.debug.configure'),
+        },
+        {
+          id: 'debug-open-console',
+          icon: 'debug-console',
+          label: t('Toggle Debug Console'),
+          onClick: () => void commands.executeCommand('workbench.debug.action.toggleRepl'),
+        },
+      ],
+    },
+    sections: [
+      {
+        id: 'debug-launcher',
+        title: t('Run and Debug'),
+        content: DebugLauncherHeader,
+        defaultExpanded: true,
+        fillHeight: false,
+        defaultHeight: 'auto',
+      },
+      {
+        id: 'debug-variables',
+        title: t('Variables'),
+        content: VariablesSection,
+        defaultExpanded: true,
+        fillHeight: true,
+        defaultHeight: 200,
+      },
+      {
+        id: 'debug-watch',
+        title: t('Watch'),
+        content: WatchSection,
+        defaultExpanded: true,
+        fillHeight: false,
+        defaultHeight: 140,
+      },
+      {
+        id: 'debug-callstack',
+        title: t('Call Stack'),
+        content: CallStackSection,
+        defaultExpanded: true,
+        fillHeight: true,
+        defaultHeight: 180,
+      },
+      {
+        id: 'debug-breakpoints',
+        title: t('Breakpoints'),
+        content: BreakpointsSection,
+        defaultExpanded: true,
+        fillHeight: false,
+        defaultHeight: 180,
+      },
+    ],
+  });
+
+  // Wire host hooks into DebugSessionManager
+  debugSessionManager.setHostHooks({
+    confirmCommand: async (req) => {
+      const autoAllow = useSettingsStore.getState().settings['debug.allowBreakpointsEverywhere'];
+      void autoAllow;
+      return useDebugStore.getState().requestCommandConfirm(req);
+    },
+
+    saveBeforeStart: async () => {
+      const mode = useSettingsStore.getState().settings['debug.saveBeforeStart'] ?? 'allEditorsInActiveGroup';
+      if (mode === 'none') return;
+      try {
+        await commands.executeCommand('workbench.action.files.save');
+      } catch {
+        /* ignore save errors */
+      }
+    },
+
+    activateDebugExtension: async (debugType, phase) => {
+      const store = useExtensionStore.getState();
+      if (phase === 'initial') {
+        await store.wakeUpByEvent('onDebugInitialConfigurations');
+      } else if (phase === 'resolve') {
+        await store.wakeUpByEvent(`onDebugResolve:${debugType}`);
+      } else {
+        await store.wakeUpByEvent(`onDebug:${debugType}`);
+      }
+    },
+
+    getVariableContext: (workspaceFolder) => {
+      const { tabs, activeTabId } = useTabStore.getState();
+      const activeTab = tabs.find((tab) => tab.id === activeTabId);
+      const activeFile = activeTab?.type === 'code' ? activeTab.filePath : undefined;
+      const editor = (window as any).__monoEditor;
+      const pos = editor?.getPosition?.();
+      const sel = editor?.getSelection?.();
+      const model = editor?.getModel?.();
+      const selectedText = sel && model ? model.getValueInRange?.(sel) : '';
+
+      return {
+        workspaceFolder: workspaceFolder || useExplorerStore.getState().workspacePath || undefined,
+        activeFile,
+        lineNumber: pos?.lineNumber ?? 1,
+        selectedText,
+        getSetting: (key) => useSettingsStore.getState().settings[key],
+        executeCommand: (cmdId, args) => commands.executeCommand(cmdId, args),
+        inputs: useDebugStore.getState().launchInputs,
+      };
+    },
+
+    isTraceEnabled: () => Boolean(useSettingsStore.getState().settings['debug.trace']),
+
+    logTrace: (adapterType, line) => {
+      const channel = `DAP (${adapterType})`;
+      const out = useOutputStore.getState();
+      out.createChannel(channel);
+      out.appendLog(channel, `${line}\n`);
+    },
+
+    getLocale: () => getLocale() || 'en',
+
+    revealLocation: async (source, line, column, session) => {
+      if (source.path) {
+        const title = source.name || source.path.split('/').pop() || source.path;
+        useTabStore.getState().addTab({
+          id: `code-${source.path}`,
+          type: 'code',
+          title,
+          filePath: source.path,
+        });
+      } else if (source.sourceReference && source.sourceReference > 0 && session) {
+        const fetched = await session.fetchSource(source).catch(() => null);
+        if (fetched?.content !== undefined) {
+          const virtualPath = `debug-source://${session.id}/${source.sourceReference}/${source.name || 'source.txt'}`;
+          useEditorViewStateStore.getState().updateViewState(virtualPath, {
+            content: fetched.content,
+            isDirty: false,
+          });
+          useTabStore.getState().addTab({
+            id: `code-${virtualPath}`,
+            type: 'code',
+            title: source.name || 'Debug Source',
+            filePath: virtualPath,
+            readOnly: true,
+          });
+        }
+      }
+      if (line > 0) {
+        setTimeout(() => {
+          const ed = (window as any).__monoEditor;
+          ed?.revealLineInCenter?.(line);
+          ed?.setPosition?.({ lineNumber: line, column: column ?? 1 });
+        }, 60);
+      }
+    },
+
+    runInTerminal: async (args) => {
+      useTermisStore.getState().openTermis('terminal', 'auto');
+      const cmdLine = (args.args || []).join(' ');
+      if (cmdLine) {
+        debugSessionManager.repl.append({
+          kind: 'output',
+          text: `[Terminal] ${cmdLine}`,
+        });
+      }
+      return {};
+    },
+
+    notify: (level, title, message) => {
+      useNotificationStore.getState().addNotification({
+        type: level,
+        title,
+        message,
+        source: t('Debug'),
+      });
+    },
+  });
+
+  // Auto-open Debug view / console on session start according to settings
+  debugSessionManager.onDidStartDebugSession(() => {
+    const settings = useSettingsStore.getState().settings;
+    const openDebugMode = settings['debug.openDebug'] ?? 'openOnDebugBreak';
+    const openConsoleMode = settings['debug.internalConsoleOptions'] ?? 'openOnFirstSessionStart';
+    const isCompact = useDeviceStore.getState().viewportSizeClass === 'compact';
+
+    if (openDebugMode === 'openOnSessionStart' || openDebugMode === 'openOnFirstSessionStart') {
+      if (isCompact) {
+        useDebugStore.getState().setPhoneSheetSnap('half');
+      } else {
+        const sb = useSidebarStore.getState();
+        if (sb.activePanel !== 'debug' || sb.state === 'collapsed') {
+          sb.clickActivityIcon('debug');
+          if (useSidebarStore.getState().state === 'collapsed') sb.setState('expanded');
+        }
+      }
+    }
+
+    if (openConsoleMode === 'openOnSessionStart' || openConsoleMode === 'openOnFirstSessionStart') {
+      if (!isCompact) {
+        useTermisStore.getState().openTermis('debug-console', 'auto');
+      }
+    }
+  });
+
+  // Sync status bar + auto-open on break
+  let prevDebugState = useDebugStore.getState().debugState;
+  useDebugStore.subscribe((state) => {
+    syncDebugStatusBar();
+    if (prevDebugState !== 'stopped' && state.debugState === 'stopped') {
+      const openDebugMode = useSettingsStore.getState().settings['debug.openDebug'] ?? 'openOnDebugBreak';
+      if (openDebugMode === 'openOnDebugBreak') {
+        if (useDeviceStore.getState().viewportSizeClass === 'compact') {
+          useDebugStore.getState().setPhoneSheetSnap('half');
+        }
+      }
+    }
+    prevDebugState = state.debugState;
+  });
+
+  // Load workspace launch.json & breakpoints initially and whenever workspace changes
+  void reloadWorkspaceLaunchConfigs();
+  let lastWs = useExplorerStore.getState().workspacePath;
+  useExplorerStore.subscribe((s) => {
+    if (s.workspacePath !== lastWs) {
+      lastWs = s.workspacePath;
+      void reloadWorkspaceLaunchConfigs();
+    }
+  });
+}

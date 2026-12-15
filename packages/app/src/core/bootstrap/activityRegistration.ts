@@ -20,6 +20,7 @@ import { bootstrapExplorer }    from '@/features/explorer/Explorer.tsx';
 import { SearchPanel }          from '@/features/search/SearchPanel';
 import { bootstrapExtensions }  from '@/features/extensions/extensionsBootstrap';
 import { bootstrapGit }         from '@/features/git/gitBootstrap';
+import { bootstrapDebug }       from '@/features/debug/debugBootstrap';
 import { useGithubAuthStore }   from '@/store/githubAuthStore';
 import { ENABLE_GOOGLE_ACCOUNT_MENU, useGoogleAuthStore } from '@/store/googleAuthStore';
 import { t }                    from '@/core/l10n';
@@ -39,6 +40,7 @@ export function bootstrapActivity() {
     priority: 30, position: 'top', openSidebarContent: true,
   });
   bootstrapGit();
+  bootstrapDebug();
 
   registerItem({
     id: 'extensions', icon: 'extensions', label: 'Extensions',

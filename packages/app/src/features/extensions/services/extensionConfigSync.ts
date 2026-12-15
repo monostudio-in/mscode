@@ -33,6 +33,7 @@ import { useSidebarStore } from '@/store/sidebarStore';
 import { keybindingManager } from '@/core/keybindings/keybindingManager';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+import { debugSessionManager } from '@/core/debug';
 
 // Scoped contribution tracking so disabling/uninstalling/reloading removes stale contributions cleanly
 const trackedColorThemes = new Set<string>();
@@ -134,6 +135,9 @@ const syncExtensionConfigurationsInternal = async (
     }
   }
   trackedMenuItems.clear();
+
+  // Clear previously synced contributed debuggers & breakpoint languages
+  debugSessionManager.configurations.clearAllContributed();
 
   // Track what remains active in this sync pass so themes/icons/panels only fall back when truly removed
   const nextColorThemes = new Set<string>();
@@ -593,6 +597,48 @@ const syncExtensionConfigurationsInternal = async (
         }
       } else {
         logSync(`   No command contributions in this extension.`);
+      }
+
+      // ─── 9. DEBUGGERS & BREAKPOINT LANGUAGES ───────────────────────────────
+      const contributedDebuggers = Array.isArray(rawContributions.debuggers)
+        ? rawContributions.debuggers
+        : [];
+      if (contributedDebuggers.length > 0) {
+        const extBasePath = resolveExtensionStoragePath(actualStoreDir);
+        for (const dbg of contributedDebuggers) {
+          if (!dbg || typeof dbg.type !== 'string' || !dbg.type.trim()) continue;
+          const resolvedProgram =
+            typeof dbg.program === 'string' && dbg.program.trim()
+              ? dbg.program.startsWith('/')
+                ? dbg.program
+                : `${extBasePath}/${dbg.program.replace(/^\.\//, '')}`
+              : undefined;
+          debugSessionManager.configurations.registerContributedDebugger({
+            extensionId: ext.id,
+            type: dbg.type,
+            label: dbg.label || dbg.type,
+            languages: Array.isArray(dbg.languages) ? dbg.languages : undefined,
+            program: resolvedProgram,
+            runtime: dbg.runtime,
+            initialConfigurations: Array.isArray(dbg.initialConfigurations)
+              ? dbg.initialConfigurations
+              : undefined,
+            configurationSnippets: Array.isArray(dbg.configurationSnippets)
+              ? dbg.configurationSnippets
+              : undefined,
+            configurationAttributes: dbg.configurationAttributes,
+          });
+          logSync(`      ✅ Debugger registered: '${dbg.type}' (${dbg.label || dbg.type})`);
+        }
+      }
+
+      const contributedBreakpoints = Array.isArray(rawContributions.breakpoints)
+        ? rawContributions.breakpoints
+        : [];
+      for (const bp of contributedBreakpoints) {
+        if (bp && typeof bp.language === 'string' && bp.language.trim()) {
+          debugSessionManager.configurations.registerBreakpointLanguage(bp.language);
+        }
       }
     } catch (err: any) {
       logSync(`❌ Fatal error processing '${ext.id}': ${err.message}`, true);

@@ -24,7 +24,15 @@ import {
   unregisterExtensionPermissions,
   useExtensionModalStore,
 } from '@/store/extensionModalStore';
-import type { Extension, ExtensionContributions } from '../types';
+import type { Extension } from '../types';
+import {
+  LANGUAGE_ALIASES,
+  normalizeLanguageId,
+  shouldActivateOnStartup,
+  matchesActivationEvent,
+} from './activationMatcher';
+
+export { normalizeLanguageId, shouldActivateOnStartup, matchesActivationEvent };
 
 interface ActiveExtension {
   subscriptions: Array<{ dispose: () => void }>;
@@ -36,57 +44,6 @@ interface ActiveExtension {
 
 const activeMap = new Map<string, ActiveExtension>();
 const pendingActivations = new Map<string, Promise<void>>();
-
-const LANGUAGE_ALIASES: Record<string, string> = {
-  py: 'python',
-  pyw: 'python',
-  pyi: 'python',
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  jsx: 'javascriptreact',
-  ts: 'typescript',
-  mts: 'typescript',
-  cts: 'typescript',
-  tsx: 'typescriptreact',
-  htm: 'html',
-  xhtml: 'html',
-  'c++': 'cpp',
-  cc: 'cpp',
-  cxx: 'cpp',
-  hpp: 'cpp',
-  hh: 'cpp',
-  hxx: 'cpp',
-  h: 'c',
-  rs: 'rust',
-  rb: 'ruby',
-  sh: 'shellscript',
-  bash: 'shellscript',
-  zsh: 'shellscript',
-  shell: 'shellscript',
-  yml: 'yaml',
-  md: 'markdown',
-  cs: 'csharp',
-  fs: 'fsharp',
-  kt: 'kotlin',
-  kts: 'kotlin',
-  pl: 'perl',
-  ps1: 'powershell',
-  phtml: 'php',
-  php3: 'php',
-  php4: 'php',
-  php5: 'php',
-  phps: 'php',
-  ex: 'elixir',
-  exs: 'elixir',
-  hs: 'haskell',
-  jl: 'julia',
-  clj: 'clojure',
-  ml: 'ocaml',
-  erl: 'erlang',
-  m: 'objective-c',
-  mm: 'objective-c',
-};
 
 const FILE_EXT_TO_LANG: Record<string, string> = {
   ...LANGUAGE_ALIASES,
@@ -122,11 +79,6 @@ const FILE_EXT_TO_LANG: Record<string, string> = {
   vue: 'vue',
   svelte: 'svelte',
 };
-
-export function normalizeLanguageId(lang: string): string {
-  const clean = lang.trim().toLowerCase().replace(/^\./, '');
-  return LANGUAGE_ALIASES[clean] ?? clean;
-}
 
 export function detectLanguageIdFromFilePath(filePath?: string | null): string | null {
   if (!filePath) return null;
@@ -172,140 +124,6 @@ const logHost = (msg: string, isError = false) => {
   }
 };
 
-/**
- * Returns `true` when an extension's declared `activates` rules qualify for eager startup boot.
- * Extensions with empty/missing `activates`, `*`, `onStartup`, or `onStartupFinished` boot eagerly;
- * all others (e.g. `onCommand:*`, `onLanguage:python`) defer until triggered on demand.
- */
-export function shouldActivateOnStartup(activates?: string[]): boolean {
-  if (!Array.isArray(activates) || activates.length === 0) {
-    return true;
-  }
-  return activates.some((rule) => {
-    const trimmed = typeof rule === 'string' ? rule.trim() : '';
-    return trimmed === '*' || trimmed === 'onStartupFinished' || trimmed === 'onStartup';
-  });
-}
-
-/**
- * Evaluates whether an extension's `activates` list (or implicit `contributes` declarations)
- * matches an incoming runtime activation event.
- * Supports exact matches, `*` wildcard, prefix wildcards (e.g. `onCommand:prettier.*`, `onLanguage:*`),
- * `onLanguage:<lang>` ↔ bare `<lang>` equivalence with language aliases (`py` ↔ `python`, etc.),
- * and implicit VS Code 1.74+ activation via `contributes.commands` and `contributes.languages`.
- */
-export function matchesActivationEvent(
-  activates: string[] | undefined,
-  event: string,
-  contributes?: ExtensionContributions | Record<string, any>,
-): boolean {
-  const target = event.trim();
-  if (!target) return false;
-
-  const isLangEvent = target.startsWith('onLanguage:');
-  const isBareLangEvent = !target.includes(':');
-  const targetLang = isLangEvent
-    ? target.slice('onLanguage:'.length).trim()
-    : isBareLangEvent
-      ? target
-      : '';
-  const canonicalTargetLang = targetLang ? normalizeLanguageId(targetLang) : '';
-
-  if (Array.isArray(activates) && activates.length > 0) {
-    const explicitMatch = activates.some((rawRule) => {
-      const rule = typeof rawRule === 'string' ? rawRule.trim() : '';
-      if (!rule) return false;
-      if (rule === '*' || rule === target) return true;
-
-      // Prefix wildcard matching (e.g. `onLanguage:*`, `onCommand:prettier.*`)
-      if (rule.endsWith('*')) {
-        const prefix = rule.slice(0, -1);
-        if (target.startsWith(prefix)) return true;
-        if (canonicalTargetLang && `onLanguage:${canonicalTargetLang}`.startsWith(prefix)) {
-          return true;
-        }
-      }
-
-      // Bare language ID <-> onLanguage:<id> + alias parity (e.g. `py` <-> `python`)
-      if (canonicalTargetLang) {
-        const ruleLang = rule.startsWith('onLanguage:')
-          ? rule.slice('onLanguage:'.length).trim()
-          : !rule.includes(':')
-            ? rule
-            : '';
-        if (ruleLang && normalizeLanguageId(ruleLang) === canonicalTargetLang) {
-          return true;
-        }
-      }
-
-      return false;
-    });
-
-    if (explicitMatch) return true;
-  }
-
-  // Implicit activation via contributes.commands (VS Code 1.74+ parity)
-  if (target.startsWith('onCommand:') && contributes) {
-    const cmdId = target.slice('onCommand:'.length).trim();
-    const contributedCommands = Array.isArray(contributes.commands) ? contributes.commands : [];
-    if (
-      cmdId &&
-      contributedCommands.some(
-        (cmd: any) => cmd && (cmd.id === cmdId || cmd.command === cmdId),
-      )
-    ) {
-      return true;
-    }
-  }
-
-  // Implicit activation via contributes.languages
-  if (canonicalTargetLang && contributes) {
-    const contributedLanguages = Array.isArray(contributes.languages) ? contributes.languages : [];
-    const langMatch = contributedLanguages.some((lang: any) => {
-      if (!lang || typeof lang !== 'object') return false;
-      if (typeof lang.id === 'string' && normalizeLanguageId(lang.id) === canonicalTargetLang) {
-        return true;
-      }
-      if (
-        Array.isArray(lang.aliases) &&
-        lang.aliases.some(
-          (alias: unknown) =>
-            typeof alias === 'string' && normalizeLanguageId(alias) === canonicalTargetLang,
-        )
-      ) {
-        return true;
-      }
-      if (
-        Array.isArray(lang.extensions) &&
-        lang.extensions.some(
-          (ext: unknown) =>
-            typeof ext === 'string' && normalizeLanguageId(ext) === canonicalTargetLang,
-        )
-      ) {
-        return true;
-      }
-      return false;
-    });
-    if (langMatch) return true;
-  }
-
-  // Implicit activation via contributes.activityBar (sidebar panel view IDs)
-  if (target.startsWith('onView:') && contributes) {
-    const viewId = target.slice('onView:'.length).trim();
-    const contributedViews = Array.isArray((contributes as any).activityBar)
-      ? (contributes as any).activityBar
-      : [];
-    if (
-      viewId &&
-      contributedViews.some((view: any) => view && view.id === viewId)
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 export const ExtensionHost = {
   /**
    * Activates an extension by loading its manifest, executing its main script inside a sandbox
@@ -335,6 +153,12 @@ export const ExtensionHost = {
           if (!builtin) {
             throw new Error(`Built-in extension not found: ${extId}`);
           }
+          registerExtensionPermissions(
+            extId,
+            Array.isArray((builtin.manifest as any)?.permissions)
+              ? (builtin.manifest as any).permissions
+              : [],
+          );
           const mscodeAPI = createMSCodeAPI(extId);
           const context = {
             subscriptions: [] as Array<{ dispose: () => void }>,
@@ -353,6 +177,7 @@ export const ExtensionHost = {
             await builtin.activate(context, mscodeAPI);
           } catch (activationError) {
             activeMap.delete(extId);
+            unregisterExtensionPermissions(extId);
             throw activationError;
           }
           logHost(`✅ Activated (Built-in): ${extId}`);

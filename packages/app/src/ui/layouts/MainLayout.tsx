@@ -42,6 +42,9 @@ import { SpotlightOverlay } from '@/features/onboarding';
 import { ExtensionModalHost } from '@/ui/components/Modal/ExtensionModalHost';
 import { initDeviceObservers, useDeviceStore } from '@/features/workbench/deviceStore';
 import { EditorWorkbenchStage } from '@/features/workbench/components/EditorWorkbenchStage';
+import { DebugToolbar } from '@/features/debug/components/DebugToolbar';
+import { PhoneDebugSheet } from '@/features/debug/components/PhoneDebugSheet';
+import { DebugOverlays } from '@/features/debug/components/DebugOverlays';
 import { Capacitor } from '@capacitor/core';
 
 export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
@@ -282,6 +285,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
               allowSpacerAnim={allowSidebarSpacerAnim}
             />
           )}
+          <DebugToolbar dockedSlot />
           {safeModeActive && !safeModeBannerDismissed && (
             <div
               role="status"
@@ -421,6 +425,9 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
       <StatusHubModal />
 
       <ContextMenuHost />
+      <DebugToolbar />
+      <PhoneDebugSheet />
+      <DebugOverlays />
       <BrowserOverlay />
       <ExtensionModalHost />
       <SpotlightOverlay />

@@ -21,6 +21,7 @@ import { useMonoPaletteProviders } from './hooks/useMonoPaletteProviders';
 import { useMonoEditorBridge } from './hooks/useMonoEditorBridge';
 import { useEditorGitDecorations } from './hooks/useEditorGitDecorations';
 import { useEditorGitBlame } from './hooks/useEditorGitBlame';
+import { useEditorDebugDecorations } from '@/features/debug/editor/useEditorDebugDecorations';
 import { useMergeConflictCodeLens } from './mono/mergeConflictProvider';
 import { useLspSync } from './hooks/useLspSync';
 import { buildMonoEditorOptions } from './mono/monoOptions';
@@ -129,6 +130,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   useLspSync(paletteHost, tabId);
   useEditorGitDecorations(paletteHost, filePath, tabReadOnly, tabId);
   useEditorGitBlame(paletteHost, tabId, filePath);
+  const debugOverlay = useEditorDebugDecorations(paletteHost, filePath);
   useMergeConflictCodeLens(paletteHost, filePath, tabReadOnly);
 
   const language = useMemo(() => guessLanguage(filePath), [filePath]);
@@ -435,6 +437,20 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           </div>
         </div>
       )}
+      {debugOverlay.exceptionBanner && (
+        <div className="ms-debug-exception-banner" role="alert">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <Icon name="error" size={14} color="#f48771" />
+            <strong style={{ whiteSpace: 'nowrap' }}>{debugOverlay.exceptionBanner.exceptionId}</strong>
+            {debugOverlay.exceptionBanner.description ? (
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {debugOverlay.exceptionBanner.description}
+              </span>
+            ) : null}
+          </div>
+          <span className="ms-debug-bp-line">Ln {debugOverlay.exceptionBanner.line}</span>
+        </div>
+      )}
       {isLoading && (
         <div style={{ padding: 20, color: 'var(--ms-text-faded)', fontStyle: 'italic' }}>
           Loading…
@@ -447,6 +463,23 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         onTouchStart={handleEditorInteraction}
         onFocus={handleEditorInteraction}
       />
+      {debugOverlay.hoverCard && (
+        <div
+          className="ms-debug-hover-card"
+          style={{
+            left: Math.min(Math.max(8, debugOverlay.hoverCard.x - 20), 260),
+            top: Math.max(40, debugOverlay.hoverCard.y - 72),
+          }}
+          onMouseLeave={debugOverlay.dismissHover}
+        >
+          <span className="ms-debug-var-name">{debugOverlay.hoverCard.expression}</span>
+          <span style={{ color: 'var(--ms-text-faded)' }}> = </span>
+          <span>{debugOverlay.hoverCard.value}</span>
+          {debugOverlay.hoverCard.type ? (
+            <span className="ms-debug-var-type">{debugOverlay.hoverCard.type}</span>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 };

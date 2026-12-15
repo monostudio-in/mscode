@@ -1,0 +1,561 @@
+/* src/features/debug/Debug.css */
+
+.ms-debug-section {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  font-size: 12px;
+  color: var(--ms-text-main);
+}
+
+.ms-debug-empty {
+  padding: 10px 12px;
+  color: var(--ms-text-faded);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* ── Launcher Header ──────────────────────────────────────────────────────── */
+
+.ms-debug-launcher {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ms-border-light);
+}
+
+.ms-debug-launcher-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-debug-start-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 4px;
+  background: #2ea043;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ms-debug-start-btn:hover {
+  filter: brightness(1.08);
+}
+
+.ms-debug-start-btn--full {
+  width: 100%;
+  height: 32px;
+}
+
+.ms-debug-config-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.ms-debug-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ms-text-main);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ms-debug-icon-btn:hover:not(:disabled) {
+  background: var(--ms-icon-hover-bg);
+}
+
+.ms-debug-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ms-debug-link-btn {
+  border: none;
+  background: transparent;
+  color: var(--ms-settings-link-color, var(--ms-accent));
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 0;
+  text-align: left;
+  text-decoration: underline;
+}
+
+/* ── Tree rows (Variables, Watch, Call Stack, Breakpoints) ────────────────── */
+
+.ms-debug-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 8px;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 3px;
+}
+
+.ms-debug-row:hover {
+  background: var(--ms-icon-hover-bg);
+}
+
+.ms-debug-row.is-active {
+  background: var(--ms-menu-hover-bg);
+  color: var(--ms-text-bright);
+}
+
+.ms-debug-row.is-subtle {
+  opacity: 0.58;
+}
+
+.ms-debug-row.is-changed {
+  background: rgba(255, 204, 0, 0.14);
+}
+
+.ms-debug-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--ms-text-faded);
+}
+
+.ms-debug-var-name {
+  color: #9cdcfe;
+  font-family: var(--ms-editor-font-family);
+  font-size: 11.5px;
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-theme='vs-light'] .ms-debug-var-name {
+  color: #0451a5;
+}
+
+.ms-debug-var-value {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--ms-editor-font-family);
+  font-size: 11.5px;
+  color: var(--ms-text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-debug-var-value.is-error {
+  color: #f48771;
+}
+
+.ms-debug-var-type {
+  font-size: 10px;
+  color: var(--ms-text-faded);
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+
+.ms-debug-row-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.ms-debug-row:hover .ms-debug-row-actions,
+.ms-debug-row:focus-within .ms-debug-row-actions {
+  display: inline-flex;
+}
+
+.ms-debug-inline-input {
+  flex: 1;
+  min-width: 60px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px solid var(--ms-input-focus-border, var(--ms-accent));
+  background: var(--ms-input-bg);
+  color: var(--ms-input-fg);
+  font-family: var(--ms-editor-font-family);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.ms-debug-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--ms-bg-surface);
+  color: var(--ms-text-faded);
+  flex-shrink: 0;
+}
+
+.ms-debug-badge.is-stopped {
+  background: rgba(255, 204, 0, 0.2);
+  color: #e5b822;
+}
+
+.ms-debug-badge.is-running {
+  background: rgba(46, 160, 67, 0.2);
+  color: #4ec9b0;
+}
+
+.ms-debug-bp-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ms-debug-breakpoint-fg, #e51400);
+  flex-shrink: 0;
+}
+
+.ms-debug-bp-dot.is-disabled {
+  background: var(--ms-debug-breakpoint-disabled-fg, #848484);
+  opacity: 0.55;
+}
+
+.ms-debug-bp-dot.is-unverified {
+  background: transparent;
+  border: 1.5px solid var(--ms-debug-breakpoint-unverified-fg, #848484);
+}
+
+.ms-debug-bp-dot.is-logpoint {
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: #3794ff;
+}
+
+.ms-debug-bp-line {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-family: var(--ms-editor-font-family);
+  font-size: 10.5px;
+  color: var(--ms-text-faded);
+  background: var(--ms-bg-surface);
+  flex-shrink: 0;
+}
+
+/* ── Watch Add Bar ────────────────────────────────────────────────────────── */
+
+.ms-debug-watch-add {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+}
+
+/* ── Floating / Docked Debug Toolbar ──────────────────────────────────────── */
+
+.ms-debug-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--ms-debug-toolbar-bg, var(--ms-bg-side));
+  border: 1px solid var(--ms-border-light);
+  box-shadow: 0 4px 16px var(--ms-shadow);
+  z-index: 9000;
+  user-select: none;
+}
+
+.ms-debug-toolbar.is-floating {
+  position: fixed;
+  touch-action: none;
+}
+
+.ms-debug-toolbar.is-docked {
+  display: flex;
+  width: 100%;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+  box-shadow: none;
+  padding: 4px 8px;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.ms-debug-toolbar-drag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 3px;
+  cursor: grab;
+  color: var(--ms-text-faded);
+}
+
+.ms-debug-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ms-debug-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ms-text-main);
+  cursor: pointer;
+}
+
+.ms-debug-toolbar-btn:hover:not(:disabled) {
+  background: var(--ms-icon-hover-bg);
+}
+
+.ms-debug-toolbar-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ms-debug-toolbar-btn.is-stop {
+  color: #f48771;
+}
+
+.ms-debug-toolbar-btn.is-continue {
+  color: #4ec9b0;
+}
+
+.ms-debug-toolbar-btn.is-step {
+  color: #75beff;
+}
+
+/* ── Debug Console (REPL) ─────────────────────────────────────────────────── */
+
+.ms-debug-console {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--ms-bg-main);
+  color: var(--ms-text-main);
+  font-family: var(--ms-editor-font-family);
+  font-size: 12px;
+}
+
+.ms-debug-console-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--ms-border-light);
+  flex-shrink: 0;
+}
+
+.ms-debug-console-filter {
+  flex: 1;
+  min-width: 80px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--ms-input-border);
+  border-radius: 4px;
+  background: var(--ms-input-bg);
+  color: var(--ms-input-fg);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.ms-debug-console-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px;
+}
+
+.ms-debug-console-entry {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 4px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.08);
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.45;
+}
+
+.ms-debug-console-entry.is-input {
+  color: var(--ms-accent);
+}
+
+.ms-debug-console-entry.is-error {
+  color: #f48771;
+}
+
+.ms-debug-console-entry.is-result {
+  color: var(--ms-text-bright);
+}
+
+.ms-debug-console-source-link {
+  color: var(--ms-settings-link-color, var(--ms-accent));
+  cursor: pointer;
+  text-decoration: underline;
+  margin-left: 8px;
+  font-size: 11px;
+}
+
+.ms-debug-console-prompt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
+  flex-shrink: 0;
+}
+
+.ms-debug-console-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--ms-text-main);
+  font-family: var(--ms-editor-font-family);
+  font-size: 12px;
+  outline: none;
+}
+
+/* ── Phone Bottom Sheet Inspector ─────────────────────────────────────────── */
+
+.ms-phone-debug-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9500;
+  display: flex;
+  flex-direction: column;
+  background: var(--ms-bg-side);
+  border-top: 1px solid var(--ms-border-light);
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+  box-shadow: 0 -6px 24px var(--ms-shadow);
+  overflow: hidden;
+  transition: height 0.2s ease;
+}
+
+.ms-phone-debug-sheet-handle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 12px 4px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.ms-phone-debug-sheet-pill {
+  width: 36px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--ms-border-dark);
+  margin-bottom: 6px;
+}
+
+.ms-phone-debug-sheet-tabs {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border-bottom: 1px solid var(--ms-border-light);
+}
+
+.ms-phone-debug-sheet-tab {
+  flex: 1;
+  min-height: 40px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ms-text-faded);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ms-phone-debug-sheet-tab.is-active {
+  color: var(--ms-text-bright);
+  border-bottom-color: var(--ms-accent);
+}
+
+.ms-phone-debug-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ── Editor Hover & Exception Banner ──────────────────────────────────────── */
+
+.ms-debug-exception-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(244, 71, 71, 0.16);
+  border-bottom: 1px solid rgba(244, 71, 71, 0.45);
+  color: var(--ms-text-main);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.ms-debug-hover-card {
+  position: absolute;
+  z-index: 60;
+  max-width: 340px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: var(--ms-bg-side);
+  border: 1px solid var(--ms-menu-border);
+  box-shadow: 0 4px 16px var(--ms-shadow);
+  font-family: var(--ms-editor-font-family);
+  font-size: 11.5px;
+  color: var(--ms-text-main);
+  pointer-events: auto;
+}
+
+/* ── Compact / Touch targets (>= 44dp) ────────────────────────────────────── */
+
+@media (max-width: 720px), (pointer: coarse) {
+  .ms-debug-toolbar-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .ms-debug-row {
+    min-height: 36px;
+  }
+
+  .ms-debug-row-actions {
+    display: inline-flex;
+  }
+
+  .ms-debug-icon-btn {
+    min-width: 34px;
+    min-height: 34px;
+  }
+}

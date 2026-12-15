@@ -259,6 +259,34 @@ export interface ExtensionContributions {
    * Language pack contributions adding translations for core workbench or specific extensions.
    */
   localizations?: ExtensionLocalizationContribution[];
+
+  /**
+   * Debug Adapter Protocol (DAP) debugger contributions.
+   */
+  debuggers?: Array<{
+    type: string;
+    label?: string;
+    program?: string;
+    runtime?: string;
+    runtimeArgs?: string[];
+    languages?: string[];
+    configurationAttributes?: Record<string, any>;
+    initialConfigurations?: Array<Record<string, any>>;
+    configurationSnippets?: Array<{
+      label: string;
+      description?: string;
+      body: Record<string, any>;
+    }>;
+    variables?: Record<string, string>;
+  }>;
+
+  /**
+   * Languages that allow setting breakpoints in the editor gutter.
+   */
+  breakpoints?: Array<{
+    language: string;
+    when?: string;
+  }>;
   
 }
 

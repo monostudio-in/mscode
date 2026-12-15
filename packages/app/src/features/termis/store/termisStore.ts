@@ -5,7 +5,7 @@ import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { useTabStore } from '@/store/tabStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 
-export type TermisView = 'terminal' | 'output' | 'problems';
+export type TermisView = 'terminal' | 'output' | 'problems' | 'debug-console';
 export type TermisLocation = 'tab' | 'bottom-floating' | 'bottom' | 'top' | 'left' | 'right';
 export type TermisDockedLocation = Exclude<TermisLocation, 'tab'>;
 

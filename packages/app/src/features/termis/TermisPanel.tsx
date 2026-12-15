@@ -15,6 +15,7 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { OutputPanel } from './components/output/components/OutputPanel';
 import { ProblemsPanel } from './components/problems/ProblemsPanel';
+import { DebugConsoleView } from '@/features/debug/components/DebugConsoleView';
 import { TerminalInstance } from './components/terminal/components/TerminalInstance';
 import { terminalProcessRegistry } from './components/terminal/core/TerminalRegistry';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
@@ -536,7 +537,13 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   const cancelRename = () => setEditingId(null);
 
   const floatingIconName =
-    activeView === 'problems' ? 'error' : activeView === 'output' ? 'output' : 'terminal';
+    activeView === 'problems'
+      ? 'error'
+      : activeView === 'output'
+        ? 'output'
+        : activeView === 'debug-console'
+          ? 'debug-console'
+          : 'terminal';
 
   const collapseIcon = isTopDock
     ? isMinimized
@@ -589,7 +596,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     !isMinimizedBar &&
     ((headerWidth > 0 && headerWidth < 460) || (headerWidth === 0 && isSideDock));
 
-  const switchView = (nextView: 'terminal' | 'output' | 'problems') => {
+  const switchView = (nextView: 'terminal' | 'output' | 'problems' | 'debug-console') => {
     haptic('soft');
     if (nextView === 'terminal' && instances.length === 0) handleNewTerminal();
     if (isMinimizedBar) {
@@ -700,12 +707,13 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
               <div className="ms-panel-header-select" onClick={e => e.stopPropagation()}>
                 <Select
                   value={activeView}
-                  onChange={val => switchView(val as 'terminal' | 'output' | 'problems')}
+                  onChange={val => switchView(val as 'terminal' | 'output' | 'problems' | 'debug-console')}
                   placement="bottom"
                   options={[
                     { value: 'terminal', label: 'TERMINAL' },
                     { value: 'output', label: 'OUTPUT' },
                     { value: 'problems', label: 'PROBLEMS' },
+                    { value: 'debug-console', label: 'DEBUG CONSOLE' },
                   ]}
                 />
               </div>
@@ -728,6 +736,15 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
                   }}
                 >
                   OUTPUT
+                </div>
+                <div
+                  className={`ms-panel-tab ${activeView === 'debug-console' ? 'active' : ''}`}
+                  onClick={e => {
+                    e.stopPropagation();
+                    switchView('debug-console');
+                  }}
+                >
+                  DEBUG CONSOLE
                 </div>
                 <div
                   className={`ms-panel-tab ${activeView === 'terminal' ? 'active' : ''}`}
@@ -946,6 +963,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
             {activeView === 'output' && <OutputPanel />}
             {activeView === 'problems' && <ProblemsPanel />}
+            {activeView === 'debug-console' && <DebugConsoleView />}
           </div>
         </div>
 
