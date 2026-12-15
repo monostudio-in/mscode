@@ -15,6 +15,7 @@ import React, {
 import { haptic } from '@mono/editor';
 import { ClearDataModal } from '@/features/termis/components/terminal/components/ClearDataModal';
 import { NativeTerminal } from '@/features/termis/components/terminal/core/TerminalProcess';
+import { clearSessionOverrides, listSessionOverrides } from '@/core/extensionAPI/modules/terminalSwitch';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import {
@@ -370,15 +371,18 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
       if (action === 'terminal.resetFallbacks') {
         void (async () => {
           try {
+            const sessionCount = listSessionOverrides().length;
+            clearSessionOverrides();
             const res = await NativeTerminal.resetRuntimeOverrides?.();
-            const count = res?.clearedCount ?? 0;
+            const runtimeCount = res?.clearedCount ?? 0;
+            const total = runtimeCount + sessionCount;
             useNotificationStore.getState().addNotification({
               type: 'info',
               title: 'Runtime fallbacks reset',
               source: 'Terminal',
-              message: count > 0
-                ? `Cleared ${count} per-runtime Alpine override(s). Native bionic execution will be re-tested.`
-                : 'No active per-runtime Alpine overrides were saved.',
+              message: total > 0
+                ? `Cleared ${runtimeCount} runtime Alpine override(s) and ${sessionCount} per-extension session override(s).`
+                : 'No active Alpine or per-extension terminal overrides were saved.',
             });
           } catch (err: any) {
             useNotificationStore.getState().addNotification({

@@ -31,6 +31,8 @@ public final class BashEnvWriter {
         b.append("if [ -f '").append(safePrefix).append("/etc/tls/cert.pem' ]; then\n");
         b.append("  export CURL_CA_BUNDLE='").append(safePrefix).append("/etc/tls/cert.pem'\n");
         b.append("  export SSL_CERT_FILE=\"$CURL_CA_BUNDLE\"\n");
+        b.append("  export REQUESTS_CA_BUNDLE=\"$CURL_CA_BUNDLE\"\n");
+        b.append("  export PIP_CERT=\"$CURL_CA_BUNDLE\"\n");
         b.append("  export GIT_SSL_CAINFO=\"$CURL_CA_BUNDLE\"\n");
         b.append("fi\n");
         b.append("export GIT_EXEC_PATH='").append(safePrefix).append("/libexec/git-core'\n");

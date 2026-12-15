@@ -149,6 +149,8 @@ public class TerminalCommandBuilder {
         w.append("export ANDROID_DATA=/data ANDROID_ROOT=/system ANDROID_STORAGE=/storage; ");
         w.append("export SSL_CERT_FILE='").append(safePrefix).append("/etc/tls/cert.pem'; ");
         w.append("export CURL_CA_BUNDLE=\"$SSL_CERT_FILE\"; ");
+        w.append("export REQUESTS_CA_BUNDLE=\"$SSL_CERT_FILE\"; ");
+        w.append("export PIP_CERT=\"$SSL_CERT_FILE\"; ");
         w.append("export GIT_SSL_CAINFO=\"$SSL_CERT_FILE\"; ");
         w.append("export GIT_EXEC_PATH='").append(safePrefix).append("/libexec/git-core'; ");
         w.append("export GIT_TEMPLATE_DIR='").append(safePrefix).append("/share/git-core/templates'; ");
@@ -257,6 +259,8 @@ public class TerminalCommandBuilder {
         env.add("TERMINFO=" + prefixPath + "/share/terminfo");
         env.add("SSL_CERT_FILE=" + prefixPath + "/etc/tls/cert.pem");
         env.add("CURL_CA_BUNDLE=" + prefixPath + "/etc/tls/cert.pem");
+        env.add("REQUESTS_CA_BUNDLE=" + prefixPath + "/etc/tls/cert.pem");
+        env.add("PIP_CERT=" + prefixPath + "/etc/tls/cert.pem");
         env.add("GIT_SSL_CAINFO=" + prefixPath + "/etc/tls/cert.pem");
         env.add("GIT_EXEC_PATH=" + prefixPath + "/libexec/git-core");
         env.add("GIT_TEMPLATE_DIR=" + prefixPath + "/share/git-core/templates");
@@ -342,9 +346,11 @@ public class TerminalCommandBuilder {
         map.put("ANDROID_ROOT",    "/system");
         map.put("ANDROID_STORAGE", "/storage");
         map.put("TERMINFO",        prefixPath + "/share/terminfo");
-        map.put("SSL_CERT_FILE",   prefixPath + "/etc/tls/cert.pem");
-        map.put("CURL_CA_BUNDLE",  prefixPath + "/etc/tls/cert.pem");
-        map.put("GIT_SSL_CAINFO",  prefixPath + "/etc/tls/cert.pem");
+        map.put("SSL_CERT_FILE",      prefixPath + "/etc/tls/cert.pem");
+        map.put("CURL_CA_BUNDLE",     prefixPath + "/etc/tls/cert.pem");
+        map.put("REQUESTS_CA_BUNDLE", prefixPath + "/etc/tls/cert.pem");
+        map.put("PIP_CERT",           prefixPath + "/etc/tls/cert.pem");
+        map.put("GIT_SSL_CAINFO",     prefixPath + "/etc/tls/cert.pem");
         map.put("GIT_EXEC_PATH",   prefixPath + "/libexec/git-core");
         map.put("GIT_TEMPLATE_DIR", prefixPath + "/share/git-core/templates");
         map.put("SHELL",           "/system/bin/sh");

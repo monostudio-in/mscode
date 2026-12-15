@@ -40,7 +40,17 @@ const wrapTerminal = (instance: TerminalInstance) => ({
 
   /** The configuration properties utilized to initialize this terminal session. */
   get creationOptions() {
-    return { name: instance.title, cwd: instance.workingDir, shell: instance.shell };
+    return {
+      name: instance.title,
+      cwd: instance.workingDir,
+      shell: instance.shell,
+      execMode: instance.execMode,
+    };
+  },
+
+  /** The runtime backend assigned to this terminal (`'native'` | `'proot'`). */
+  get execMode() {
+    return instance.execMode;
   },
 
   /**
@@ -157,14 +167,15 @@ export const createTerminalAPI = () => ({
    * @param {boolean} [options.show=true] - Dictates whether layout viewports instantly focus-shift elements into place.
    * @returns {WrappedTerminal} The public descriptor interface structure handles matching instance hooks.
    */
-  createTerminal: (options?: string | { name?: string; cwd?: string; shell?: string; show?: boolean; execMode?: 'native' | 'proot' }): WrappedTerminal => {
+  createTerminal: (options?: string | { name?: string; cwd?: string; shell?: string; show?: boolean; execMode?: 'native' | 'proot'; execType?: 'native' | 'proot' }): WrappedTerminal => {
     const store = useTerminalStore.getState();
     const name  = typeof options === 'string' ? options : (options?.name ?? 'Terminal');
     const cwd   = typeof options === 'object' ? options?.cwd : undefined;
     const shell = typeof options === 'object' ? options?.shell : undefined;
     const show  = typeof options === 'object' ? (options?.show ?? true) : true;
     const defaultExec = useSettingsStore.getState().settings?.['terminal.defaultExecMode'] === 'native' ? 'native' : 'proot';
-    const execMode = (typeof options === 'object' && options?.execMode) || defaultExec;
+    const requestedExec = typeof options === 'object' ? (options?.execMode ?? options?.execType) : undefined;
+    const execMode = requestedExec || defaultExec;
 
     const id   = store.createInstance({ title: name, shell: shell as any, workingDir: cwd, execMode });
     const inst = useTerminalStore.getState().instances.find(t => t.id === id)!;

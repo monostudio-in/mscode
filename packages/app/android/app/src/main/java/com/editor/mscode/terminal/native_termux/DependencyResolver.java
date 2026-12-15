@@ -47,6 +47,13 @@ public final class DependencyResolver {
         m.put("python3", "python");
         m.put("pip", "python-pip");
         m.put("pip3", "python-pip");
+        m.put("python-matplotlib", "matplotlib");
+        m.put("py3-matplotlib", "matplotlib");
+        m.put("py3-numpy", "python-numpy");
+        m.put("py3-pillow", "python-pillow");
+        m.put("py3-pip", "python-pip");
+        m.put("py3-cryptography", "python-cryptography");
+        m.put("py3-lxml", "python-lxml");
         m.put("sqlite3", "sqlite");
         m.put("g++", "clang");
         m.put("gcc", "clang");

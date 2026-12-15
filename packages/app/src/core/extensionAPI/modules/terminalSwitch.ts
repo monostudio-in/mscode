@@ -124,6 +124,19 @@ export function setSessionOverride(ext: string, backend: TerminalBackend): void 
   sessionExtensionOverrides.set(key, backend);
 }
 
+export function listSessionOverrides(): Array<{ extension: string; backend: TerminalBackend }> {
+  return Array.from(sessionExtensionOverrides.entries()).map(([extension, backend]) => ({
+    extension,
+    backend,
+  }));
+}
+
+export function clearSessionOverride(ext: string): boolean {
+  const key = normalizeFileExtension(ext);
+  if (!key) return false;
+  return sessionExtensionOverrides.delete(key);
+}
+
 export function clearSessionOverrides(): void {
   sessionExtensionOverrides.clear();
 }
@@ -451,6 +464,8 @@ export function createTerminalSwitchModule(_extId?: string) {
     offerFallbackOnError,
     getSessionOverride,
     setSessionOverride,
+    listSessionOverrides,
+    clearSessionOverride,
     clearSessionOverrides,
     run: runOnBackend,
     getDefaultBackend: currentDefault,

@@ -169,6 +169,44 @@ public final class PrefixShebangNormalizer {
 
         ensureOpenJdkSymlinks(prefixDir, binDir);
         ensureDartSdkWrappers(prefixDir, binDir);
+        ensurePythonCertifiSymlinks(prefixDir);
+    }
+
+    /**
+     * Ensure `$PREFIX/lib/python* /site-packages/{certifi,pip/_vendor/certifi}/cacert.pem`
+     * points to `$PREFIX/etc/tls/cert.pem` (fixing dangling `/data/data/com.termux/...` symlinks
+     * or missing CA bundle files after dpkg/tar extraction).
+     */
+    private static void ensurePythonCertifiSymlinks(File prefixDir) {
+        File tlsCert = new File(prefixDir, "etc/tls/cert.pem");
+        if (!tlsCert.isFile()) return;
+        File libDir = new File(prefixDir, "lib");
+        File[] pyDirs = libDir.isDirectory() ? libDir.listFiles() : null;
+        if (pyDirs == null) return;
+        for (File pyDir : pyDirs) {
+            if (!pyDir.isDirectory() || !pyDir.getName().startsWith("python")) continue;
+            File sitePackages = new File(pyDir, "site-packages");
+            if (!sitePackages.isDirectory()) continue;
+            File[] certDirs = new File[] {
+                    new File(sitePackages, "certifi"),
+                    new File(sitePackages, "pip/_vendor/certifi")
+            };
+            for (File certDir : certDirs) {
+                if (!certDir.isDirectory()) continue;
+                File ca = new File(certDir, "cacert.pem");
+                boolean linkBroken = Files.isSymbolicLink(ca.toPath()) && !ca.isFile();
+                if (!ca.isFile() || linkBroken) {
+                    try {
+                        if (Files.isSymbolicLink(ca.toPath()) || ca.exists()) {
+                            Files.delete(ca.toPath());
+                        }
+                        Files.createSymbolicLink(ca.toPath(), tlsCert.toPath());
+                    } catch (Exception ignored) {
+                        // Best-effort certifi repair
+                    }
+                }
+            }
+        }
     }
 
     /**

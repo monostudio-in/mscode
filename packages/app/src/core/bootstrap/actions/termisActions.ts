@@ -2,6 +2,13 @@
 // Terminal / Output / Problems panel
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useTermisStore, type TermisLocation, type TermisView } from '@/features/termis/store/termisStore';
+import {
+  clearSessionOverride,
+  clearSessionOverrides,
+  listSessionOverrides,
+} from '@/core/extensionAPI/modules/terminalSwitch';
+import { usePaletteStore } from '@/store/paletteStore';
+import { useNotificationStore } from '@/store/notificationStore';
 
 const openTermisView = (view: TermisView, location: TermisLocation | 'auto' = 'auto'): void => {
   useTermisStore.getState().openTermis(view, location);
@@ -126,5 +133,65 @@ export function registerTermisActions(): void {
     'termis.open.output.bottom',
     () => openTermisView('output', 'bottom'),
     { title: 'Output: Open in Bottom Docked', category: 'View', icon: 'layout-panel' },
+  );
+
+  commands.registerCommand(
+    'workbench.action.resetTerminalRunOverrides',
+    () => {
+      const active = listSessionOverrides();
+      if (active.length === 0) {
+        useNotificationStore.getState().addNotification({
+          type: 'info',
+          title: 'Terminal Run Overrides',
+          source: 'Terminal',
+          message: 'No active per-extension session backend overrides are set.',
+        });
+        return;
+      }
+      const items = [
+        {
+          id: '__all__',
+          label: `Reset All (${active.length}) Extension Overrides`,
+          description: 'Restore default terminal behavior for all file types',
+          leftIcon: 'clear-all',
+        },
+        ...active.map((entry) => ({
+          id: entry.extension,
+          label: `Reset ${entry.extension}`,
+          description: `Currently pinned to ${entry.backend === 'proot' ? 'Linux (Alpine)' : 'Android (Native)'}`,
+          leftIcon: 'terminal',
+        })),
+      ];
+      usePaletteStore.getState().openQuickPick(
+        'Reset per-extension terminal run override…',
+        items,
+        (picked) => {
+          usePaletteStore.getState().closePalette();
+          if (!picked) return;
+          if (picked.id === '__all__') {
+            clearSessionOverrides();
+            useNotificationStore.getState().addNotification({
+              type: 'info',
+              title: 'Terminal Run Overrides Reset',
+              source: 'Terminal',
+              message: `Cleared ${active.length} per-extension backend override(s).`,
+            });
+          } else {
+            clearSessionOverride(picked.id);
+            useNotificationStore.getState().addNotification({
+              type: 'info',
+              title: 'Terminal Run Override Reset',
+              source: 'Terminal',
+              message: `${picked.id} files will now follow your default terminal.`,
+            });
+          }
+        },
+      );
+    },
+    {
+      title: 'Terminal: Reset Per-Extension Run Backend Overrides',
+      category: 'Terminal',
+      icon: 'refresh',
+    },
   );
 }

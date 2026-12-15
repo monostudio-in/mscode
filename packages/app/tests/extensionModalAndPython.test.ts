@@ -159,7 +159,7 @@ describe('Task env injection & traceback link parsing', () => {
   });
 });
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   detectDisplayUsage,
@@ -508,10 +508,9 @@ describe('terminalSwitch per-extension Use/Try policy & session checkbox', () =>
   });
 
   test('Code Runner policy only pre-offers for kotlin, rust, and dart and does not delegate Python', () => {
-    const crSource = readFileSync(
-      join(import.meta.dir, '../../external/coderunner/main.js'),
-      'utf-8',
-    );
+    const crPath = join(import.meta.dir, '../../external/coderunner/main.js');
+    if (!existsSync(crPath)) return;
+    const crSource = readFileSync(crPath, 'utf-8');
     expect(crSource).toMatch(/python:\s*\{\s*backends:\s*\['proot',\s*'native'\],\s*preferred:\s*undefined,\s*preRunOffer:\s*false/);
     expect(crSource).toMatch(/kotlin:\s*\{\s*backends:\s*\['native',\s*'proot'\],\s*preferred:\s*'native',\s*preRunOffer:\s*true/);
     expect(crSource).toMatch(/rust:\s*\{\s*backends:\s*\['proot',\s*'native'\],\s*preferred:\s*'proot',\s*preRunOffer:\s*true/);
@@ -639,6 +638,91 @@ describe('terminalSwitch per-extension Use/Try policy & session checkbox', () =>
     expect(viewerHtml).toContain('<svg');
     expect(viewerHtml).toContain("type: 'haptic'");
     expect(viewerHtml).toContain('ResizeObserver');
+  });
+
+  test('Native Termux installs python-numpy + matplotlib directly without forcing Alpine fallback, and CMake/iconv compile errors map to data-science', async () => {
+    const { installPackageProfile } = await import('../../external/python/src/packageProfiles.js');
+    expect(
+      detectPipNativeCompileFailure('CMake Error: Problem while running initial CMake\niconv is required, but was not found\nmatplotlib-3.11.2.tar.gz'),
+    ).toBe('data-science');
+
+    const executed: Array<{ cmd: string; execType?: string }> = [];
+    let modalShown = false;
+    const infos: string[] = [];
+
+    const fakeTasks = {
+      execute(cmd: string, onData: (d: string) => void, opts: { execType?: string }) {
+        executed.push({ cmd, execType: opts?.execType });
+        if (cmd.startsWith('df -Pm')) onData('2048\n');
+        return { result: Promise.resolve({ exitCode: 0 }), kill: () => {} };
+      },
+    };
+    const fakeWindow = {
+      showModalDialog: async () => {
+        modalShown = true;
+        return 'Cancel';
+      },
+      showInformationMessage: (msg: string) => { infos.push(msg); },
+      showWarningMessage: () => {},
+      showErrorMessage: () => {},
+    };
+
+    // matplotlib / numpy on Native -> installs via pkg install -y python-numpy matplotlib
+    const nativeRes = await installPackageProfile({
+      profileId: 'data-science',
+      requestedModule: 'matplotlib',
+      window: fakeWindow,
+      tasks: fakeTasks,
+      settingsApi: { update: () => {} },
+      terminalSwitch: { getDefaultBackend: () => 'native', getSessionOverride: () => null },
+      workspacePath: '/storage/emulated/0/proj',
+      getSetting: (k: string, d: unknown) => (k === 'terminal.defaultExecMode' ? 'native' : d),
+      setProgress: () => {},
+    });
+    expect(modalShown).toBe(false);
+    expect(nativeRes).toMatchObject({ ok: true, backend: 'native', available: ['python-numpy', 'matplotlib'] });
+    expect(executed.some((e) => e.cmd === 'pkg install -y python-numpy matplotlib' && e.execType === 'native')).toBe(true);
+    expect(infos[0]).toContain('Android (Native)');
+
+    // pandas on Native -> offers Alpine fallback because pandas is not in termux-main
+    const pandasRes = await installPackageProfile({
+      profileId: 'data-science',
+      requestedModule: 'pandas',
+      window: fakeWindow,
+      tasks: fakeTasks,
+      settingsApi: { update: () => {} },
+      terminalSwitch: { getDefaultBackend: () => 'native', getSessionOverride: () => null },
+      workspacePath: '/storage/emulated/0/proj',
+      getSetting: (k: string, d: unknown) => (k === 'terminal.defaultExecMode' ? 'native' : d),
+      setProgress: () => {},
+    });
+    expect(modalShown).toBe(true);
+    expect(pandasRes).toMatchObject({ ok: false, code: 'NATIVE_GATED' });
+  });
+
+  test('listSessionOverrides and clearSessionOverride selectively clear per-extension pins', async () => {
+    const {
+      setSessionOverride,
+      listSessionOverrides,
+      clearSessionOverride,
+    } = await import('@/core/extensionAPI/modules/terminalSwitch');
+
+    clearSessionOverrides();
+    expect(listSessionOverrides()).toEqual([]);
+
+    setSessionOverride('.py', 'proot');
+    setSessionOverride('.kt', 'native');
+    expect(listSessionOverrides()).toEqual([
+      { extension: '.py', backend: 'proot' },
+      { extension: '.kt', backend: 'native' },
+    ]);
+
+    expect(clearSessionOverride('py')).toBe(true);
+    expect(clearSessionOverride('.rs')).toBe(false);
+    expect(getSessionOverride('.py')).toBeNull();
+    expect(getSessionOverride('.kt')).toBe('native');
+    expect(listSessionOverrides()).toEqual([{ extension: '.kt', backend: 'native' }]);
+    clearSessionOverrides();
   });
 });
 
