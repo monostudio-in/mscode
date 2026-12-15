@@ -45,6 +45,7 @@ import { EditorWorkbenchStage } from '@/features/workbench/components/EditorWork
 import { DebugToolbar } from '@/features/debug/components/DebugToolbar';
 import { PhoneDebugSheet } from '@/features/debug/components/PhoneDebugSheet';
 import { DebugOverlays } from '@/features/debug/components/DebugOverlays';
+import { clampSidebarWidth } from '@/store/sidebarWidth';
 import { Capacitor } from '@capacitor/core';
 
 export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
@@ -86,7 +87,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
     const parsed = parseFloat(raw);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 44;
   }, [activeThemeId, currentTheme]);
-  const SIDEBAR_WIDTH = activityWidth + (panelWidth || 300); // Dynamic calculation based on current state variables
+  const SIDEBAR_WIDTH = activityWidth + clampSidebarWidth(panelWidth); // Dynamic calculation based on current state variables
 
   const handleEditorClick = () => {
     if (sidebarState === 'expanded') {

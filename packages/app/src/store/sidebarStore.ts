@@ -3,6 +3,12 @@ import { create } from 'zustand';
 import { loadGlobalState, saveGlobalState } from '@/core/services/storageService';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
+import {
+  clampSidebarWidth,
+  getCurrentViewportWidth,
+  getDefaultSidebarWidth,
+  MOBILE_VIEWPORT_BREAKPOINT,
+} from './sidebarWidth';
 
 /**
  * Structural layout operational modes representing the visibility of the primary sidebar container.
@@ -115,8 +121,9 @@ interface SidebarStoreState {
   /**
    * Re-evaluates dimensional boundary scopes on the drag handle Mono pipeline.
    * @param newWidth The new explicit boundary sizing target scale in pixels.
+   * @param options Optional behavior flags (`syncSetting`: whether to persist to `workbench.sidebar.width`).
    */
-  setWidth: (newWidth: number) => void; 
+  setWidth: (newWidth: number, options?: { syncSetting?: boolean }) => void;
 
   /** Streams saved configuration matrices back from localized data records during boot sequences. */
   initSidebar: () => Promise<void>; 
@@ -126,6 +133,31 @@ interface SidebarStoreState {
 }
 
 const initialSnapshot = readSidebarSnapshot();
+
+function hasExplicitSidebarWidthSetting(): boolean {
+  const s = useSettingsStore.getState();
+  return (
+    Object.prototype.hasOwnProperty.call(s.workspaceOverrides, 'workbench.sidebar.width') ||
+    Object.prototype.hasOwnProperty.call(s.userOverrides, 'workbench.sidebar.width')
+  );
+}
+
+function resolveInitialSidebarWidth(savedWidth?: number): number {
+  const vw = getCurrentViewportWidth();
+  const isMobile = vw > 0 && vw < MOBILE_VIEWPORT_BREAKPOINT;
+
+  if (hasExplicitSidebarWidthSetting()) {
+    return clampSidebarWidth(useSettingsStore.getState().settings['workbench.sidebar.width'], vw);
+  }
+
+  // On mobile, users previously could not drag-resize, so legacy default 270/300 migrates cleanly
+  // to the automatic proportional first-time mobile width (e.g. 310px @ 424px).
+  if (!savedWidth || savedWidth === 270 || (isMobile && savedWidth === 300)) {
+    return getDefaultSidebarWidth(vw);
+  }
+
+  return clampSidebarWidth(savedWidth, vw);
+}
 
 /**
  * Core Platform Store Engine: Sidebar Layout Coordinator.
@@ -139,7 +171,7 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
   state: initialSnapshot?.state || 'expanded',
   lastActiveState: initialSnapshot?.lastActiveState || 'expanded',
   activePanel: normalizePanelId(initialSnapshot?.activePanel),
-  width: !initialSnapshot?.width || initialSnapshot.width === 270 ? 300 : initialSnapshot.width,
+  width: resolveInitialSidebarWidth(initialSnapshot?.width),
   initialized: false,
 
   // ────────────────────────────────────────────────────────
@@ -206,10 +238,22 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
     }
   },
   
-  setWidth: (newWidth) => {
-    set({ width: newWidth });
-    msEvents.emit('onDidChangeSidebarWidth', newWidth);
-    void get().saveToStorage();
+  setWidth: (newWidth, options) => {
+    const clamped = clampSidebarWidth(newWidth);
+    const shouldSyncSetting = options?.syncSetting !== false;
+
+    if (get().width !== clamped) {
+      set({ width: clamped });
+      msEvents.emit('onDidChangeSidebarWidth', clamped);
+      void get().saveToStorage();
+    }
+
+    if (shouldSyncSetting) {
+      const settingsState = useSettingsStore.getState();
+      if (settingsState.settings['workbench.sidebar.width'] !== clamped) {
+        settingsState.updateSetting('workbench.sidebar.width', clamped, 'user');
+      }
+    }
   },
 
   initSidebar: async () => {
@@ -221,7 +265,7 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
           state: globalState.sidebarState.state || 'expanded',
           lastActiveState: globalState.sidebarState.lastActiveState || 'expanded',
           activePanel: normalizePanelId(globalState.sidebarState.activePanel),
-          width: !savedWidth || savedWidth === 270 ? 300 : savedWidth,
+          width: resolveInitialSidebarWidth(savedWidth),
         };
         set({ ...resolved, initialized: true });
         writeSidebarSnapshot(resolved);
@@ -238,9 +282,10 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
         }
         return;
       }
-      const { state, lastActiveState, activePanel, width } = get();
+      const { state, lastActiveState, activePanel } = get();
+      const width = resolveInitialSidebarWidth();
+      set({ width, initialized: true });
       writeSidebarSnapshot({ state, lastActiveState, activePanel, width });
-      set({ initialized: true });
     } catch {
       set({ initialized: true });
     }
@@ -257,3 +302,15 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
     });
   }
 }));
+
+// Keep sidebar width live-synced whenever `workbench.sidebar.width` changes in Settings UI,
+// settings.json, workspace settings, or reset-to-default.
+useSettingsStore.subscribe((state, prevState) => {
+  const nextRaw = state.settings['workbench.sidebar.width'];
+  const prevRaw = prevState.settings['workbench.sidebar.width'];
+  if (nextRaw === prevRaw) return;
+  const clamped = clampSidebarWidth(nextRaw);
+  if (useSidebarStore.getState().width !== clamped) {
+    useSidebarStore.getState().setWidth(clamped, { syncSetting: false });
+  }
+});

@@ -16,6 +16,13 @@ import { SidebarEngine }          from '@/ui/components/SidebarEngine/SidebarEng
 import { ActivityBar }            from '../ActivityBar/ActivityBar';
 import { PanelErrorBoundary }     from '@/ui/components/ErrorBoundary/ErrorBoundary';
 import { useThemeStore }          from '@/core/theme/store/themeStore';
+import { useDeviceStore }         from '@/features/workbench/deviceStore';
+import {
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  clampSidebarWidth,
+  resolveRenderedSidebarPanelWidth,
+} from '@/store/sidebarWidth';
 import { t, useLocale }           from '@/core/l10n';
 
 function readThemeActivityWidth(): number {
@@ -77,14 +84,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
   const registryPanel = useSyncExternalStore(subscribe, getSnapshot);
 
   const activeThemeId = useThemeStore((s) => s.activeThemeId);
+  const viewportWidth = useDeviceStore((s) => s.viewportWidth) || (typeof window !== 'undefined' ? window.innerWidth : 0);
   const controls    = useAnimation();
   const COLLAPSED_W = useMemo(() => {
     void activeThemeId;
     return readThemeActivityWidth();
   }, [activeThemeId]);
-  const resolvedPanelW = !isLargeScreen
-    ? Math.min(panelWidth || 300, Math.max(240, window.innerWidth - (COLLAPSED_W + 8)))
-    : (panelWidth || 300);
+  const resolvedPanelW = resolveRenderedSidebarPanelWidth(
+    panelWidth,
+    Boolean(isLargeScreen),
+    viewportWidth,
+    COLLAPSED_W,
+  );
   const SIDEBAR_W   = COLLAPSED_W + resolvedPanelW;
 
   // ── Active item from ActivityBar ───────────────────────────────────────────
@@ -187,14 +198,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ dragControls, isLargeScreen })
   const handleResizeDown = (e: React.PointerEvent) => {
     e.preventDefault();
     const startX     = e.clientX;
-    const startWidth = panelWidth || 300;
-    const maxPanelW  = Math.max(220, Math.min(600, window.innerWidth - COLLAPSED_W - 220));
-    const onMove = (ev: PointerEvent) =>
-      setPanelWidth(Math.max(180, Math.min(maxPanelW, startWidth + ev.clientX - startX)));
+    const startWidth = clampSidebarWidth(panelWidth);
+    const maxPanelW  = Math.max(220, Math.min(SIDEBAR_MAX_WIDTH, window.innerWidth - COLLAPSED_W - 220));
+    let latestWidth  = startWidth;
+    const onMove = (ev: PointerEvent) => {
+      latestWidth = Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxPanelW, Math.round(startWidth + ev.clientX - startX)));
+      setPanelWidth(latestWidth, { syncSetting: false });
+    };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       document.body.style.cursor = 'default';
+      setPanelWidth(latestWidth, { syncSetting: true });
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);

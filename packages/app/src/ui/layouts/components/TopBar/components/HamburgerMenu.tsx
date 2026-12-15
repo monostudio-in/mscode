@@ -10,18 +10,20 @@ export interface HamburgerMenuProps {
   activityWidth?: number;
   isLargeScreen?: boolean;
   allowSpacerAnim?: boolean;
+  forceHidden?: boolean;
 }
 
 export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
   activityWidth = 44,
   isLargeScreen,
   allowSpacerAnim = true,
+  forceHidden = false,
 }) => {
   const { state: sidebarState, toggleMenu } = useSidebarStore();
   const viewportSizeClass = useDeviceStore((s) => s.viewportSizeClass);
   const resolvedIsLargeScreen = isLargeScreen ?? viewportSizeClass !== 'compact';
-  const isVisible = sidebarState === 'hidden';
-  const reserveSpace = shouldReserveTopBarHamburgerSpace(sidebarState, resolvedIsLargeScreen);
+  const isVisible = sidebarState === 'hidden' && !forceHidden;
+  const reserveSpace = !forceHidden && shouldReserveTopBarHamburgerSpace(sidebarState, resolvedIsLargeScreen);
 
   return (
     <motion.div
@@ -29,8 +31,18 @@ export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
       aria-hidden={!isVisible}
       data-reserve-space={reserveSpace ? 'true' : 'false'}
       initial={false}
-      animate={{ width: reserveSpace ? activityWidth : 0 }}
-      transition={allowSpacerAnim ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } : { duration: 0 }}
+      animate={{
+        width: reserveSpace ? activityWidth : 0,
+        opacity: isVisible ? 1 : 0,
+        x: forceHidden ? -10 : 0,
+      }}
+      transition={
+        allowSpacerAnim
+          ? forceHidden
+            ? { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+            : { type: 'spring', damping: 26, stiffness: 380, mass: 0.55 }
+          : { duration: 0 }
+      }
       onPointerDown={(e) => {
         if (!isVisible) return;
         e.preventDefault();
@@ -43,7 +55,7 @@ export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
       style={{
         background: 'transparent',
         color: '#7e7e7e',
-        visibility: isVisible ? 'visible' : 'hidden',
+        visibility: sidebarState === 'hidden' ? 'visible' : 'hidden',
         pointerEvents: isVisible ? 'auto' : 'none',
         flexShrink: 0,
         overflow: 'hidden',

@@ -21,6 +21,10 @@ import {
   requestCloseAllTabs,
 } from '@/core/services/tabCloseGuard';
 import { useEditorPartStore } from '@/features/workbench/editorPartStore';
+import {
+  createTabScrollAutoHideController,
+  type TabScrollAutoHideController,
+} from '../tabScrollAutoHide';
 
 const TabActionBtn: React.FC<{ isDirty: boolean; onClose: (e: React.MouseEvent) => void }> = ({ isDirty, onClose }) => (
   <span className="tab-action-btn" onClick={onClose}>
@@ -59,7 +63,15 @@ type GhostTab = {
   decoration?: { badge: string; color: string; tooltip?: string } | null;
 };
 
-export const Tabs: React.FC = () => {
+export interface TabsProps {
+  autoHideControlsOnScroll?: boolean;
+  onAutoHideControlsChange?: (hidden: boolean) => void;
+}
+
+export const Tabs: React.FC<TabsProps> = ({
+  autoHideControlsOnScroll = false,
+  onAutoHideControlsChange,
+}) => {
   const {
     tabs,
     activeTabId,
@@ -131,6 +143,11 @@ export const Tabs: React.FC = () => {
   const restoredTabScrollWsRef = useRef<string | null>(null);
   /** Blocks framer vertical drag while interacting with a tab */
   const [blockContainerDrag, setBlockContainerDrag] = useState(false);
+
+  // Mobile TopBar controls auto-hide on tab scroll/touch
+  const autoHideCallbackRef = useRef(onAutoHideControlsChange);
+  autoHideCallbackRef.current = onAutoHideControlsChange;
+  const autoHideControllerRef = useRef<TabScrollAutoHideController | null>(null);
 
   const triggerTabSwitchFeedback = useCallback((tabId: string) => {
     haptic('light');
@@ -509,6 +526,72 @@ export const Tabs: React.FC = () => {
       }
     };
   }, [setTabBarScrollLeft]);
+
+  // Mobile-only: hide TopBar side controls while scrolling or holding tabs, reveal 400ms after release
+  useEffect(() => {
+    const el = tabContainerRef.current;
+    if (!el) return;
+
+    const controller = createTabScrollAutoHideController({
+      onChange: (hidden) => {
+        autoHideCallbackRef.current?.(hidden);
+      },
+    });
+    autoHideControllerRef.current = controller;
+    controller.setEnabled(autoHideControlsOnScroll);
+
+    const isScrollable = () => el.scrollWidth > el.clientWidth + 1;
+
+    const handleTouchStart = (ev: TouchEvent) => {
+      if (draggingIdRef.current) return;
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('.tab-action-btn')) return;
+      const touch = ev.touches[0];
+      if (!touch) return;
+      controller.onTouchStart(touch.clientX, touch.clientY);
+    };
+
+    const handleTouchMove = (ev: TouchEvent) => {
+      if (draggingIdRef.current) return;
+      const touch = ev.touches[0];
+      if (!touch) return;
+      controller.onTouchMove(touch.clientX, touch.clientY, isScrollable());
+    };
+
+    const handleTouchEnd = (ev: TouchEvent) => {
+      if (ev.type === 'touchend' && ev.touches.length > 0) return;
+      controller.onTouchEnd();
+    };
+
+    const handleScroll = () => {
+      if (restoringTabScrollRef.current || draggingIdRef.current) return;
+      controller.onScroll(isScrollable());
+    };
+
+    // Capture phase ensures we still observe touches when individual .tab elements call stopPropagation()
+    el.addEventListener('touchstart', handleTouchStart, { capture: true, passive: true });
+    el.addEventListener('touchmove', handleTouchMove, { capture: true, passive: true });
+    el.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('touchend', handleTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener('touchstart', handleTouchStart, true);
+      el.removeEventListener('touchmove', handleTouchMove, true);
+      el.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('touchcancel', handleTouchEnd);
+      controller.dispose();
+      autoHideControllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = autoHideControllerRef.current;
+    if (!controller) return;
+    const canAutoHide = autoHideControlsOnScroll && !showOverview && !peekState && !draggingId;
+    controller.setEnabled(canAutoHide);
+  }, [autoHideControlsOnScroll, showOverview, peekState, draggingId]);
 
   // Restore saved horizontal tab bar scrollLeft once tabs mount for the current workspace
   useEffect(() => {

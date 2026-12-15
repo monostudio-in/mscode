@@ -1,0 +1,116 @@
+.ms-image-previewer {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  background-color: var(--ms-bg-main);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  outline: none;
+}
+
+.ms-image-previewer--zoom-in {
+  cursor: zoom-in;
+}
+
+.ms-image-previewer--grab {
+  cursor: grab;
+}
+
+.ms-image-previewer--grabbing {
+  cursor: grabbing;
+}
+
+.ms-image-previewer__img {
+  max-width: 92%;
+  max-height: 92%;
+  object-fit: contain;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+  background-color: transparent;
+  transform-origin: center center;
+  will-change: transform;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.ms-image-previewer__img--animated {
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ms-image-previewer__controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--ms-bg-side);
+  border: 1px solid var(--ms-border-light, var(--ms-border-dark));
+  border-radius: 3px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  z-index: 2;
+}
+
+.ms-image-previewer__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ms-text-main);
+  font-size: 11px;
+  font-family: var(--ms-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ms-image-previewer__btn:hover:not(:disabled) {
+  background: var(--ms-icon-hover-bg);
+  color: var(--ms-text-bright, var(--ms-text-main));
+}
+
+.ms-image-previewer__btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ms-image-previewer__btn--percent {
+  min-width: 46px;
+  font-weight: 600;
+}
+
+.ms-image-previewer__error,
+.ms-image-previewer__loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  width: 100%;
+  background-color: var(--ms-bg-main);
+  color: var(--ms-text-faded);
+  gap: 12px;
+  padding: 16px;
+  text-align: center;
+}
+
+.ms-image-previewer__error {
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-image-previewer__img--animated {
+    transition: none;
+  }
+}

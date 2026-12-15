@@ -2,6 +2,11 @@
 import type { IConfigurationSection } from '@/core/extensionAPI/registry/configurationRegistry';
 import { getAvailableLocaleOptions } from '@/core/l10n';
 import { TOUCH_EFFECT_OPTIONS } from '@/core/theme/touchEffects';
+import {
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  getDefaultSidebarWidth,
+} from '@/store/sidebarWidth';
 
 export function getDefaultExplorerInputMode(): 'inline' | 'modal' {
   if (
@@ -376,6 +381,18 @@ export const workbenchSection: IConfigurationSection = {
     },
 
     // --- Sidebar & Layout ---
+    'workbench.sidebar.width': {
+      title: 'Sidebar Width',
+      subCategory: 'Sidebar',
+      type: 'number',
+      defaultValue: getDefaultSidebarWidth(),
+      minimum: SIDEBAR_MIN_WIDTH,
+      maximum: SIDEBAR_MAX_WIDTH,
+      tags: ['sidebar', 'width', 'layout', 'mobile', 'size'],
+      markdownDescription:
+        'Controls the sidebar panel width in pixels (`180`–`600`). On mobile screens, the initial width is automatically sized proportionally to the screen width (310px on a 424px screen) and can be customized anytime.',
+    },
+
     'workbench.sidebar.hamburgerAction': {
       title: 'Hamburger Button Action',
       subCategory: 'Sidebar',
@@ -905,6 +922,16 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       { "id": "title.actions.settings", "label": "Settings", "icon": "settings", "command": "workbench.action.openSettings", "order": 14 },
       { "id": "sep1", "type": "separator", "order": 30 }
     ]
+  },
+  'workbench.topBar.hideControlsOnTabScroll': {
+    title: 'Auto-Hide Top Bar Controls on Tab Scroll (Mobile)',
+    subCategory: 'Top Bar',
+    type: 'boolean',
+    defaultValue: true,
+    order: 1,
+    tags: ['topbar', 'tabs', 'scroll', 'mobile', 'hamburger', 'hide'],
+    markdownDescription:
+      'On mobile screens, smoothly hide the hamburger button and right-side top bar buttons while scrolling or holding the tab bar, and smoothly restore them 0.4 seconds after release.',
   },
 
   // --- File Picker ---
