@@ -620,4 +620,45 @@ describe('DebugSessionManager E2E Lifecycle & Permissions', () => {
       ),
     ).rejects.toThrow('Debug adapter script not found');
   });
+
+  test('defaults mobile debug sheet to off, keeps floating toolbar z-index between sidebar and file picker, and portals Settings Select', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const rootDir = path.resolve(import.meta.dir, '..');
+
+    const { debugSection } = await import(
+      '@/features/settings/config/branchs/debug/debugSettings'
+    );
+    expect(debugSection.properties['debug.mobile.sheet']?.defaultValue).toBe('never');
+    expect(debugSection.properties['debug.toolBarLocation']?.defaultValue).toBe('floating');
+
+    const debugToolbarSrc = fs.readFileSync(
+      path.join(rootDir, 'src/features/debug/components/DebugToolbar.tsx'),
+      'utf8',
+    );
+    expect(debugToolbarSrc).toContain("const effectiveDocked = locationSetting === 'docked';");
+    expect(debugToolbarSrc).not.toContain('isCompact || locationSetting');
+
+    const debugCss = fs.readFileSync(path.join(rootDir, 'src/features/debug/Debug.css'), 'utf8');
+    const sidebarSrc = fs.readFileSync(
+      path.join(rootDir, 'src/ui/layouts/components/SideBar/Sidebar.tsx'),
+      'utf8',
+    );
+    const modalCss = fs.readFileSync(path.join(rootDir, 'src/ui/components/Modal/Modal.css'), 'utf8');
+
+    const sidebarZ = Number(/zIndex:\s*(\d+)/.exec(sidebarSrc.slice(sidebarSrc.indexOf('<motion.aside')))?.[1]);
+    const floatingZ = Number(/\.ms-debug-toolbar\.is-floating[\s\S]*?z-index:\s*(\d+)/.exec(debugCss)?.[1]);
+    const modalZ = Number(/\.ms-modal-backdrop[\s\S]*?z-index:\s*(\d+)/.exec(modalCss)?.[1]);
+
+    expect(sidebarZ).toBe(100001);
+    expect(modalZ).toBe(200055);
+    expect(floatingZ).toBeGreaterThan(sidebarZ);
+    expect(floatingZ).toBeLessThan(modalZ);
+
+    const settingItemSrc = fs.readFileSync(
+      path.join(rootDir, 'src/features/settings/components/SettingItem.tsx'),
+      'utf8',
+    );
+    expect(settingItemSrc).toContain('<Select portal options={stringSelectOptions}');
+  });
 });

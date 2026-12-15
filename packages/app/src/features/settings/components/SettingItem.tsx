@@ -668,7 +668,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
             <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {liveWidgetPreview}
               <div style={{ maxWidth: '300px' }}>
-                <Select options={stringSelectOptions} value={String(value)} onChange={handleChange} />
+                <Select portal options={stringSelectOptions} value={String(value)} onChange={handleChange} />
                 {optionDescription && (
                   <div
                     style={{

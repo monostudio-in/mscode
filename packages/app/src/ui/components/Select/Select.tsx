@@ -55,6 +55,7 @@ interface PortalPosition {
   width: number;
   top?: number;
   bottom?: number;
+  maxHeight: number;
 }
 
 /**
@@ -86,10 +87,31 @@ export const Select: React.FC<SelectProps> = ({
     const vh = window.innerHeight || 640;
     const width = Math.max(rect.width, 160);
     const left = Math.max(8, Math.min(rect.left, vw - width - 8));
-    if (placement === 'top') {
-      setPortalPos({ left, width, bottom: vh - rect.top + 4 });
+    const spaceBelow = Math.max(0, vh - rect.bottom - 12);
+    const spaceAbove = Math.max(0, rect.top - 12);
+    const effectivePlacement: 'top' | 'bottom' =
+      placement === 'top'
+        ? spaceAbove < 140 && spaceBelow > spaceAbove
+          ? 'bottom'
+          : 'top'
+        : spaceBelow < 180 && spaceAbove > spaceBelow
+          ? 'top'
+          : 'bottom';
+
+    if (effectivePlacement === 'top') {
+      setPortalPos({
+        left,
+        width,
+        bottom: vh - rect.top + 4,
+        maxHeight: Math.max(100, Math.min(250, spaceAbove)),
+      });
     } else {
-      setPortalPos({ left, width, top: rect.bottom + 4 });
+      setPortalPos({
+        left,
+        width,
+        top: rect.bottom + 4,
+        maxHeight: Math.max(100, Math.min(250, spaceBelow)),
+      });
     }
   }, [portal, placement]);
 
@@ -136,6 +158,7 @@ export const Select: React.FC<SelectProps> = ({
               width: portalPos.width,
               top: portalPos.top,
               bottom: portalPos.bottom,
+              maxHeight: portalPos.maxHeight,
               zIndex: 200100,
             }
           : undefined

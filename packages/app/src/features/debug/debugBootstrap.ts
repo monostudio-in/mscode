@@ -322,17 +322,22 @@ export function bootstrapDebug(): void {
     const settings = useSettingsStore.getState().settings;
     const openDebugMode = settings['debug.openDebug'] ?? 'openOnDebugBreak';
     const openConsoleMode = settings['debug.internalConsoleOptions'] ?? 'openOnFirstSessionStart';
+    const mobileSheetMode = String(settings['debug.mobile.sheet'] ?? 'never');
     const isCompact = useDeviceStore.getState().viewportSizeClass === 'compact';
 
-    if (openDebugMode === 'openOnSessionStart' || openDebugMode === 'openOnFirstSessionStart') {
-      if (isCompact) {
+    if (isCompact) {
+      const shouldOpenForStart =
+        mobileSheetMode === 'always' ||
+        (mobileSheetMode === 'auto' &&
+          (openDebugMode === 'openOnSessionStart' || openDebugMode === 'openOnFirstSessionStart'));
+      if (shouldOpenForStart) {
         useDebugStore.getState().setPhoneSheetSnap('half');
-      } else {
-        const sb = useSidebarStore.getState();
-        if (sb.activePanel !== 'debug' || sb.state === 'collapsed') {
-          sb.clickActivityIcon('debug');
-          if (useSidebarStore.getState().state === 'collapsed') sb.setState('expanded');
-        }
+      }
+    } else if (openDebugMode === 'openOnSessionStart' || openDebugMode === 'openOnFirstSessionStart') {
+      const sb = useSidebarStore.getState();
+      if (sb.activePanel !== 'debug' || sb.state === 'collapsed') {
+        sb.clickActivityIcon('debug');
+        if (useSidebarStore.getState().state === 'collapsed') sb.setState('expanded');
       }
     }
 
@@ -348,11 +353,15 @@ export function bootstrapDebug(): void {
   useDebugStore.subscribe((state) => {
     syncDebugStatusBar();
     if (prevDebugState !== 'stopped' && state.debugState === 'stopped') {
-      const openDebugMode = useSettingsStore.getState().settings['debug.openDebug'] ?? 'openOnDebugBreak';
-      if (openDebugMode === 'openOnDebugBreak') {
-        if (useDeviceStore.getState().viewportSizeClass === 'compact') {
-          useDebugStore.getState().setPhoneSheetSnap('half');
-        }
+      const settings = useSettingsStore.getState().settings;
+      const openDebugMode = settings['debug.openDebug'] ?? 'openOnDebugBreak';
+      const mobileSheetMode = String(settings['debug.mobile.sheet'] ?? 'never');
+      if (
+        useDeviceStore.getState().viewportSizeClass === 'compact' &&
+        mobileSheetMode !== 'never' &&
+        (openDebugMode === 'openOnDebugBreak' || mobileSheetMode === 'always')
+      ) {
+        useDebugStore.getState().setPhoneSheetSnap('half');
       }
     }
     prevDebugState = state.debugState;

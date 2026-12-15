@@ -115,7 +115,7 @@ export const debugSection: IConfigurationSection = {
       enum: ['floating', 'docked', 'hidden'],
       enumItemLabels: ['Floating', 'Docked', 'Hidden'],
       markdownDescription:
-        'Controls the location of the debug execution toolbar on tablet/desktop viewports.',
+        'Controls the location of the debug execution toolbar.',
     },
     'debug.showInStatusBar': {
       title: 'Show in Status Bar',
@@ -195,13 +195,13 @@ export const debugSection: IConfigurationSection = {
       title: 'Mobile Debug Sheet',
       subCategory: 'Mobile',
       type: 'select',
-      defaultValue: 'auto',
+      defaultValue: 'never',
       order: 18,
       tags: ['debug', 'mobile'],
-      enum: ['auto', 'always', 'never'],
-      enumItemLabels: ['Auto (Compact Screens)', 'Always', 'Never'],
+      enum: ['never', 'auto', 'always'],
+      enumItemLabels: ['Off', 'Auto (Compact Screens)', 'Always'],
       markdownDescription:
-        'Show the draggable bottom Debug Sheet (Variables, Watch, Call Stack, Console) on compact phone screens.',
+        'Show the draggable bottom Debug Sheet (Variables, Watch, Call Stack, Console) automatically on compact phone screens.',
     },
     'debug.mobile.hapticOnBreak': {
       title: 'Haptic Feedback on Break',

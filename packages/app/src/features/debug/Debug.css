@@ -279,12 +279,15 @@
   background: var(--ms-debug-toolbar-bg, var(--ms-bg-side));
   border: 1px solid var(--ms-border-light);
   box-shadow: 0 4px 16px var(--ms-shadow);
-  z-index: 9000;
+  z-index: 100050;
   user-select: none;
 }
 
 .ms-debug-toolbar.is-floating {
   position: fixed;
+  z-index: 100050;
+  max-width: calc(100vw - 16px);
+  flex-wrap: wrap;
   touch-action: none;
 }
 
@@ -299,6 +302,7 @@
   padding: 4px 8px;
   justify-content: space-between;
   flex-shrink: 0;
+  z-index: 20;
 }
 
 .ms-debug-toolbar-drag {
@@ -450,7 +454,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 9500;
+  z-index: 100040;
   display: flex;
   flex-direction: column;
   background: var(--ms-bg-side);

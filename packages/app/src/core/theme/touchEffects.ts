@@ -105,9 +105,9 @@ export function initTouchEffectDelegate(): () => void {
       return;
     }
 
-    // Avoid firing row press when interacting with nested buttons/inputs inside Settings or Extension cards
+    // Avoid firing row press when interacting with nested buttons/inputs/selects inside Settings or Extension cards
     const interactiveChild = target.closest(
-      'button, input, textarea, select, a, .ms-ext-card__actions, .ms-collapsible-actions, .ms-notif-close, .ms-notif-actions',
+      'button, input, textarea, select, a, .ms-select-trigger, .ms-select-dropdown, .ms-select-option, [role="option"], .ms-ext-card__actions, .ms-collapsible-actions, .ms-notif-close, .ms-notif-actions',
     );
     if (interactiveChild && interactiveChild !== item && item.contains(interactiveChild)) {
       return;

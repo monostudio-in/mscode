@@ -1,5 +1,5 @@
 // src/features/debug/components/DebugToolbar.tsx
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { debugSessionManager, useDebugStore } from '@/core/debug';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
@@ -22,18 +22,36 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
     useSettingsStore((s) => s.settings['debug.toolBarLocation']) || 'floating',
   );
 
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number }>(() => ({
-    x: typeof window !== 'undefined' ? Math.max(16, Math.round(window.innerWidth / 2 - 140)) : 200,
-    y: 48,
+    x: typeof window !== 'undefined' ? Math.max(8, Math.round(window.innerWidth / 2 - 155)) : 200,
+    y: 44,
   }));
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
     null,
   );
 
-  if (!inDebugMode || locationSetting === 'hidden') return null;
-
   const isCompact = viewportSizeClass === 'compact';
-  const effectiveDocked = isCompact || locationSetting === 'docked';
+  const effectiveDocked = locationSetting === 'docked';
+
+  useEffect(() => {
+    if (effectiveDocked || typeof window === 'undefined') return;
+    const clampToViewport = () => {
+      const w = toolbarRef.current?.offsetWidth || 260;
+      const h = toolbarRef.current?.offsetHeight || 44;
+      const maxX = Math.max(8, window.innerWidth - w - 8);
+      const maxY = Math.max(8, window.innerHeight - h - 8);
+      setPos((prev) => ({
+        x: Math.min(maxX, Math.max(8, prev.x)),
+        y: Math.min(maxY, Math.max(8, prev.y)),
+      }));
+    };
+    clampToViewport();
+    window.addEventListener('resize', clampToViewport);
+    return () => window.removeEventListener('resize', clampToViewport);
+  }, [effectiveDocked, inDebugMode, sessions.length]);
+
+  if (!inDebugMode || locationSetting === 'hidden') return null;
 
   if (dockedSlot && !effectiveDocked) return null;
   if (!dockedSlot && effectiveDocked) return null;
@@ -47,6 +65,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
 
   const onDragStart = (e: React.PointerEvent) => {
     if (effectiveDocked) return;
+    e.stopPropagation();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     dragRef.current = {
       startX: e.clientX,
@@ -60,8 +79,10 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
     if (!dragRef.current) return;
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
-    const maxX = Math.max(8, window.innerWidth - 220);
-    const maxY = Math.max(8, window.innerHeight - 48);
+    const w = toolbarRef.current?.offsetWidth || 260;
+    const h = toolbarRef.current?.offsetHeight || 44;
+    const maxX = Math.max(8, window.innerWidth - w - 8);
+    const maxY = Math.max(8, window.innerHeight - h - 8);
     setPos({
       x: Math.min(maxX, Math.max(8, dragRef.current.origX + dx)),
       y: Math.min(maxY, Math.max(8, dragRef.current.origY + dy)),
@@ -74,6 +95,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
 
   return (
     <div
+      ref={toolbarRef}
       className={`ms-debug-toolbar ${effectiveDocked ? 'is-docked' : 'is-floating'}`}
       style={!effectiveDocked ? { left: pos.x, top: pos.y } : undefined}
       role="toolbar"

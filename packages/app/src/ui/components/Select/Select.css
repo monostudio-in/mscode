@@ -64,11 +64,16 @@
   border: 1px solid var(--ms-border-light);
   box-shadow: 0 4px 12px rgba(0,0,0,0.4);
   border-radius: 2px;
-  z-index: 1000;
+  z-index: 10050;
   min-width: 120px;
   max-height: 250px;
   overflow-y: auto;
   padding: 0;
+}
+
+.ms-select-dropdown.portal {
+  z-index: 200100;
+  border-radius: 8px;
 }
 
 .ms-select-dropdown.bottom {
