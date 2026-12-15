@@ -17,6 +17,68 @@ export const TAB_SCROLL_REVEAL_DELAY_MS = 400;
 export const TAB_SCROLL_LAYOUT_COOLDOWN_MS = 280;
 export const TAB_SCROLL_DRAG_THRESHOLD_PX = 5;
 
+export interface TabControlOverlap {
+  leading: boolean;
+  trailing: boolean;
+}
+
+export interface TabControlOverlapParams {
+  firstTabStart: number;
+  lastTabEnd: number;
+  leadingEnd: number;
+  trailingStart: number;
+  hasLeadingControl: boolean;
+  hasTrailingControl: boolean;
+  thresholdPx?: number;
+}
+
+/**
+ * Checks whether any tab actually extends underneath the leading (hamburger)
+ * or trailing (TopTitle actions) control. Controls with no tab underneath
+ * never need to hide.
+ */
+export function computeTabControlOverlap(
+  params: TabControlOverlapParams,
+): TabControlOverlap {
+  const threshold = params.thresholdPx ?? 1;
+  return {
+    leading:
+      params.hasLeadingControl &&
+      params.firstTabStart < params.leadingEnd - threshold,
+    trailing:
+      params.hasTrailingControl &&
+      params.lastTabEnd > params.trailingStart + threshold,
+  };
+}
+
+export function resolveHiddenControlsForOverlap(
+  autoHideActive: boolean,
+  overlap: TabControlOverlap,
+): TabControlOverlap {
+  if (!autoHideActive) {
+    return { leading: false, trailing: false };
+  }
+  return {
+    leading: overlap.leading,
+    trailing: overlap.trailing,
+  };
+}
+
+export function canScrollInTouchDelta(params: {
+  deltaX: number;
+  scrollLeft: number;
+  scrollWidth: number;
+  clientWidth: number;
+  isRtl?: boolean;
+}): boolean {
+  const maxScroll = params.scrollWidth - params.clientWidth;
+  if (maxScroll <= 1) return false;
+  if (params.isRtl) return true;
+  if (params.deltaX < 0) return params.scrollLeft < maxScroll - 1;
+  if (params.deltaX > 0) return params.scrollLeft > 1;
+  return false;
+}
+
 export interface TabScrollAutoHideOptions {
   revealDelayMs?: number;
   layoutCooldownMs?: number;

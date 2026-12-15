@@ -1,11 +1,12 @@
 // src/ui/layouts/MainLayout/components/TopBar/TopBar.tsx
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useLayoutEffect, useCallback, useRef } from 'react';
 import { useSidebarStore, shouldReserveTopBarHamburgerSpace } from '@/store/sidebarStore';
 import { useDeviceStore } from '@/features/workbench/deviceStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { HamburgerMenu } from './components/HamburgerMenu';
 import { Tabs } from './components/Tabs';
 import { TopTitle } from './components/TopTitle';
+import type { TabControlOverlap } from './tabScrollAutoHide';
 import './TopBar.css';
 
 export interface TopBarProps {
@@ -29,19 +30,50 @@ export const TopBar: React.FC<TopBarProps> = ({
   const resolvedIsLargeScreen = isLargeScreen ?? viewportSizeClass !== 'compact';
   const mobileAutoHideEnabled = !resolvedIsLargeScreen && Boolean(hideSettingEnabled);
 
-  const [controlsHidden, setControlsHidden] = useState(false);
+  const [hiddenControls, setHiddenControls] = useState<TabControlOverlap>({
+    leading: false,
+    trailing: false,
+  });
+  const headerRef = useRef<HTMLElement>(null);
 
-  useEffect(() => {
-    if (!mobileAutoHideEnabled && controlsHidden) {
-      setControlsHidden(false);
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+
+    if (!mobileAutoHideEnabled) {
+      header.style.setProperty('--ms-topbar-trailing-inset', '0px');
+      return;
     }
-  }, [mobileAutoHideEnabled, controlsHidden]);
 
-  const handleTabScrollHideChange = useCallback((hidden: boolean) => {
-    setControlsHidden(hidden);
+    const titleEl = header.querySelector('.toptitle-container') as HTMLElement | null;
+    if (!titleEl) {
+      header.style.setProperty('--ms-topbar-trailing-inset', '0px');
+      return;
+    }
+
+    const measure = () => {
+      const rectWidth = titleEl.getBoundingClientRect().width;
+      const nextWidth = Math.ceil(rectWidth > 0 ? rectWidth : titleEl.offsetWidth);
+      header.style.setProperty('--ms-topbar-trailing-inset', `${nextWidth}px`);
+    };
+
+    measure();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(titleEl);
+    return () => ro.disconnect();
+  }, [mobileAutoHideEnabled]);
+
+  const handleTabScrollHideChange = useCallback((next: TabControlOverlap) => {
+    setHiddenControls((prev) =>
+      prev.leading === next.leading && prev.trailing === next.trailing ? prev : next,
+    );
   }, []);
 
-  const effectiveControlsHidden = mobileAutoHideEnabled && controlsHidden;
+  const effectiveLeadingHidden = mobileAutoHideEnabled && hiddenControls.leading;
+  const effectiveTrailingHidden = mobileAutoHideEnabled && hiddenControls.trailing;
+  const effectiveControlsHidden = effectiveLeadingHidden || effectiveTrailingHidden;
   const reserveHamburgerSpace = shouldReserveTopBarHamburgerSpace(sidebarState, resolvedIsLargeScreen);
 
   const topBarClassName = [
@@ -49,16 +81,21 @@ export const TopBar: React.FC<TopBarProps> = ({
     position === 'bottom' ? 'top-bar--bottom' : '',
     mobileAutoHideEnabled ? 'top-bar--mobile-autohide' : '',
     effectiveControlsHidden ? 'top-bar--controls-hidden' : '',
+    effectiveLeadingHidden ? 'top-bar--leading-hidden' : '',
+    effectiveTrailingHidden ? 'top-bar--trailing-hidden' : '',
   ]
     .filter(Boolean)
     .join(' ');
 
   return (
     <header
+      ref={headerRef}
       className={topBarClassName}
       data-position={position}
       data-hamburger-space={reserveHamburgerSpace ? 'true' : 'false'}
       data-controls-hidden={effectiveControlsHidden ? 'true' : 'false'}
+      data-leading-hidden={effectiveLeadingHidden ? 'true' : 'false'}
+      data-trailing-hidden={effectiveTrailingHidden ? 'true' : 'false'}
       style={
         {
           '--ms-topbar-leading-inset': reserveHamburgerSpace ? `${activityWidth}px` : '0px',
@@ -69,7 +106,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         activityWidth={activityWidth}
         isLargeScreen={resolvedIsLargeScreen}
         allowSpacerAnim={allowSpacerAnim}
-        forceHidden={effectiveControlsHidden}
+        forceHidden={effectiveLeadingHidden}
       />
       <Tabs
         autoHideControlsOnScroll={mobileAutoHideEnabled}

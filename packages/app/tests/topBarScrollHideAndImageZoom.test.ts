@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import {
   TAB_SCROLL_REVEAL_DELAY_MS,
+  canScrollInTouchDelta,
+  computeTabControlOverlap,
   createTabScrollAutoHideController,
+  resolveHiddenControlsForOverlap,
 } from '../src/ui/layouts/components/TopBar/tabScrollAutoHide';
 import {
   DOUBLE_TAP_ZOOM_SCALE,
@@ -148,6 +151,129 @@ describe('TopBar mobile tab-scroll auto-hide', () => {
     controller.setEnabled(false);
     expect(controller.isHidden()).toBe(false);
     expect(states).toEqual([true, false]);
+  });
+
+  test('mobile autohide overlays side controls over full-width tabs and turns transparent when hidden', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const css = fs.readFileSync(
+      path.resolve(import.meta.dir, '../src/ui/layouts/components/TopBar/TopBar.css'),
+      'utf8',
+    );
+    const hamburgerSrc = fs.readFileSync(
+      path.resolve(import.meta.dir, '../src/ui/layouts/components/TopBar/components/HamburgerMenu.tsx'),
+      'utf8',
+    );
+    const topBarSrc = fs.readFileSync(
+      path.resolve(import.meta.dir, '../src/ui/layouts/components/TopBar/TopBar.tsx'),
+      'utf8',
+    );
+
+    // Tab container uses full-width flex with leading/trailing insets so tabs extend edge-to-edge under overlaid controls
+    expect(css).toContain('.top-bar.top-bar--mobile-autohide .tab-container');
+    expect(css).toContain('padding-inline-start: var(--ms-topbar-leading-inset, 0px);');
+    expect(css).toContain('padding-inline-end: calc(var(--ms-topbar-trailing-inset, 0px) + 10px);');
+
+    // Both side controls sit as overlays and fade out to opacity: 0 + pointer-events: none when hidden
+    expect(css).toContain('.top-bar.top-bar--mobile-autohide .hamburger-menu');
+    expect(css).toContain('inset-inline-start: 0;');
+    expect(css).toContain('.top-bar.top-bar--mobile-autohide .toptitle-container');
+    expect(css).toContain('inset-inline-end: 0;');
+    expect(css).toMatch(/\.top-bar\.top-bar--mobile-autohide\.top-bar--trailing-hidden \.toptitle-container\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;/);
+
+    // TopBar measures .toptitle-container width into --ms-topbar-trailing-inset
+    expect(topBarSrc).toContain('--ms-topbar-trailing-inset');
+    expect(topBarSrc).toContain("querySelector('.toptitle-container')");
+
+    // HamburgerMenu lets CSS control its background so mobile overlay backing fades cleanly to transparent
+    expect(hamburgerSrc).not.toContain("background: 'transparent'");
+  });
+
+  test('only hides controls that actually have tabs underneath them', () => {
+    // Tabs fit cleanly between hamburger (0..44) and topTitle (316..390) -> hide neither
+    expect(
+      computeTabControlOverlap({
+        firstTabStart: 44,
+        lastTabEnd: 310,
+        leadingEnd: 44,
+        trailingStart: 316,
+        hasLeadingControl: true,
+        hasTrailingControl: true,
+      }),
+    ).toEqual({ leading: false, trailing: false });
+
+    // At scrollLeft = 0 with overflowing tabs -> only trailing topTitle has tabs underneath
+    expect(
+      computeTabControlOverlap({
+        firstTabStart: 44,
+        lastTabEnd: 420,
+        leadingEnd: 44,
+        trailingStart: 316,
+        hasLeadingControl: true,
+        hasTrailingControl: true,
+      }),
+    ).toEqual({ leading: false, trailing: true });
+
+    // Scrolled to middle -> tabs extend underneath both controls
+    expect(
+      computeTabControlOverlap({
+        firstTabStart: 12,
+        lastTabEnd: 380,
+        leadingEnd: 44,
+        trailingStart: 316,
+        hasLeadingControl: true,
+        hasTrailingControl: true,
+      }),
+    ).toEqual({ leading: true, trailing: true });
+
+    // Scrolled all the way to the end -> only leading hamburger has tabs underneath
+    expect(
+      computeTabControlOverlap({
+        firstTabStart: -80,
+        lastTabEnd: 306,
+        leadingEnd: 44,
+        trailingStart: 316,
+        hasLeadingControl: true,
+        hasTrailingControl: true,
+      }),
+    ).toEqual({ leading: true, trailing: false });
+
+    // Sidebar collapsed (no TopBar hamburger) -> never marks leading hidden
+    expect(
+      computeTabControlOverlap({
+        firstTabStart: -20,
+        lastTabEnd: 380,
+        leadingEnd: 0,
+        trailingStart: 316,
+        hasLeadingControl: false,
+        hasTrailingControl: true,
+      }),
+    ).toEqual({ leading: false, trailing: true });
+
+    // Inactive auto-hide always reveals both regardless of overlap
+    expect(resolveHiddenControlsForOverlap(false, { leading: true, trailing: true })).toEqual({
+      leading: false,
+      trailing: false,
+    });
+  });
+
+  test('canScrollInTouchDelta ignores drags that cannot scroll at scroll boundaries', () => {
+    // At scrollLeft=0, dragging right (+deltaX) cannot scroll further left
+    expect(
+      canScrollInTouchDelta({ deltaX: 20, scrollLeft: 0, scrollWidth: 600, clientWidth: 390 }),
+    ).toBe(false);
+    // At scrollLeft=0, dragging left (-deltaX) scrolls forward
+    expect(
+      canScrollInTouchDelta({ deltaX: -20, scrollLeft: 0, scrollWidth: 600, clientWidth: 390 }),
+    ).toBe(true);
+    // At maxScroll, dragging left (-deltaX) cannot scroll further right
+    expect(
+      canScrollInTouchDelta({ deltaX: -20, scrollLeft: 210, scrollWidth: 600, clientWidth: 390 }),
+    ).toBe(false);
+    // At maxScroll, dragging right (+deltaX) scrolls back
+    expect(
+      canScrollInTouchDelta({ deltaX: 20, scrollLeft: 210, scrollWidth: 600, clientWidth: 390 }),
+    ).toBe(true);
   });
 });
 

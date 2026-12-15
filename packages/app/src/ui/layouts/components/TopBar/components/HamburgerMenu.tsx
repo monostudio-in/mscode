@@ -34,7 +34,6 @@ export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
       animate={{
         width: reserveSpace ? activityWidth : 0,
         opacity: isVisible ? 1 : 0,
-        scale: forceHidden ? 0.9 : 1,
       }}
       transition={
         allowSpacerAnim
@@ -53,7 +52,6 @@ export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
         toggleMenu();
       }}
       style={{
-        background: 'transparent',
         color: '#7e7e7e',
         visibility: sidebarState === 'hidden' ? 'visible' : 'hidden',
         pointerEvents: isVisible ? 'auto' : 'none',
@@ -61,7 +59,18 @@ export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
         overflow: 'hidden',
       }}
     >
-      <Icon name="menu" size={20} />
+      <motion.span
+        initial={false}
+        animate={{ scale: forceHidden ? 0.9 : 1 }}
+        transition={
+          allowSpacerAnim
+            ? { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
+            : { duration: 0 }
+        }
+        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+      >
+        <Icon name="menu" size={20} />
+      </motion.span>
     </motion.div>
   );
 };

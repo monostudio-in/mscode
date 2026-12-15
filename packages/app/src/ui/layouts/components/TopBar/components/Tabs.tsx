@@ -22,7 +22,11 @@ import {
 } from '@/core/services/tabCloseGuard';
 import { useEditorPartStore } from '@/features/workbench/editorPartStore';
 import {
+  canScrollInTouchDelta,
+  computeTabControlOverlap,
   createTabScrollAutoHideController,
+  resolveHiddenControlsForOverlap,
+  type TabControlOverlap,
   type TabScrollAutoHideController,
 } from '../tabScrollAutoHide';
 
@@ -65,7 +69,7 @@ type GhostTab = {
 
 export interface TabsProps {
   autoHideControlsOnScroll?: boolean;
-  onAutoHideControlsChange?: (hidden: boolean) => void;
+  onAutoHideControlsChange?: (hidden: TabControlOverlap) => void;
 }
 
 export const Tabs: React.FC<TabsProps> = ({
@@ -148,6 +152,9 @@ export const Tabs: React.FC<TabsProps> = ({
   const autoHideCallbackRef = useRef(onAutoHideControlsChange);
   autoHideCallbackRef.current = onAutoHideControlsChange;
   const autoHideControllerRef = useRef<TabScrollAutoHideController | null>(null);
+  const autoHideActiveRef = useRef(false);
+  const syncAutoHideControlsRef = useRef<((nextActive?: boolean) => void) | null>(null);
+  const lastHiddenControlsRef = useRef<TabControlOverlap>({ leading: false, trailing: false });
 
   const triggerTabSwitchFeedback = useCallback((tabId: string) => {
     haptic('light');
@@ -532,15 +539,78 @@ export const Tabs: React.FC<TabsProps> = ({
     const el = tabContainerRef.current;
     if (!el) return;
 
+    const measureOverlap = (): TabControlOverlap => {
+      const firstTab = el.firstElementChild as HTMLElement | null;
+      const lastTab = el.lastElementChild as HTMLElement | null;
+      const header = el.parentElement;
+      if (!firstTab || !lastTab || !header) {
+        return { leading: false, trailing: false };
+      }
+
+      const hamburgerEl = header.querySelector('.hamburger-menu') as HTMLElement | null;
+      const topTitleEl = header.querySelector('.toptitle-container') as HTMLElement | null;
+      const hamburgerRect = hamburgerEl?.getBoundingClientRect();
+      const topTitleRect = topTitleEl?.getBoundingClientRect();
+
+      const hasLeadingControl = Boolean(
+        hamburgerEl &&
+          hamburgerRect &&
+          hamburgerRect.width > 1 &&
+          getComputedStyle(hamburgerEl).visibility !== 'hidden',
+      );
+      const hasTrailingControl = Boolean(topTitleEl && topTitleRect && topTitleRect.width > 1);
+
+      const firstRect = firstTab.getBoundingClientRect();
+      const lastRect = lastTab.getBoundingClientRect();
+      const isRtl = getComputedStyle(el).direction === 'rtl';
+
+      return computeTabControlOverlap(
+        isRtl
+          ? {
+              firstTabStart: -firstRect.right,
+              lastTabEnd: -lastRect.left,
+              leadingEnd: -(hamburgerRect?.left ?? 0),
+              trailingStart: -(topTitleRect?.right ?? 0),
+              hasLeadingControl,
+              hasTrailingControl,
+            }
+          : {
+              firstTabStart: firstRect.left,
+              lastTabEnd: lastRect.right,
+              leadingEnd: hamburgerRect?.right ?? 0,
+              trailingStart: topTitleRect?.left ?? 0,
+              hasLeadingControl,
+              hasTrailingControl,
+            },
+      );
+    };
+
+    const syncHiddenControls = (nextActive?: boolean) => {
+      if (typeof nextActive === 'boolean') {
+        autoHideActiveRef.current = nextActive;
+      }
+      const active = autoHideActiveRef.current;
+      const next = active
+        ? resolveHiddenControlsForOverlap(true, measureOverlap())
+        : { leading: false, trailing: false };
+      const prev = lastHiddenControlsRef.current;
+      if (prev.leading !== next.leading || prev.trailing !== next.trailing) {
+        lastHiddenControlsRef.current = next;
+        autoHideCallbackRef.current?.(next);
+      }
+    };
+    syncAutoHideControlsRef.current = syncHiddenControls;
+
     const controller = createTabScrollAutoHideController({
       onChange: (hidden) => {
-        autoHideCallbackRef.current?.(hidden);
+        syncHiddenControls(hidden);
       },
     });
     autoHideControllerRef.current = controller;
     controller.setEnabled(autoHideControlsOnScroll);
 
     const isScrollable = () => el.scrollWidth > el.clientWidth + 1;
+    let touchStartX = 0;
 
     const handleTouchStart = (ev: TouchEvent) => {
       if (draggingIdRef.current) return;
@@ -548,6 +618,7 @@ export const Tabs: React.FC<TabsProps> = ({
       if (target?.closest('.tab-action-btn')) return;
       const touch = ev.touches[0];
       if (!touch) return;
+      touchStartX = touch.clientX;
       controller.onTouchStart(touch.clientX, touch.clientY);
     };
 
@@ -555,7 +626,20 @@ export const Tabs: React.FC<TabsProps> = ({
       if (draggingIdRef.current) return;
       const touch = ev.touches[0];
       if (!touch) return;
-      controller.onTouchMove(touch.clientX, touch.clientY, isScrollable());
+      const overlap = measureOverlap();
+      const hasAnyOverlap = overlap.leading || overlap.trailing;
+      const canScrollDir = canScrollInTouchDelta({
+        deltaX: touch.clientX - touchStartX,
+        scrollLeft: el.scrollLeft,
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        isRtl: getComputedStyle(el).direction === 'rtl',
+      });
+      controller.onTouchMove(
+        touch.clientX,
+        touch.clientY,
+        isScrollable() && hasAnyOverlap && canScrollDir,
+      );
     };
 
     const handleTouchEnd = (ev: TouchEvent) => {
@@ -565,7 +649,9 @@ export const Tabs: React.FC<TabsProps> = ({
 
     const handleScroll = () => {
       if (restoringTabScrollRef.current || draggingIdRef.current) return;
-      controller.onScroll(isScrollable());
+      const overlap = measureOverlap();
+      controller.onScroll(isScrollable() && (overlap.leading || overlap.trailing));
+      syncHiddenControls();
     };
 
     // Capture phase ensures we still observe touches when individual .tab elements call stopPropagation()
@@ -583,6 +669,8 @@ export const Tabs: React.FC<TabsProps> = ({
       window.removeEventListener('touchcancel', handleTouchEnd);
       controller.dispose();
       autoHideControllerRef.current = null;
+      syncAutoHideControlsRef.current = null;
+      autoHideActiveRef.current = false;
     };
   }, []);
 
@@ -591,7 +679,10 @@ export const Tabs: React.FC<TabsProps> = ({
     if (!controller) return;
     const canAutoHide = autoHideControlsOnScroll && !showOverview && !peekState && !draggingId;
     controller.setEnabled(canAutoHide);
-  }, [autoHideControlsOnScroll, showOverview, peekState, draggingId]);
+    if (canAutoHide) {
+      syncAutoHideControlsRef.current?.();
+    }
+  }, [autoHideControlsOnScroll, showOverview, peekState, draggingId, tabs.length]);
 
   // Restore saved horizontal tab bar scrollLeft once tabs mount for the current workspace
   useEffect(() => {
