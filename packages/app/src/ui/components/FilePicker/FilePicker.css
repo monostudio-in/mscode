@@ -123,38 +123,63 @@
 }
 
 /* Forward push (entering folder): Android Material 3 activity stack push */
-.ms-filepicker-list.ms-fp-page-enter--forward {
+.ms-filepicker-list.ms-fp-page-enter--forward-a {
   z-index: 3;
   will-change: transform, opacity;
-  animation: ms-fp-push-in 250ms cubic-bezier(0.05, 0.7, 0.1, 1) forwards;
+  animation: ms-fp-push-in-a 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ms-filepicker-list.ms-fp-page-enter--forward-b {
+  z-index: 3;
+  will-change: transform, opacity;
+  animation: ms-fp-push-in-b 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ms-filepicker-page-ghost.ms-fp-page-exit--forward {
   z-index: 1;
-  animation: ms-fp-push-out 250ms cubic-bezier(0.05, 0.7, 0.1, 1) forwards;
+  animation: ms-fp-push-out 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Back pop (returning to parent): Android Material 3 activity stack pop */
-.ms-filepicker-list.ms-fp-page-enter--back {
+.ms-filepicker-list.ms-fp-page-enter--back-a {
   z-index: 1;
   will-change: transform, opacity;
-  animation: ms-fp-pop-in 235ms cubic-bezier(0.05, 0.7, 0.1, 1) forwards;
+  animation: ms-fp-pop-in-a 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ms-filepicker-list.ms-fp-page-enter--back-b {
+  z-index: 1;
+  will-change: transform, opacity;
+  animation: ms-fp-pop-in-b 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ms-filepicker-page-ghost.ms-fp-page-exit--back {
   z-index: 3;
-  animation: ms-fp-pop-out 235ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: ms-fp-pop-out 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes ms-fp-push-in {
+@keyframes ms-fp-push-in-a {
   0% {
-    opacity: 0.35;
-    transform: translate3d(28%, 0, 0) scale3d(0.99, 0.99, 1);
-    box-shadow: -12px 0 28px rgba(0, 0, 0, 0.28);
+    opacity: 0.4;
+    transform: translate3d(26%, 0, 0);
+    box-shadow: -10px 0 24px rgba(0, 0, 0, 0.24);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+    transform: translate3d(0, 0, 0);
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+  }
+}
+
+@keyframes ms-fp-push-in-b {
+  0% {
+    opacity: 0.4;
+    transform: translate3d(26%, 0, 0);
+    box-shadow: -10px 0 24px rgba(0, 0, 0, 0.24);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
     box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   }
 }
@@ -162,22 +187,33 @@
 @keyframes ms-fp-push-out {
   0% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+    transform: translate3d(0, 0, 0);
   }
   100% {
-    opacity: 0.38;
-    transform: translate3d(-14%, 0, 0) scale3d(0.965, 0.965, 1);
+    opacity: 0.45;
+    transform: translate3d(-10%, 0, 0);
   }
 }
 
-@keyframes ms-fp-pop-in {
+@keyframes ms-fp-pop-in-a {
   0% {
-    opacity: 0.42;
-    transform: translate3d(-14%, 0, 0) scale3d(0.965, 0.965, 1);
+    opacity: 0.78;
+    transform: translate3d(-10%, 0, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ms-fp-pop-in-b {
+  0% {
+    opacity: 0.78;
+    transform: translate3d(-10%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -185,23 +221,28 @@
   0% {
     opacity: 1;
     transform: translate3d(0, 0, 0);
-    box-shadow: -12px 0 28px rgba(0, 0, 0, 0.26);
+    box-shadow: -10px 0 24px rgba(0, 0, 0, 0.24);
+  }
+  35% {
+    opacity: 0.94;
   }
   100% {
     opacity: 0;
-    transform: translate3d(32%, 0, 0);
-    box-shadow: -4px 0 12px rgba(0, 0, 0, 0);
+    transform: translate3d(26%, 0, 0);
+    box-shadow: -2px 0 8px rgba(0, 0, 0, 0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ms-filepicker-list.ms-fp-page-enter--forward,
-  .ms-filepicker-list.ms-fp-page-enter--back {
-    animation: ms-fp-reduced-in 90ms ease-out forwards;
+  .ms-filepicker-list.ms-fp-page-enter--forward-a,
+  .ms-filepicker-list.ms-fp-page-enter--forward-b,
+  .ms-filepicker-list.ms-fp-page-enter--back-a,
+  .ms-filepicker-list.ms-fp-page-enter--back-b {
+    animation: ms-fp-reduced-in 90ms ease-out both;
   }
   .ms-filepicker-page-ghost.ms-fp-page-exit--forward,
   .ms-filepicker-page-ghost.ms-fp-page-exit--back {
-    animation: ms-fp-reduced-out 90ms ease-out forwards;
+    animation: ms-fp-reduced-out 90ms ease-out both;
   }
 }
 
@@ -365,11 +406,15 @@
 
 .ms-filepicker-inline-edit {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
+  gap: 4px;
 }
 
 .ms-filepicker-inline-input {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   background: var(--ms-input-bg, var(--ms-bg-main));
   border: 1px solid var(--ms-accent);
@@ -378,6 +423,31 @@
   border-radius: 4px;
   outline: none;
   font-size: 14px;
+}
+
+.ms-filepicker-inline-btn {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ms-text-faded);
+  cursor: pointer;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ms-filepicker-inline-btn:hover {
+  background: var(--ms-icon-hover-bg);
+  color: var(--ms-text-bright, var(--ms-text-main));
+}
+
+.ms-filepicker-inline-btn--confirm {
+  color: var(--ms-accent);
 }
 
 .ms-filepicker-check {

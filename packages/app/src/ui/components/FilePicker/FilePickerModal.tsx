@@ -590,21 +590,27 @@ export const FilePickerModal: React.FC = () => {
 
   // ── 6. Inline Edit Handlers ──
   const handleInlineSubmit = async (newName: string) => {
-    if (!inlineEdit || !newName.trim()) return setInlineEdit(null);
+    const trimmed = newName.trim();
+    if (!inlineEdit || !trimmed) return setInlineEdit(null);
+    if (!inlineEdit.isNew && trimmed === inlineEdit.initialName) {
+      setInlineEdit(null);
+      return;
+    }
+    const currentEdit = inlineEdit;
+    setInlineEdit(null);
     try {
-      if (inlineEdit.isNew) {
-        const target = `${inlineEdit.targetPath}/${newName.trim()}`;
-        if (inlineEdit.isFolder) await fs.mkdir(target);
+      if (currentEdit.isNew) {
+        const target = `${currentEdit.targetPath}/${trimmed}`;
+        if (currentEdit.isFolder) await fs.mkdir(target);
         else await fs.writeFile(target, '');
       } else {
-        const parentPath = inlineEdit.targetPath.substring(0, inlineEdit.targetPath.lastIndexOf('/'));
-        const newPath = `${parentPath}/${newName.trim()}`;
-        await fs.rename(inlineEdit.targetPath, newPath);
+        const parentPath = currentEdit.targetPath.substring(0, currentEdit.targetPath.lastIndexOf('/'));
+        const newPath = `${parentPath}/${trimmed}`;
+        await fs.rename(currentEdit.targetPath, newPath);
       }
     } catch (e) {
       console.error("FS Error", e);
     }
-    setInlineEdit(null);
     refreshFiles();
   };
 

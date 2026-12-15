@@ -138,7 +138,9 @@ interface RowProps {
   nowMs: number;
   inputRef: React.RefObject<HTMLInputElement | null>;
   onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  onInlineBlur: (e: React.FocusEvent<HTMLInputElement>) => void;
   onInlineEditSubmit: (val: string) => void;
+  onInlineEditCancel: () => void;
   onRowClick: (item: FileStat, isDisabled: boolean) => void;
   onRowDoubleClick: (item: FileStat, isDisabled: boolean) => void;
   onRowContextMenu: (e: React.MouseEvent, item: FileStat) => void;
@@ -165,7 +167,9 @@ const FilePickerRow = React.memo<RowProps>(
     nowMs,
     inputRef,
     onKeyDown,
+    onInlineBlur,
     onInlineEditSubmit,
+    onInlineEditCancel,
     onRowClick,
     onRowDoubleClick,
     onRowContextMenu,
@@ -218,13 +222,21 @@ const FilePickerRow = React.memo<RowProps>(
         }}
       >
         <div
-          onClick={() => onRowClick(item, isDisabled)}
-          onDoubleClick={() => onRowDoubleClick(item, isDisabled)}
-          onContextMenu={(e) => onRowContextMenu(e, item)}
-          onTouchStart={(e) => onRowTouchStart(e, item)}
-          onTouchMove={onRowTouchMove}
-          onTouchEnd={onRowTouchEnd}
-          onTouchCancel={onRowTouchEnd}
+          onClick={() => {
+            if (!isEditing) onRowClick(item, isDisabled);
+          }}
+          onDoubleClick={() => {
+            if (!isEditing) onRowDoubleClick(item, isDisabled);
+          }}
+          onContextMenu={(e) => {
+            if (!isEditing) onRowContextMenu(e, item);
+          }}
+          onTouchStart={(e) => {
+            if (!isEditing) onRowTouchStart(e, item);
+          }}
+          onTouchMove={isEditing ? undefined : onRowTouchMove}
+          onTouchEnd={isEditing ? undefined : onRowTouchEnd}
+          onTouchCancel={isEditing ? undefined : onRowTouchEnd}
           className={[
             'ms-filepicker-item',
             'ms-touch-item',
@@ -265,14 +277,53 @@ const FilePickerRow = React.memo<RowProps>(
           </div>
 
           {isEditing ? (
-            <div className="ms-filepicker-inline-edit">
+            <div
+              className="ms-filepicker-inline-edit"
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.stopPropagation()}
+            >
               <input
                 ref={inputRef}
                 className="ms-filepicker-inline-input"
                 defaultValue={item.name}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
                 onKeyDown={onKeyDown}
-                onBlur={(e) => onInlineEditSubmit(e.target.value)}
+                onBlur={onInlineBlur}
               />
+              <button
+                type="button"
+                className="ms-filepicker-inline-btn ms-filepicker-inline-btn--confirm"
+                title={t('Confirm')}
+                aria-label={t('Confirm')}
+                onMouseDown={(e) => e.preventDefault()}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onInlineEditSubmit(inputRef.current?.value ?? item.name);
+                }}
+              >
+                <Icon name="check" size={15} />
+              </button>
+              <button
+                type="button"
+                className="ms-filepicker-inline-btn"
+                title={t('Cancel')}
+                aria-label={t('Cancel')}
+                onMouseDown={(e) => e.preventDefault()}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onInlineEditCancel();
+                }}
+              >
+                <Icon name="close" size={14} />
+              </button>
             </div>
           ) : (
             <div className="ms-filepicker-item-body">
@@ -369,6 +420,8 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
     const [activeAnim, setActiveAnim] = useState<{ dir: 'forward' | 'back'; seq: number } | null>(null);
     const metaRafRef = useRef<number | null>(null);
     const schedulerRef = useRef<FolderMetaScheduler | null>(null);
+    const inlineEditReadyAtRef = useRef<number>(0);
+    const inlineEditFinishedRef = useRef<boolean>(false);
     const nowMs = useMemo(() => Date.now(), [currentPath, refreshVersion, items.length]);
 
     if (!schedulerRef.current) {
@@ -384,7 +437,31 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       onNavTransitionEnd?.();
     }, [onNavTransitionEnd]);
 
-    // Trigger Android page-stack transition once the target folder's items have arrived
+    // Scroll reset on folder enter / scroll restoration on back navigation.
+    // Runs BEFORE activeAnim starts so the incoming list is already positioned at its exact scrollTop on frame 0.
+    useLayoutEffect(() => {
+      if (!pendingScrollTop || pendingScrollTop.path !== currentPath) return;
+      const el = scrollRef.current;
+      if (!el) return;
+
+      const target = Math.max(0, pendingScrollTop.top);
+      if (target === 0) {
+        el.scrollTop = 0;
+        setScrollTop(0);
+      }
+
+      if (itemsLoadedPath !== undefined && itemsLoadedPath !== currentPath) {
+        return;
+      }
+
+      el.scrollTop = target;
+      setScrollTop(el.scrollTop);
+      onScrollRestored?.();
+    }, [pendingScrollTop, currentPath, itemsLoadedPath, items.length, onScrollRestored]);
+
+    // Trigger Android page-stack transition once the target folder's items have arrived.
+    // Uses alternating parity animation classes so both incoming & outgoing layers launch on the exact same frame
+    // without forced layout reflow.
     useLayoutEffect(() => {
       if (!navTransition || navTransition.dir === 'none' || navTransition.seq === 0) {
         lastAnimatedSeqRef.current = 0;
@@ -410,17 +487,8 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
         animTimerRef.current = null;
         setActiveAnim((curr) => (curr && curr.seq === seq ? null : curr));
         onNavTransitionEnd?.();
-      }, 320);
+      }, 310);
     }, [navTransition, currentPath, itemsLoadedPath, onNavTransitionEnd]);
-
-    useLayoutEffect(() => {
-      if (!activeAnim) return;
-      const el = scrollRef.current;
-      if (!el) return;
-      el.style.animation = 'none';
-      void el.offsetWidth;
-      el.style.animation = '';
-    }, [activeAnim]);
 
     useEffect(() => {
       return () => {
@@ -480,47 +548,40 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       return () => ro.disconnect();
     }, []);
 
-    // Scroll reset on folder enter / scroll restoration on back navigation
-    useLayoutEffect(() => {
-      if (!pendingScrollTop || pendingScrollTop.path !== currentPath) return;
-      const el = scrollRef.current;
-      if (!el) return;
-
-      const target = Math.max(0, pendingScrollTop.top);
-      // Immediately snap to 0 when entering a folder so parent offset never flashes
-      if (target === 0) {
-        el.scrollTop = 0;
-        setScrollTop(0);
-      }
-
-      // Wait until the target directory's items have actually arrived before restoring non-zero offset
-      if (itemsLoadedPath !== undefined && itemsLoadedPath !== currentPath) {
+    // Guard inline edit focus against stray blurs caused by ContextMenu closing immediately after selecting Rename / New
+    useEffect(() => {
+      if (!inlineEdit) {
+        inlineEditFinishedRef.current = false;
+        inlineEditReadyAtRef.current = 0;
         return;
       }
 
-      el.scrollTop = target;
-      setScrollTop(target);
+      inlineEditFinishedRef.current = false;
+      inlineEditReadyAtRef.current = Date.now() + 420;
 
-      const raf = window.requestAnimationFrame(() => {
-        if (scrollRef.current) {
-          scrollRef.current.scrollTop = target;
-          setScrollTop(scrollRef.current.scrollTop);
-        }
-        onScrollRestored?.();
-      });
-      return () => cancelAnimationFrame(raf);
-    }, [pendingScrollTop, currentPath, itemsLoadedPath, items.length, onScrollRestored]);
-
-    useEffect(() => {
-      if (inlineEdit && inputRef.current) {
-        inputRef.current.focus();
+      const focusAndSelect = () => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.focus({ preventScroll: false });
         const dotIndex = inlineEdit.initialName.lastIndexOf('.');
         if (dotIndex > 0 && !inlineEdit.isFolder) {
-          inputRef.current.setSelectionRange(0, dotIndex);
+          el.setSelectionRange(0, dotIndex);
         } else {
-          inputRef.current.select();
+          el.select();
         }
-      }
+      };
+
+      const rafId = window.requestAnimationFrame(focusAndSelect);
+      const retryTimer = window.setTimeout(() => {
+        if (!inlineEditFinishedRef.current && inputRef.current && document.activeElement !== inputRef.current) {
+          focusAndSelect();
+        }
+      }, 120);
+
+      return () => {
+        window.cancelAnimationFrame(rafId);
+        window.clearTimeout(retryTimer);
+      };
     }, [inlineEdit]);
 
     const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
@@ -538,12 +599,50 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       };
     }, []);
 
+    const handleInlineCommit = useCallback(
+      (val: string) => {
+        if (inlineEditFinishedRef.current) return;
+        inlineEditFinishedRef.current = true;
+        onInlineEditSubmit(val);
+      },
+      [onInlineEditSubmit],
+    );
+
+    const handleInlineCancel = useCallback(() => {
+      if (inlineEditFinishedRef.current) return;
+      inlineEditFinishedRef.current = true;
+      onInlineEditCancel();
+    }, [onInlineEditCancel]);
+
+    const handleInlineBlur = useCallback(
+      (e: React.FocusEvent<HTMLInputElement>) => {
+        if (inlineEditFinishedRef.current) return;
+        if (Date.now() < inlineEditReadyAtRef.current) {
+          // Stray blur triggered by ContextMenu close / focus restoration — keep input open and re-focus
+          window.requestAnimationFrame(() => {
+            if (!inlineEditFinishedRef.current && inputRef.current) {
+              inputRef.current.focus();
+            }
+          });
+          return;
+        }
+        handleInlineCommit(e.target.value);
+      },
+      [handleInlineCommit],
+    );
+
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLInputElement>) => {
-        if (e.key === 'Enter') onInlineEditSubmit(e.currentTarget.value);
-        if (e.key === 'Escape') onInlineEditCancel();
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleInlineCommit(e.currentTarget.value);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          handleInlineCancel();
+        }
       },
-      [onInlineEditSubmit, onInlineEditCancel],
+      [handleInlineCommit, handleInlineCancel],
     );
 
     const clearLongPress = useCallback(() => {
@@ -626,9 +725,16 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       [clearLongPress],
     );
 
-    // Virtual window computation
+    // Virtual window computation — use pendingScrollTop immediately once the target directory arrives
+    // so back-navigation never renders top rows for 1 frame and snaps mid-animation.
     const totalCount = items.length;
-    const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+    const isPendingRestoreReady = Boolean(
+      pendingScrollTop &&
+      pendingScrollTop.path === currentPath &&
+      (itemsLoadedPath === undefined || itemsLoadedPath === currentPath),
+    );
+    const effectiveScrollTop = isPendingRestoreReady ? Math.max(0, pendingScrollTop!.top) : scrollTop;
+    const startIndex = Math.max(0, Math.floor(effectiveScrollTop / ROW_HEIGHT) - OVERSCAN);
     const visibleSlots = Math.ceil(viewportHeight / ROW_HEIGHT) + OVERSCAN * 2;
     const endIndex = Math.min(totalCount, startIndex + visibleSlots);
 
@@ -684,7 +790,9 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
           nowMs={nowMs}
           inputRef={inputRef}
           onKeyDown={handleKeyDown}
-          onInlineEditSubmit={onInlineEditSubmit}
+          onInlineBlur={handleInlineBlur}
+          onInlineEditSubmit={handleInlineCommit}
+          onInlineEditCancel={handleInlineCancel}
           onRowClick={handleRowClick}
           onRowDoubleClick={handleRowDoubleClick}
           onRowContextMenu={handleRowContextMenu}
@@ -708,10 +816,11 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       };
     }, [showOutgoingGhost, outgoingPage, viewportHeight]);
 
+    const animParity = activeAnim ? (activeAnim.seq % 2 === 0 ? 'a' : 'b') : 'a';
     const enterAnimClass = activeAnim
       ? activeAnim.dir === 'forward'
-        ? 'ms-fp-page-enter--forward'
-        : 'ms-fp-page-enter--back'
+        ? `ms-fp-page-enter--forward-${animParity}`
+        : `ms-fp-page-enter--back-${animParity}`
       : '';
 
     const exitAnimClass = activeAnim
@@ -732,30 +841,92 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
               className="ms-filepicker-ghost-inner"
               style={{ transform: `translate3d(0, ${ghostSlice.offsetY}px, 0)` }}
             >
-              {ghostSlice.rows.map((gItem, idx) => (
-                <div key={gItem.path || idx} className="ms-filepicker-ghost-row" style={{ height: ROW_HEIGHT }}>
-                  <div className="ms-filepicker-item">
-                    <div className="ms-filepicker-icon-wrap">
-                      {outgoingPage.isRoot ? (
-                        <Icon
-                          name={getRootIcon(gItem.name)}
-                          size={23}
-                          color={gItem.isDirectory ? '#dcb67a' : 'var(--ms-text-main)'}
-                        />
-                      ) : (
-                        <span className="ms-filepicker-icon-scale">
-                          <FileIcon name={gItem.name} isDir={gItem.isDirectory} filePath={gItem.path} />
-                        </span>
-                      )}
-                    </div>
-                    <div className="ms-filepicker-item-body">
-                      <div className="ms-filepicker-item-name">
-                        {outgoingPage.isRoot && ROOT_STORAGE_LABELS.has(gItem.name) ? t(gItem.name) : gItem.name}
+              {ghostSlice.rows.map((gItem, idx) => {
+                const gFolderMeta = gItem.isDirectory && needFolderScan ? folderMetaCache.get(gItem.path) : undefined;
+                const gTimestamp = displayOptions.showTimestamps
+                  ? gItem.isDirectory
+                    ? formatSmartTimestamp(gItem.ctime ?? gItem.mtime, nowMs)
+                    : formatSmartTimestamp(gItem.mtime, nowMs)
+                  : '';
+                const gFileSize = !gItem.isDirectory && displayOptions.showFileSize ? formatByteSize(gItem.size) : '';
+                const gFolderCounts =
+                  gItem.isDirectory && gFolderMeta && displayOptions.showFolderCounts
+                    ? formatFolderCounts(gFolderMeta.folderCount, gFolderMeta.fileCount)
+                    : '';
+                const gFolderSize =
+                  gItem.isDirectory && gFolderMeta && displayOptions.showFolderSize
+                    ? formatByteSize(gFolderMeta.sizeBytes, gFolderMeta.truncated)
+                    : '';
+                const gStorageParts: string[] = [];
+                if (outgoingPage.isStorageRootView) {
+                  if (gFolderCounts) gStorageParts.push(gFolderCounts);
+                  if (gFolderSize) gStorageParts.push(gFolderSize);
+                  if (gTimestamp) gStorageParts.push(gTimestamp);
+                  if (gStorageParts.length === 0 && gItem.path) {
+                    gStorageParts.push(
+                      gItem.path.startsWith('content://')
+                        ? decodeURIComponent(gItem.path.split('/tree/')[1]?.split('/document/')[0] || gItem.path)
+                        : gItem.path,
+                    );
+                  }
+                }
+                const gHasSubRow = outgoingPage.isStorageRootView
+                  ? gStorageParts.length > 0
+                  : Boolean(gTimestamp || gFileSize || gFolderCounts || gFolderSize);
+
+                return (
+                  <div key={gItem.path || idx} className="ms-filepicker-ghost-row" style={{ height: ROW_HEIGHT }}>
+                    <div className="ms-filepicker-item">
+                      <div className="ms-filepicker-icon-wrap">
+                        {outgoingPage.isRoot ? (
+                          <Icon
+                            name={getRootIcon(gItem.name)}
+                            size={23}
+                            color={gItem.isDirectory ? '#dcb67a' : 'var(--ms-text-main)'}
+                          />
+                        ) : (
+                          <span className="ms-filepicker-icon-scale">
+                            <FileIcon name={gItem.name} isDir={gItem.isDirectory} filePath={gItem.path} />
+                          </span>
+                        )}
+                      </div>
+                      <div className="ms-filepicker-item-body">
+                        <div className="ms-filepicker-item-name">
+                          {outgoingPage.isRoot && ROOT_STORAGE_LABELS.has(gItem.name) ? t(gItem.name) : gItem.name}
+                        </div>
+                        {gHasSubRow && outgoingPage.isStorageRootView ? (
+                          <div className="ms-filepicker-item-meta ms-filepicker-item-meta--inline">
+                            <span className="ms-filepicker-meta-inline">{gStorageParts.join(' · ')}</span>
+                          </div>
+                        ) : (
+                          gHasSubRow && (
+                            <div className="ms-filepicker-item-meta">
+                              <span className="ms-filepicker-meta-time">{gTimestamp}</span>
+                              {gItem.isDirectory ? (
+                                (gFolderCounts || gFolderSize) && (
+                                  <span className="ms-filepicker-meta-right">
+                                    {gFolderCounts && <span className="ms-filepicker-meta-counts">{gFolderCounts}</span>}
+                                    {gFolderCounts && gFolderSize && (
+                                      <span className="ms-filepicker-meta-sep" aria-hidden="true">|</span>
+                                    )}
+                                    {gFolderSize && <span className="ms-filepicker-meta-size">{gFolderSize}</span>}
+                                  </span>
+                                )
+                              ) : (
+                                gFileSize && (
+                                  <span className="ms-filepicker-meta-right">
+                                    <span className="ms-filepicker-meta-size">{gFileSize}</span>
+                                  </span>
+                                )
+                              )}
+                            </div>
+                          )
+                        )}
                       </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -765,7 +936,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
           className={`ms-filepicker-list${enterAnimClass ? ` ${enterAnimClass}` : ''}`}
           data-fp-anim-seq={activeAnim ? activeAnim.seq : undefined}
           onAnimationEnd={(e) => {
-            if (activeAnim && e.target === e.currentTarget) {
+            if (activeAnim && e.target === e.currentTarget && e.animationName.startsWith('ms-fp-')) {
               finishPageTransition();
             }
           }}
@@ -776,7 +947,13 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
           }}
         >
           {inlineEdit?.isNew && (
-            <div className="ms-filepicker-item ms-filepicker-item--new">
+            <div
+              className="ms-filepicker-item ms-filepicker-item--new"
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
               <div className="ms-filepicker-icon-wrap" aria-hidden="true">
                 <span className="ms-filepicker-icon-scale">
                   <FileIcon name={inlineEdit.isFolder ? 'folder' : 'file.txt'} isDir={inlineEdit.isFolder} />
@@ -787,9 +964,41 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
                   ref={inputRef}
                   className="ms-filepicker-inline-input"
                   defaultValue={inlineEdit.initialName}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
                   onKeyDown={handleKeyDown}
-                  onBlur={(e) => onInlineEditSubmit(e.target.value)}
+                  onBlur={handleInlineBlur}
                 />
+                <button
+                  type="button"
+                  className="ms-filepicker-inline-btn ms-filepicker-inline-btn--confirm"
+                  title={t('Confirm')}
+                  aria-label={t('Confirm')}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleInlineCommit(inputRef.current?.value ?? inlineEdit.initialName);
+                  }}
+                >
+                  <Icon name="check" size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="ms-filepicker-inline-btn"
+                  title={t('Cancel')}
+                  aria-label={t('Cancel')}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleInlineCancel();
+                  }}
+                >
+                  <Icon name="close" size={14} />
+                </button>
               </div>
             </div>
           )}

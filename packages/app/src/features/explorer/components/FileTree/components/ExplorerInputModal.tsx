@@ -8,9 +8,13 @@ import type { InlineAction } from '@/features/explorer/store/exploreStore';
 import { ExplorerNameInput } from './ExplorerNameInput';
 import { t } from '@/core/l10n';
 
+export interface ExplorerInputSubmitOptions {
+  openAfterCreate?: boolean;
+}
+
 interface ExplorerInputModalProps {
   action: InlineAction | null;
-  onSubmit: (val: string) => void;
+  onSubmit: (val: string, options?: ExplorerInputSubmitOptions) => void;
   onCancel: () => void;
 }
 
@@ -20,15 +24,18 @@ export const ExplorerInputModal: React.FC<ExplorerInputModalProps> = ({
   onCancel,
 }) => {
   const [value, setValue] = useState(action?.initialValue ?? '');
+  const [openAfterCreate, setOpenAfterCreate] = useState(true);
 
   useEffect(() => {
     setValue(action?.initialValue ?? '');
+    setOpenAfterCreate(true);
   }, [action]);
 
   if (!action) return null;
 
   const isFolder = action.type === 'newFolder';
   const isRename = action.type === 'rename';
+  const isNewFile = action.type === 'newFile';
   const title = isRename
     ? t('Rename')
     : isFolder
@@ -47,7 +54,7 @@ export const ExplorerInputModal: React.FC<ExplorerInputModalProps> = ({
       onCancel();
       return;
     }
-    onSubmit(trimmed);
+    onSubmit(trimmed, isNewFile ? { openAfterCreate } : undefined);
   };
 
   const parentLabel = action.parentPath?.split('/').filter(Boolean).pop() || '/';
@@ -114,6 +121,55 @@ export const ExplorerInputModal: React.FC<ExplorerInputModalProps> = ({
             </span>
           )}
         </div>
+
+        {isNewFile && (
+          <div
+            role="checkbox"
+            aria-checked={openAfterCreate}
+            tabIndex={0}
+            onClick={() => setOpenAfterCreate((prev) => !prev)}
+            onKeyDown={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault();
+                setOpenAfterCreate((prev) => !prev);
+              }
+            }}
+            style={{
+              marginTop: '8px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '12px',
+              color: openAfterCreate ? 'var(--ms-text-main)' : 'var(--ms-text-faded)',
+              cursor: 'pointer',
+              userSelect: 'none',
+              WebkitTapHighlightColor: 'transparent',
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: '14px',
+                height: '14px',
+                borderRadius: '3px',
+                border: openAfterCreate
+                  ? '1px solid var(--ms-accent)'
+                  : '1px solid var(--ms-border-light, var(--ms-text-faded))',
+                background: openAfterCreate ? 'var(--ms-accent)' : 'transparent',
+                color: '#ffffff',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+                boxSizing: 'border-box',
+                transition: 'background-color 120ms ease, border-color 120ms ease',
+              }}
+            >
+              {openAfterCreate && <Icon name="check" size={10} color="#ffffff" />}
+            </span>
+            <span>{t('Open file after creation')}</span>
+          </div>
+        )}
       </div>
     </Modal>
   );

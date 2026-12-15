@@ -79,7 +79,7 @@
 /* ── MonoEditor-style Completion Suggest Widget ── */
 .ms-explorer-suggest-widget {
   position: fixed;
-  z-index: 100040;
+  z-index: 200080;
   background: var(--ms-bg-side);
   border: 1px solid var(--ms-menu-border, var(--ms-border-light));
   border-radius: 6px;

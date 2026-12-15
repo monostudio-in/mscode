@@ -87,14 +87,26 @@ export function useExplorerActions() {
     deletePathsWithConfirmation([path]);
   };
 
-  const handleInlineSubmit = async (value: string) => {
-    if (!value.trim() || !inlineAction) return setInlineAction(null);
-    const targetPath = inlineAction.parentPath === '/' ? `/${value}` : `${inlineAction.parentPath}/${value}`;
+  const handleInlineSubmit = async (
+    value: string,
+    options?: { openAfterCreate?: boolean },
+  ) => {
+    const trimmed = value.trim().replace(/^\/+/, '');
+    if (!trimmed || !inlineAction) return setInlineAction(null);
+    const targetPath = inlineAction.parentPath === '/' ? `/${trimmed}` : `${inlineAction.parentPath}/${trimmed}`;
 
     try {
       if (inlineAction.type === 'newFile') {
         await fs.writeFile(targetPath, '');
         recordFileEdited(targetPath, workspacePath);
+        if (options?.openAfterCreate) {
+          const createdName = targetPath.split('/').filter(Boolean).pop() || trimmed;
+          handleFileClick({
+            name: createdName,
+            path: targetPath,
+            isDirectory: false,
+          });
+        }
       } else if (inlineAction.type === 'newFolder') {
         await fs.mkdir(targetPath);
       } else if (inlineAction.type === 'rename' && inlineAction.targetPath) {
