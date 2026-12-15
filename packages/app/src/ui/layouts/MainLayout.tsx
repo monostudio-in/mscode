@@ -37,9 +37,12 @@ import { notifyThemeChanged } from '@/core/native/statusBarSync';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { triggerRestartNormally, useSafeModeStore } from '@/core/services/safeModeService';
 import { BrowserOverlay } from '@/features/browser/components/BrowserOverlay';
+import { useBrowserStore } from '@/features/browser/store/browserStore';
+import { SpotlightOverlay } from '@/features/onboarding';
 import { ExtensionModalHost } from '@/ui/components/Modal/ExtensionModalHost';
 import { initDeviceObservers, useDeviceStore } from '@/features/workbench/deviceStore';
 import { EditorWorkbenchStage } from '@/features/workbench/components/EditorWorkbenchStage';
+import { Capacitor } from '@capacitor/core';
 
 export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { tabs, activeTabId, addTab } = useTabStore();
@@ -59,6 +62,10 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const viewportSizeClass = useDeviceStore((s) => s.viewportSizeClass);
   const zenMode = useDeviceStore((s) => s.zenMode);
   const setZenMode = useDeviceStore((s) => s.setZenMode);
+  const browserFullscreen = useBrowserStore((s) => s.fullscreen && !s.overlay.open);
+  const hideStatusBarInBrowserFs = settings['browser.ui.fullscreenHidesStatusBar'] !== false;
+  const hideTabsChrome = zenMode || browserFullscreen;
+  const hideStatusBarChrome = zenMode || (browserFullscreen && hideStatusBarInBrowserFs);
 
   const currentTheme = settings['workbench.theme'] || 'dracula';
   const clickOutsideAction = settings['workbench.sidebar.clickOutsideAction'] || 'collapse';
@@ -117,6 +124,22 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
       useBackButtonStore.getState().remove(handlerId);
     };
   }, [zenMode, setZenMode]);
+
+  // Sync Android native status bar visibility when browser fullscreen toggles
+  useEffect(() => {
+    try {
+      if (!Capacitor.isNativePlatform()) return;
+    } catch {
+      return;
+    }
+    const shouldHideNativeBar = browserFullscreen && hideStatusBarInBrowserFs;
+    void import('@capacitor/status-bar')
+      .then((mod) => {
+        if (!mod?.StatusBar) return;
+        return shouldHideNativeBar ? mod.StatusBar.hide() : mod.StatusBar.show();
+      })
+      .catch(() => {});
+  }, [browserFullscreen, hideStatusBarInBrowserFs]);
 
   const [allowSidebarSpacerAnim, setAllowSidebarSpacerAnim] = useState(false);
   useEffect(() => {
@@ -224,20 +247,20 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
       <StatusBarController />
 
       {/* Top edge Status Bars (primary and/or split) */}
-      {!zenMode && statusBarPosition === 'top' && <StatusBar role="primary" edge="top" />}
-      {!zenMode && statusBarSplit === 'top' && <StatusBar role="split" edge="top" />}
+      {!hideStatusBarChrome && statusBarPosition === 'top' && <StatusBar role="primary" edge="top" />}
+      {!hideStatusBarChrome && statusBarSplit === 'top' && <StatusBar role="split" edge="top" />}
 
       <div className="ms-workbench-body">
         {/* Left edge Status Bars (primary and/or split) */}
-        {!zenMode && statusBarPosition === 'left' && <StatusBar role="primary" edge="left" />}
-        {!zenMode && statusBarSplit === 'left' && <StatusBar role="split" edge="left" />}
+        {!hideStatusBarChrome && statusBarPosition === 'left' && <StatusBar role="primary" edge="left" />}
+        {!hideStatusBarChrome && statusBarSplit === 'left' && <StatusBar role="split" edge="left" />}
 
         <div className="ms-editor-layout" onClick={closeMenu} style={{ position: 'relative' }}>
         
         {/* Pass drag configurations through to the Sidebar sub-tree component */}
-        {!zenMode && <Sidebar dragControls={dragControls} isLargeScreen={isLargeScreen} />}
+        {!hideTabsChrome && <Sidebar dragControls={dragControls} isLargeScreen={isLargeScreen} />}
 
-        {!zenMode && (
+        {!hideTabsChrome && (
           <motion.div
             initial={false}
             animate={{ 
@@ -248,10 +271,10 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
           />
         )}
 
-        {!zenMode && termisIsOpen && termisLocation === 'left' && <TermisPanel mode="panel" />}
+        {!hideTabsChrome && termisIsOpen && termisLocation === 'left' && <TermisPanel mode="panel" />}
 
         <div className="content-area" style={{ position: 'relative', zIndex: 1 }} onClick={handleEditorClick}>
-          {!zenMode && topBarPosition === 'top' && (
+          {!hideTabsChrome && topBarPosition === 'top' && (
             <TopBar
               position="top"
               activityWidth={activityWidth}
@@ -358,11 +381,11 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
             <article className="editor-view">
               <EditorWorkbenchStage>{children}</EditorWorkbenchStage>
             </article>
-            {!zenMode && termisIsOpen && termisLocation === 'bottom-floating' && <TermisPanel mode="panel" />}
+            {!hideTabsChrome && termisIsOpen && termisLocation === 'bottom-floating' && <TermisPanel mode="panel" />}
           </div>
-          {!zenMode && termisIsOpen && termisLocation === 'bottom' && <TermisPanel mode="panel" />}
-          <QuickKeyboardBar />
-          {!zenMode && topBarPosition === 'bottom' && (
+          {!hideTabsChrome && termisIsOpen && termisLocation === 'bottom' && <TermisPanel mode="panel" />}
+          {!hideTabsChrome && <QuickKeyboardBar />}
+          {!hideTabsChrome && topBarPosition === 'bottom' && (
             <TopBar
               position="bottom"
               activityWidth={activityWidth}
@@ -371,18 +394,18 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
             />
           )}
         </div>
-        {!zenMode && termisIsOpen && termisLocation === 'right' && <TermisPanel mode="panel" />}
+        {!hideTabsChrome && termisIsOpen && termisLocation === 'right' && <TermisPanel mode="panel" />}
       </div>
 
         {/* Right edge Status Bars (primary and/or split) */}
-        {!zenMode && statusBarSplit === 'right' && <StatusBar role="split" edge="right" />}
-        {!zenMode && statusBarPosition === 'right' && <StatusBar role="primary" edge="right" />}
+        {!hideStatusBarChrome && statusBarSplit === 'right' && <StatusBar role="split" edge="right" />}
+        {!hideStatusBarChrome && statusBarPosition === 'right' && <StatusBar role="primary" edge="right" />}
       </div>
       
       <NotificationUI />
 
       {/* Bottom edge primary Status Bar */}
-      {!zenMode && statusBarPosition === 'bottom' && <StatusBar role="primary" edge="bottom" />}
+      {!hideStatusBarChrome && statusBarPosition === 'bottom' && <StatusBar role="primary" edge="bottom" />}
 
       {zenMode && (
         <button
@@ -400,6 +423,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
       <ContextMenuHost />
       <BrowserOverlay />
       <ExtensionModalHost />
+      <SpotlightOverlay />
     </div>
   );
 };

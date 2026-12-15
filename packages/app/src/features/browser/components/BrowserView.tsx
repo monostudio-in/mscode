@@ -1,29 +1,37 @@
 // src/features/browser/components/BrowserView.tsx
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '@/core/l10n';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { fs } from '@/core/fileSystem';
 import { toast } from '@/store/toastStore';
 import { useTabStore } from '@/store/tabStore';
+import { useBackButtonStore } from '@/store/backButtonStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import { MONO_BROWSER_TAB_ID, useBrowserStore } from '../store/browserStore';
 import { IframeEngine } from '../engine/iframeEngine';
 import { getServerRootUrl, isInternalBrowserUrl } from '../utils/urlUtils';
+import { injectMonoBridgeIntoFrame } from '../services/localFileResolver';
 import {
   hideSugerDevtools,
   openSugerDevtools,
   setSugerTheme,
   type SugerTheme,
 } from '../services/sugerDevtools';
+import type { BrowserGestureEvent } from '../types';
 import { BrowserTabStrip } from './BrowserTabStrip';
 import { BrowserToolbar } from './BrowserToolbar';
 import { BrowserFindBar } from './BrowserFindBar';
 import { BrowserDeviceBar } from './BrowserDeviceBar';
 import { BrowserMenu } from './BrowserMenu';
 import { BrowserInternalPages } from './BrowserInternalPages';
+import {
+  ensureOnboardingToursRegistered,
+  MONO_BROWSER_NAV_TOUR_ID,
+  useSpotlightStore,
+} from '@/features/onboarding';
 import './BrowserView.css';
 
 export function computeDeviceFitScale(
@@ -37,6 +45,35 @@ export function computeDeviceFitScale(
   const availW = Math.max(80, stageWidth - paddingPx);
   const availH = Math.max(80, stageHeight - paddingPx);
   return Math.min(1, availW / deviceWidth, availH / deviceHeight);
+}
+
+export interface FocalScrollParams {
+  fx: number;
+  fy: number;
+  vpX: number;
+  vpY: number;
+  slotLeft: number;
+  slotTop: number;
+  nextSlotW: number;
+  nextSlotH: number;
+  maxScrollLeft: number;
+  maxScrollTop: number;
+}
+
+/**
+ * Computes new stage scroll offsets so the focal content point (fx, fy) remains
+ * anchored at the same viewport position (vpX, vpY) after a zoom change.
+ */
+export function computeFocalZoomScroll(p: FocalScrollParams): {
+  scrollLeft: number;
+  scrollTop: number;
+} {
+  const rawLeft = p.slotLeft + p.fx * p.nextSlotW - p.vpX;
+  const rawTop = p.slotTop + p.fy * p.nextSlotH - p.vpY;
+  return {
+    scrollLeft: Math.max(0, Math.min(Math.max(0, p.maxScrollLeft), rawLeft)),
+    scrollTop: Math.max(0, Math.min(Math.max(0, p.maxScrollTop), rawTop)),
+  };
 }
 
 interface BrowserViewProps {
@@ -92,8 +129,10 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   // Top URL/tab navigation bar starts hidden by default; revealed via swipe-down on toolbar
   const [topNavOpen, setTopNavOpen] = useState(false);
   const topNavBeforeDeviceRef = useRef<boolean | null>(null);
+  const [scrubPreviewDims, setScrubPreviewDims] = useState<{ width: number; height: number } | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const slotRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
@@ -102,8 +141,15 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const engineRef = useRef<IframeEngine | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
-  const pinchDistRef = useRef<number | null>(null);
+  const pinchStateRef = useRef<{ dist: number; midX: number; midY: number } | null>(null);
+  const stageLastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingZoomAnchorRef = useRef<{
+    fx: number;
+    fy: number;
+    vpX: number;
+    vpY: number;
+  } | null>(null);
 
   // Ensure at least one browser tab exists whenever BrowserView mounts
   useEffect(() => {
@@ -112,7 +158,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
     }
   }, [tabs.length, newTab]);
 
-  // Track stage dimensions continuously for fit-to-viewport Device Mode scaling
+  // Track stage dimensions continuously for fit-to-viewport & centered scaling
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -147,6 +193,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   const showHomeBtn = showQuickToolbar && settings['browser.ui.buttons.home'] !== false;
   const showDeviceBtn = showQuickToolbar && settings['browser.ui.buttons.deviceMode'] !== false;
   const pinchZoomEnabled = settings['browser.pinchZoom'] !== false;
+  const doubleTapZoomEnabled = settings['browser.doubleTapZoom'] !== false;
   const menuStyle = (settings['browser.menu.style'] as 'auto' | 'dropdown' | 'sheet') || 'auto';
   const sandboxLevel = (settings['browser.security.sandbox'] as 'strict' | 'relaxed' | 'off') || 'relaxed';
   const pageBg = settings['browser.ui.pageBackground'] === 'theme' ? 'bg-theme' : '';
@@ -161,19 +208,47 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   const activeTabVirtualHtml = activeTab?.virtualHtml;
   const activeTabErrorPage = activeTab?.errorPage;
   const activeTabZoom = activeTab?.zoom ?? 100;
+  const activeTabDeviceZoom = activeTab?.deviceMode.deviceZoom ?? 100;
   const activeTabDeviceEnabled = Boolean(activeTab?.deviceMode.enabled);
 
   // Restore topNavOpen cleanly if active tab changes or deviceMode disables externally
   useEffect(() => {
-    if (!activeTabDeviceEnabled && topNavBeforeDeviceRef.current !== null) {
-      setTopNavOpen(topNavBeforeDeviceRef.current);
-      topNavBeforeDeviceRef.current = null;
+    if (!activeTabDeviceEnabled) {
+      setScrubPreviewDims(null);
+      if (topNavBeforeDeviceRef.current !== null) {
+        setTopNavOpen(topNavBeforeDeviceRef.current);
+        topNavBeforeDeviceRef.current = null;
+      }
     }
   }, [activeTabDeviceEnabled]);
+
+  // Exit browser fullscreen via Android hardware Back button (when not overlay)
+  useEffect(() => {
+    if (!fullscreen || isOverlay) return;
+    const handlerId = 'mono-browser-fullscreen-exit';
+    useBackButtonStore.getState().push(handlerId, () => {
+      setFullscreen(false);
+      return true;
+    });
+    return () => {
+      useBackButtonStore.getState().remove(handlerId);
+    };
+  }, [fullscreen, isOverlay, setFullscreen]);
+
+  // First-time guided onboarding spotlight for swipe-down/up Top Nav gesture
+  useEffect(() => {
+    if (isOverlay) return;
+    ensureOnboardingToursRegistered();
+    const timer = window.setTimeout(() => {
+      useSpotlightStore.getState().startTourIfFirstTime(MONO_BROWSER_NAV_TOUR_ID);
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [isOverlay]);
 
   const handleSetDeviceModeEnabled = useCallback(
     (enabled: boolean) => {
       if (!activeTabIdVal) return;
+      setScrubPreviewDims(null);
       if (enabled) {
         if (topNavBeforeDeviceRef.current === null) {
           topNavBeforeDeviceRef.current = topNavOpen;
@@ -193,7 +268,77 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
     [activeTabIdVal, setDeviceMode, topNavOpen],
   );
 
-  // Sync Suger DevTool visibility & theme inside active iframe
+  // Capture focal content point before zooming so scroll position stays focused on target
+  const applyZoomWithFocus = useCallback(
+    (nextZoomPct: number, clientVpX?: number, clientVpY?: number) => {
+      if (!activeTabIdVal) return;
+      const stage = stageRef.current;
+      const slot = slotRef.current;
+      if (stage && slot) {
+        const vpX = clientVpX !== undefined ? clientVpX : stage.clientWidth / 2;
+        const vpY = clientVpY !== undefined ? clientVpY : stage.clientHeight / 2;
+        const slotW = slot.offsetWidth || stage.clientWidth || 1;
+        const slotH = slot.offsetHeight || stage.clientHeight || 1;
+        const relX = stage.scrollLeft + vpX - slot.offsetLeft;
+        const relY = stage.scrollTop + vpY - slot.offsetTop;
+        pendingZoomAnchorRef.current = {
+          fx: Math.max(0, Math.min(1, relX / slotW)),
+          fy: Math.max(0, Math.min(1, relY / slotH)),
+          vpX,
+          vpY,
+        };
+      }
+      setZoom(activeTabIdVal, nextZoomPct);
+    },
+    [activeTabIdVal, setZoom],
+  );
+
+  const stepZoomWithFocus = useCallback(
+    (deltaDir: 1 | -1) => {
+      if (!activeTabIdVal) return;
+      const step = Number(settings['browser.zoom.step'] ?? 10) || 10;
+      const cur = activeTabDeviceEnabled ? activeTabDeviceZoom : activeTabZoom;
+      applyZoomWithFocus(cur + deltaDir * step);
+    },
+    [activeTabIdVal, activeTabDeviceEnabled, activeTabDeviceZoom, activeTabZoom, settings, applyZoomWithFocus],
+  );
+
+  const resetZoomWithFocus = useCallback(
+    (vpX?: number, vpY?: number) => {
+      if (!activeTabIdVal) return;
+      const target = activeTabDeviceEnabled
+        ? 100
+        : Number(settings['browser.zoom.default'] ?? 100) || 100;
+      applyZoomWithFocus(target, vpX, vpY);
+    },
+    [activeTabIdVal, activeTabDeviceEnabled, settings, applyZoomWithFocus],
+  );
+
+  // Apply buffered focal scroll synchronously after zoomed slot dimensions render
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    if (!anchor) return;
+    pendingZoomAnchorRef.current = null;
+    const stage = stageRef.current;
+    const slot = slotRef.current;
+    if (!stage || !slot) return;
+    const computed = computeFocalZoomScroll({
+      fx: anchor.fx,
+      fy: anchor.fy,
+      vpX: anchor.vpX,
+      vpY: anchor.vpY,
+      slotLeft: slot.offsetLeft,
+      slotTop: slot.offsetTop,
+      nextSlotW: slot.offsetWidth || stage.clientWidth || 1,
+      nextSlotH: slot.offsetHeight || stage.clientHeight || 1,
+      maxScrollLeft: stage.scrollWidth - stage.clientWidth,
+      maxScrollTop: stage.scrollHeight - stage.clientHeight,
+    });
+    stage.scrollLeft = computed.scrollLeft;
+    stage.scrollTop = computed.scrollTop;
+  }, [activeTabZoom, activeTabDeviceZoom, activeTabDeviceEnabled, stageSize.width, stageSize.height]);
+
+  // Sync Suger DevTool visibility & theme (supports both local/same-origin AND cross-origin CDN)
   const syncSugerDevtools = useCallback(
     async (open: boolean) => {
       if (!open) {
@@ -207,11 +352,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
       }
       const result = await openSugerDevtools(iframeRef.current, sugerTheme);
       if (!result.ok) {
-        if (result.reason === 'cross-origin') {
-          toast.info(t('Developer tools cannot attach to cross-origin external pages'));
-        } else {
-          toast.error(t('Failed to load Suger DevTool'));
-        }
+        toast.error(t('Failed to load Suger DevTool'));
         toggleDevtools(false);
       }
     },
@@ -221,6 +362,12 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   useEffect(() => {
     void syncSugerDevtools(devtoolsOpen);
   }, [devtoolsOpen, syncSugerDevtools]);
+
+  useEffect(() => {
+    return () => {
+      hideSugerDevtools(iframeRef.current);
+    };
+  }, []);
 
   const handleToggleSugerDevtools = useCallback(
     (explicitOpen?: boolean) => {
@@ -235,6 +382,41 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
       setSugerTheme(iframeRef.current, sugerTheme);
     }
   }, [devtoolsOpen, sugerTheme]);
+
+  // Ref holding live gesture handler so IframeEngine always uses latest settings/zoom
+  const frameGestureHandlerRef = useRef<(gesture: BrowserGestureEvent) => void>(() => {});
+  frameGestureHandlerRef.current = (gesture: BrowserGestureEvent) => {
+    const stage = stageRef.current;
+    const iframe = iframeRef.current;
+    let vpX: number | undefined;
+    let vpY: number | undefined;
+
+    if (stage && iframe) {
+      const stageRect = stage.getBoundingClientRect();
+      const frameRect = iframe.getBoundingClientRect();
+      const frameW = iframe.clientWidth || frameRect.width || 1;
+      const frameScale = frameRect.width / Math.max(1, frameW);
+      vpX = frameRect.left - stageRect.left + gesture.clientX * frameScale;
+      vpY = frameRect.top - stageRect.top + gesture.clientY * frameScale;
+    }
+
+    const storeTab = useBrowserStore.getState().tabs.find((tb) => tb.id === activeTabIdVal);
+    const curZoom = storeTab?.deviceMode.enabled
+      ? (storeTab.deviceMode.deviceZoom ?? 100)
+      : (storeTab?.zoom ?? 100);
+
+    if (gesture.kind === 'pinch') {
+      if (!pinchZoomEnabled) return;
+      applyZoomWithFocus(curZoom * gesture.factor, vpX, vpY);
+    } else if (gesture.kind === 'wheel') {
+      if (!pinchZoomEnabled) return;
+      const factor = Math.exp(-gesture.deltaY * 0.0025);
+      applyZoomWithFocus(curZoom * factor, vpX, vpY);
+    } else if (gesture.kind === 'doubleTap') {
+      if (!doubleTapZoomEnabled) return;
+      resetZoomWithFocus(vpX, vpY);
+    }
+  };
 
   // Bind IframeEngine for the active tab when rendering external / virtual HTML.
   // Note: activeTabDeviceEnabled is intentionally NOT in dependencies and the <iframe>
@@ -264,6 +446,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
         onDomSnapshot: (tree) => setDomSnapshot(activeTabIdVal, tree),
         onFindResult: (count, index) => setFindState(activeTabIdVal, { matchCount: count, activeIndex: index }),
         onError: (err) => setTabError(activeTabIdVal, err),
+        onGesture: (g) => frameGestureHandlerRef.current(g),
       },
     });
     if (/^https?:\/\/(127\.0\.0\.1|localhost):3306(\/|$)/i.test(activeTabUrl)) {
@@ -284,7 +467,12 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
     engineRef.current = engine;
     engine.load(activeTabUrl, activeTabVirtualHtml);
     const currentTab = useBrowserStore.getState().tabs.find((tb) => tb.id === activeTabIdVal);
-    engine.setZoom(currentTab?.deviceMode.enabled ? 100 : (currentTab?.zoom ?? 100));
+    const initZoom = currentTab?.deviceMode.enabled
+      ? 100
+      : (currentTab?.zoom ?? 100) <= 100
+        ? (currentTab?.zoom ?? 100)
+        : 100;
+    engine.setZoom(initZoom);
 
     return () => {
       engine.dispose();
@@ -306,12 +494,17 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   ]);
 
   // Apply live zoom changes without reloading the iframe.
-  // In Device Mode the iframe internal scale stays 100% while the outer frame scales smoothly.
+  // In Device Mode or magnified >100% normal mode (when stage size is measured),
+  // iframe internal scale stays 100% while the outer frame scales cleanly inside .ms-browser-stage.
   useEffect(() => {
-    if (activeTabIdVal && engineRef.current) {
-      engineRef.current.setZoom(activeTabDeviceEnabled ? 100 : activeTabZoom);
+    if (!activeTabIdVal || !engineRef.current) return;
+    if (activeTabDeviceEnabled) {
+      engineRef.current.setZoom(100);
+      return;
     }
-  }, [activeTabZoom, activeTabDeviceEnabled, activeTabIdVal]);
+    const usesStageMagnify = activeTabZoom > 100 && stageSize.width > 0 && stageSize.height > 0;
+    engineRef.current.setZoom(usesStageMagnify ? 100 : activeTabZoom);
+  }, [activeTabZoom, activeTabDeviceEnabled, activeTabIdVal, stageSize.width, stageSize.height]);
 
   // Listen for global focus-address custom event
   useEffect(() => {
@@ -426,13 +619,22 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   const deviceEnabled = activeTab.deviceMode.enabled;
   const effectiveTopNavOpen = topNavOpen && !deviceEnabled;
 
-  const deviceW = activeTab.deviceMode.rotated ? activeTab.deviceMode.height : activeTab.deviceMode.width;
-  const deviceH = activeTab.deviceMode.rotated ? activeTab.deviceMode.width : activeTab.deviceMode.height;
+  // Live scrub preview dimensions override committed store dims without store thrash
+  const effectiveRawW = scrubPreviewDims ? scrubPreviewDims.width : activeTab.deviceMode.width;
+  const effectiveRawH = scrubPreviewDims ? scrubPreviewDims.height : activeTab.deviceMode.height;
+  const deviceW = activeTab.deviceMode.rotated ? effectiveRawH : effectiveRawW;
+  const deviceH = activeTab.deviceMode.rotated ? effectiveRawW : effectiveRawH;
   const fitScale = computeDeviceFitScale(stageSize.width, stageSize.height, deviceW, deviceH, 24);
   const deviceZoomPct = activeTab.deviceMode.deviceZoom ?? 100;
   const effectiveDeviceScale = fitScale * (deviceZoomPct / 100);
   const scaledSlotW = Math.max(40, Math.round(deviceW * effectiveDeviceScale));
   const scaledSlotH = Math.max(40, Math.round(deviceH * effectiveDeviceScale));
+
+  const isNormalMagnified = !deviceEnabled && activeTab.zoom > 100 && stageSize.width > 0 && stageSize.height > 0;
+  const normalScale = activeTab.zoom / 100;
+  const normalSlotW = isNormalMagnified ? Math.max(40, Math.round(stageSize.width * normalScale)) : undefined;
+  const normalSlotH = isNormalMagnified ? Math.max(40, Math.round(stageSize.height * normalScale)) : undefined;
+  const isScrubbing = scrubPreviewDims !== null;
 
   return (
     <div
@@ -457,19 +659,23 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
           newTab();
         } else if (mod && (k === '=' || k === '+')) {
           e.preventDefault();
-          stepZoom(activeTab.id, 1);
+          stepZoomWithFocus(1);
         } else if (mod && k === '-') {
           e.preventDefault();
-          stepZoom(activeTab.id, -1);
+          stepZoomWithFocus(-1);
         } else if (mod && k === '0') {
           e.preventDefault();
-          resetZoom(activeTab.id);
+          resetZoomWithFocus();
         } else if (e.key === 'F12') {
           e.preventDefault();
           handleToggleSugerDevtools();
-        } else if (e.key === 'Escape' && activeTab.findState.open) {
-          engineRef.current?.clearFind();
-          setFindState(activeTab.id, { open: false, query: '', matchCount: 0, activeIndex: 0 });
+        } else if (e.key === 'Escape') {
+          if (activeTab.findState.open) {
+            engineRef.current?.clearFind();
+            setFindState(activeTab.id, { open: false, query: '', matchCount: 0, activeIndex: 0 });
+          } else if (fullscreen && !isOverlay) {
+            setFullscreen(false);
+          }
         }
       }}
     >
@@ -507,6 +713,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
             deviceMode={activeTab.deviceMode}
             onSelectPreset={(presetId) => selectDevicePreset(activeTab.id, presetId)}
             onUpdate={(patch) => setDeviceMode(activeTab.id, patch)}
+            onScrubPreview={setScrubPreviewDims}
             onClose={() => handleSetDeviceModeEnabled(false)}
           />
         </div>
@@ -540,7 +747,11 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
           const added = toggleBookmark(activeTab.url, activeTab.title);
           toast.info(added ? t('Bookmark added') : t('Bookmark removed'));
         }}
-        onToggleFullscreen={() => setFullscreen(!fullscreen)}
+        onToggleFullscreen={() => {
+          const nextFs = !fullscreen;
+          if (nextFs && topNavOpen) setTopNavOpen(false);
+          setFullscreen(nextFs);
+        }}
         onToggleDeviceMode={() => handleSetDeviceModeEnabled(!deviceEnabled)}
         onOpenMenu={() => setMenuOpen(true)}
         onSwipeTopNav={(show) => {
@@ -599,28 +810,74 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
       <div
         ref={stageRef}
         className={`ms-browser-stage ${deviceEnabled && !isInternal ? 'is-device-mode' : ''}`}
+        onWheel={(e) => {
+          if (!pinchZoomEnabled || (!e.ctrlKey && !e.metaKey) || isInternal) return;
+          e.preventDefault();
+          const rect = stageRef.current?.getBoundingClientRect();
+          const vpX = rect ? e.clientX - rect.left : undefined;
+          const vpY = rect ? e.clientY - rect.top : undefined;
+          const curZoom = activeTab.deviceMode.enabled
+            ? (activeTab.deviceMode.deviceZoom ?? 100)
+            : activeTab.zoom;
+          const factor = Math.exp(-e.deltaY * 0.0025);
+          applyZoomWithFocus(curZoom * factor, vpX, vpY);
+        }}
         onTouchStart={(e) => {
-          if (!pinchZoomEnabled || e.touches.length !== 2) return;
-          const dx = e.touches[0].clientX - e.touches[1].clientX;
-          const dy = e.touches[0].clientY - e.touches[1].clientY;
-          pinchDistRef.current = Math.hypot(dx, dy);
+          if (e.touches.length === 2 && pinchZoomEnabled) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const rect = stageRef.current?.getBoundingClientRect();
+            const midClientX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            const midClientY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            pinchStateRef.current = {
+              dist: Math.hypot(dx, dy),
+              midX: rect ? midClientX - rect.left : midClientX,
+              midY: rect ? midClientY - rect.top : midClientY,
+            };
+          }
         }}
         onTouchMove={(e) => {
-          if (!pinchZoomEnabled || e.touches.length !== 2 || pinchDistRef.current === null) return;
+          if (!pinchZoomEnabled || e.touches.length !== 2 || !pinchStateRef.current) return;
           const dx = e.touches[0].clientX - e.touches[1].clientX;
           const dy = e.touches[0].clientY - e.touches[1].clientY;
           const dist = Math.hypot(dx, dy);
-          const delta = dist - pinchDistRef.current;
-          if (Math.abs(delta) > 22) {
-            const currentZoom = activeTab.deviceMode.enabled
+          const rect = stageRef.current?.getBoundingClientRect();
+          const midClientX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+          const midClientY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+          const vpX = rect ? midClientX - rect.left : midClientX;
+          const vpY = rect ? midClientY - rect.top : midClientY;
+
+          const factor = pinchStateRef.current.dist > 0 ? dist / pinchStateRef.current.dist : 1;
+          if (Math.abs(factor - 1) >= 0.015) {
+            const curZoom = activeTab.deviceMode.enabled
               ? (activeTab.deviceMode.deviceZoom ?? 100)
               : activeTab.zoom;
-            setZoom(activeTab.id, currentZoom + (delta > 0 ? 5 : -5));
-            pinchDistRef.current = dist;
+            applyZoomWithFocus(curZoom * factor, vpX, vpY);
+            pinchStateRef.current = { dist, midX: vpX, midY: vpY };
           }
         }}
-        onTouchEnd={() => {
-          pinchDistRef.current = null;
+        onTouchEnd={(e) => {
+          if (e.touches.length < 2) {
+            pinchStateRef.current = null;
+          }
+          if (doubleTapZoomEnabled && !isInternal && e.touches.length === 0 && e.changedTouches.length === 1) {
+            const touch = e.changedTouches[0];
+            const now = Date.now();
+            const prev = stageLastTapRef.current;
+            if (prev && now - prev.time <= 300 && Math.hypot(touch.clientX - prev.x, touch.clientY - prev.y) <= 32) {
+              stageLastTapRef.current = null;
+              const rect = stageRef.current?.getBoundingClientRect();
+              resetZoomWithFocus(
+                rect ? touch.clientX - rect.left : undefined,
+                rect ? touch.clientY - rect.top : undefined,
+              );
+            } else {
+              stageLastTapRef.current = { time: now, x: touch.clientX, y: touch.clientY };
+            }
+          }
+        }}
+        onTouchCancel={() => {
+          pinchStateRef.current = null;
         }}
       >
         {isInternal ? (
@@ -640,12 +897,23 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
           />
         ) : (
           <div
-            className={`ms-browser-device-slot ${deviceEnabled ? 'is-device-mode' : ''}`}
-            style={deviceEnabled ? { width: scaledSlotW, height: scaledSlotH } : undefined}
+            ref={slotRef}
+            className={`ms-browser-device-slot ${deviceEnabled ? 'is-device-mode' : ''} ${
+              !deviceEnabled && isNormalMagnified ? 'is-scaled-slot' : ''
+            }`}
+            style={
+              deviceEnabled
+                ? { width: scaledSlotW, height: scaledSlotH }
+                : isNormalMagnified
+                  ? { width: normalSlotW, height: normalSlotH }
+                  : undefined
+            }
           >
             <div
               className={`ms-browser-device-frame ${deviceEnabled ? 'is-device-mode' : ''} ${
-                deviceEnabled && showDeviceFrame ? 'has-border' : ''
+                !deviceEnabled && isNormalMagnified ? 'is-scaled-frame' : ''
+              } ${deviceEnabled && showDeviceFrame ? 'has-border' : ''} ${
+                isScrubbing ? 'is-scrubbing' : ''
               }`}
               style={
                 deviceEnabled
@@ -655,7 +923,14 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
                       transform: `scale(${effectiveDeviceScale})`,
                       transformOrigin: 'top left',
                     }
-                  : undefined
+                  : isNormalMagnified
+                    ? {
+                        width: stageSize.width,
+                        height: stageSize.height,
+                        transform: `scale(${normalScale})`,
+                        transformOrigin: 'top left',
+                      }
+                    : undefined
               }
             >
               <iframe
@@ -665,6 +940,9 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
                 className={`ms-browser-iframe ${pageBg} ${forceDark ? 'force-dark' : ''}`}
                 onLoad={() => {
                   setTabMeta(activeTab.id, { loading: false, progress: 100 });
+                  const nonceMatch = activeTab.virtualHtml?.match(/var NONCE = "([^"]+)"/);
+                  const nonce = nonceMatch?.[1] || `mb_${activeTab.id}`;
+                  injectMonoBridgeIntoFrame(iframeRef.current, nonce, activeTab.id);
                   if (useBrowserStore.getState().devtoolsOpen) {
                     void openSugerDevtools(iframeRef.current, sugerTheme);
                   }
@@ -689,6 +967,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
         history={globalHistory}
         bookmarks={bookmarks}
         pinchZoom={pinchZoomEnabled}
+        doubleTapZoom={doubleTapZoomEnabled}
         fullscreen={fullscreen}
         overlayOpen={overlay.open}
         overlayOpacity={overlay.opacity}
@@ -697,11 +976,16 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
         onNewTab={() => newTab()}
         onDuplicateTab={() => duplicateTab(activeTab.id)}
         onNavigate={(u) => navigate(activeTab.id, u)}
-        onZoomIn={() => stepZoom(activeTab.id, 1)}
-        onZoomOut={() => stepZoom(activeTab.id, -1)}
-        onZoomReset={() => resetZoom(activeTab.id)}
-        onToggleFullscreen={() => setFullscreen(!fullscreen)}
+        onZoomIn={() => stepZoomWithFocus(1)}
+        onZoomOut={() => stepZoomWithFocus(-1)}
+        onZoomReset={() => resetZoomWithFocus()}
+        onToggleFullscreen={() => {
+          const nextFs = !fullscreen;
+          if (nextFs && topNavOpen) setTopNavOpen(false);
+          setFullscreen(nextFs);
+        }}
         onTogglePinchZoom={() => updateSetting('browser.pinchZoom', !pinchZoomEnabled)}
+        onToggleDoubleTapZoom={() => updateSetting('browser.doubleTapZoom', !doubleTapZoomEnabled)}
         onPrint={() => engineRef.current?.print()}
         onOpenFind={() => setFindState(activeTab.id, { open: true })}
         onToggleDevtools={() => handleToggleSugerDevtools()}

@@ -417,7 +417,9 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                   const displayName = !hasNlsPlaceholders(merged.name)
                     ? merged.name
                     : normalizedRemote.name;
+                  const updateNotifId = `ext-update-${normalizedRemote.id}`;
                   useNotificationStore.getState().addNotification({
+                    id: updateNotifId,
                     type: 'info',
                     title: t('Update Available'),
                     message: t('{0} has a new version.', displayName),
@@ -427,7 +429,10 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                       {
                         label: t('Update'),
                         variant: 'type1',
-                        onClick: () => get().updateExtension(normalizedRemote.id),
+                        onClick: () => {
+                          useNotificationStore.getState().removeNotification(updateNotifId);
+                          void get().updateExtension(normalizedRemote.id);
+                        },
                       },
                     ],
                   });
@@ -519,7 +524,9 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                 if (isNewerVersion(record.version, remoteExt.version)) {
                   updates[id] = remoteExt.version;
                   const displayName = mergedExts[remoteIdx].name || remoteExt.name;
+                  const updateNotifId = `ext-update-${id}`;
                   useNotificationStore.getState().addNotification({
+                    id: updateNotifId,
                     type: 'info',
                     title: t('Update Available'),
                     message: t('{0} has a new version (v{1}).', displayName, remoteExt.version),
@@ -529,7 +536,10 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                       {
                         label: t('Update Now'),
                         variant: 'type1',
-                        onClick: () => get().updateExtension(id),
+                        onClick: () => {
+                          useNotificationStore.getState().removeNotification(updateNotifId);
+                          void get().updateExtension(id);
+                        },
                       },
                     ],
                   });

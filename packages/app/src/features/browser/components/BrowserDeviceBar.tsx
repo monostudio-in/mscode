@@ -16,6 +16,7 @@ interface BrowserDeviceBarProps {
   deviceMode: BrowserDeviceModeState;
   onSelectPreset: (presetId: string) => void;
   onUpdate: (patch: Partial<BrowserDeviceModeState>) => void;
+  onScrubPreview?: (dims: { width: number; height: number } | null) => void;
   onClose: () => void;
 }
 
@@ -27,10 +28,14 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
   deviceMode,
   onSelectPreset,
   onUpdate,
+  onScrubPreview,
   onClose,
 }) => {
   const [editAxis, setEditAxis] = useState<ScrubAxis | null>(null);
+  const [scrubDraftVal, setScrubDraftVal] = useState<number | null>(null);
   const suppressClickRef = useRef(false);
+  const previewRafRef = useRef<number | null>(null);
+  const latestPreviewRef = useRef<{ width: number; height: number } | null>(null);
   const swipeBarRef = useRef<{
     pointerId: number;
     startX: number;
@@ -43,17 +48,51 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
     startX: number;
     startY: number;
     startVal: number;
+    currentVal: number;
     lastHapticVal: number;
     moved: boolean;
   } | null>(null);
 
-  const displayW = deviceMode.rotated ? deviceMode.height : deviceMode.width;
-  const displayH = deviceMode.rotated ? deviceMode.width : deviceMode.height;
+  const rawW = deviceMode.rotated ? deviceMode.height : deviceMode.width;
+  const rawH = deviceMode.rotated ? deviceMode.width : deviceMode.height;
+  const displayW = editAxis === 'width' && scrubDraftVal !== null ? scrubDraftVal : rawW;
+  const displayH = editAxis === 'height' && scrubDraftVal !== null ? scrubDraftVal : rawH;
+
+  const schedulePreview = useCallback(
+    (dims: { width: number; height: number } | null) => {
+      if (!onScrubPreview) return;
+      latestPreviewRef.current = dims;
+      if (dims === null) {
+        if (previewRafRef.current !== null) {
+          cancelAnimationFrame(previewRafRef.current);
+          previewRafRef.current = null;
+        }
+        onScrubPreview(null);
+        return;
+      }
+      if (previewRafRef.current !== null) return;
+      previewRafRef.current = requestAnimationFrame(() => {
+        previewRafRef.current = null;
+        onScrubPreview(latestPreviewRef.current);
+      });
+    },
+    [onScrubPreview],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (previewRafRef.current !== null) {
+        cancelAnimationFrame(previewRafRef.current);
+      }
+    };
+  }, []);
 
   const dismissOverlay = useCallback(() => {
     setEditAxis(null);
+    setScrubDraftVal(null);
+    schedulePreview(null);
     spawnClickShield();
-  }, []);
+  }, [schedulePreview]);
 
   useEffect(() => {
     if (!editAxis) return;
@@ -79,8 +118,10 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
   useEffect(() => {
     if (!deviceMode.enabled && editAxis) {
       setEditAxis(null);
+      setScrubDraftVal(null);
+      schedulePreview(null);
     }
-  }, [deviceMode.enabled, editAxis]);
+  }, [deviceMode.enabled, editAxis, schedulePreview]);
 
   const selectOptions: SelectOption[] = useMemo(() => {
     const base: SelectOption[] = DEVICE_PRESETS.map((p) => ({
@@ -110,7 +151,7 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
     return deviceMode.presetId;
   }, [selectOptions, deviceMode.presetId]);
 
-  const applyDimension = useCallback(
+  const commitDimension = useCallback(
     (axis: ScrubAxis, nextVal: number) => {
       const clamped = clampDeviceDimension(nextVal);
       if (axis === 'width') {
@@ -128,6 +169,21 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
       }
     },
     [deviceMode.rotated, onUpdate],
+  );
+
+  const previewDimension = useCallback(
+    (axis: ScrubAxis, nextVal: number) => {
+      const clamped = clampDeviceDimension(nextVal);
+      setScrubDraftVal(clamped);
+      const nextDisplayW = axis === 'width' ? clamped : rawW;
+      const nextDisplayH = axis === 'height' ? clamped : rawH;
+      schedulePreview(
+        deviceMode.rotated
+          ? { width: nextDisplayH, height: nextDisplayW }
+          : { width: nextDisplayW, height: nextDisplayH },
+      );
+    },
+    [deviceMode.rotated, rawH, rawW, schedulePreview],
   );
 
   const activeAxisValue = editAxis === 'width' ? displayW : displayH;
@@ -201,6 +257,7 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
             onClick={() => {
               if (suppressClickRef.current) return;
               haptic('light');
+              setScrubDraftVal(rawW);
               setEditAxis('width');
             }}
           >
@@ -217,6 +274,7 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
             onClick={() => {
               if (suppressClickRef.current) return;
               haptic('light');
+              setScrubDraftVal(rawH);
               setEditAxis('height');
             }}
           >
@@ -262,6 +320,7 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
                 startX: e.clientX,
                 startY: e.clientY,
                 startVal: activeAxisValue,
+                currentVal: activeAxisValue,
                 lastHapticVal: activeAxisValue,
                 moved: false,
               };
@@ -277,7 +336,8 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
               if (!s.moved) return;
               const delta = Math.round(dy * 1.5);
               const next = clampDeviceDimension(s.startVal + delta);
-              applyDimension(editAxis, next);
+              s.currentVal = next;
+              previewDimension(editAxis, next);
               if (Math.abs(next - s.lastHapticVal) >= 12) {
                 s.lastHapticVal = next;
                 haptic('selection');
@@ -294,23 +354,37 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
               } catch {
                 /* ignore */
               }
-              if (!s.moved) {
+              if (s.moved) {
+                commitDimension(editAxis, s.currentVal);
+                setScrubDraftVal(null);
+                schedulePreview(null);
+              } else {
                 haptic('light');
                 dismissOverlay();
               }
             }}
             onPointerCancel={(e) => {
-              if (scrubRef.current?.pointerId === e.pointerId) {
+              const s = scrubRef.current;
+              if (s?.pointerId === e.pointerId) {
                 scrubRef.current = null;
+                if (s.moved) {
+                  commitDimension(editAxis, s.currentVal);
+                }
+                setScrubDraftVal(null);
+                schedulePreview(null);
               }
             }}
             onKeyDown={(e) => {
               if (e.key === 'ArrowUp' || e.key === '+') {
                 e.preventDefault();
-                applyDimension(editAxis, activeAxisValue + 10);
+                const next = clampDeviceDimension(activeAxisValue + 10);
+                setScrubDraftVal(next);
+                commitDimension(editAxis, next);
               } else if (e.key === 'ArrowDown' || e.key === '-') {
                 e.preventDefault();
-                applyDimension(editAxis, activeAxisValue - 10);
+                const next = clampDeviceDimension(activeAxisValue - 10);
+                setScrubDraftVal(next);
+                commitDimension(editAxis, next);
               }
             }}
             tabIndex={0}

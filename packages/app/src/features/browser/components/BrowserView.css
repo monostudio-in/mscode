@@ -370,7 +370,7 @@
   white-space: nowrap;
 }
 
-/* ── Width / Height Vertical Scrub Blur Overlay ─────────────────────── */
+/* ── Width / Height Vertical Scrub Overlay ─────────────────────────── */
 .ms-browser-dim-scrub-overlay {
   position: fixed;
   inset: 0;
@@ -378,13 +378,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.36);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(8, 10, 14, 0.56);
   touch-action: none;
   user-select: none;
   outline: none;
-  animation: ms-browser-fade-in 150ms ease-out forwards;
 }
 
 .ms-browser-dim-scrub-card {
@@ -432,7 +429,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: auto;
   background-color: var(--ms-bg-main);
 }
 
@@ -451,9 +448,13 @@
   min-width: 0;
   min-height: 0;
   display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
 }
 
-.ms-browser-device-slot.is-device-mode {
+.ms-browser-device-slot.is-device-mode,
+.ms-browser-device-slot.is-scaled-slot {
   flex: 0 0 auto;
   margin: auto;
   display: block;
@@ -466,15 +467,22 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  display: flex;
+  display: block;
   position: relative;
   overflow: hidden;
 }
 
-.ms-browser-device-frame.is-device-mode {
+.ms-browser-device-frame.is-device-mode,
+.ms-browser-device-frame.is-scaled-frame {
   flex: 0 0 auto;
   display: block;
   background-color: #ffffff;
+}
+
+.ms-browser-device-frame.is-scrubbing {
+  transition: none !important;
+  box-shadow: none !important;
+  will-change: transform, width, height;
 }
 
 .ms-browser-device-frame.has-border {

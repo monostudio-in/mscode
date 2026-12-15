@@ -340,7 +340,16 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
                   customStyle={act.customStyle}
                   onClick={(e) => { 
                     e.stopPropagation(); 
+                    const prevSnapshot = notif;
                     act.onClick(); 
+                    if (act.keepOpen !== true) {
+                      const current = useNotificationStore
+                        .getState()
+                        .notifications.find((n) => n.id === prevSnapshot.id);
+                      if (current === prevSnapshot) {
+                        removeNotification(prevSnapshot.id);
+                      }
+                    }
                   }}
                 >
                   {act.label}

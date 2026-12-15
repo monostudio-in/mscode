@@ -255,6 +255,72 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
       }
     }
   });
+  var pinchLastDist = null;
+  var lastTapTime = 0;
+  var lastTapX = 0;
+  var lastTapY = 0;
+  function getTouchDist(t0, t1) {
+    var dx = t0.clientX - t1.clientX;
+    var dy = t0.clientY - t1.clientY;
+    return Math.hypot(dx, dy);
+  }
+  function getTouchMid(t0, t1) {
+    return { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 };
+  }
+  window.addEventListener('touchstart', function(ev) {
+    if (ev.touches.length === 2) {
+      pinchLastDist = getTouchDist(ev.touches[0], ev.touches[1]);
+      lastTapTime = 0;
+      if (ev.cancelable) ev.preventDefault();
+    } else if (ev.touches.length > 2) {
+      pinchLastDist = null;
+    }
+  }, { passive: false, capture: true });
+  window.addEventListener('touchmove', function(ev) {
+    if (ev.touches.length === 2) {
+      var dist = getTouchDist(ev.touches[0], ev.touches[1]);
+      var mid = getTouchMid(ev.touches[0], ev.touches[1]);
+      if (pinchLastDist && pinchLastDist > 0) {
+        var factor = dist / pinchLastDist;
+        if (Math.abs(factor - 1) >= 0.015) {
+          send('pinchZoom', { factor: factor, clientX: mid.x, clientY: mid.y });
+          pinchLastDist = dist;
+        }
+      } else {
+        pinchLastDist = dist;
+      }
+      if (ev.cancelable) ev.preventDefault();
+    }
+  }, { passive: false, capture: true });
+  window.addEventListener('touchend', function(ev) {
+    if (ev.touches.length < 2) {
+      pinchLastDist = null;
+    }
+    if (ev.touches.length === 0 && ev.changedTouches.length === 1) {
+      var target = ev.target;
+      var tag = target && target.tagName ? target.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      var t = ev.changedTouches[0];
+      var now = Date.now();
+      if (lastTapTime && (now - lastTapTime) <= 300 && Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY) <= 32) {
+        lastTapTime = 0;
+        send('doubleTapZoom', { clientX: t.clientX, clientY: t.clientY });
+      } else {
+        lastTapTime = now;
+        lastTapX = t.clientX;
+        lastTapY = t.clientY;
+      }
+    }
+  }, { passive: true, capture: true });
+  window.addEventListener('touchcancel', function() {
+    pinchLastDist = null;
+  }, { passive: true, capture: true });
+  window.addEventListener('wheel', function(ev) {
+    if (ev.ctrlKey || ev.metaKey) {
+      if (ev.cancelable) ev.preventDefault();
+      send('wheelZoom', { deltaY: ev.deltaY, clientX: ev.clientX, clientY: ev.clientY });
+    }
+  }, { passive: false, capture: true });
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function() { emitMeta(); send('domSnapshot', { tree: snapshotDom(document.documentElement, 0) }); });
   } else {
@@ -263,6 +329,33 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
   window.addEventListener('load', function() { emitMeta(); send('loaded', { title: document.title || '' }); });
 })();
 </script>`;
+}
+
+/**
+ * Safely attaches the pinch-zoom, wheel-zoom, and double-tap bridge script to any accessible
+ * same-origin iframe document (e.g., localhost/LAN live servers not built via buildVirtualPreviewHtml).
+ */
+export function injectMonoBridgeIntoFrame(
+  iframe: HTMLIFrameElement | null,
+  nonce: string,
+  tabId: string,
+): boolean {
+  if (!iframe) return false;
+  try {
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow as (Window & { __monoBrowserBridge?: boolean }) | null;
+    if (!doc || !win) return false;
+    if (win.__monoBrowserBridge) return true;
+    const htmlWithScript = buildMonoBridgeScript(nonce, tabId);
+    const code = htmlWithScript.replace(/^<script[^>]*>/i, '').replace(/<\/script>$/i, '');
+    const script = doc.createElement('script');
+    script.setAttribute('data-mono-bridge', '1');
+    script.textContent = code;
+    (doc.head || doc.documentElement || doc.body)?.appendChild(script);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

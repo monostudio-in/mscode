@@ -175,7 +175,10 @@ class LspProcessManager {
           {
             label: promptCfg.cancelLabel || 'Not Now',
             variant: 'type2',
-            onClick: () => finish(false),
+            onClick: () => {
+              finish(false);
+              useNotificationStore.getState().removeNotification(notifId);
+            },
           },
         ],
       });

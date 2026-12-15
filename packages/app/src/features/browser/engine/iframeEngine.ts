@@ -90,6 +90,29 @@ export class IframeEngine implements BrowserEngine {
           }
           break;
         }
+        case 'pinchZoom':
+          this.events.onGesture?.({
+            kind: 'pinch',
+            factor: Number(data.payload?.factor || 1),
+            clientX: Number(data.payload?.clientX || 0),
+            clientY: Number(data.payload?.clientY || 0),
+          });
+          break;
+        case 'wheelZoom':
+          this.events.onGesture?.({
+            kind: 'wheel',
+            deltaY: Number(data.payload?.deltaY || 0),
+            clientX: Number(data.payload?.clientX || 0),
+            clientY: Number(data.payload?.clientY || 0),
+          });
+          break;
+        case 'doubleTapZoom':
+          this.events.onGesture?.({
+            kind: 'doubleTap',
+            clientX: Number(data.payload?.clientX || 0),
+            clientY: Number(data.payload?.clientY || 0),
+          });
+          break;
         case 'source': {
           const reqId = String(data.payload?.requestId || '');
           const resolver = this.pendingSourceResolvers.get(reqId);
@@ -174,10 +197,25 @@ export class IframeEngine implements BrowserEngine {
 
   setZoom(pct: number): void {
     const scale = Math.max(0.25, Math.min(5, pct / 100));
-    this.iframe.style.transform = scale === 1 ? '' : `scale(${scale})`;
+    if (Math.abs(scale - 1) < 0.001) {
+      this.iframe.style.position = '';
+      this.iframe.style.top = '';
+      this.iframe.style.left = '';
+      this.iframe.style.transform = '';
+      this.iframe.style.transformOrigin = '';
+      this.iframe.style.width = '100%';
+      this.iframe.style.height = '100%';
+      return;
+    }
+    // Use absolute sizing inside .ms-browser-device-frame so flex constraints never squash
+    // 100/scale% down to 100% and leave blank space on the right edge.
+    this.iframe.style.position = 'absolute';
+    this.iframe.style.top = '0';
+    this.iframe.style.left = '0';
+    this.iframe.style.transform = `scale(${scale})`;
     this.iframe.style.transformOrigin = 'top left';
-    this.iframe.style.width = scale === 1 ? '100%' : `${(100 / scale).toFixed(4)}%`;
-    this.iframe.style.height = scale === 1 ? '100%' : `${(100 / scale).toFixed(4)}%`;
+    this.iframe.style.width = `${(100 / scale).toFixed(4)}%`;
+    this.iframe.style.height = `${(100 / scale).toFixed(4)}%`;
   }
 
   find(query: string, opts?: { caseSensitive?: boolean; wholeWord?: boolean }): Promise<{ count: number; index: number }> {

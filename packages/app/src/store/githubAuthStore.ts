@@ -353,8 +353,10 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
       }
 
       const isPreviouslyDenied = state.trustedExtensions[extId]?.granted === false;
+      const gatekeeperNotifId = `gatekeeper-auth-${extId}`;
 
       useNotificationStore.getState().addNotification({
+        id: gatekeeperNotifId,
         type: 'confirmation',
         title: isPreviouslyDenied ? t('Re-enable Access') : t('Extension Access Request'),
         source: t('Gatekeeper'),
@@ -364,18 +366,24 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
         actions: [
           {
             label: t('Allow'), variant: 'type1', onClick: async () => {
+              useNotificationStore.getState().removeNotification(gatekeeperNotifId);
               const newExts = { ...get().trustedExtensions, [extId]: { id: extId, name: extName, granted: true } };
               set({ trustedExtensions: newExts });
-              await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true });
+              try {
+                await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true });
+              } catch { /* ignore */ }
 
               resolve(get().token || null);
             }
           },
           {
             label: t('Deny'), variant: 'type2', onClick: async () => {
+              useNotificationStore.getState().removeNotification(gatekeeperNotifId);
               const newExts = { ...get().trustedExtensions, [extId]: { id: extId, name: extName, granted: false } };
               set({ trustedExtensions: newExts });
-              await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true });
+              try {
+                await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true });
+              } catch { /* ignore */ }
               resolve(null);
             }
           }
@@ -412,6 +420,15 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
 
     await applyGitConfig(normalizedUser.name || normalizedUser.login, normalizedUser.email);
 
+    // Clear any stale Gatekeeper prompts for extensions already granted under this session
+    const grantedExts = get().trustedExtensions;
+    const notifStore = useNotificationStore.getState();
+    for (const [id, info] of Object.entries(grantedExts)) {
+      if (info?.granted) {
+        notifStore.removeNotification(`gatekeeper-auth-${id}`);
+      }
+    }
+
     try {
       const state = get();
       await Filesystem.writeFile({
@@ -435,6 +452,7 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
     if (exts[extId]) {
       exts[extId].granted = !exts[extId].granted;
       set({ trustedExtensions: exts });
+      useNotificationStore.getState().removeNotification(`gatekeeper-auth-${extId}`);
       try { await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: exts }), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true }); } catch {}
     }
   },

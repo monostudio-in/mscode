@@ -28,6 +28,7 @@ interface BrowserMenuProps {
   history: BrowserHistoryEntry[];
   bookmarks: BrowserBookmark[];
   pinchZoom: boolean;
+  doubleTapZoom: boolean;
   fullscreen: boolean;
   overlayOpen: boolean;
   overlayOpacity: number;
@@ -41,6 +42,7 @@ interface BrowserMenuProps {
   onZoomReset: () => void;
   onToggleFullscreen: () => void;
   onTogglePinchZoom: () => void;
+  onToggleDoubleTapZoom: () => void;
   onPrint: () => void;
   onOpenFind: () => void;
   onToggleDevtools: () => void;
@@ -63,6 +65,7 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
   history,
   bookmarks,
   pinchZoom,
+  doubleTapZoom,
   fullscreen,
   overlayOpen,
   overlayOpacity,
@@ -76,6 +79,7 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
   onZoomReset,
   onToggleFullscreen,
   onTogglePinchZoom,
+  onToggleDoubleTapZoom,
   onPrint,
   onOpenFind,
   onToggleDevtools,
@@ -471,6 +475,20 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
             <Icon name="zoom-in" size={16} />
             <span className="ms-browser-menu-row-label">{t('Pinch to zoom')}</span>
             <Icon name={pinchZoom ? 'check' : 'circle-large-outline'} size={14} />
+          </button>
+
+          <button
+            type="button"
+            className="ms-browser-menu-row ms-browser-touch"
+            onClick={() => {
+              if (suppressClickRef.current) return;
+              haptic('selection');
+              onToggleDoubleTapZoom();
+            }}
+          >
+            <Icon name="screen-normal" size={16} />
+            <span className="ms-browser-menu-row-label">{t('Double-tap to adjust 100%')}</span>
+            <Icon name={doubleTapZoom ? 'check' : 'circle-large-outline'} size={14} />
           </button>
 
           <div className="ms-browser-menu-sep" />

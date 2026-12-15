@@ -15,6 +15,8 @@ export interface NotificationAction {
   onClick: () => void;
   variant?: 'type1' | 'type2';
   customStyle?: React.CSSProperties;
+  /** Keep notification card open after clicking this action (defaults to auto-removing prompt). */
+  keepOpen?: boolean;
 }
 
 /**

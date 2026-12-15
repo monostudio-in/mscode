@@ -104,6 +104,7 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
 
   return (
     <div
+      data-spotlight-id="browser-toolbar"
       className={`ms-browser-toolbar ${compact ? 'is-compact' : ''}`}
       onPointerDown={(e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;

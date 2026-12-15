@@ -166,6 +166,11 @@ export interface BrowserFileServerProvider {
   resolveUrl: (filePath: string, workspacePath: string | null) => Promise<string | null> | string | null;
 }
 
+export type BrowserGestureEvent =
+  | { kind: 'pinch'; factor: number; clientX: number; clientY: number }
+  | { kind: 'wheel'; deltaY: number; clientX: number; clientY: number }
+  | { kind: 'doubleTap'; clientX: number; clientY: number };
+
 export interface BrowserEngineEvents {
   onNavigate?: (url: string) => void;
   onTitle?: (title: string) => void;
@@ -176,6 +181,7 @@ export interface BrowserEngineEvents {
   onNetwork?: (entry: Omit<BrowserNetworkEntry, 'id'>) => void;
   onDomSnapshot?: (tree: BrowserDomNode | null) => void;
   onFindResult?: (count: number, index: number) => void;
+  onGesture?: (gesture: BrowserGestureEvent) => void;
 }
 
 export interface BrowserEngine {
