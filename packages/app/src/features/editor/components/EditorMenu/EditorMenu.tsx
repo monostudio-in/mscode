@@ -247,8 +247,8 @@ export const EditorContextMenu: React.FC = () => {
               key={item.id}
               className={`ms-android-item ${item.disabled ? 'disabled' : ''} ${activeSubId === item.id ? 'active-sub' : ''}`}
               style={{ position: 'relative' }}
-              onMouseEnter={() => item.children?.length && setActiveSubId(item.id)}
-              onMouseLeave={() => item.children?.length && setActiveSubId(null)}
+              onPointerEnter={(e) => e.pointerType === 'mouse' && item.children?.length && setActiveSubId(item.id)}
+              onPointerLeave={(e) => e.pointerType === 'mouse' && item.children?.length && setActiveSubId(null)}
               onClick={(e) => handleItemClick(e, item)}
             >
               {itemDisplay !== 'label' && item.icon && <Icon name={item.icon as any} size={18} />}
@@ -276,15 +276,15 @@ export const EditorContextMenu: React.FC = () => {
               key={item.id}
               className={`ms-vertical-item ${item.disabled ? 'disabled' : ''}`}
               style={{ position: 'relative' }}
-              onMouseEnter={(e) => {
-                if (item.children?.length) {
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse' && item.children?.length) {
                   setActiveSubId(item.id);
                   const rect = e.currentTarget.getBoundingClientRect();
                   // Smart Edge Detection: Automatically forces sub-menus leftward if right screen estate runs thin
                   setSubPosition(rect.right + 220 > window.innerWidth && rect.left - 220 > 0 ? 'left' : 'right');
                 }
               }}
-              onMouseLeave={() => item.children?.length && setActiveSubId(null)}
+              onPointerLeave={(e) => e.pointerType === 'mouse' && item.children?.length && setActiveSubId(null)}
               onClick={(e) => handleItemClick(e, item)}
             >
               <div className="ms-menu-icon-slot">

@@ -1,4 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { haptic } from '@mono/editor';
 import './Select.css';
 import { Icon } from '../Icon/IconRegistry';
 
@@ -13,9 +15,9 @@ export interface SelectOption {
   /** Optional secondary details shown alongside the label */
   description?: string;
   /** Optional element rendered on the left side of the option */
-  leftIcon?: React.ReactNode; 
+  leftIcon?: React.ReactNode;
   /** Optional element rendered on the right side of the option */
-  rightIcon?: React.ReactNode; 
+  rightIcon?: React.ReactNode;
   /** Determines if the individual option is interactive */
   disabled?: boolean;
 }
@@ -33,55 +35,182 @@ interface SelectProps {
   /** Inline styles applied directly to the outer container */
   style?: React.CSSProperties;
   /** Custom class names to append to the outer container */
-  className?: string; 
+  className?: string;
   /** If true, wraps long text labels instead of truncating them */
-  wrapOptions?: boolean; 
+  wrapOptions?: boolean;
   /** Controls where the dropdown menu opens relative to the trigger button */
   placement?: 'top' | 'bottom';
   /** If true, disables the entire component and prevents interaction */
   disabled?: boolean;
+  /** Renders dropdown in a fixed document.body portal so overflow:hidden containers do not clip it */
+  portal?: boolean;
+  /** Compact density styling (e.g. for toolbars / Device Mode bar) */
+  compact?: boolean;
+  /** Accessible label for the trigger */
+  ariaLabel?: string;
+}
+
+interface PortalPosition {
+  left: number;
+  width: number;
+  top?: number;
+  bottom?: number;
 }
 
 /**
  * A highly customizable dropdown select component designed for application settings and toolbars.
  */
-export const Select: React.FC<SelectProps> = ({ 
-  options, 
-  value, 
-  onChange, 
-  style, 
-  className = '', 
-  wrapOptions = false, 
+export const Select: React.FC<SelectProps> = ({
+  options,
+  value,
+  onChange,
+  style,
+  className = '',
+  wrapOptions = false,
   placement = 'bottom',
-  disabled = false 
+  disabled = false,
+  portal = false,
+  compact = false,
+  ariaLabel,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [portalPos, setPortalPos] = useState<PortalPosition | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Closes the dropdown menu automatically when clicking outside of the component boundaries
+  const updatePortalPosition = useCallback(() => {
+    if (!portal || !triggerRef.current || typeof window === 'undefined') return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const vw = window.innerWidth || 360;
+    const vh = window.innerHeight || 640;
+    const width = Math.max(rect.width, 160);
+    const left = Math.max(8, Math.min(rect.left, vw - width - 8));
+    if (placement === 'top') {
+      setPortalPos({ left, width, bottom: vh - rect.top + 4 });
+    } else {
+      setPortalPos({ left, width, top: rect.bottom + 4 });
+    }
+  }, [portal, placement]);
+
+  // Closes the dropdown menu automatically when clicking outside both trigger and dropdown portal
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
+    if (!isOpen) return;
+    const handleClickOutside = (event: MouseEvent | PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (containerRef.current?.contains(target)) return;
+      if (dropdownRef.current?.contains(target)) return;
+      setIsOpen(false);
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    document.addEventListener('pointerdown', handleClickOutside, true);
+    document.addEventListener('mousedown', handleClickOutside, true);
+    return () => {
+      document.removeEventListener('pointerdown', handleClickOutside, true);
+      document.removeEventListener('mousedown', handleClickOutside, true);
+    };
+  }, [isOpen]);
 
-  const selectedOption = options.find(opt => opt.value === value) || options[0];
+  useEffect(() => {
+    if (!isOpen || !portal) return;
+    updatePortalPosition();
+    window.addEventListener('resize', updatePortalPosition);
+    window.addEventListener('scroll', updatePortalPosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePortalPosition);
+      window.removeEventListener('scroll', updatePortalPosition, true);
+    };
+  }, [isOpen, portal, updatePortalPosition]);
+
+  const selectedOption = options.find((opt) => opt.value === value) || options[0];
+
+  const dropdownContent = (
+    <div
+      ref={dropdownRef}
+      className={`ms-select-dropdown ${placement} ${compact ? 'compact' : ''} ${portal ? 'portal' : ''}`}
+      style={
+        portal && portalPos
+          ? {
+              position: 'fixed',
+              left: portalPos.left,
+              width: portalPos.width,
+              top: portalPos.top,
+              bottom: portalPos.bottom,
+              zIndex: 200100,
+            }
+          : undefined
+      }
+      role="listbox"
+    >
+      {options.map((opt) => (
+        <div
+          key={opt.value}
+          role="option"
+          aria-selected={opt.value === value}
+          className={`ms-select-option ${opt.value === value ? 'selected' : ''} ${wrapOptions ? 'wrap' : 'nowrap'} ${opt.disabled ? 'disabled' : ''}`}
+          onClick={() => {
+            if (opt.disabled) return;
+            haptic('selection');
+            onChange(opt.value);
+            setIsOpen(false);
+          }}
+        >
+          {opt.leftIcon && <span className="ms-select-icon">{opt.leftIcon}</span>}
+
+          <span
+            className="ms-select-option-label"
+            title={opt.label}
+            style={{ maxWidth: wrapOptions ? 'none' : opt.description ? '80%' : '100%' }}
+          >
+            {opt.label}
+          </span>
+
+          {opt.description && (
+            <span className="ms-select-option-desc" title={opt.description}>
+              {opt.description}
+            </span>
+          )}
+
+          {opt.rightIcon && <span className="ms-select-icon right">{opt.rightIcon}</span>}
+        </div>
+      ))}
+    </div>
+  );
 
   return (
-    <div 
-      className={`ms-select-container ${className} ${disabled ? 'disabled' : ''}`} 
-      ref={containerRef} 
+    <div
+      className={`ms-select-container ${className} ${compact ? 'compact' : ''} ${disabled ? 'disabled' : ''}`}
+      ref={containerRef}
       style={style}
     >
       {/* Trigger Button */}
-      <div 
-        className={`ms-select-trigger ${isOpen ? 'active' : ''} ${disabled ? 'disabled' : ''}`} 
+      <div
+        ref={triggerRef}
+        role="button"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabel}
+        aria-expanded={isOpen}
+        aria-haspopup="listbox"
+        className={`ms-select-trigger ${isOpen ? 'active' : ''} ${disabled ? 'disabled' : ''}`}
         onClick={() => {
-          if (!disabled) setIsOpen(!isOpen);
+          if (disabled) return;
+          haptic('selection');
+          if (!isOpen && portal) {
+            updatePortalPosition();
+          }
+          setIsOpen((prev) => !prev);
+        }}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            haptic('selection');
+            if (!isOpen && portal) updatePortalPosition();
+            setIsOpen((prev) => !prev);
+          } else if (e.key === 'Escape' && isOpen) {
+            e.stopPropagation();
+            setIsOpen(false);
+          }
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
@@ -94,40 +223,11 @@ export const Select: React.FC<SelectProps> = ({
       </div>
 
       {/* Dropdown Menu */}
-      {isOpen && !disabled && (
-        <div className={`ms-select-dropdown ${placement}`}>
-          {options.map((opt) => (
-            <div 
-              key={opt.value}
-              className={`ms-select-option ${opt.value === value ? 'selected' : ''} ${wrapOptions ? 'wrap' : 'nowrap'} ${opt.disabled ? 'disabled' : ''}`}
-              onClick={() => {
-                if (opt.disabled) return;
-                onChange(opt.value);
-                setIsOpen(false);
-              }}
-            >
-              {opt.leftIcon && <span className="ms-select-icon">{opt.leftIcon}</span>}
-              
-              {/* Layout adjustments: max-width is set dynamically to accommodate descriptions if present */}
-              <span 
-                className="ms-select-option-label" 
-                title={opt.label}
-                style={{ maxWidth: wrapOptions ? 'none' : (opt.description ? '80%' : '100%') }}
-              >
-                {opt.label}
-              </span>
-              
-              {opt.description && (
-                <span className="ms-select-option-desc" title={opt.description}>
-                  {opt.description}
-                </span>
-              )}
-
-              {opt.rightIcon && <span className="ms-select-icon right">{opt.rightIcon}</span>}
-            </div>
-          ))}
-        </div>
-      )}
+      {isOpen &&
+        !disabled &&
+        (portal && typeof document !== 'undefined'
+          ? createPortal(dropdownContent, document.body)
+          : dropdownContent)}
     </div>
   );
 };

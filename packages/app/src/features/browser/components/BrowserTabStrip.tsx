@@ -1,6 +1,7 @@
 // src/features/browser/components/BrowserTabStrip.tsx
 
-import React from 'react';
+import React, { useRef } from 'react';
+import { haptic } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { t } from '@/core/l10n';
 import type { BrowserTab } from '../types';
@@ -15,6 +16,7 @@ interface BrowserTabStripProps {
   onNewTab: () => void;
   onToggleFullscreen: () => void;
   onCloseBrowser: () => void;
+  onHideTopNav?: () => void;
 }
 
 export const BrowserTabStrip: React.FC<BrowserTabStripProps> = ({
@@ -27,9 +29,54 @@ export const BrowserTabStrip: React.FC<BrowserTabStripProps> = ({
   onNewTab,
   onToggleFullscreen,
   onCloseBrowser,
+  onHideTopNav,
 }) => {
+  const suppressClickRef = useRef(false);
+  const swipeRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    triggered: boolean;
+  } | null>(null);
+
   return (
-    <div className="ms-browser-tabstrip" role="tablist" aria-label={t('Browser tabs')}>
+    <div
+      className="ms-browser-tabstrip"
+      role="tablist"
+      aria-label={t('Browser tabs')}
+      onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        swipeRef.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          triggered: false,
+        };
+      }}
+      onPointerMove={(e) => {
+        const s = swipeRef.current;
+        if (!s || s.pointerId !== e.pointerId || s.triggered) return;
+        const dx = e.clientX - s.startX;
+        const dy = e.clientY - s.startY;
+        if (dy <= -18 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+          s.triggered = true;
+          suppressClickRef.current = true;
+          window.setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 260);
+          haptic('selection');
+          onHideTopNav?.();
+        }
+      }}
+      onPointerUp={(e) => {
+        if (swipeRef.current?.pointerId === e.pointerId) {
+          swipeRef.current = null;
+        }
+      }}
+      onPointerCancel={() => {
+        swipeRef.current = null;
+      }}
+    >
       <div className="ms-browser-tabs-scroll">
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
@@ -39,11 +86,16 @@ export const BrowserTabStrip: React.FC<BrowserTabStripProps> = ({
               role="tab"
               aria-selected={active}
               tabIndex={0}
-              className={`ms-browser-tab ms-touch-item ${active ? 'is-active' : ''}`}
-              onClick={() => onSelectTab(tab.id)}
+              className={`ms-browser-tab ms-browser-touch ${active ? 'is-active' : ''}`}
+              onClick={() => {
+                if (suppressClickRef.current) return;
+                haptic('light');
+                onSelectTab(tab.id);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
+                  haptic('light');
                   onSelectTab(tab.id);
                 }
               }}
@@ -65,10 +117,12 @@ export const BrowserTabStrip: React.FC<BrowserTabStripProps> = ({
               <span className="ms-browser-tab-title">{tab.title || tab.url}</span>
               <button
                 type="button"
-                className="ms-browser-tab-close"
+                className="ms-browser-tab-close ms-browser-touch"
                 aria-label={t('Close tab')}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (suppressClickRef.current) return;
+                  haptic('light');
                   onCloseTab(tab.id);
                 }}
               >
@@ -80,9 +134,13 @@ export const BrowserTabStrip: React.FC<BrowserTabStripProps> = ({
 
         <button
           type="button"
-          className="ms-browser-icon-btn ms-touch-item"
+          className="ms-browser-icon-btn ms-browser-touch"
           style={{ width: 28, height: 28, minWidth: 28 }}
-          onClick={onNewTab}
+          onClick={() => {
+            if (suppressClickRef.current) return;
+            haptic('light');
+            onNewTab();
+          }}
           aria-label={t('New tab')}
           title={t('New tab')}
         >
@@ -94,9 +152,13 @@ export const BrowserTabStrip: React.FC<BrowserTabStripProps> = ({
         {!isOverlay && (
           <button
             type="button"
-            className={`ms-browser-icon-btn ms-touch-item ${fullscreen ? 'is-active' : ''}`}
+            className={`ms-browser-icon-btn ms-browser-touch ${fullscreen ? 'is-active' : ''}`}
             style={{ width: 28, height: 28, minWidth: 28 }}
-            onClick={onToggleFullscreen}
+            onClick={() => {
+              if (suppressClickRef.current) return;
+              haptic('light');
+              onToggleFullscreen();
+            }}
             aria-label={fullscreen ? t('Exit fullscreen') : t('Fullscreen')}
             title={fullscreen ? t('Exit fullscreen') : t('Fullscreen')}
           >
@@ -105,9 +167,13 @@ export const BrowserTabStrip: React.FC<BrowserTabStripProps> = ({
         )}
         <button
           type="button"
-          className="ms-browser-icon-btn ms-touch-item"
+          className="ms-browser-icon-btn ms-browser-touch"
           style={{ width: 28, height: 28, minWidth: 28 }}
-          onClick={onCloseBrowser}
+          onClick={() => {
+            if (suppressClickRef.current) return;
+            haptic('light');
+            onCloseBrowser();
+          }}
           aria-label={t('Close browser')}
           title={t('Close browser')}
         >

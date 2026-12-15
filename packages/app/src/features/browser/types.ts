@@ -24,6 +24,7 @@ export interface BrowserDeviceModeState {
   dpr: number;
   userAgent: string;
   rotated: boolean;
+  deviceZoom?: number;
 }
 
 export interface BrowserTabHistoryItem {
@@ -270,6 +271,7 @@ export const DEFAULT_DEVICE_MODE: BrowserDeviceModeState = {
   dpr: 2.625,
   userAgent: DEVICE_PRESETS[0].userAgent,
   rotated: false,
+  deviceZoom: 100,
 };
 
 export const DEFAULT_FIND_STATE: BrowserFindState = {

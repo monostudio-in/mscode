@@ -494,4 +494,70 @@ describe('menu, activity bar, status panel, and smart terminal fixes', () => {
     );
     expect(topBarCss).toContain('inset-inline-start: var(--ms-topbar-leading-inset');
   });
+
+  it('prevents submenu ghost clicks when parent tap opens an overlapping submenu and restricts hover to mouse pointers', async () => {
+    const { shouldAcceptMenuClick } = await import('../src/ui/components/ContextMenu/ContextMenu');
+
+    const now = 5000;
+    // Suppressed parent item or immediate synthetic click right after submenu mount is blocked
+    expect(
+      shouldAcceptMenuClick({
+        itemId: 'sub-item-1',
+        suppressedItemId: null,
+        menuMountedAt: now - 40,
+        lastSubmenuOpenAt: now - 40,
+        now,
+        detail: 1,
+      }),
+    ).toBe(false);
+
+    // Explicitly suppressed item is blocked even with detail === 0
+    expect(
+      shouldAcceptMenuClick({
+        itemId: 'sub-item-1',
+        suppressedItemId: 'sub-item-1',
+        menuMountedAt: now - 1000,
+        lastSubmenuOpenAt: now - 1000,
+        now,
+        detail: 0,
+      }),
+    ).toBe(false);
+
+    // Keyboard activation (detail === 0) on non-suppressed item always works
+    expect(
+      shouldAcceptMenuClick({
+        itemId: 'sub-item-1',
+        suppressedItemId: null,
+        menuMountedAt: now - 10,
+        lastSubmenuOpenAt: now - 10,
+        now,
+        detail: 0,
+      }),
+    ).toBe(true);
+
+    // Fresh deliberate click inside submenu after guard window succeeds
+    expect(
+      shouldAcceptMenuClick({
+        itemId: 'sub-item-1',
+        suppressedItemId: null,
+        menuMountedAt: now,
+        lastSubmenuOpenAt: now,
+        now: now + 500,
+        detail: 1,
+      }),
+    ).toBe(true);
+
+    const ctxSrc = readFileSync(
+      resolve(import.meta.dir, '../src/ui/components/ContextMenu/ContextMenu.tsx'),
+      'utf8',
+    );
+    const editorMenuSrc = readFileSync(
+      resolve(import.meta.dir, '../src/features/editor/components/EditorMenu/EditorMenu.tsx'),
+      'utf8',
+    );
+    expect(ctxSrc).toContain("e.pointerType !== 'mouse'");
+    expect(ctxSrc).toContain('shouldAcceptMenuClick');
+    expect(editorMenuSrc).toContain("e.pointerType === 'mouse'");
+  });
 });
+

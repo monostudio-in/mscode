@@ -1,9 +1,16 @@
 // src/features/browser/components/BrowserDeviceBar.tsx
 
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { haptic } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Select, type SelectOption } from '@/ui/components/Select/Select';
+import { useBackButtonStore } from '@/store/backButtonStore';
+import { spawnClickShield } from '@/ui/utils/clickShield';
 import { t } from '@/core/l10n';
 import { DEVICE_PRESETS, type BrowserDeviceModeState } from '../types';
+
+type ScrubAxis = 'width' | 'height';
 
 interface BrowserDeviceBarProps {
   deviceMode: BrowserDeviceModeState;
@@ -12,83 +19,314 @@ interface BrowserDeviceBarProps {
   onClose: () => void;
 }
 
+export function clampDeviceDimension(val: number): number {
+  return Math.max(240, Math.min(3840, Math.round(val)));
+}
+
 export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
   deviceMode,
   onSelectPreset,
   onUpdate,
   onClose,
 }) => {
-  if (!deviceMode.enabled) return null;
+  const [editAxis, setEditAxis] = useState<ScrubAxis | null>(null);
+  const suppressClickRef = useRef(false);
+  const swipeBarRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    triggered: boolean;
+  } | null>(null);
+
+  const scrubRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startVal: number;
+    lastHapticVal: number;
+    moved: boolean;
+  } | null>(null);
 
   const displayW = deviceMode.rotated ? deviceMode.height : deviceMode.width;
   const displayH = deviceMode.rotated ? deviceMode.width : deviceMode.height;
 
+  const dismissOverlay = useCallback(() => {
+    setEditAxis(null);
+    spawnClickShield();
+  }, []);
+
+  useEffect(() => {
+    if (!editAxis) return;
+    const handlerId = 'browser-device-dim-scrub';
+    useBackButtonStore.getState().push(handlerId, () => {
+      dismissOverlay();
+      return true;
+    });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        dismissOverlay();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      useBackButtonStore.getState().remove(handlerId);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [editAxis, dismissOverlay]);
+
+  useEffect(() => {
+    if (!deviceMode.enabled && editAxis) {
+      setEditAxis(null);
+    }
+  }, [deviceMode.enabled, editAxis]);
+
+  const selectOptions: SelectOption[] = useMemo(() => {
+    const base: SelectOption[] = DEVICE_PRESETS.map((p) => ({
+      value: p.id,
+      label: p.label,
+      description: `${p.width}×${p.height}`,
+    }));
+    const matchesPreset = DEVICE_PRESETS.some(
+      (p) =>
+        p.id === deviceMode.presetId &&
+        ((p.width === deviceMode.width && p.height === deviceMode.height) ||
+          (deviceMode.rotated && p.height === deviceMode.width && p.width === deviceMode.height)),
+    );
+    if (!matchesPreset || deviceMode.presetId === 'custom') {
+      base.push({
+        value: 'custom',
+        label: t('Custom'),
+        description: `${displayW}×${displayH}`,
+      });
+    }
+    return base;
+  }, [deviceMode.presetId, deviceMode.width, deviceMode.height, deviceMode.rotated, displayW, displayH]);
+
+  const currentSelectValue = useMemo(() => {
+    const hasCustom = selectOptions.some((o) => o.value === 'custom');
+    if (hasCustom) return 'custom';
+    return deviceMode.presetId;
+  }, [selectOptions, deviceMode.presetId]);
+
+  const applyDimension = useCallback(
+    (axis: ScrubAxis, nextVal: number) => {
+      const clamped = clampDeviceDimension(nextVal);
+      if (axis === 'width') {
+        onUpdate(
+          deviceMode.rotated
+            ? { presetId: 'custom', height: clamped }
+            : { presetId: 'custom', width: clamped },
+        );
+      } else {
+        onUpdate(
+          deviceMode.rotated
+            ? { presetId: 'custom', width: clamped }
+            : { presetId: 'custom', height: clamped },
+        );
+      }
+    },
+    [deviceMode.rotated, onUpdate],
+  );
+
+  const activeAxisValue = editAxis === 'width' ? displayW : displayH;
+
   return (
-    <div className="ms-browser-devicebar" role="region" aria-label={t('Responsive Device Mode')}>
-      <select
-        className="ms-browser-device-select"
-        value={deviceMode.presetId}
-        onChange={(e) => onSelectPreset(e.target.value)}
-        aria-label={t('Device preset')}
-      >
-        {DEVICE_PRESETS.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.label}
-          </option>
-        ))}
-      </select>
-
-      <input
-        type="number"
-        className="ms-browser-device-dim"
-        value={displayW}
-        min={240}
-        max={3840}
-        aria-label={t('Viewport width')}
-        onChange={(e) => {
-          const val = Math.max(240, Math.min(3840, Number(e.target.value) || 360));
-          onUpdate(deviceMode.rotated ? { height: val } : { width: val });
+    <>
+      <div
+        className="ms-browser-devicebar"
+        role="region"
+        aria-label={t('Responsive Device Mode')}
+        onPointerDown={(e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          swipeBarRef.current = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            triggered: false,
+          };
         }}
-      />
-      <span style={{ color: 'var(--ms-text-faded)' }}>×</span>
-      <input
-        type="number"
-        className="ms-browser-device-dim"
-        value={displayH}
-        min={240}
-        max={3840}
-        aria-label={t('Viewport height')}
-        onChange={(e) => {
-          const val = Math.max(240, Math.min(3840, Number(e.target.value) || 640));
-          onUpdate(deviceMode.rotated ? { width: val } : { height: val });
+        onPointerMove={(e) => {
+          const s = swipeBarRef.current;
+          if (!s || s.pointerId !== e.pointerId || s.triggered) return;
+          const dx = e.clientX - s.startX;
+          const dy = e.clientY - s.startY;
+          if (dy <= -18 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+            s.triggered = true;
+            suppressClickRef.current = true;
+            window.setTimeout(() => {
+              suppressClickRef.current = false;
+            }, 260);
+            haptic('light');
+            onClose();
+          }
         }}
-      />
-
-      <span style={{ color: 'var(--ms-text-faded)', fontSize: 11 }}>
-        DPR {deviceMode.dpr}x
-      </span>
-
-      <button
-        type="button"
-        className="ms-browser-icon-btn ms-touch-item"
-        style={{ width: 26, height: 26, minWidth: 26 }}
-        onClick={() => onUpdate({ rotated: !deviceMode.rotated })}
-        title={t('Rotate viewport')}
-        aria-label={t('Rotate viewport')}
+        onPointerUp={(e) => {
+          if (swipeBarRef.current?.pointerId === e.pointerId) {
+            swipeBarRef.current = null;
+          }
+        }}
+        onPointerCancel={() => {
+          swipeBarRef.current = null;
+        }}
       >
-        <Icon name="sync" size={14} />
-      </button>
+        <div
+          className="ms-browser-device-select-wrap"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <Select
+            portal
+            compact
+            ariaLabel={t('Device preset')}
+            options={selectOptions}
+            value={currentSelectValue}
+            onChange={(val) => {
+              if (suppressClickRef.current || val === 'custom') return;
+              onSelectPreset(val);
+            }}
+          />
+        </div>
 
-      <button
-        type="button"
-        className="ms-browser-icon-btn ms-touch-item"
-        style={{ width: 26, height: 26, minWidth: 26, marginLeft: 'auto' }}
-        onClick={onClose}
-        title={t('Exit device mode')}
-        aria-label={t('Exit device mode')}
-      >
-        <Icon name="close" size={14} />
-      </button>
-    </div>
+        <div
+          className="ms-browser-device-dims-box"
+          role="group"
+          aria-label={t('Viewport dimensions')}
+        >
+          <button
+            type="button"
+            className="ms-browser-device-dim-btn ms-browser-touch"
+            aria-label={t('Viewport width')}
+            title={t('Tap to adjust width')}
+            onClick={() => {
+              if (suppressClickRef.current) return;
+              haptic('light');
+              setEditAxis('width');
+            }}
+          >
+            {displayW}
+          </button>
+          <span className="ms-browser-device-dim-sep" aria-hidden="true">
+            ×
+          </span>
+          <button
+            type="button"
+            className="ms-browser-device-dim-btn ms-browser-touch"
+            aria-label={t('Viewport height')}
+            title={t('Tap to adjust height')}
+            onClick={() => {
+              if (suppressClickRef.current) return;
+              haptic('light');
+              setEditAxis('height');
+            }}
+          >
+            {displayH}
+          </button>
+        </div>
+
+        <span className="ms-browser-device-dpr">DPR {deviceMode.dpr}x</span>
+
+        <button
+          type="button"
+          className="ms-browser-icon-btn ms-browser-touch"
+          style={{ width: 26, height: 26, minWidth: 26, marginLeft: 'auto' }}
+          onClick={() => {
+            if (suppressClickRef.current) return;
+            haptic('light');
+            onUpdate({ rotated: !deviceMode.rotated });
+          }}
+          title={t('Rotate viewport')}
+          aria-label={t('Rotate viewport')}
+        >
+          <Icon name="sync" size={14} />
+        </button>
+      </div>
+
+      {editAxis &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="ms-browser-dim-scrub-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label={editAxis === 'width' ? t('Adjust viewport width') : t('Adjust viewport height')}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              try {
+                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+              } catch {
+                /* ignore */
+              }
+              scrubRef.current = {
+                pointerId: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                startVal: activeAxisValue,
+                lastHapticVal: activeAxisValue,
+                moved: false,
+              };
+            }}
+            onPointerMove={(e) => {
+              const s = scrubRef.current;
+              if (!s || s.pointerId !== e.pointerId) return;
+              const dx = e.clientX - s.startX;
+              const dy = s.startY - e.clientY; // positive when sliding UP
+              if (!s.moved && Math.hypot(dx, dy) >= 6) {
+                s.moved = true;
+              }
+              if (!s.moved) return;
+              const delta = Math.round(dy * 1.5);
+              const next = clampDeviceDimension(s.startVal + delta);
+              applyDimension(editAxis, next);
+              if (Math.abs(next - s.lastHapticVal) >= 12) {
+                s.lastHapticVal = next;
+                haptic('selection');
+              }
+            }}
+            onPointerUp={(e) => {
+              const s = scrubRef.current;
+              if (!s || s.pointerId !== e.pointerId) return;
+              scrubRef.current = null;
+              try {
+                if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
+                  (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+                }
+              } catch {
+                /* ignore */
+              }
+              if (!s.moved) {
+                haptic('light');
+                dismissOverlay();
+              }
+            }}
+            onPointerCancel={(e) => {
+              if (scrubRef.current?.pointerId === e.pointerId) {
+                scrubRef.current = null;
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowUp' || e.key === '+') {
+                e.preventDefault();
+                applyDimension(editAxis, activeAxisValue + 10);
+              } else if (e.key === 'ArrowDown' || e.key === '-') {
+                e.preventDefault();
+                applyDimension(editAxis, activeAxisValue - 10);
+              }
+            }}
+            tabIndex={0}
+          >
+            <div className="ms-browser-dim-scrub-card">
+              <div className="ms-browser-dim-scrub-axis">
+                {editAxis === 'width' ? t('Width') : t('Height')}
+              </div>
+              <div className="ms-browser-dim-scrub-value">{activeAxisValue}px</div>
+              <div className="ms-browser-dim-scrub-hint">
+                {t('Slide up (+) or down (−) to adjust · Tap or Back to close')}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 };

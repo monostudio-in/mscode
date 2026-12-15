@@ -43,6 +43,25 @@ export interface RootMenuLayout {
 
 const VIEWPORT_MARGIN = 8;
 const CONTEXT_MENU_BASE_Z = 200500;
+const SUBMENU_GHOST_CLICK_GUARD_MS = 420;
+let globalLastSubmenuOpenAt = 0;
+
+export function shouldAcceptMenuClick(params: {
+  itemId: string;
+  suppressedItemId: string | null;
+  menuMountedAt: number;
+  lastSubmenuOpenAt: number;
+  now: number;
+  detail: number;
+}): boolean {
+  if (params.suppressedItemId === params.itemId) return false;
+  // Keyboard / assistive activation carries detail === 0 — always allow
+  if (params.detail === 0) return true;
+  // Ignore synthetic trailing click events fired right after a parent menu item opened this submenu
+  if (params.now - params.menuMountedAt < SUBMENU_GHOST_CLICK_GUARD_MS) return false;
+  if (params.now - params.lastSubmenuOpenAt < SUBMENU_GHOST_CLICK_GUARD_MS) return false;
+  return true;
+}
 
 export function computeRootMenuLayout(params: {
   cursorX: number;
@@ -303,6 +322,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   } | null>(null);
 
   const overlayArmedRef = useRef(false);
+  const mountedAtRef = useRef(typeof performance !== 'undefined' ? performance.now() : Date.now());
   const pointerDownRef = useRef<{
     id: string;
     pointerId: number;
@@ -311,8 +331,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   } | null>(null);
   const suppressClickRef = useRef<string | null>(null);
 
-  // Reset submenu when root items change
+  // Reset submenu & refresh mount timestamp when root items change
   useEffect(() => {
+    mountedAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
     setActiveSub(null);
   }, [items]);
 
@@ -522,6 +543,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         const rect = el?.getBoundingClientRect();
         const anchor = rectToMenuAnchor(rect);
         if (anchor && rect) {
+          globalLastSubmenuOpenAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
           setActiveSub({
             id: item.id,
             rect: anchor,
@@ -591,7 +613,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 aria-haspopup={hasChildren || undefined}
                 aria-expanded={hasChildren ? isSubOpen : undefined}
                 className={`ms-context-menu-item ms-touch-item ${item.disabled ? 'disabled' : ''} ${isSubOpen ? 'active-sub' : ''}`}
-                onMouseEnter={(e) => {
+                onPointerEnter={(e) => {
+                  if (e.pointerType !== 'mouse') return;
                   if (hasChildren) {
                     const rect = e.currentTarget.getBoundingClientRect();
                     const anchor = rectToMenuAnchor(rect);
@@ -624,11 +647,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   if (dist > 8) return;
 
                   suppressClickRef.current = item.id;
+                  if (hasChildren) {
+                    globalLastSubmenuOpenAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                  }
                   window.setTimeout(() => {
                     if (suppressClickRef.current === item.id) {
                       suppressClickRef.current = null;
                     }
-                  }, 320);
+                  }, SUBMENU_GHOST_CLICK_GUARD_MS);
 
                   e.preventDefault();
                   e.stopPropagation();
@@ -640,10 +666,19 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
+                  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                  const allowed = shouldAcceptMenuClick({
+                    itemId: item.id,
+                    suppressedItemId: suppressClickRef.current,
+                    menuMountedAt: mountedAtRef.current,
+                    lastSubmenuOpenAt: globalLastSubmenuOpenAt,
+                    now,
+                    detail: e.detail,
+                  });
                   if (suppressClickRef.current === item.id) {
                     suppressClickRef.current = null;
-                    return;
                   }
+                  if (!allowed) return;
                   activateItem(item, e.currentTarget);
                 }}
               >

@@ -104,7 +104,7 @@ export const BrowserInternalPages: React.FC<InternalPageProps> = ({
                 style={{
                   marginTop: 10,
                   padding: 12,
-                  borderRadius: 8,
+                  borderRadius: 2,
                   background: 'var(--ms-bg-surface)',
                   border: '1px solid var(--ms-border-dark)',
                   fontSize: 12,

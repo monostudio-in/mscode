@@ -1,6 +1,7 @@
 // src/features/browser/components/BrowserToolbar.tsx
 
 import React, { useRef, useState } from 'react';
+import { haptic } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { t } from '@/core/l10n';
 import type { BrowserTab } from '../types';
@@ -9,14 +10,14 @@ import { getSecurityBadgeState } from '../utils/urlUtils';
 interface BrowserToolbarProps {
   tab: BrowserTab;
   isBookmarked: boolean;
-  devtoolsOpen: boolean;
+  fullscreen: boolean;
+  isOverlay?: boolean;
   compact: boolean;
   showProgressBar: boolean;
   showSecurityIcon: boolean;
   showBookmarkStar: boolean;
   showHomeBtn: boolean;
   showDeviceBtn: boolean;
-  showInspectBtn: boolean;
   addressInputRef?: React.RefObject<HTMLInputElement | null>;
   onGoBack: () => void;
   onGoForward: () => void;
@@ -24,22 +25,23 @@ interface BrowserToolbarProps {
   onHome: () => void;
   onSubmitUrl: (raw: string) => void;
   onToggleBookmark: () => void;
+  onToggleFullscreen: () => void;
   onToggleDeviceMode: () => void;
-  onToggleDevtools: () => void;
   onOpenMenu: () => void;
+  onSwipeTopNav?: (show: boolean) => void;
 }
 
 export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
   tab,
   isBookmarked,
-  devtoolsOpen,
+  fullscreen,
+  isOverlay,
   compact,
   showProgressBar,
   showSecurityIcon,
   showBookmarkStar,
   showHomeBtn,
   showDeviceBtn,
-  showInspectBtn,
   addressInputRef,
   onGoBack,
   onGoForward,
@@ -47,15 +49,23 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
   onHome,
   onSubmitUrl,
   onToggleBookmark,
+  onToggleFullscreen,
   onToggleDeviceMode,
-  onToggleDevtools,
   onOpenMenu,
+  onSwipeTopNav,
 }) => {
   const [draft, setDraft] = useState(tab.url);
   const [prevKey, setPrevKey] = useState(`${tab.id}\0${tab.url}`);
   const [siteInfoOpen, setSiteInfoOpen] = useState(false);
   const localRef = useRef<HTMLInputElement | null>(null);
   const inputRef = addressInputRef || localRef;
+  const suppressClickRef = useRef(false);
+  const swipeRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    triggered: boolean;
+  } | null>(null);
 
   const currentKey = `${tab.id}\0${tab.url}`;
   if (currentKey !== prevKey) {
@@ -82,13 +92,57 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
           ? 'globe'
           : 'info';
 
+  const triggerAction = (fn: () => void) => {
+    if (suppressClickRef.current) return;
+    haptic('light');
+    fn();
+  };
+
+  const activeZoomDisplay = tab.deviceMode.enabled
+    ? (tab.deviceMode.deviceZoom ?? 100)
+    : tab.zoom;
+
   return (
-    <div className={`ms-browser-toolbar ${compact ? 'is-compact' : ''}`}>
+    <div
+      className={`ms-browser-toolbar ${compact ? 'is-compact' : ''}`}
+      onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        swipeRef.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          triggered: false,
+        };
+      }}
+      onPointerMove={(e) => {
+        const s = swipeRef.current;
+        if (!s || s.pointerId !== e.pointerId || s.triggered) return;
+        const dx = e.clientX - s.startX;
+        const dy = e.clientY - s.startY;
+        if (Math.abs(dy) >= 18 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+          s.triggered = true;
+          suppressClickRef.current = true;
+          window.setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 260);
+          haptic('selection');
+          onSwipeTopNav?.(dy > 0);
+        }
+      }}
+      onPointerUp={(e) => {
+        if (swipeRef.current?.pointerId === e.pointerId) {
+          swipeRef.current = null;
+        }
+      }}
+      onPointerCancel={() => {
+        swipeRef.current = null;
+      }}
+    >
       <button
         type="button"
-        className="ms-browser-icon-btn ms-touch-item"
+        className="ms-browser-icon-btn ms-browser-touch"
         disabled={!tab.canGoBack}
-        onClick={onGoBack}
+        onClick={() => triggerAction(onGoBack)}
         aria-label={t('Back')}
         title={t('Back')}
       >
@@ -97,9 +151,9 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
 
       <button
         type="button"
-        className="ms-browser-icon-btn ms-touch-item"
+        className="ms-browser-icon-btn ms-browser-touch"
         disabled={!tab.canGoForward}
-        onClick={onGoForward}
+        onClick={() => triggerAction(onGoForward)}
         aria-label={t('Forward')}
         title={t('Forward')}
       >
@@ -108,8 +162,8 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
 
       <button
         type="button"
-        className="ms-browser-icon-btn ms-touch-item"
-        onClick={onReloadOrStop}
+        className="ms-browser-icon-btn ms-browser-touch"
+        onClick={() => triggerAction(onReloadOrStop)}
         aria-label={tab.loading ? t('Stop loading') : t('Reload')}
         title={tab.loading ? t('Stop loading') : t('Reload')}
       >
@@ -119,8 +173,8 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
       {showHomeBtn && (
         <button
           type="button"
-          className="ms-browser-icon-btn ms-touch-item"
-          onClick={onHome}
+          className="ms-browser-icon-btn ms-browser-touch"
+          onClick={() => triggerAction(onHome)}
           aria-label={t('Home')}
           title={t('Home')}
         >
@@ -132,6 +186,7 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
         className="ms-browser-address-wrap"
         onSubmit={(e) => {
           e.preventDefault();
+          haptic('light');
           onSubmitUrl(draft);
           inputRef.current?.blur();
         }}
@@ -139,9 +194,9 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
         {showSecurityIcon && (
           <button
             type="button"
-            className="ms-browser-icon-btn"
+            className="ms-browser-icon-btn ms-browser-touch"
             style={{ width: 26, height: 26, minWidth: 26 }}
-            onClick={() => setSiteInfoOpen((v) => !v)}
+            onClick={() => triggerAction(() => setSiteInfoOpen((v) => !v))}
             aria-label={t('Site information')}
             title={securityLabel}
           >
@@ -173,9 +228,9 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
         {showBookmarkStar && (
           <button
             type="button"
-            className={`ms-browser-icon-btn ${isBookmarked ? 'is-active' : ''}`}
+            className={`ms-browser-icon-btn ms-browser-touch ${isBookmarked ? 'is-active' : ''}`}
             style={{ width: 26, height: 26, minWidth: 26 }}
-            onClick={onToggleBookmark}
+            onClick={() => triggerAction(onToggleBookmark)}
             aria-label={isBookmarked ? t('Remove bookmark') : t('Bookmark this page')}
             title={isBookmarked ? t('Remove bookmark') : t('Bookmark this page')}
           >
@@ -184,23 +239,23 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
         )}
       </form>
 
-      {showInspectBtn && (
+      {!isOverlay && (
         <button
           type="button"
-          className={`ms-browser-icon-btn ms-touch-item ${devtoolsOpen ? 'is-active' : ''}`}
-          onClick={onToggleDevtools}
-          aria-label={t('Developer tools')}
-          title={t('Developer tools')}
+          className={`ms-browser-icon-btn ms-browser-touch ${fullscreen ? 'is-active' : ''}`}
+          onClick={() => triggerAction(onToggleFullscreen)}
+          aria-label={fullscreen ? t('Exit fullscreen') : t('Fullscreen')}
+          title={fullscreen ? t('Exit fullscreen') : t('Fullscreen')}
         >
-          <Icon name="inspect" size={16} />
+          <Icon name={fullscreen ? 'screen-normal' : 'screen-full'} size={16} />
         </button>
       )}
 
       {showDeviceBtn && (
         <button
           type="button"
-          className={`ms-browser-icon-btn ms-touch-item ${tab.deviceMode.enabled ? 'is-active' : ''}`}
-          onClick={onToggleDeviceMode}
+          className={`ms-browser-icon-btn ms-browser-touch ${tab.deviceMode.enabled ? 'is-active' : ''}`}
+          onClick={() => triggerAction(onToggleDeviceMode)}
           aria-label={t('Device mode')}
           title={t('Device mode')}
         >
@@ -210,8 +265,8 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
 
       <button
         type="button"
-        className="ms-browser-icon-btn ms-touch-item"
-        onClick={onOpenMenu}
+        className="ms-browser-icon-btn ms-browser-touch"
+        onClick={() => triggerAction(onOpenMenu)}
         aria-label={t('Browser menu')}
         title={t('Browser menu')}
       >
@@ -224,9 +279,9 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
             <strong style={{ color: 'var(--ms-text-bright)' }}>{securityLabel}</strong>
             <button
               type="button"
-              className="ms-browser-icon-btn"
+              className="ms-browser-icon-btn ms-browser-touch"
               style={{ width: 22, height: 22, minWidth: 22 }}
-              onClick={() => setSiteInfoOpen(false)}
+              onClick={() => triggerAction(() => setSiteInfoOpen(false))}
               aria-label={t('Close')}
             >
               <Icon name="close" size={12} />
@@ -239,7 +294,7 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
             </div>
           )}
           <div style={{ color: 'var(--ms-text-muted)' }}>
-            {t('Zoom')}: {tab.zoom}%
+            {t('Zoom')}: {activeZoomDisplay}%
           </div>
         </div>
       )}

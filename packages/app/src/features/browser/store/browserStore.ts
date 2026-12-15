@@ -409,7 +409,16 @@ export const useBrowserStore = create<BrowserStoreState>()(
       setZoom: (tabId, zoomPct) => {
         const clamped = clampZoom(zoomPct);
         const tab = get().tabs.find((t) => t.id === tabId);
-        const origin = tab ? getOriginSafe(tab.url) : null;
+        if (!tab) return;
+        if (tab.deviceMode.enabled) {
+          set((s) => ({
+            tabs: s.tabs.map((t) =>
+              t.id === tabId ? { ...t, deviceMode: { ...t.deviceMode, deviceZoom: clamped } } : t,
+            ),
+          }));
+          return;
+        }
+        const origin = getOriginSafe(tab.url);
         const rememberPerSite = readBrowserSetting<boolean>('browser.zoom.rememberPerSite', true);
         set((s) => ({
           tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, zoom: clamped } : t)),
@@ -421,10 +430,16 @@ export const useBrowserStore = create<BrowserStoreState>()(
         const tab = get().tabs.find((t) => t.id === tabId);
         if (!tab) return;
         const step = Number(readBrowserSetting<number>('browser.zoom.step', 10)) || 10;
-        get().setZoom(tabId, tab.zoom + deltaDir * step);
+        const baseZoom = tab.deviceMode.enabled ? (tab.deviceMode.deviceZoom ?? 100) : tab.zoom;
+        get().setZoom(tabId, baseZoom + deltaDir * step);
       },
 
       resetZoom: (tabId) => {
+        const tab = get().tabs.find((t) => t.id === tabId);
+        if (tab?.deviceMode.enabled) {
+          get().setZoom(tabId, 100);
+          return;
+        }
         get().setZoom(tabId, Number(readBrowserSetting<number>('browser.zoom.default', 100)) || 100);
       },
 
@@ -436,7 +451,24 @@ export const useBrowserStore = create<BrowserStoreState>()(
 
       setDeviceMode: (tabId, patch) => {
         set((s) => ({
-          tabs: s.tabs.map((t) => (t.id !== tabId ? t : { ...t, deviceMode: { ...t.deviceMode, ...patch } })),
+          tabs: s.tabs.map((t) => {
+            if (t.id !== tabId) return t;
+            const nextEnabled = patch.enabled ?? t.deviceMode.enabled;
+            const enteringDeviceMode = patch.enabled === true && !t.deviceMode.enabled;
+            return {
+              ...t,
+              deviceMode: {
+                ...t.deviceMode,
+                ...patch,
+                deviceZoom:
+                  patch.deviceZoom !== undefined
+                    ? clampZoom(patch.deviceZoom)
+                    : enteringDeviceMode || (nextEnabled && t.deviceMode.deviceZoom === undefined)
+                      ? 100
+                      : t.deviceMode.deviceZoom,
+              },
+            };
+          }),
         }));
       },
 
@@ -451,6 +483,7 @@ export const useBrowserStore = create<BrowserStoreState>()(
           dpr: preset.dpr,
           userAgent: preset.userAgent,
           rotated: false,
+          deviceZoom: 100,
         });
       },
 

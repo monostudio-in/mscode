@@ -124,9 +124,10 @@ export function resolveInitialDeviceMode(input?: Partial<BrowserDeviceModeState>
       dpr: found.dpr,
       userAgent: found.userAgent,
       rotated: false,
+      deviceZoom: 100,
     };
   }
-  return { ...base, ...input, enabled: input.enabled ?? true };
+  return { ...base, ...input, deviceZoom: input.deviceZoom ?? 100, enabled: input.enabled ?? true };
 }
 
 export function buildUrlConfig() {
