@@ -510,9 +510,27 @@ public class TerminalForegroundService extends Service {
         return new BackgroundResult(new String(output, StandardCharsets.UTF_8), exitCode);
     }
 
+    private static String sanitizeTaskDisplayCommand(String rawCmd) {
+        if (rawCmd == null) return "";
+        String s = rawCmd.trim();
+        int idx = s.indexOf("return 127; }; ");
+        if (idx >= 0) {
+            s = s.substring(idx + "return 127; }; ".length()).trim();
+        }
+        return s;
+    }
+
     public void streamBackgroundExecute(
             String sessionId, String[] cmd,
             Map<String, String> env, String cwd,
+            BackgroundProcessListener listener) {
+        streamBackgroundExecute(sessionId, cmd, env, cwd, false, null, null, listener);
+    }
+
+    public void streamBackgroundExecute(
+            String sessionId, String[] cmd,
+            Map<String, String> env, String cwd,
+            boolean silent, String customDisplayCommand, String customProcessName,
             BackgroundProcessListener listener) {
         new Thread(() -> {
             final ProcessSupervisorManager supMgr = ProcessSupervisorManager.getInstance();
@@ -530,25 +548,33 @@ public class TerminalForegroundService extends Service {
 
                 File workDir = resolveWorkDir(cwd);
                 String envTag = (env != null && "proot".equals(env.get("MSCODE_EXEC_MODE"))) ? "alpine" : "native";
-                String displayCmd = (cmd != null && cmd.length > 0) ? cmd[cmd.length - 1] : sessionId;
+                String fallbackCmd = (cmd != null && cmd.length > 0) ? sanitizeTaskDisplayCommand(cmd[cmd.length - 1]) : sessionId;
+                String displayCmd = (customDisplayCommand != null && !customDisplayCommand.trim().isEmpty())
+                    ? sanitizeTaskDisplayCommand(customDisplayCommand)
+                    : fallbackCmd;
+                String procName = (customProcessName != null && !customProcessName.trim().isEmpty())
+                    ? customProcessName.trim()
+                    : "task";
 
                 if (SupervisorNative.isLoaded()) {
                     SupervisorNative.SpawnHandle handle = SupervisorNative.spawnSetsid(cmd, env, workDir.getAbsolutePath());
-                    supMgr.registerExternalProcess(
-                        sessionId,
-                        "task",
-                        "BUILD_TASK",
-                        envTag,
-                        displayCmd,
-                        java.util.Collections.emptyList(),
-                        workDir.getAbsolutePath(),
-                        null,
-                        "generic",
-                        handle.pid,
-                        handle.pgid,
-                        handle.startTime,
-                        handle.stdin
-                    );
+                    if (!silent) {
+                        supMgr.registerExternalProcess(
+                            sessionId,
+                            procName,
+                            "BUILD_TASK",
+                            envTag,
+                            displayCmd,
+                            java.util.Collections.emptyList(),
+                            workDir.getAbsolutePath(),
+                            null,
+                            "generic",
+                            handle.pid,
+                            handle.pgid,
+                            handle.startTime,
+                            handle.stdin
+                        );
+                    }
 
                     Thread errThread = new Thread(() -> {
                         byte[] buf = new byte[4096];
@@ -556,7 +582,7 @@ public class TerminalForegroundService extends Service {
                         try {
                             while ((n = handle.stderr.read(buf)) != -1) {
                                 String s = new String(buf, 0, n, StandardCharsets.UTF_8);
-                                supMgr.appendExternalLog(sessionId, s);
+                                if (!silent) supMgr.appendExternalLog(sessionId, s);
                                 if (listener != null) listener.onData(s);
                             }
                         } catch (IOException ignored) {}
@@ -568,14 +594,14 @@ public class TerminalForegroundService extends Service {
                     int len;
                     while ((len = handle.stdout.read(buf)) != -1) {
                         String s = new String(buf, 0, len, StandardCharsets.UTF_8);
-                        supMgr.appendExternalLog(sessionId, s);
+                        if (!silent) supMgr.appendExternalLog(sessionId, s);
                         if (listener != null) listener.onData(s);
                     }
                     try { errThread.join(300); } catch (InterruptedException ignored) {}
 
                     SupervisorNative.WaitResult wr = SupervisorNative.waitPid(handle.pid);
                     handle.closeStreamsQuietly();
-                    supMgr.markExternalExited(sessionId, wr.exitCode, wr.signaled ? wr.signal : null);
+                    if (!silent) supMgr.markExternalExited(sessionId, wr.exitCode, wr.signaled ? wr.signal : null);
                     if (listener != null) listener.onExit(wr.exitCode);
                 } else {
                     ProcessBuilder pb = new ProcessBuilder(cmd);
@@ -599,7 +625,7 @@ public class TerminalForegroundService extends Service {
                     if (listener != null) listener.onExit(exitCode);
                 }
             } catch (Exception e) {
-                supMgr.markExternalExited(sessionId, -1, null);
+                if (!silent) supMgr.markExternalExited(sessionId, -1, null);
                 if (listener != null) {
                     listener.onData("\n[Service Error] " + e.getMessage() + "\n");
                     listener.onExit(-1);

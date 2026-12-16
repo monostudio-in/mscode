@@ -489,6 +489,13 @@ describe('Search Service filters, binary/dir exclusions & cancellation', () => {
       (fs as any).readFile = origReadFile;
     }
   });
+
+  it('builds virtual git exclude script containing .mscode/ so git add . does not fail on .mscode/.git', async () => {
+    const { buildVirtualExcludeShellScript } = await import(
+      '../src/features/git/core/modules/gitRunner'
+    );
+    const script = buildVirtualExcludeShellScript('/data/data/com.editor.mscode/files/.mscode_git_repos/repo_1');
+    expect(script).toContain("'.mscode/'");
+    expect(script).toContain('/info/exclude');
+  });
 });
-
-

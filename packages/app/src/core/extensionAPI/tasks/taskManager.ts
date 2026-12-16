@@ -19,6 +19,12 @@ interface INativeTerminalPlugin {
     cwd: string;
     /** 'native' = Termux $PREFIX; 'proot' = Alpine. Optional for older native builds. */
     execType?: 'native' | 'proot';
+    /** True for internal silent commands (git checks, probes) that must not clutter Process Manager or emit crash toasts. */
+    silent?: boolean;
+    /** Clean un-wrapped user/task command for Process Manager display. */
+    displayCommand?: string;
+    /** Friendly process name for Process Manager list. */
+    processName?: string;
   }): Promise<void>;
   
   /**
@@ -71,6 +77,14 @@ export interface TaskRecord {
 }
 
 // ─── TaskManager ──────────────────────────────────────────────────────────────
+
+function deriveTaskDisplayName(cmd: string, channel?: string): string {
+  if (channel && channel.trim()) return channel.trim();
+  const firstToken = cmd.trim().replace(/^[A-Za-z_][A-Za-z0-9_]*=\S+\s+/, '').split(/\s+/)[0] || 'task';
+  const clean = firstToken.replace(/['"]/g, '');
+  const slash = clean.lastIndexOf('/');
+  return (slash >= 0 ? clean.slice(slash + 1) : clean) || 'task';
+}
 
 /**
  * Core Core Platform Architecture Engine: Shell Task Management Subsystem.
@@ -199,8 +213,10 @@ class TaskManager {
 
     const sessionId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const channel   = outputChannel === false ? '' : outputChannel;
+    const isSilent  = !channel;
 
     const procId = `task:${sessionId}`;
+    const processName = deriveTaskDisplayName(cmd, channel);
 
     // Enforce isolation mapping: only log tasks explicitly requesting target visibility scopes
     if (channel) {
@@ -234,7 +250,7 @@ class TaskManager {
         } catch {
           /* ignore synchronous bridge error */
         }
-      } else {
+      } else if (!isSilent) {
         useProcessRegistryStore.getState().markObservedExited(procId, 137, 'SIGKILL');
       }
     };
@@ -242,7 +258,7 @@ class TaskManager {
     this.handlers.set(sessionId, (data) => {
       onData(data);
       mirror(data);
-      if (!Capacitor.isNativePlatform()) {
+      if (!Capacitor.isNativePlatform() && !isSilent) {
         useProcessRegistryStore.getState().appendObservedLog(procId, data);
       }
     });
@@ -255,7 +271,7 @@ class TaskManager {
             exitCode: code,
           });
         }
-        if (!Capacitor.isNativePlatform()) {
+        if (!Capacitor.isNativePlatform() && !isSilent) {
           useProcessRegistryStore.getState().markObservedExited(procId, code, null);
         }
         resolve({ exitCode: code });
@@ -275,23 +291,28 @@ class TaskManager {
           command: wrapped,
           cwd: safeCwd,
           execType, // 'native' (Termux $PREFIX) or 'proot' (Alpine)
+          silent: isSilent,
+          displayCommand: cmd,
+          processName,
         });
       } else {
-        useProcessRegistryStore.getState().registerObservedProcess(
-          {
-            id: procId,
-            name: cmd.trim().split(/\s+/)[0] || 'task',
-            category: 'BUILD_TASK',
-            command: cmd,
-            args: [],
-            cwd: cwd || '/',
-            environment: execType === 'proot' ? 'alpine' : 'native',
-            restartable: 'no',
-          },
-          {
-            onOwnerStop: killTask,
-          },
-        );
+        if (!isSilent) {
+          useProcessRegistryStore.getState().registerObservedProcess(
+            {
+              id: procId,
+              name: processName,
+              category: 'BUILD_TASK',
+              command: cmd,
+              args: [],
+              cwd: cwd || '/',
+              environment: execType === 'proot' ? 'alpine' : 'native',
+              restartable: 'no',
+            },
+            {
+              onOwnerStop: killTask,
+            },
+          );
+        }
         // Fallback simulation mock grid rendering data sets on web browser sandbox footprints
         setTimeout(() => {
           const mockOut = `[Mock] $ ${cmd}\n[Mock] Done.\n`;

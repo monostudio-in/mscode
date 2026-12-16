@@ -98,11 +98,24 @@ function getOrCreateLogBuffer(id: string): ProcessLogRingBuffer {
   return buf;
 }
 
+export function sanitizeProcessCommand(raw: string): string {
+  if (!raw) return '';
+  let cleaned = raw;
+  if (cleaned.includes('MSCODE_BANNER_SHOWN=1;')) {
+    const markerMatch = cleaned.match(/return\s+127\s*;\s*\}\s*;\s*/);
+    if (markerMatch && markerMatch.index !== undefined) {
+      cleaned = cleaned.slice(markerMatch.index + markerMatch[0].length);
+    }
+  }
+  return cleaned.trim();
+}
+
 function normalizeNativeRecord(
   payload: NativeProcessRecordPayload,
   prev?: ProcessInfo,
 ): ProcessInfo {
   const startedAt = payload.startedAt ?? prev?.startedAt ?? Date.now();
+  const sanitizedCmd = sanitizeProcessCommand(payload.command || prev?.command || '');
   return {
     id: payload.id,
     pid: payload.pid ?? prev?.pid ?? 0,
@@ -112,7 +125,7 @@ function normalizeNativeRecord(
     category: payload.category || prev?.category || 'OTHER',
     status: payload.status || prev?.status || 'running',
     extensionId: payload.extensionId ?? prev?.extensionId,
-    command: maskSecretsInText(payload.command || prev?.command || ''),
+    command: maskSecretsInText(sanitizedCmd),
     args: Array.isArray(payload.args) ? payload.args : prev?.args ?? [],
     cwd: payload.cwd || prev?.cwd || '/',
     env: prev?.env ?? {},
@@ -546,7 +559,9 @@ export const useProcessRegistryStore = create<ProcessRegistryState>((set, get) =
       category: proc.category,
       status: proc.status ?? existing?.status ?? 'running',
       extensionId: proc.extensionId ?? existing?.extensionId,
-      command: maskSecretsInText(proc.command ?? existing?.command ?? proc.name),
+      command: maskSecretsInText(
+        sanitizeProcessCommand(proc.command ?? existing?.command ?? proc.name),
+      ),
       args: proc.args ?? existing?.args ?? [],
       cwd: proc.cwd ?? existing?.cwd ?? '/',
       env: filterNonSecretEnv(proc.env ?? existing?.env),
@@ -1138,13 +1153,23 @@ function handleNativeExited(payload: {
       hint === 'android-phantom-killer'
         ? ' — terminated by Android phantom process killer'
         : '';
+    const sanitizedCmd = maskSecretsInText(sanitizeProcessCommand(exitRecord.command || exitRecord.name));
+    const singleLineCmd = sanitizedCmd.replace(/\s+/g, ' ').trim();
+    const shortCmd =
+      singleLineCmd.length > 140 ? `${singleLineCmd.slice(0, 137)}...` : singleLineCmd;
+    const fullDetails = [
+      singleLineCmd.length > 140 ? sanitizedCmd : '',
+      tail,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
     useNotificationStore.getState().addNotification({
       id: `proc-crash-${id}-${Date.now()}`,
       type: 'error',
       source: 'Process Manager',
       title: t('{0} crashed ({1})', exitRecord.name, codeLabel),
-      message: `${exitRecord.command}${phantomMsg}`,
-      fullMessage: tail || undefined,
+      message: `${shortCmd}${phantomMsg}`,
+      fullMessage: fullDetails || undefined,
       actions:
         exitRecord.restartable !== 'no'
           ? [

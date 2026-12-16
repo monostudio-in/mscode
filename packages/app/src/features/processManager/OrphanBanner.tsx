@@ -1,6 +1,7 @@
 // src/features/processManager/OrphanBanner.tsx
 import React, { useState } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Button } from '@/ui/components/Button/Button';
 import { t, formatNumber } from '@/core/l10n';
 import type { OrphanProcessInfo } from '@/core/processes/types';
 
@@ -24,7 +25,7 @@ export const OrphanBanner: React.FC<OrphanBannerProps> = ({
   return (
     <div className="ms-pm-orphan-banner" role="alert">
       <div className="ms-pm-orphan-info">
-        <Icon name="warning" size={16} color="var(--ms-warning, #f59e0b)" />
+        <Icon name="warning" size={15} color="var(--ms-warning, #f59e0b)" />
         <div className="ms-pm-orphan-text">
           <div className="ms-pm-orphan-title">
             {t('{0} leftover process(es) from last session', formatNumber(orphans.length))}
@@ -40,9 +41,11 @@ export const OrphanBanner: React.FC<OrphanBannerProps> = ({
         </div>
       </div>
       <div className="ms-pm-orphan-actions">
-        <button
-          type="button"
-          className="ms-pm-btn ms-pm-btn--danger"
+        <Button
+          variant="danger"
+          narrow
+          radius="2px"
+          className="ms-pm-danger-outlined"
           disabled={killing}
           onClick={async () => {
             setKilling(true);
@@ -54,14 +57,15 @@ export const OrphanBanner: React.FC<OrphanBannerProps> = ({
           }}
         >
           {killing ? t('Stopping…') : t('Kill All')}
-        </button>
-        <button
-          type="button"
-          className="ms-pm-btn ms-pm-btn--ghost"
+        </Button>
+        <Button
+          variant="type1"
+          narrow
+          radius="2px"
           onClick={onDismiss}
         >
           {t('Ignore')}
-        </button>
+        </Button>
       </div>
     </div>
   );

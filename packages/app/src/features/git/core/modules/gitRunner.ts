@@ -115,8 +115,8 @@ const virtualApproved = new Set<string>();
 /** Workspaces where the user declined virtual-git (don't spam). */
 const virtualDeclined = new Set<string>();
 
-/** Workspaces where core.worktree has already been verified this session. */
-const syncedWorktreePairs = new Set<string>();
+/** Workspaces where core.worktree + virtual exclude sync has started/completed this session. */
+const syncedWorktreePromises = new Map<string, Promise<void>>();
 
 export function isSharedStorage(path: string): boolean {
   return isSharedStoragePath(path);
@@ -525,24 +525,30 @@ async function readValidVirtualGitDir(gitFilePath: string): Promise<{ isFile: bo
 async function ensureRepoCoreWorktreeSynced(targetGitDir: string, safeWorktree: string): Promise<void> {
   const cleanWorktree = safeWorktree.replace(/\/+$/, '');
   const pairKey = `${targetGitDir}::${cleanWorktree}`;
-  if (syncedWorktreePairs.has(pairKey)) return;
-  syncedWorktreePairs.add(pairKey);
+  const existing = syncedWorktreePromises.get(pairKey);
+  if (existing) return existing;
 
-  try {
-    const curRes = await runShellOutput(
-      `git -c safe.directory="*" --git-dir=${shellQuote(targetGitDir)} config --local --get core.worktree 2>/dev/null`,
-      '/',
-    );
-    const currentWorktree = curRes.exitCode === 0 ? curRes.output.trim().replace(/\/+$/, '') : '';
-    if (currentWorktree !== cleanWorktree) {
-      await runShellOutput(
-        `git -c safe.directory="*" --git-dir=${shellQuote(targetGitDir)} config core.worktree ${shellQuote(cleanWorktree)}`,
+  const syncPromise = (async () => {
+    try {
+      const curRes = await runShellOutput(
+        `git -c safe.directory="*" --git-dir=${shellQuote(targetGitDir)} config --local --get core.worktree 2>/dev/null`,
         '/',
-      ).catch(() => {});
+      );
+      const currentWorktree = curRes.exitCode === 0 ? curRes.output.trim().replace(/\/+$/, '') : '';
+      if (currentWorktree !== cleanWorktree) {
+        await runShellOutput(
+          `git -c safe.directory="*" --git-dir=${shellQuote(targetGitDir)} config core.worktree ${shellQuote(cleanWorktree)}`,
+          '/',
+        ).catch(() => {});
+      }
+      await ensureVirtualExclude(targetGitDir);
+    } catch {
+      /* non-fatal */
     }
-  } catch {
-    /* non-fatal */
-  }
+  })();
+
+  syncedWorktreePromises.set(pairKey, syncPromise);
+  return syncPromise;
 }
 
 export async function migrateRootVirtualPointerToMscode(cwd: string): Promise<string | null> {
@@ -557,7 +563,7 @@ export async function migrateRootVirtualPointerToMscode(cwd: string): Promise<st
   if (mscodeVirtual) {
     if (mscodeVirtual.targetPath && mscodeVirtual.targetExists) {
       virtualApproved.add(cwd);
-      void ensureRepoCoreWorktreeSynced(mscodeVirtual.targetPath, safeCwd);
+      await ensureRepoCoreWorktreeSynced(mscodeVirtual.targetPath, safeCwd);
       return mscodeVirtual.targetPath;
     }
     if (mscodeVirtual.targetPath && !mscodeVirtual.targetExists) {
@@ -579,8 +585,7 @@ export async function migrateRootVirtualPointerToMscode(cwd: string): Promise<st
     await runShellOutput(
       `mkdir -p ${shellQuote(mscodeDir)} && printf 'gitdir: %s\n' ${shellQuote(legacyVirtual.targetPath)} > ${shellQuote(mscodePointerPath)} && rm -f ${shellQuote(legacyRootFilePath)}`,
     );
-    await ensureVirtualExclude(legacyVirtual.targetPath);
-    void ensureRepoCoreWorktreeSynced(legacyVirtual.targetPath, safeCwd);
+    await ensureRepoCoreWorktreeSynced(legacyVirtual.targetPath, safeCwd);
     virtualApproved.add(cwd);
     logGit('Virtual Git', `Migrated virtual pointer .git → .mscode/.git`);
     return legacyVirtual.targetPath;
@@ -589,13 +594,21 @@ export async function migrateRootVirtualPointerToMscode(cwd: string): Promise<st
   return null;
 }
 
-async function ensureVirtualExclude(gitDirPath: string): Promise<void> {
-  await runShellOutput(
-    `mkdir -p ${shellQuote(`${gitDirPath}/info`)} && touch ${shellQuote(`${gitDirPath}/info/exclude`)} && (grep -qxF '.mscode/.git' ${shellQuote(`${gitDirPath}/info/exclude`)} || printf '\\n.mscode/.git\\n' >> ${shellQuote(`${gitDirPath}/info/exclude`)})`,
-  ).catch(() => {});
+export function buildVirtualExcludeShellScript(gitDirPath: string): string {
+  const infoDir = shellQuote(`${gitDirPath}/info`);
+  const excludeFile = shellQuote(`${gitDirPath}/info/exclude`);
+  return [
+    `mkdir -p ${infoDir}`,
+    `touch ${excludeFile}`,
+    `(grep -qxF '.mscode/' ${excludeFile} || printf '\\n.mscode/\\n' >> ${excludeFile})`,
+  ].join(' && ');
 }
 
-async function resolveVirtualGitDirForRun(safeCwd: string, command: string): Promise<string | null> {
+async function ensureVirtualExclude(gitDirPath: string): Promise<void> {
+  await runShellOutput(buildVirtualExcludeShellScript(gitDirPath)).catch(() => {});
+}
+
+export async function resolveVirtualGitDirForRun(safeCwd: string, command: string): Promise<string | null> {
   if (!safeCwd || safeCwd === '/' || !isSharedStorage(safeCwd)) return null;
   if (/^\s*(?:-c\s+\S+\s+)*(?:init|clone)\b/.test(command)) return null;
   return migrateRootVirtualPointerToMscode(safeCwd);

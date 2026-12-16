@@ -545,10 +545,13 @@ public class NativeTerminalPlugin extends Plugin {
     @PluginMethod
     public void streamBackgroundExecute(PluginCall call) {
         if (!checkService(call)) return;
-        String command   = call.getString("command");
-        String sessionId = call.getString("sessionId");
-        String cwd       = call.getString("cwd");
-        String execType  = call.getString("execType", "native"); // default native — was hardcoded proot before
+        String command        = call.getString("command");
+        String sessionId      = call.getString("sessionId");
+        String cwd            = call.getString("cwd");
+        String execType       = call.getString("execType", "native"); // default native — was hardcoded proot before
+        boolean silent        = Boolean.TRUE.equals(call.getBoolean("silent", false));
+        String displayCommand = call.getString("displayCommand", command);
+        String processName    = call.getString("processName", null);
     
         if (command == null || sessionId == null) {
             call.reject("Must provide command and sessionId"); return;
@@ -587,7 +590,9 @@ public class NativeTerminalPlugin extends Plugin {
                     env = builder.buildBackgroundEnvMap();
                 }
     
-                terminalService.streamBackgroundExecute(sessionId, cmd, env, cwd,
+                terminalService.streamBackgroundExecute(
+                    sessionId, cmd, env, cwd,
+                    silent, displayCommand, processName,
                     new TerminalForegroundService.BackgroundProcessListener() {
                         @Override
                         public void onData(String data) {

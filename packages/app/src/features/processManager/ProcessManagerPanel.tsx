@@ -1,6 +1,10 @@
 // src/features/processManager/ProcessManagerPanel.tsx
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Modal } from '@/ui/components/Modal/Modal';
+import { Button } from '@/ui/components/Button/Button';
+import { InputAction, InputBox } from '@/ui/components/InputBox/InputBox';
+import { Select, type SelectOption } from '@/ui/components/Select/Select';
 import { t, formatNumber } from '@/core/l10n';
 import { useBackButtonStore } from '@/store/backButtonStore';
 import { useProcessRegistryStore } from '@/core/processes/processRegistryStore';
@@ -144,7 +148,15 @@ export const ProcessManagerPanel: React.FC = () => {
     return byId[selectedId] ?? history.find((h) => h.id === selectedId) ?? null;
   }, [selectedId, byId, history, filteredProcesses]);
 
-  if (!panelOpen) return null;
+  const sortOptions: SelectOption[] = useMemo(
+    () => [
+      { value: 'ram', label: t('Sort: RAM') },
+      { value: 'cpu', label: t('Sort: CPU') },
+      { value: 'uptime', label: t('Sort: Uptime') },
+      { value: 'name', label: t('Sort: Name') },
+    ],
+    [],
+  );
 
   const isVirtualized = filteredProcesses.length > VIRTUAL_THRESHOLD;
   const visibleProcesses = isVirtualized
@@ -162,35 +174,21 @@ export const ProcessManagerPanel: React.FC = () => {
   };
 
   return (
-    <div
-      className="ms-pm-backdrop"
-      onClick={closePanel}
-    >
-      <div
-        className="ms-pm-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('Process Manager')}
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <Modal
+        isOpen={panelOpen}
+        onClose={closePanel}
+        title={t('Process Manager')}
+        iconName="server-process"
+        size="large"
+        className="ms-pm-modal"
+        bodyClassName="ms-pm-modal-body"
+        headerActions={
+          <span className="ms-pm-count-badge">
+            {formatNumber(activeList.length + workerList.length)}
+          </span>
+        }
       >
-        <div className="ms-pm-header">
-          <div className="ms-pm-header-title">
-            <Icon name="server-process" size={18} />
-            <h2>{t('Process Manager')}</h2>
-            <span className="ms-pm-count-pill">
-              {formatNumber(activeList.length + workerList.length)}
-            </span>
-          </div>
-          <button
-            type="button"
-            className="ms-pm-icon-btn"
-            onClick={closePanel}
-            aria-label={t('Close')}
-          >
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-
         {notificationsDisabledWarning && (
           <div className="ms-pm-warn-banner">
             <Icon name="bell-slash" size={14} />
@@ -253,31 +251,38 @@ export const ProcessManagerPanel: React.FC = () => {
           </div>
 
           <div className="ms-pm-controls">
-            <div className="ms-pm-search-wrap">
-              <Icon name="search" size={13} />
-              <input
-                type="text"
-                className="ms-pm-search"
-                placeholder={t('Filter processes…')}
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setScrollWindowStart(0);
-                }}
+            <InputBox
+              className="ms-pm-search-box"
+              placeholder={t('Filter processes…')}
+              value={query}
+              onChange={(val) => {
+                setQuery(val);
+                setScrollWindowStart(0);
+              }}
+              leftInsideIcon={<Icon name="search" size={13} />}
+              rightInsideIcons={
+                query ? (
+                  <InputAction
+                    icon={<Icon name="close" size={12} />}
+                    title={t('Clear filter')}
+                    onClick={() => {
+                      setQuery('');
+                      setScrollWindowStart(0);
+                    }}
+                  />
+                ) : undefined
+              }
+            />
+
+            <div className="ms-pm-sort-wrap">
+              <Select
+                compact
+                options={sortOptions}
+                value={sortBy}
+                onChange={(val) => setSortBy(val as SortField)}
+                ariaLabel={t('Sort processes')}
               />
             </div>
-
-            <select
-              className="ms-pm-sort"
-              aria-label={t('Sort processes')}
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortField)}
-            >
-              <option value="ram">{t('Sort: RAM')}</option>
-              <option value="cpu">{t('Sort: CPU')}</option>
-              <option value="uptime">{t('Sort: Uptime')}</option>
-              <option value="name">{t('Sort: Name')}</option>
-            </select>
           </div>
         </div>
 
@@ -322,14 +327,16 @@ export const ProcessManagerPanel: React.FC = () => {
                       </span>
                     </div>
                     <div className="ms-pm-card-actions">
-                      <button
-                        type="button"
-                        className="ms-pm-btn ms-pm-btn--danger"
+                      <Button
+                        variant="danger"
+                        narrow
+                        radius="2px"
+                        className="ms-pm-danger-outlined"
+                        icon={<Icon name="debug-stop" size={12} />}
                         onClick={() => terminateWorker(w.id)}
                       >
-                        <Icon name="debug-stop" size={13} />
-                        <span>{t('Terminate')}</span>
-                      </button>
+                        {t('Terminate')}
+                      </Button>
                     </div>
                   </article>
                 ))
@@ -368,9 +375,9 @@ export const ProcessManagerPanel: React.FC = () => {
             />
           </div>
         </div>
+      </Modal>
 
-        <ClearCacheDialog />
-      </div>
-    </div>
+      <ClearCacheDialog />
+    </>
   );
 };

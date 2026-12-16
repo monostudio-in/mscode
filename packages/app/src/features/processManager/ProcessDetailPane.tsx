@@ -1,6 +1,7 @@
 // src/features/processManager/ProcessDetailPane.tsx
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Button } from '@/ui/components/Button/Button';
 import { t, formatNumber } from '@/core/l10n';
 import { toast } from '@/store/toastStore';
 import {
@@ -65,41 +66,54 @@ export const ProcessDetailPane: React.FC<ProcessDetailPaneProps> = ({
       <div className="ms-pm-detail-header">
         <div className="ms-pm-detail-title">
           {showBackButton && (
-            <button
-              type="button"
-              className="ms-pm-icon-btn"
+            <Button
+              variant="ghost"
+              iconOnly
+              radius="2px"
+              className="ms-pm-compact-icon-btn"
               onClick={onBack}
               aria-label={t('Back')}
+              title={t('Back')}
             >
-              <Icon name="arrow-left" size={16} />
-            </button>
+              <Icon name="arrow-left" size={15} />
+            </Button>
           )}
           <span className="ms-pm-detail-name">{process.name}</span>
           {process.pid > 0 && <span className="ms-pm-pid">PID {process.pid}</span>}
         </div>
 
         <div className="ms-pm-detail-tools">
-          <button
-            type="button"
+          <Button
+            variant={autoScroll ? 'type1' : 'ghost'}
+            narrow
+            radius="2px"
             className={`ms-pm-tool-btn ${autoScroll ? 'is-active' : ''}`}
             title={t('Auto-scroll logs')}
+            aria-pressed={autoScroll}
+            icon={<Icon name="arrow-down" size={12} />}
             onClick={() => setAutoScroll((v) => !v)}
           >
-            <Icon name="arrow-down" size={13} />
-            <span>{t('Tail')}</span>
-          </button>
-          <button
-            type="button"
-            className={`ms-pm-tool-btn ${wordWrap ? 'is-active' : ''}`}
+            {t('Tail')}
+          </Button>
+          <Button
+            variant={wordWrap ? 'type1' : 'ghost'}
+            iconOnly
+            radius="2px"
+            className={`ms-pm-compact-icon-btn ms-pm-tool-btn ${wordWrap ? 'is-active' : ''}`}
             title={t('Toggle word wrap')}
+            aria-label={t('Toggle word wrap')}
+            aria-pressed={wordWrap}
             onClick={() => setWordWrap((v) => !v)}
           >
             <Icon name="word-wrap" size={13} />
-          </button>
-          <button
-            type="button"
-            className="ms-pm-tool-btn"
+          </Button>
+          <Button
+            variant="ghost"
+            iconOnly
+            radius="2px"
+            className="ms-pm-compact-icon-btn ms-pm-tool-btn"
             title={t('Copy logs')}
+            aria-label={t('Copy logs')}
             onClick={() => {
               navigator.clipboard?.writeText(logText).then(() => {
                 toast.info(t('Logs copied to clipboard'));
@@ -107,18 +121,21 @@ export const ProcessDetailPane: React.FC<ProcessDetailPaneProps> = ({
             }}
           >
             <Icon name="copy" size={13} />
-          </button>
-          <button
-            type="button"
-            className="ms-pm-tool-btn"
+          </Button>
+          <Button
+            variant="ghost"
+            iconOnly
+            radius="2px"
+            className="ms-pm-compact-icon-btn ms-pm-tool-btn"
             title={t('Clear logs')}
+            aria-label={t('Clear logs')}
             onClick={() => {
               clearLogs(process.id);
               setLogText('');
             }}
           >
             <Icon name="clear-all" size={13} />
-          </button>
+          </Button>
         </div>
       </div>
 

@@ -1,9 +1,11 @@
 // src/features/processManager/ProcessSummaryCard.tsx
-import React, { useState } from 'react';
+import React, { useRef } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Button } from '@/ui/components/Button/Button';
 import { t, formatNumber } from '@/core/l10n';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useModalStore } from '@/store/modalStore';
+import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore';
 import type {
   KillAllMode,
   PerformanceTier,
@@ -44,7 +46,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryCardProps> = ({
   onOpenClearCache,
   onKillAll,
 }) => {
-  const [killMenuOpen, setKillMenuOpen] = useState(false);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
   const confirmBeforeKill = useSettingsStore(
     (s) => s.settings?.['mscode.processes.confirmBeforeKill'] !== false,
   );
@@ -57,7 +59,6 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryCardProps> = ({
   const storage = storageSummary ?? systemSummary.storage;
 
   const handleKillMode = async (mode: KillAllMode) => {
-    setKillMenuOpen(false);
     if (mode === 'with-terminals' && confirmBeforeKill && terminalCount > 0) {
       const choice = await showModal({
         title: t('Stop Tasks & Terminals?'),
@@ -83,6 +84,40 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryCardProps> = ({
       if (choice !== t('Stop Everything')) return;
     }
     await onKillAll(mode);
+  };
+
+  const openKillMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const anchorEl = splitContainerRef.current ?? e.currentTarget;
+    const rect = anchorEl.getBoundingClientRect();
+    const items: MenuItem[] = [
+      {
+        id: 'pm-kill-user-tasks',
+        label: t('User tasks only'),
+        description: t('Servers, DAP, Builds, Tools'),
+        icon: 'debug-stop',
+        onClick: () => void handleKillMode('user-tasks'),
+      },
+      {
+        id: 'pm-kill-with-terminals',
+        label: t('+ Terminals'),
+        description: t('Also closes open shells'),
+        icon: 'terminal',
+        onClick: () => void handleKillMode('with-terminals'),
+      },
+      {
+        id: 'pm-kill-everything',
+        label: t('Everything (+ LSP)'),
+        description: t('Stops all servers until file open'),
+        icon: 'warning',
+        onClick: () => void handleKillMode('everything'),
+      },
+    ];
+    useMenuStore
+      .getState()
+      .openMenuDirect(rect.right, rect.bottom + 2, items, 'top-right', {
+        anchorRect: rectToMenuAnchor(rect),
+      });
   };
 
   return (
@@ -149,9 +184,11 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryCardProps> = ({
           <span className="ms-pm-storage-item">
             <strong>{t('Cache')}:</strong> {formatNumber(storage.cacheMB)} MB
           </span>
-          <button
-            type="button"
-            className="ms-pm-icon-btn"
+          <Button
+            variant="ghost"
+            iconOnly
+            radius="2px"
+            className="ms-pm-compact-icon-btn"
             onClick={onRefreshStorage}
             disabled={storageLoading}
             title={t('Refresh Storage')}
@@ -162,67 +199,45 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryCardProps> = ({
               size={14}
               className={storageLoading ? 'ms-pm-spin' : ''}
             />
-          </button>
+          </Button>
         </div>
 
         <div className="ms-pm-summary-actions">
-          <button
-            type="button"
-            className="ms-pm-btn ms-pm-btn--secondary"
+          <Button
+            variant="type1"
+            narrow
+            radius="2px"
+            icon={<Icon name="trash" size={13} />}
             onClick={onOpenClearCache}
           >
-            <Icon name="trash" size={14} />
-            <span>{t('Clear Cache')}</span>
-          </button>
+            {t('Clear Cache')}
+          </Button>
 
-          <div className="ms-pm-split-btn">
-            <button
-              type="button"
-              className="ms-pm-btn ms-pm-btn--danger"
+          <div ref={splitContainerRef} className="ms-pm-split-host">
+            <Button
+              variant="type1"
+              radius="2px"
+              className="ms-pm-kill-split"
+              splitRatios={[4, 1]}
+              splitGap="1px"
               disabled={activeCount === 0}
-              onClick={() => void handleKillMode('user-tasks')}
-              title={t('Stop Dev Servers, DAP, Tasks & Tools')}
-            >
-              <Icon name="debug-stop" size={14} />
-              <span>{t('Kill All')}</span>
-            </button>
-            <button
-              type="button"
-              className="ms-pm-btn ms-pm-btn--danger ms-pm-split-caret"
-              disabled={activeCount === 0}
-              aria-label={t('Kill All Options')}
-              onClick={() => setKillMenuOpen((v) => !v)}
-            >
-              <Icon name="chevron-down" size={13} />
-            </button>
-            {killMenuOpen && (
-              <div className="ms-pm-dropdown">
-                <button
-                  type="button"
-                  className="ms-pm-dropdown-item"
-                  onClick={() => void handleKillMode('user-tasks')}
-                >
-                  <span>{t('User tasks only')}</span>
-                  <span className="ms-pm-dropdown-sub">{t('Servers, DAP, Builds, Tools')}</span>
-                </button>
-                <button
-                  type="button"
-                  className="ms-pm-dropdown-item"
-                  onClick={() => void handleKillMode('with-terminals')}
-                >
-                  <span>{t('+ Terminals')}</span>
-                  <span className="ms-pm-dropdown-sub">{t('Also closes open shells')}</span>
-                </button>
-                <button
-                  type="button"
-                  className="ms-pm-dropdown-item ms-pm-dropdown-item--danger"
-                  onClick={() => void handleKillMode('everything')}
-                >
-                  <span>{t('Everything (+ LSP)')}</span>
-                  <span className="ms-pm-dropdown-sub">{t('Stops all servers until file open')}</span>
-                </button>
-              </div>
-            )}
+              splits={[
+                {
+                  icon: <Icon name="debug-stop" size={13} />,
+                  label: t('Kill All'),
+                  title: t('Stop Dev Servers, DAP, Tasks & Tools'),
+                  className: 'ms-pm-kill-split-main',
+                  onClick: () => void handleKillMode('user-tasks'),
+                },
+                {
+                  icon: <Icon name="chevron-down" size={12} />,
+                  title: t('Kill All Options'),
+                  'aria-label': t('Kill All Options'),
+                  className: 'ms-pm-kill-split-caret',
+                  onClick: openKillMenu,
+                },
+              ]}
+            />
           </div>
         </div>
       </div>

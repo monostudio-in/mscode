@@ -1,6 +1,6 @@
 // src/features/git/core/modules/gitStatus.ts
 
-import { run, runVisible, runShellOutput, shellQuote, getSafeCwd, withTempPatchFile } from './gitRunner';
+import { run, runVisible, runShellOutput, shellQuote, getSafeCwd, withTempPatchFile, resolveVirtualGitDirForRun } from './gitRunner';
 import type { GitChangedFile, GitFileStatus } from '../../types';
 
 export interface GitStatusSummary {
@@ -256,10 +256,15 @@ export async function getIgnoredPaths(
 
   try {
     const payload = `${relList.join('\0')}\0`;
+    const safeCwd = getSafeCwd(cwd);
+    const virtualGitDir = await resolveVirtualGitDirForRun(safeCwd, 'check-ignore');
+    const gitPrefix = virtualGitDir
+      ? `git --git-dir=${shellQuote(virtualGitDir)} --work-tree=${shellQuote(safeCwd)} -c safe.directory="*" -c core.quotePath=false`
+      : `git -c safe.directory="*" -c core.quotePath=false`;
     await withTempPatchFile(payload, async (tmpPath) => {
       const { exitCode, output } = await runShellOutput(
-        `git -c safe.directory="*" -c core.quotePath=false check-ignore -z --stdin < ${shellQuote(tmpPath)}`,
-        cwd,
+        `${gitPrefix} check-ignore -z --stdin < ${shellQuote(tmpPath)}`,
+        safeCwd,
       );
       if (exitCode !== 0 && exitCode !== 1) return;
       const tokens = output.split('\0');

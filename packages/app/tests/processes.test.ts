@@ -23,6 +23,7 @@ import {
 import {
   filterProcessesForKillAllMode,
   killExtensionOwnedProcess,
+  sanitizeProcessCommand,
   useProcessRegistryStore,
 } from '../src/core/processes/processRegistryStore';
 import {
@@ -289,5 +290,16 @@ describe('killAll filter & extension process permissions', () => {
     );
     expect(ownProc.command).toBe('python3 b.py');
     expect(ownProc.cwd).toBe('/private/b');
+  });
+
+  it('strips internal Android background env preamble from process commands', () => {
+    const raw =
+      "MSCODE_BANNER_SHOWN=1; export HOME='/data/user/0/com.editor.mscode/files/home'; runpfx() { if [ -f \"$_b\" ]; then elf \"$_b\" \"$@\"; return $?; fi; return 127; }; cd \"/storage/emulated/0/Ay/test\" && git check-ignore -z --stdin";
+    expect(sanitizeProcessCommand(raw)).toBe(
+      'cd "/storage/emulated/0/Ay/test" && git check-ignore -z --stdin',
+    );
+    expect(sanitizeProcessCommand('npm run dev -- --port 3000')).toBe(
+      'npm run dev -- --port 3000',
+    );
   });
 });

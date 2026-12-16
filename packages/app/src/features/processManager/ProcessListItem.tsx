@@ -1,6 +1,7 @@
 // src/features/processManager/ProcessListItem.tsx
 import React, { useState } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Button } from '@/ui/components/Button/Button';
 import { t, formatNumber } from '@/core/l10n';
 import { toast } from '@/store/toastStore';
 import { openPortInBrowser } from '@/core/processes/portDetector';
@@ -104,20 +105,22 @@ export const ProcessListItem: React.FC<ProcessListItemProps> = ({
           title={t('Ports source: {0}', process.portsSource)}
         >
           {process.ports.map((port) => (
-            <button
+            <Button
               key={port}
-              type="button"
-              className="ms-pm-port-chip"
+              variant="type1"
+              narrow
+              radius="2px"
+              className="ms-pm-port-btn"
               title={t('Open :{0} in Mono Browser (source: {1})', port, process.portsSource)}
+              icon={<Icon name="globe" size={12} />}
               onClick={(e) => {
                 e.stopPropagation();
                 openPortInBrowser(port);
               }}
             >
-              <Icon name="globe" size={12} />
               <span>:{port}</span>
               <Icon name="link-external" size={11} />
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -125,15 +128,17 @@ export const ProcessListItem: React.FC<ProcessListItemProps> = ({
       {process.command && (
         <div className="ms-pm-cmd-box" onClick={(e) => e.stopPropagation()}>
           <code className="ms-pm-cmd-text">{process.command}</code>
-          <button
-            type="button"
-            className="ms-pm-icon-btn"
+          <Button
+            variant="ghost"
+            iconOnly
+            radius="2px"
+            className="ms-pm-compact-icon-btn"
             title={t('Copy Command')}
             aria-label={t('Copy Command')}
             onClick={handleCopyCmd}
           >
             <Icon name={copied ? 'check' : 'copy'} size={13} />
-          </button>
+          </Button>
         </div>
       )}
 
@@ -161,49 +166,53 @@ export const ProcessListItem: React.FC<ProcessListItemProps> = ({
 
       <div className="ms-pm-card-actions" onClick={(e) => e.stopPropagation()}>
         {process.restartable !== 'no' && (
-          <button
-            type="button"
-            className="ms-pm-btn ms-pm-btn--ghost"
+          <Button
+            variant="type1"
+            narrow
+            radius="2px"
+            icon={<Icon name="debug-restart" size={12} />}
             onClick={() => onRestart(process.id)}
           >
-            <Icon name="debug-restart" size={13} />
-            <span>{t('Restart')}</span>
-          </button>
+            {t('Restart')}
+          </Button>
         )}
 
         {active && (
-          <button
-            type="button"
-            className="ms-pm-btn ms-pm-btn--secondary"
+          <Button
+            variant="type1"
+            narrow
+            radius="2px"
             disabled={process.status === 'stopping'}
+            icon={<Icon name="stop" size={12} />}
             onClick={() => onStop(process.id)}
           >
-            <Icon name="stop" size={13} />
-            <span>{process.status === 'stopping' ? t('Stopping…') : t('Stop')}</span>
-          </button>
+            {process.status === 'stopping' ? t('Stopping…') : t('Stop')}
+          </Button>
         )}
 
         {active && (
-          <button
-            type="button"
-            className={`ms-pm-btn ${
-              isUnresponsive ? 'ms-pm-btn--danger-strong' : 'ms-pm-btn--danger'
-            }`}
+          <Button
+            variant="danger"
+            narrow
+            radius="2px"
+            className={isUnresponsive ? 'ms-pm-danger-strong' : 'ms-pm-danger-outlined'}
+            icon={<Icon name="debug-stop" size={12} />}
             onClick={() => onKill(process.id)}
           >
-            <Icon name="debug-stop" size={13} />
-            <span>{t('Kill')}</span>
-          </button>
+            {t('Kill')}
+          </Button>
         )}
 
-        <button
-          type="button"
-          className="ms-pm-btn ms-pm-btn--ghost ms-pm-btn--logs"
+        <Button
+          variant="ghost"
+          narrow
+          radius="2px"
+          className="ms-pm-btn--logs"
+          icon={<Icon name="output" size={12} />}
           onClick={() => onOpenLogs(process.id)}
         >
-          <Icon name="output" size={13} />
-          <span>{t('Logs')}</span>
-        </button>
+          {t('Logs')}
+        </Button>
       </div>
     </article>
   );

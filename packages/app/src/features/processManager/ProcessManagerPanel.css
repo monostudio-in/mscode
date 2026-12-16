@@ -1,102 +1,110 @@
 /* src/features/processManager/ProcessManagerPanel.css */
 
-.ms-pm-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100030;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-}
-
-.ms-pm-sheet {
-  width: 100%;
-  max-width: 1040px;
-  height: 92dvh;
-  max-height: 92dvh;
-  display: flex;
-  flex-direction: column;
+/* ── Modal Shell Overrides (<= 2px border-radius + MS Code theme tokens) ── */
+.ms-modal-dialog.ms-pm-modal,
+.ms-modal-dialog.ms-pm-modal.ms-modal-dialog--large {
+  border-radius: 2px;
+  border: 1px solid var(--ms-border-light);
   background: var(--ms-bg-main);
   color: var(--ms-text-main);
-  border-radius: 16px 16px 0 0;
-  border: 1px solid var(--ms-border, rgba(255, 255, 255, 0.1));
-  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.5);
+}
+
+.ms-modal-dialog.ms-pm-modal.ms-modal-dialog--large {
+  width: min(96vw, 1020px);
+  height: min(86dvh, 760px);
+}
+
+@media (max-width: 600px) {
+  .ms-modal-dialog.ms-pm-modal.ms-modal-dialog--large {
+    width: 96vw;
+    height: min(88dvh, 720px);
+    border-radius: 2px;
+  }
+}
+
+.ms-modal-dialog.ms-pm-modal .ms-modal-header {
+  padding: 8px 12px;
+  background: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-light);
+}
+
+.ms-modal-dialog.ms-pm-modal .ms-modal-footer {
+  padding: 8px 12px;
+  background: var(--ms-bg-side);
+  border-top: 1px solid var(--ms-border-light);
+}
+
+.ms-modal-dialog.ms-pm-modal .ms-modal-header-btn,
+.ms-modal-dialog.ms-pm-modal .ms-btn {
+  border-radius: 2px;
+}
+
+.ms-pm-modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   overflow: hidden;
-  position: relative;
+  background: var(--ms-bg-main);
 }
 
-@media (min-width: 768px) {
-  .ms-pm-backdrop {
-    align-items: center;
-    padding: 20px;
-  }
-  .ms-pm-sheet {
-    height: 82dvh;
-    border-radius: 12px;
-  }
+.ms-pm-cache-modal {
+  max-width: 460px;
 }
 
-.ms-pm-header {
+.ms-pm-cache-modal-body {
+  padding: 12px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--ms-border, rgba(255, 255, 255, 0.08));
-  background: var(--ms-bg-surface, var(--ms-bg-main));
-  flex-shrink: 0;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.ms-pm-header-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.ms-pm-header-title h2 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.ms-pm-count-pill {
+.ms-pm-count-badge {
   font-size: 11px;
   font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--ms-bg-hover, rgba(255, 255, 255, 0.08));
-  color: var(--ms-text-muted, var(--ms-text-faded));
-}
-
-.ms-pm-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--ms-bg-surface);
   color: var(--ms-text-main);
-  cursor: pointer;
+  border: 1px solid var(--ms-border-light);
 }
 
-.ms-pm-icon-btn:hover {
-  background: var(--ms-bg-hover, rgba(255, 255, 255, 0.08));
+.ms-pm-compact-icon-btn.ms-btn-icon-only {
+  min-width: 26px;
+  min-height: 26px;
+  width: 26px;
+  height: 26px;
+  padding: 3px !important;
+  border-radius: 2px;
 }
 
+.ms-pm-danger-outlined {
+  background: color-mix(in srgb, var(--ms-error, #ef4444) 12%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--ms-error, #ef4444) 45%, transparent) !important;
+  color: var(--ms-error, #f87171) !important;
+}
+
+.ms-pm-danger-outlined:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ms-error, #ef4444) 20%, transparent) !important;
+}
+
+.ms-pm-danger-strong {
+  background: var(--ms-error, #dc2626) !important;
+  border: 1px solid var(--ms-error, #dc2626) !important;
+  color: #ffffff !important;
+}
+
+/* ── Warning / Orphan Banners ── */
 .ms-pm-warn-banner,
 .ms-pm-orphan-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 14px;
+  padding: 7px 12px;
   font-size: 12px;
-  background: rgba(245, 158, 11, 0.14);
-  border-bottom: 1px solid rgba(245, 158, 11, 0.28);
+  background: color-mix(in srgb, #f59e0b 14%, var(--ms-bg-side));
+  border-bottom: 1px solid color-mix(in srgb, #f59e0b 35%, var(--ms-border-light));
+  color: var(--ms-text-main);
   flex-shrink: 0;
 }
 
@@ -107,13 +115,17 @@
   min-width: 0;
 }
 
+.ms-pm-orphan-text {
+  min-width: 0;
+}
+
 .ms-pm-orphan-title {
   font-weight: 600;
 }
 
 .ms-pm-orphan-sub {
   font-size: 11px;
-  opacity: 0.85;
+  color: var(--ms-text-faded);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -126,14 +138,14 @@
   flex-shrink: 0;
 }
 
-/* Summary card */
+/* ── Summary Card ── */
 .ms-pm-summary-card {
   display: grid;
   grid-template-columns: 1fr;
   gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--ms-border, rgba(255, 255, 255, 0.08));
-  background: var(--ms-bg-panel, rgba(255, 255, 255, 0.02));
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
   flex-shrink: 0;
 }
 
@@ -155,12 +167,13 @@
 .ms-pm-summary-label {
   font-size: 12px;
   font-weight: 600;
+  color: var(--ms-text-main);
 }
 
 .ms-pm-summary-badges {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .ms-pm-chip {
@@ -168,46 +181,54 @@
   align-items: center;
   gap: 4px;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: 2px;
   font-size: 10px;
   font-weight: 600;
   text-transform: uppercase;
+  border: 1px solid transparent;
 }
 
 .ms-pm-chip--warn {
-  background: rgba(239, 68, 68, 0.18);
-  color: #f87171;
+  background: color-mix(in srgb, #ef4444 16%, transparent);
+  border-color: color-mix(in srgb, #ef4444 35%, transparent);
+  color: var(--ms-error, #f87171);
 }
 
 .ms-pm-tier--high {
-  background: rgba(34, 197, 94, 0.16);
-  color: #4ade80;
+  background: color-mix(in srgb, #22c55e 15%, transparent);
+  border-color: color-mix(in srgb, #22c55e 30%, transparent);
+  color: #22c55e;
 }
+
 .ms-pm-tier--balanced {
-  background: rgba(59, 130, 246, 0.16);
-  color: #60a5fa;
+  background: color-mix(in srgb, var(--ms-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--ms-accent) 35%, transparent);
+  color: var(--ms-accent);
 }
+
 .ms-pm-tier--low {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fbbf24;
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  border-color: color-mix(in srgb, #f59e0b 35%, transparent);
+  color: #f59e0b;
 }
 
 .ms-pm-ram-bar {
-  height: 7px;
-  border-radius: 999px;
-  background: var(--ms-bg-hover, rgba(255, 255, 255, 0.1));
+  height: 6px;
+  border-radius: 2px;
+  background: var(--ms-bg-surface);
+  border: 1px solid var(--ms-border-light);
   overflow: hidden;
 }
 
 .ms-pm-ram-fill {
   height: 100%;
-  background: var(--ms-accent, #3b82f6);
-  border-radius: 999px;
+  background: var(--ms-accent);
+  border-radius: 1px;
   transition: width 220ms ease;
 }
 
 .ms-pm-ram-fill--low {
-  background: #ef4444;
+  background: var(--ms-error, #ef4444);
 }
 
 .ms-pm-summary-figures {
@@ -215,6 +236,7 @@
   justify-content: space-between;
   font-size: 11px;
   margin-top: 5px;
+  color: var(--ms-text-main);
 }
 
 .ms-pm-faded {
@@ -236,25 +258,51 @@
 }
 
 .ms-pm-storage-item {
-  color: var(--ms-text-muted, var(--ms-text-main));
+  color: var(--ms-text-main);
 }
 
 .ms-pm-summary-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   justify-content: flex-end;
 }
 
-/* Toolbar */
+.ms-pm-split-host {
+  display: inline-flex;
+}
+
+.ms-pm-kill-split.ms-btn-split-container {
+  border-radius: 2px;
+  border-color: color-mix(in srgb, var(--ms-error, #ef4444) 48%, var(--ms-border-light));
+  background-color: color-mix(in srgb, var(--ms-error, #ef4444) 40%, var(--ms-border-light));
+}
+
+.ms-pm-kill-split-main,
+.ms-pm-kill-split-caret {
+  padding: 4px 8px !important;
+  font-size: 12px !important;
+  font-weight: 500;
+  color: var(--ms-error, #f87171) !important;
+  background-color: color-mix(in srgb, var(--ms-error, #ef4444) 10%, var(--ms-bg-main)) !important;
+}
+
+.ms-pm-kill-split-caret {
+  padding: 4px 6px !important;
+}
+
+/* ── Filter Tabs & Controls Toolbar ── */
 .ms-pm-toolbar {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--ms-border, rgba(255, 255, 255, 0.08));
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-main);
   flex-shrink: 0;
+  position: relative;
+  z-index: 5;
 }
 
 .ms-pm-tabs {
@@ -265,61 +313,71 @@
 }
 
 .ms-pm-tab {
-  padding: 5px 10px;
-  border-radius: 6px;
+  padding: 4px 10px;
+  border-radius: 2px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--ms-text-faded);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.ms-pm-tab.is-active {
-  background: var(--ms-bg-hover, rgba(255, 255, 255, 0.1));
+.ms-pm-tab:hover {
   color: var(--ms-text-main);
-  border-color: var(--ms-border, rgba(255, 255, 255, 0.12));
+  background: var(--ms-icon-hover-bg);
+}
+
+.ms-pm-tab.is-active {
+  background: var(--ms-bg-surface);
+  color: var(--ms-text-bright, var(--ms-text-main));
+  border-color: var(--ms-accent);
 }
 
 .ms-pm-controls {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-.ms-pm-search-wrap {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: var(--ms-input-bg, rgba(255, 255, 255, 0.06));
-  border: 1px solid var(--ms-border, rgba(255, 255, 255, 0.1));
-}
-
-.ms-pm-search {
+.ms-pm-search-box {
   flex: 1;
   min-width: 0;
+}
+
+.ms-pm-search-box .ms-inputbox-wrapper {
+  border-radius: 2px;
+  min-height: 28px;
+}
+
+.ms-pm-search-box .ms-inputbox-input {
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.ms-pm-search-box .ms-inputbox-action-icon {
+  border-radius: 2px;
+}
+
+.ms-pm-sort-wrap {
+  flex-shrink: 0;
+  min-width: 124px;
+}
+
+.ms-pm-sort-wrap .ms-select-trigger,
+.ms-pm-sort-wrap .ms-select-dropdown {
+  border-radius: 2px;
+}
+
+.ms-pm-sort-wrap .ms-select-container.compact .ms-select-trigger {
   height: 28px;
-  border: none;
-  background: transparent;
-  color: var(--ms-text-main);
-  font-size: 12px;
-  outline: none;
+  min-height: 28px;
+  border-radius: 2px;
 }
 
-.ms-pm-sort {
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: var(--ms-input-bg, rgba(255, 255, 255, 0.06));
-  border: 1px solid var(--ms-border, rgba(255, 255, 255, 0.1));
-  color: var(--ms-text-main);
-  font-size: 12px;
-}
-
-/* Split body (mobile list vs detail toggle; tablet side-by-side) */
+/* ── Split Body (List + Detail Pane) ── */
 .ms-pm-body {
   flex: 1;
   min-height: 0;
@@ -330,7 +388,7 @@
 .ms-pm-list-pane {
   flex: 1;
   overflow-y: auto;
-  padding: 10px 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -340,7 +398,7 @@
   display: none;
   flex: 1;
   min-width: 0;
-  border-left: 1px solid var(--ms-border, rgba(255, 255, 255, 0.08));
+  border-left: 1px solid var(--ms-border-light);
 }
 
 .ms-pm-body--mobile-detail .ms-pm-list-pane {
@@ -360,28 +418,33 @@
   .ms-pm-detail-container {
     flex: 0.95;
     display: flex !important;
-    border-left: 1px solid var(--ms-border, rgba(255, 255, 255, 0.08)) !important;
+    border-left: 1px solid var(--ms-border-light) !important;
   }
 }
 
-/* Cards */
+/* ── Process Cards ── */
 .ms-pm-card {
-  border: 1px solid var(--ms-border, rgba(255, 255, 255, 0.09));
-  background: var(--ms-bg-surface, rgba(255, 255, 255, 0.03));
-  border-radius: 8px;
-  padding: 10px 12px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
+  border-radius: 2px;
+  padding: 9px 10px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   cursor: pointer;
 }
 
+.ms-pm-card:hover {
+  border-color: var(--ms-border-dark, var(--ms-border-light));
+}
+
 .ms-pm-card--selected {
-  border-color: var(--ms-accent, #3b82f6);
+  border-color: var(--ms-accent);
+  background: color-mix(in srgb, var(--ms-accent) 7%, var(--ms-bg-side));
 }
 
 .ms-pm-card--unresponsive {
-  border-color: #ef4444;
+  border-color: var(--ms-error, #ef4444);
 }
 
 .ms-pm-card-top {
@@ -401,6 +464,7 @@
 .ms-pm-card-name {
   font-size: 13px;
   font-weight: 600;
+  color: var(--ms-text-main);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -408,8 +472,9 @@
 
 .ms-pm-pid {
   font-size: 11px;
-  font-family: var(--ms-font-mono, monospace);
+  font-family: var(--ms-editor-font-family);
   color: var(--ms-text-faded);
+  flex-shrink: 0;
 }
 
 .ms-pm-badges {
@@ -422,39 +487,49 @@
 .ms-pm-badge {
   font-size: 10px;
   font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: var(--ms-bg-surface);
+  border: 1px solid var(--ms-border-light);
+  color: var(--ms-text-main);
   text-transform: uppercase;
 }
 
 .ms-pm-env--alpine {
-  background: rgba(16, 185, 129, 0.16);
-  color: #34d399;
+  background: color-mix(in srgb, #10b981 15%, transparent);
+  border-color: color-mix(in srgb, #10b981 30%, transparent);
+  color: #10b981;
 }
 
 .ms-pm-env--native {
-  background: rgba(59, 130, 246, 0.16);
-  color: #60a5fa;
+  background: color-mix(in srgb, var(--ms-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--ms-accent) 32%, transparent);
+  color: var(--ms-accent);
 }
 
 .ms-pm-status--running {
-  background: rgba(34, 197, 94, 0.15);
-  color: #4ade80;
+  background: color-mix(in srgb, #22c55e 15%, transparent);
+  border-color: color-mix(in srgb, #22c55e 30%, transparent);
+  color: #22c55e;
 }
+
 .ms-pm-status--unresponsive,
 .ms-pm-status--crashed {
-  background: rgba(239, 68, 68, 0.18);
-  color: #f87171;
+  background: color-mix(in srgb, #ef4444 16%, transparent);
+  border-color: color-mix(in srgb, #ef4444 35%, transparent);
+  color: var(--ms-error, #f87171);
 }
+
 .ms-pm-status--stopping {
-  background: rgba(245, 158, 11, 0.16);
-  color: #fbbf24;
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  border-color: color-mix(in srgb, #f59e0b 35%, transparent);
+  color: #f59e0b;
 }
 
 .ms-pm-badge--worker {
-  background: rgba(168, 85, 247, 0.16);
-  color: #c084fc;
+  background: color-mix(in srgb, #a855f7 16%, transparent);
+  border-color: color-mix(in srgb, #a855f7 35%, transparent);
+  color: #a855f7;
 }
 
 .ms-pm-metrics-row {
@@ -462,7 +537,11 @@
   flex-wrap: wrap;
   gap: 12px;
   font-size: 11px;
-  color: var(--ms-text-muted, var(--ms-text-main));
+  color: var(--ms-text-faded);
+}
+
+.ms-pm-metrics-row strong {
+  color: var(--ms-text-main);
 }
 
 .ms-pm-ports-row {
@@ -471,18 +550,11 @@
   gap: 6px;
 }
 
-.ms-pm-port-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 5px;
-  border: 1px solid var(--ms-accent, #3b82f6);
-  background: rgba(59, 130, 246, 0.12);
-  color: var(--ms-text-main);
+.ms-pm-port-btn.ms-btn {
+  border-color: var(--ms-accent);
+  background: color-mix(in srgb, var(--ms-accent) 12%, transparent);
   font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
+  border-radius: 2px;
 }
 
 .ms-pm-cmd-box {
@@ -490,10 +562,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 4px 8px;
-  border-radius: 5px;
-  background: rgba(0, 0, 0, 0.25);
-  font-family: var(--ms-font-mono, monospace);
+  padding: 3px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-main);
+  font-family: var(--ms-editor-font-family);
   font-size: 11px;
 }
 
@@ -501,13 +574,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--ms-text-main);
 }
 
 .ms-pm-unresponsive-hint {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #f87171;
+  color: var(--ms-error, #f87171);
   font-size: 11px;
   font-weight: 600;
 }
@@ -523,126 +597,27 @@
 .ms-pm-card-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
-/* Buttons & dropdown */
-.ms-pm-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
+.ms-pm-card-actions .ms-btn {
   font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ms-pm-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.ms-pm-btn--primary {
-  background: var(--ms-accent, #2563eb);
-  color: #ffffff;
-}
-
-.ms-pm-btn--secondary {
-  background: var(--ms-bg-hover, rgba(255, 255, 255, 0.1));
-  color: var(--ms-text-main);
-}
-
-.ms-pm-btn--ghost {
-  background: transparent;
-  color: var(--ms-text-main);
-  border-color: var(--ms-border, rgba(255, 255, 255, 0.12));
-}
-
-.ms-pm-btn--danger {
-  background: rgba(239, 68, 68, 0.16);
-  color: #f87171;
-}
-
-.ms-pm-btn--danger-strong {
-  background: #dc2626;
-  color: #ffffff;
+  border-radius: 2px;
 }
 
 .ms-pm-btn--logs {
   margin-left: auto;
 }
 
-.ms-pm-split-btn {
-  position: relative;
-  display: inline-flex;
-}
-
-.ms-pm-split-btn > .ms-pm-btn:first-child {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.ms-pm-split-caret {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  border-left: 1px solid rgba(255, 255, 255, 0.16);
-  padding: 5px 6px;
-}
-
-.ms-pm-dropdown {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 30;
-  min-width: 210px;
-  background: var(--ms-bg-main);
-  border: 1px solid var(--ms-border, rgba(255, 255, 255, 0.14));
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  padding: 4px;
-  display: flex;
-  flex-direction: column;
-}
-
-.ms-pm-dropdown-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  padding: 7px 10px;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--ms-text-main);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  text-align: left;
-}
-
-.ms-pm-dropdown-item:hover {
-  background: var(--ms-bg-hover, rgba(255, 255, 255, 0.08));
-}
-
-.ms-pm-dropdown-item--danger {
-  color: #f87171;
-}
-
-.ms-pm-dropdown-sub {
-  font-size: 10px;
-  color: var(--ms-text-faded);
-}
-
-/* Detail & Logs */
+/* ── Detail & Logs Pane ── */
 .ms-pm-detail-pane {
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
   min-height: 0;
+  background: var(--ms-bg-main);
 }
 
 .ms-pm-detail-empty {
@@ -663,8 +638,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--ms-border, rgba(255, 255, 255, 0.08));
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
 }
 
 .ms-pm-detail-title {
@@ -677,6 +653,7 @@
 .ms-pm-detail-name {
   font-size: 13px;
   font-weight: 600;
+  color: var(--ms-text-main);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -688,26 +665,20 @@
   gap: 4px;
 }
 
-.ms-pm-tool-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 7px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--ms-text-faded);
+.ms-pm-tool-btn.ms-btn {
   font-size: 11px;
-  cursor: pointer;
+  border-radius: 2px;
 }
 
 .ms-pm-tool-btn.is-active {
-  background: var(--ms-bg-hover, rgba(255, 255, 255, 0.1));
-  color: var(--ms-text-main);
+  background: var(--ms-bg-surface);
+  color: var(--ms-text-bright, var(--ms-text-main));
+  border-color: var(--ms-accent);
 }
 
 .ms-pm-detail-meta-toggle {
-  border-bottom: 1px solid var(--ms-border, rgba(255, 255, 255, 0.08));
+  border-bottom: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
 }
 
 .ms-pm-meta-btn {
@@ -715,23 +686,36 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  padding: 6px 10px;
   border: none;
   background: transparent;
-  color: var(--ms-text-muted, var(--ms-text-main));
+  color: var(--ms-text-faded);
+  font-family: inherit;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
 }
 
+.ms-pm-meta-btn:hover {
+  color: var(--ms-text-main);
+}
+
 .ms-pm-detail-meta {
-  padding: 4px 12px 10px;
+  padding: 4px 10px 10px;
   font-size: 11px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   word-break: break-all;
+  color: var(--ms-text-main);
+}
+
+.ms-pm-detail-meta code {
+  font-family: var(--ms-editor-font-family);
+  background: var(--ms-code-bg);
+  padding: 1px 4px;
+  border-radius: 2px;
 }
 
 .ms-pm-log-view {
@@ -740,11 +724,12 @@
   margin: 0;
   padding: 10px 12px;
   overflow: auto;
-  font-family: var(--ms-font-mono, monospace);
+  font-family: var(--ms-editor-font-family);
   font-size: 11px;
   line-height: 1.45;
   white-space: pre;
-  background: rgba(0, 0, 0, 0.22);
+  color: var(--ms-text-main);
+  background: var(--ms-bg-main);
 }
 
 .ms-pm-log-view--wrap {
@@ -752,73 +737,23 @@
   word-break: break-word;
 }
 
-.ms-pm-empty {
+.ms-pm-empty,
+.ms-pm-empty-small {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 40px 16px;
+  padding: 32px 16px;
   color: var(--ms-text-faded);
   font-size: 12px;
 }
 
-/* Clear Cache Dialog */
-.ms-pm-dialog-backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(0, 0, 0, 0.6);
+.ms-pm-empty-small {
+  padding: 16px 8px;
 }
 
-.ms-pm-dialog {
-  width: 100%;
-  max-width: 440px;
-  max-height: 85%;
-  display: flex;
-  flex-direction: column;
-  background: var(--ms-bg-main);
-  border: 1px solid var(--ms-border, rgba(255, 255, 255, 0.14));
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.ms-pm-dialog-header,
-.ms-pm-dialog-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--ms-border, rgba(255, 255, 255, 0.08));
-}
-
-.ms-pm-dialog-footer {
-  border-bottom: none;
-  border-top: 1px solid var(--ms-border, rgba(255, 255, 255, 0.08));
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.ms-pm-dialog-title {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.ms-pm-dialog-body {
-  padding: 12px 14px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
+/* ── Clear Cache Modal Content ── */
 .ms-pm-dialog-note {
   margin: 0;
   font-size: 11px;
@@ -836,14 +771,25 @@
   align-items: center;
   gap: 10px;
   padding: 8px;
-  border-radius: 6px;
-  border: 1px solid var(--ms-border, rgba(255, 255, 255, 0.08));
+  border-radius: 2px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
   cursor: pointer;
+}
+
+.ms-pm-cache-row:hover:not(.ms-pm-cache-row--disabled) {
+  border-color: var(--ms-accent);
 }
 
 .ms-pm-cache-row--disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.ms-pm-checkbox-slot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 .ms-pm-cache-meta {
@@ -856,6 +802,7 @@
 .ms-pm-cache-name {
   font-size: 12px;
   font-weight: 600;
+  color: var(--ms-text-main);
 }
 
 .ms-pm-cache-path {
@@ -868,25 +815,28 @@
 
 .ms-pm-cache-skip {
   font-size: 10px;
-  color: #fbbf24;
+  color: #f59e0b;
 }
 
 .ms-pm-cache-size {
   font-size: 11px;
   font-weight: 600;
   flex-shrink: 0;
+  color: var(--ms-text-main);
 }
 
 .ms-pm-progress-track {
   height: 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  background: var(--ms-bg-surface);
+  border: 1px solid var(--ms-border-light);
   overflow: hidden;
 }
 
 .ms-pm-progress-fill {
   height: 100%;
-  background: var(--ms-accent, #3b82f6);
+  background: var(--ms-accent);
+  border-radius: 1px;
 }
 
 .ms-pm-progress-caption {
