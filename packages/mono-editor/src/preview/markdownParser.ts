@@ -18,23 +18,27 @@ export type MarkdownInline =
 export type TableAlign = 'left' | 'center' | 'right' | null;
 
 export type MarkdownBlock =
-  | { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; inlines: MarkdownInline[] }
-  | { type: 'paragraph'; inlines: MarkdownInline[] }
-  | { type: 'code'; language: string; code: string }
-  | { type: 'mathBlock'; expression: string }
-  | { type: 'blockquote'; blocks: MarkdownBlock[] }
+  | { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; inlines: MarkdownInline[]; startLine?: number; endLine?: number }
+  | { type: 'paragraph'; inlines: MarkdownInline[]; startLine?: number; endLine?: number }
+  | { type: 'code'; language: string; code: string; startLine?: number; endLine?: number }
+  | { type: 'mathBlock'; expression: string; startLine?: number; endLine?: number }
+  | { type: 'blockquote'; blocks: MarkdownBlock[]; startLine?: number; endLine?: number }
   | {
       type: 'list';
       ordered: boolean;
       items: Array<{ checked?: boolean; inlines: MarkdownInline[] }>;
+      startLine?: number;
+      endLine?: number;
     }
   | {
       type: 'table';
       headers: MarkdownInline[][];
       alignments: TableAlign[];
       rows: MarkdownInline[][][];
+      startLine?: number;
+      endLine?: number;
     }
-  | { type: 'hr' };
+  | { type: 'hr'; startLine?: number; endLine?: number };
 
 export interface MarkdownFeatureScan {
   readonly hasMath: boolean;
@@ -286,6 +290,7 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
     // Fenced code block ```lang or ~~~lang
     const fenceOpen = /^(`{3,}|~{3,})\s*([a-zA-Z0-9_+-]*)/.exec(trimmed);
     if (fenceOpen) {
+      const startLine = i + 1;
       const ch = fenceOpen[1]![0]!;
       const len = fenceOpen[1]!.length;
       const language = (fenceOpen[2] || '').toLowerCase();
@@ -301,16 +306,17 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
         codeLines.push(lines[i]!);
         i++;
       }
-      blocks.push({ type: 'code', language, code: codeLines.join('\n') });
+      blocks.push({ type: 'code', language, code: codeLines.join('\n'), startLine, endLine: i });
       continue;
     }
 
     // Display math block $$...$$
     if (trimmed.startsWith('$$')) {
+      const startLine = i + 1;
       const after = trimmed.slice(2);
       const sameLineEnd = after.indexOf('$$');
       if (sameLineEnd >= 0) {
-        blocks.push({ type: 'mathBlock', expression: after.slice(0, sameLineEnd).trim() });
+        blocks.push({ type: 'mathBlock', expression: after.slice(0, sameLineEnd).trim(), startLine, endLine: startLine });
         i++;
         continue;
       }
@@ -328,13 +334,13 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
         mathLines.push(ml);
         i++;
       }
-      blocks.push({ type: 'mathBlock', expression: mathLines.join('\n').trim() });
+      blocks.push({ type: 'mathBlock', expression: mathLines.join('\n').trim(), startLine, endLine: i });
       continue;
     }
 
     // Horizontal rule
     if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-      blocks.push({ type: 'hr' });
+      blocks.push({ type: 'hr', startLine: i + 1, endLine: i + 1 });
       i++;
       continue;
     }
@@ -343,19 +349,20 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
     const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
     if (heading) {
       const level = Math.min(6, Math.max(1, heading[1]!.length)) as 1 | 2 | 3 | 4 | 5 | 6;
-      blocks.push({ type: 'heading', level, inlines: parseMarkdownInlines(heading[2]!.trim()) });
+      blocks.push({ type: 'heading', level, inlines: parseMarkdownInlines(heading[2]!.trim()), startLine: i + 1, endLine: i + 1 });
       i++;
       continue;
     }
 
     // Blockquote
     if (trimmed.startsWith('>')) {
+      const startLine = i + 1;
       const qLines: string[] = [];
       while (i < lines.length && lines[i]!.trim().startsWith('>')) {
         qLines.push(lines[i]!.trim().replace(/^>\s?/, ''));
         i++;
       }
-      blocks.push({ type: 'blockquote', blocks: parseMarkdownBlocks(qLines.join('\n')) });
+      blocks.push({ type: 'blockquote', blocks: parseMarkdownBlocks(qLines.join('\n')), startLine, endLine: i });
       continue;
     }
 
@@ -365,6 +372,7 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       i + 1 < lines.length &&
       parseTableSeparator(lines[i + 1]!) !== null
     ) {
+      const startLine = i + 1;
       const alignments = parseTableSeparator(lines[i + 1]!)!;
       const headers = splitTableCells(line).map((c) => parseMarkdownInlines(c));
       i += 2;
@@ -373,7 +381,7 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
         rows.push(splitTableCells(lines[i]!).map((c) => parseMarkdownInlines(c)));
         i++;
       }
-      blocks.push({ type: 'table', headers, alignments, rows });
+      blocks.push({ type: 'table', headers, alignments, rows, startLine, endLine: i });
       continue;
     }
 
@@ -381,6 +389,7 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
     const ulMatch = /^[-*+]\s+(.*)$/.exec(trimmed);
     const olMatch = /^\d+\.\s+(.*)$/.exec(trimmed);
     if (ulMatch || olMatch) {
+      const startLine = i + 1;
       const ordered = Boolean(olMatch);
       const items: Array<{ checked?: boolean; inlines: MarkdownInline[] }> = [];
       while (i < lines.length) {
@@ -397,11 +406,12 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
         items.push({ checked, inlines: parseMarkdownInlines(body) });
         i++;
       }
-      blocks.push({ type: 'list', ordered, items });
+      blocks.push({ type: 'list', ordered, items, startLine, endLine: i });
       continue;
     }
 
     // Paragraph: gather until blank line or block starter
+    const startLine = i + 1;
     const pLines: string[] = [];
     while (i < lines.length) {
       const cur = lines[i]!;
@@ -425,11 +435,336 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       i++;
     }
     if (pLines.length > 0) {
-      blocks.push({ type: 'paragraph', inlines: parseMarkdownInlines(pLines.join(' ')) });
+      blocks.push({ type: 'paragraph', inlines: parseMarkdownInlines(pLines.join(' ')), startLine, endLine: i });
     } else {
       i++;
     }
   }
 
   return blocks;
+}
+
+export type LiveMarkdownLineKind =
+  | 'empty'
+  | 'heading'
+  | 'hr'
+  | 'blockquote'
+  | 'task'
+  | 'ul'
+  | 'ol'
+  | 'fence-open'
+  | 'fence-close'
+  | 'code-line'
+  | 'paragraph';
+
+export type LiveMarkdownItem =
+  | {
+      kind: 'line';
+      lineNumber: number;
+      lineKind: LiveMarkdownLineKind;
+      raw: string;
+      headingLevel?: 1 | 2 | 3 | 4 | 5 | 6;
+      checked?: boolean;
+      listIndent?: string;
+      listMarker?: string;
+      fenceLang?: string;
+      inlines: MarkdownInline[];
+    }
+  | {
+      kind: 'block';
+      startLine: number;
+      endLine: number;
+      raw: string;
+      block: Extract<MarkdownBlock, { type: 'table' | 'mathBlock' | 'code' }>;
+    };
+
+/**
+ * Parses Markdown into line-level live items while keeping multi-line rendered structures
+ * (`table`, `mathBlock`, and `mermaid` diagrams) as block items with exact source ranges.
+ */
+export function parseMarkdownLiveLines(markdown: string): LiveMarkdownItem[] {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const out: LiveMarkdownItem[] = [];
+  let i = 0;
+  let inFence: { ch: string; len: number; lang: string } | null = null;
+
+  while (i < lines.length) {
+    const raw = lines[i]!;
+    const trimmed = raw.trim();
+    const lineNumber = i + 1;
+
+    if (inFence) {
+      const closeRe = inFence.ch === '`' ? /^(`{3,})\s*$/ : /^(~{3,})\s*$/;
+      const cm = closeRe.exec(trimmed);
+      if (cm && cm[1]!.length >= inFence.len) {
+        out.push({
+          kind: 'line',
+          lineNumber,
+          lineKind: 'fence-close',
+          raw,
+          fenceLang: inFence.lang,
+          inlines: [],
+        });
+        inFence = null;
+        i++;
+        continue;
+      }
+      out.push({
+        kind: 'line',
+        lineNumber,
+        lineKind: 'code-line',
+        raw,
+        fenceLang: inFence.lang,
+        inlines: [],
+      });
+      i++;
+      continue;
+    }
+
+    const fenceOpen = /^(`{3,}|~{3,})\s*([a-zA-Z0-9_+-]*)/.exec(trimmed);
+    if (fenceOpen) {
+      const ch = fenceOpen[1]![0]!;
+      const len = fenceOpen[1]!.length;
+      const lang = (fenceOpen[2] || '').toLowerCase();
+      if (lang === 'mermaid') {
+        const closeRe = ch === '`' ? /^(`{3,})\s*$/ : /^(~{3,})\s*$/;
+        const codeLines: string[] = [];
+        let j = i + 1;
+        while (j < lines.length) {
+          const cm = closeRe.exec(lines[j]!.trim());
+          if (cm && cm[1]!.length >= len) {
+            j++;
+            break;
+          }
+          codeLines.push(lines[j]!);
+          j++;
+        }
+        out.push({
+          kind: 'block',
+          startLine: lineNumber,
+          endLine: j,
+          raw: lines.slice(i, j).join('\n'),
+          block: { type: 'code', language: 'mermaid', code: codeLines.join('\n'), startLine: lineNumber, endLine: j },
+        });
+        i = j;
+        continue;
+      }
+      inFence = { ch, len, lang };
+      out.push({
+        kind: 'line',
+        lineNumber,
+        lineKind: 'fence-open',
+        raw,
+        fenceLang: lang,
+        inlines: [],
+      });
+      i++;
+      continue;
+    }
+
+    if (trimmed.startsWith('$$')) {
+      const after = trimmed.slice(2);
+      const sameLineEnd = after.indexOf('$$');
+      if (sameLineEnd >= 0) {
+        out.push({
+          kind: 'block',
+          startLine: lineNumber,
+          endLine: lineNumber,
+          raw,
+          block: { type: 'mathBlock', expression: after.slice(0, sameLineEnd).trim(), startLine: lineNumber, endLine: lineNumber },
+        });
+        i++;
+        continue;
+      }
+      const mathLines: string[] = [];
+      if (after.trim()) mathLines.push(after);
+      let j = i + 1;
+      while (j < lines.length) {
+        const ml = lines[j]!;
+        const idx = ml.indexOf('$$');
+        if (idx >= 0) {
+          if (ml.slice(0, idx).trim()) mathLines.push(ml.slice(0, idx));
+          j++;
+          break;
+        }
+        mathLines.push(ml);
+        j++;
+      }
+      out.push({
+        kind: 'block',
+        startLine: lineNumber,
+        endLine: j,
+        raw: lines.slice(i, j).join('\n'),
+        block: { type: 'mathBlock', expression: mathLines.join('\n').trim(), startLine: lineNumber, endLine: j },
+      });
+      i = j;
+      continue;
+    }
+
+    if (
+      raw.includes('|') &&
+      i + 1 < lines.length &&
+      parseTableSeparator(lines[i + 1]!) !== null
+    ) {
+      const alignments = parseTableSeparator(lines[i + 1]!)!;
+      const headers = splitTableCells(raw).map((c) => parseMarkdownInlines(c));
+      let j = i + 2;
+      const rows: MarkdownInline[][][] = [];
+      while (j < lines.length && lines[j]!.trim() && lines[j]!.includes('|')) {
+        rows.push(splitTableCells(lines[j]!).map((c) => parseMarkdownInlines(c)));
+        j++;
+      }
+      out.push({
+        kind: 'block',
+        startLine: lineNumber,
+        endLine: j,
+        raw: lines.slice(i, j).join('\n'),
+        block: { type: 'table', headers, alignments, rows, startLine: lineNumber, endLine: j },
+      });
+      i = j;
+      continue;
+    }
+
+    if (!trimmed) {
+      out.push({ kind: 'line', lineNumber, lineKind: 'empty', raw, inlines: [] });
+      i++;
+      continue;
+    }
+
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      out.push({ kind: 'line', lineNumber, lineKind: 'hr', raw, inlines: [] });
+      i++;
+      continue;
+    }
+
+    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
+    if (heading) {
+      const level = Math.min(6, Math.max(1, heading[1]!.length)) as 1 | 2 | 3 | 4 | 5 | 6;
+      out.push({
+        kind: 'line',
+        lineNumber,
+        lineKind: 'heading',
+        raw,
+        headingLevel: level,
+        inlines: parseMarkdownInlines(heading[2]!.trim()),
+      });
+      i++;
+      continue;
+    }
+
+    const blockquote = /^>\s?(.*)$/.exec(trimmed);
+    if (blockquote) {
+      out.push({
+        kind: 'line',
+        lineNumber,
+        lineKind: 'blockquote',
+        raw,
+        inlines: parseMarkdownInlines(blockquote[1]!),
+      });
+      i++;
+      continue;
+    }
+
+    const task = /^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$/.exec(raw);
+    if (task) {
+      out.push({
+        kind: 'line',
+        lineNumber,
+        lineKind: 'task',
+        raw,
+        listIndent: task[1] || '',
+        checked: task[2]!.toLowerCase() === 'x',
+        inlines: parseMarkdownInlines(task[3]!),
+      });
+      i++;
+      continue;
+    }
+
+    const ul = /^(\s*)([-*+])\s+(.*)$/.exec(raw);
+    if (ul) {
+      out.push({
+        kind: 'line',
+        lineNumber,
+        lineKind: 'ul',
+        raw,
+        listIndent: ul[1] || '',
+        listMarker: ul[2]!,
+        inlines: parseMarkdownInlines(ul[3]!),
+      });
+      i++;
+      continue;
+    }
+
+    const ol = /^(\s*)(\d+\.)\s+(.*)$/.exec(raw);
+    if (ol) {
+      out.push({
+        kind: 'line',
+        lineNumber,
+        lineKind: 'ol',
+        raw,
+        listIndent: ol[1] || '',
+        listMarker: ol[2]!,
+        inlines: parseMarkdownInlines(ol[3]!),
+      });
+      i++;
+      continue;
+    }
+
+    out.push({
+      kind: 'line',
+      lineNumber,
+      lineKind: 'paragraph',
+      raw,
+      inlines: parseMarkdownInlines(raw),
+    });
+    i++;
+  }
+
+  return out;
+}
+
+/**
+ * Returns the replacement string (`[ ]` <-> `[x]`) and column range for toggling a Markdown task checkbox on a single line,
+ * or `null` if the line is not a task item.
+ */
+export function getMarkdownTaskToggleEdit(
+  lineText: string,
+): { startColumn: number; endColumn: number; nextText: string } | null {
+  const m = /^(\s*[-*+]\s+\[)([ xX])(\])/.exec(lineText);
+  if (!m) return null;
+  const bracketCol = m[1]!.length + 1;
+  const nextChar = m[2]!.toLowerCase() === 'x' ? ' ' : 'x';
+  return {
+    startColumn: bracketCol,
+    endColumn: bracketCol + 1,
+    nextText: nextChar,
+  };
+}
+
+/**
+ * Computes auto-continuation prefix for Enter inside Markdown lists (`- `, `1. `, `- [ ] `).
+ */
+export function getMarkdownEnterContinuation(lineText: string): { prefix: string; exitEmptyList: boolean } | null {
+  const task = /^(\s*[-*+]\s+)\[[ xX]\]\s+(.*)$/.exec(lineText);
+  if (task) {
+    return {
+      prefix: `${task[1]}[ ] `,
+      exitEmptyList: task[2]!.length === 0,
+    };
+  }
+  const ul = /^(\s*[-*+]\s+)(.*)$/.exec(lineText);
+  if (ul) {
+    return {
+      prefix: ul[1]!,
+      exitEmptyList: ul[2]!.length === 0,
+    };
+  }
+  const ol = /^(\s*)(\d+)\.\s+(.*)$/.exec(lineText);
+  if (ol) {
+    return {
+      prefix: `${ol[1]}${Number(ol[2]) + 1}. `,
+      exitEmptyList: ol[3]!.length === 0,
+    };
+  }
+  return null;
 }

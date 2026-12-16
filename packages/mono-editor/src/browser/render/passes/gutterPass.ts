@@ -1,4 +1,4 @@
-import type { MonoLineNumbers } from '../../../common/config/editorOptions';
+import { buildCanvasFont, type MonoLineNumbers } from '../../../common/config/editorOptions';
 import type { FrameContext, PaintDecorationSpec, RenderPass } from '../frameContext';
 
 function formatLineNumber(
@@ -56,9 +56,10 @@ export const gutterPass: RenderPass = {
     const numRightX = gutterWidth - foldGutterWidth - gutterNumberPad;
     const highlightGutter = renderLineHighlight === 'gutter' || renderLineHighlight === 'all';
 
-    // Pre-index glyph margin and gutter diff bar decorations strictly for visible lines [firstModelLine..lastModelLine]
+    // Pre-index glyph margin, gutter diff bar, and custom line number decorations for visible lines
     let glyphByLine: Map<number, PaintDecorationSpec[]> | null = null;
     let diffByLine: Map<number, PaintDecorationSpec> | null = null;
+    let lineNumByLine: Map<number, PaintDecorationSpec> | null = null;
     if (decorations.length) {
       const visFirst = frame.firstModelLine;
       const visLast = frame.lastModelLine;
@@ -82,6 +83,14 @@ export const gutterPass: RenderPass = {
           const endLn = Math.min(visLast, d.range.endLineNumber);
           for (let ln = startLn; ln <= endLn; ln++) {
             diffByLine.set(ln, d);
+          }
+        }
+        if (d.lineNumberColor || d.lineNumberBold) {
+          if (!lineNumByLine) lineNumByLine = new Map();
+          const startLn = Math.max(visFirst, d.range.startLineNumber);
+          const endLn = Math.min(visLast, d.range.endLineNumber);
+          for (let ln = startLn; ln <= endLn; ln++) {
+            lineNumByLine.set(ln, d);
           }
         }
       }
@@ -169,11 +178,18 @@ export const gutterPass: RenderPass = {
         if (showLineNumbers) {
           const label = formatLineNumber(lineNumbersMode, line, caretLine);
           if (label) {
-            ctx.fillStyle = isActiveLine ? theme.foreground : theme.gutterForeground;
-            ctx.globalAlpha = isActiveLine ? 0.92 : 1;
+            const lnDeco = lineNumByLine?.get(line);
+            if (lnDeco?.lineNumberBold) {
+              ctx.font = buildCanvasFont(fontSize, metrics.fontFamily, metrics.fontWeight, false, true);
+            }
+            ctx.fillStyle = lnDeco?.lineNumberColor ?? (isActiveLine ? theme.foreground : theme.gutterForeground);
+            ctx.globalAlpha = lnDeco?.lineNumberColor || isActiveLine ? 0.94 : 1;
             ctx.textAlign = 'right';
             ctx.fillText(label, numRightX, y + (lineHeight - fontSize) / 2);
             ctx.globalAlpha = 1;
+            if (lnDeco?.lineNumberBold) {
+              ctx.font = buildCanvasFont(fontSize, metrics.fontFamily, metrics.fontWeight);
+            }
           }
         }
 

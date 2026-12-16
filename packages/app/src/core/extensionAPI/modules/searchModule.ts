@@ -16,7 +16,11 @@
 import { useSearchStore }   from '@/features/search/store/searchStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
-import { searchEngine }     from '@/core/services/searchService';
+import {
+  DEFAULT_SEARCH_MAX_RESULTS,
+  searchEngine,
+  splitSearchExcludePatterns,
+} from '@/core/services/searchService';
 import type { SearchFileResult } from '@/features/search/store/searchStore';
 import type { SearchOptions }    from '@/core/services/searchService';
 
@@ -45,25 +49,6 @@ export interface SilentSearchOptions extends FindOptions {
   /** Override the workspace root for this search */
   basePath?: string;
 }
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-/**
- * Merge user-supplied excludes with the workspace defaults from settings,
- * but let any explicitly-included patterns win.
- */
-const resolveExcludes = (
-  includes:       string[],
-  customExcludes: string[],
-): string[] => {
-  const settings       = useSettingsStore.getState().settings;
-  const defaultExcludes: string[] = settings['workbench.search.exclude']
-    ?? ['.git', 'node_modules', 'dist', 'build', '.*'];
-
-  return [...defaultExcludes, ...customExcludes].filter(
-    ex => !includes.some(inc => inc.includes(ex) || ex.includes(inc)),
-  );
-};
 
 // ─── Module factory ───────────────────────────────────────────────────────────
 
@@ -161,7 +146,10 @@ export const createSearchModule = (_extId: string) => ({
    */
   search: async (opts: SilentSearchOptions): Promise<SearchFileResult[]> => {
     const includes = opts.includes ?? [];
-    const excludes = resolveExcludes(includes, opts.excludes ?? []);
+    const settings = useSettingsStore.getState().settings;
+    const defaultExcludes: string[] =
+      settings['workbench.search.exclude'] ?? ['.git', 'node_modules', 'dist', 'build', '.*'];
+    const resolved = splitSearchExcludePatterns(defaultExcludes, opts.excludes ?? [], includes);
     const basePath = opts.basePath ?? useExplorerStore.getState().workspacePath;
 
     if (!basePath) {
@@ -176,9 +164,12 @@ export const createSearchModule = (_extId: string) => ({
         isRegex:   opts.useRegex   ?? false,
         matchCase: opts.matchCase  ?? false,
         wholeWord: opts.wholeWord  ?? false,
-        includes,
-        excludes,
-      } as any;
+        ignoreDirs: resolved.ignoreDirs,
+        ignoreExtensions: resolved.ignoreExtensions,
+        includes: resolved.includes,
+        excludes: resolved.excludes,
+        maxResults: DEFAULT_SEARCH_MAX_RESULTS,
+      };
 
       const response = await searchEngine.search(payload);
       return response.results ?? [];

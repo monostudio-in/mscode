@@ -8,13 +8,20 @@
 
 export { MarkdownPreview, createMarkdownPreview } from './MarkdownPreview';
 export type { MarkdownPreviewOptions } from './MarkdownPreview';
+export { LiveMarkdownEditor, createLiveMarkdownEditor } from './LiveMarkdownEditor';
+export type { LiveMarkdownEditorOptions, LiveMarkdownMode } from './LiveMarkdownEditor';
 export {
   parseMarkdownBlocks,
   parseMarkdownInlines,
+  parseMarkdownLiveLines,
+  getMarkdownTaskToggleEdit,
+  getMarkdownEnterContinuation,
   scanMarkdownFeatures,
   sanitizePreviewUrl,
 } from './markdownParser';
 export type {
+  LiveMarkdownItem,
+  LiveMarkdownLineKind,
   MarkdownBlock,
   MarkdownInline,
   MarkdownFeatureScan,

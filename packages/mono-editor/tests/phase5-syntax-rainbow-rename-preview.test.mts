@@ -30,8 +30,11 @@ import { KeybindingService } from '../src/platform/keybindings/KeybindingService
 import {
   MERMAID_STRICT_CONFIG,
   MarkdownPreview,
+  getMarkdownEnterContinuation,
+  getMarkdownTaskToggleEdit,
   getPreviewLoaderStats,
   parseMarkdownBlocks,
+  parseMarkdownLiveLines,
   resetPreviewLoaderState,
   sanitizePreviewUrl,
   scanMarkdownFeatures,
@@ -874,6 +877,52 @@ async function run() {
     assert.equal(statsAfterMath.katexLoads, 1, 'KaTeX lazy-loaded once on first math expression');
     assert.equal(statsAfterMath.mermaidLoads, 0, 'Mermaid NOT loaded when no mermaid fence exists');
     preview.dispose();
+
+    // Live Markdown line parser, line-range blocks, checkbox edits & list Enter continuation
+    const liveDoc = [
+      '# Live Heading',
+      '- [ ] Buy milk',
+      '| K | V |',
+      '| - | - |',
+      '| A | 1 |',
+      '```ts',
+      'const n = 42;',
+      '```',
+    ].join('\n');
+    const liveItems = parseMarkdownLiveLines(liveDoc);
+    assert.equal(liveItems[0]?.kind, 'line');
+    if (liveItems[0]?.kind === 'line') {
+      assert.equal(liveItems[0].lineKind, 'heading');
+      assert.equal(liveItems[0].headingLevel, 1);
+    }
+    assert.equal(liveItems[1]?.kind, 'line');
+    if (liveItems[1]?.kind === 'line') {
+      assert.equal(liveItems[1].lineKind, 'task');
+      assert.equal(liveItems[1].checked, false);
+    }
+    const tableBlock = liveItems.find((item) => item.kind === 'block');
+    assert.ok(tableBlock && tableBlock.kind === 'block' && tableBlock.block.type === 'table');
+    if (tableBlock && tableBlock.kind === 'block') {
+      assert.equal(tableBlock.startLine, 3);
+      assert.equal(tableBlock.endLine, 5);
+    }
+    assert.deepEqual(getMarkdownTaskToggleEdit('- [ ] Buy milk'), {
+      startColumn: 4,
+      endColumn: 5,
+      nextText: 'x',
+    });
+    assert.deepEqual(getMarkdownEnterContinuation('- [x] Done'), {
+      prefix: '- [ ] ',
+      exitEmptyList: false,
+    });
+    assert.deepEqual(getMarkdownEnterContinuation('2. Item'), {
+      prefix: '3. ',
+      exitEmptyList: false,
+    });
+    assert.deepEqual(getMarkdownEnterContinuation('- '), {
+      prefix: '- ',
+      exitEmptyList: true,
+    });
   });
 
   // ── 11. Performance Budget Check (10k-Line Tokenize + Incremental Typing Latency) ──

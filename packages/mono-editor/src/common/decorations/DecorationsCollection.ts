@@ -146,6 +146,8 @@ export class DecorationsCollection {
         linesDecorationsClassName: o.linesDecorationsClassName,
         linesDecorationsKind: linesKind,
         linesDecorationsColor: linesColor,
+        lineNumberColor: o.monoLineNumberColor,
+        lineNumberBold: o.monoLineNumberBold,
       });
     }
     this.cachedRenderItems = items;

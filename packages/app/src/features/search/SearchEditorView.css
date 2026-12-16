@@ -3,25 +3,40 @@
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: var(--ms-editor-background, #1e1e1e);
-  color: var(--ms-editor-foreground, #cccccc);
+  min-height: 0;
+  background: var(--ms-editor-background, var(--ms-bg-main, #1e1e1e));
+  color: var(--ms-editor-foreground, var(--ms-text-main, #cccccc));
   overflow: hidden;
 }
 
 .ms-search-editor-header {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px 14px 8px;
-  background: var(--ms-editorWidget-background, #252526);
-  border-bottom: 1px solid var(--ms-panel-border, rgba(128, 128, 128, 0.25));
+  background: var(--ms-bg-side, #252526);
+  border-bottom: 1px solid var(--ms-border-light, rgba(128, 128, 128, 0.25));
+  color: var(--ms-text-main, #cccccc);
   flex-shrink: 0;
+  z-index: 5;
+}
+
+.ms-search-editor--compact .ms-search-editor-header {
+  gap: 6px;
+  padding: 8px 10px 6px;
+  background: var(--ms-bg-side, #252526);
 }
 
 .ms-search-editor-top-row {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 6px;
+}
+
+.ms-search-editor--compact .ms-search-editor-top-row {
+  align-items: flex-start;
+  gap: 5px;
 }
 
 .ms-search-editor-fields {
@@ -35,16 +50,16 @@
 .ms-search-editor-input-wrap {
   display: flex;
   align-items: center;
-  gap: 4px;
-  background: var(--ms-input-background, #3c3c3c);
+  gap: 3px;
+  background: var(--ms-input-bg, #3c3c3c);
   border: 1px solid var(--ms-input-border, rgba(128, 128, 128, 0.35));
   border-radius: 3px;
-  padding: 0 6px;
+  padding: 0 5px;
   min-height: 28px;
 }
 
 .ms-search-editor-input-wrap:focus-within {
-  border-color: var(--ms-focusBorder, #007acc);
+  border-color: var(--ms-input-focus-border, var(--ms-accent, #007acc));
 }
 
 .ms-search-editor-input {
@@ -53,9 +68,13 @@
   border: none;
   outline: none;
   background: transparent;
-  color: var(--ms-input-foreground, #cccccc);
+  color: var(--ms-input-fg, var(--ms-text-main, #cccccc));
   font-size: 13px;
   padding: 4px 2px;
+}
+
+.ms-search-editor-input::placeholder {
+  color: var(--ms-text-faded, #858585);
 }
 
 .ms-search-editor-icon-btn {
@@ -67,21 +86,151 @@
   border: 1px solid transparent;
   border-radius: 3px;
   background: transparent;
-  color: var(--ms-text-secondary, #cccccc);
+  color: var(--ms-text-main, #cccccc);
   cursor: pointer;
   flex-shrink: 0;
   font-size: 11px;
   font-weight: 600;
+  padding: 0;
 }
 
-.ms-search-editor-icon-btn:hover {
-  background: var(--ms-list-hoverBackground, rgba(128, 128, 128, 0.18));
+.ms-search-editor-icon-btn:hover:not(:disabled) {
+  background: var(--ms-icon-hover-bg, rgba(128, 128, 128, 0.18));
+  color: var(--ms-text-bright, #ffffff);
 }
 
 .ms-search-editor-icon-btn.active {
-  background: var(--ms-inputOption-activeBackground, rgba(0, 122, 204, 0.25));
-  border-color: var(--ms-inputOption-activeBorder, #007acc);
-  color: var(--ms-text-primary, #ffffff);
+  background: color-mix(in srgb, var(--ms-accent, #007acc) 24%, transparent);
+  border-color: var(--ms-input-focus-border, var(--ms-accent, #007acc));
+  color: var(--ms-text-bright, #ffffff);
+}
+
+.ms-search-editor-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Compact header right-side trailing controls: ... [2] ≡ [context-icon] */
+.ms-search-editor-compact-trailing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ms-search-editor-compact-context-num {
+  width: 34px;
+  height: 24px;
+  padding: 0 3px;
+  border: 1px solid var(--ms-input-border, rgba(128, 128, 128, 0.35));
+  border-radius: 3px;
+  background: var(--ms-input-bg, #3c3c3c);
+  color: var(--ms-input-fg, var(--ms-text-main, #cccccc));
+  font-size: 12px;
+  text-align: center;
+  outline: none;
+}
+
+.ms-search-editor-compact-context-num:focus {
+  border-color: var(--ms-input-focus-border, var(--ms-accent, #007acc));
+}
+
+.ms-search-editor-mode-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ms-search-editor-mode-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 148px;
+  padding: 4px;
+  border-radius: 4px;
+  border: 1px solid var(--ms-menu-border, var(--ms-border-light, rgba(128, 128, 128, 0.35)));
+  background: var(--ms-bg-side, #252526);
+  box-shadow: 0 6px 18px var(--ms-shadow, rgba(0, 0, 0, 0.38));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ms-search-editor-mode-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ms-text-main, #cccccc);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ms-search-editor-mode-item:hover {
+  background: var(--ms-icon-hover-bg, rgba(128, 128, 128, 0.18));
+  color: var(--ms-text-bright, #ffffff);
+}
+
+.ms-search-editor-mode-item.active {
+  background: color-mix(in srgb, var(--ms-accent, #007acc) 22%, transparent);
+  color: var(--ms-text-bright, #ffffff);
+  font-weight: 600;
+}
+
+/* Compact micro action bar: icon-only buttons with no border/bg, 10px gap, right-aligned count */
+.ms-search-editor-compact-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 22px;
+}
+
+.ms-search-editor-compact-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ms-search-editor-plain-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ms-text-main, #cccccc);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ms-search-editor-plain-icon-btn:hover:not(:disabled) {
+  color: var(--ms-text-bright, #ffffff);
+}
+
+.ms-search-editor-plain-icon-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.ms-search-editor-compact-status {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--ms-text-faded, #858585);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ms-search-editor-controls-row {
@@ -106,13 +255,13 @@
   gap: 6px;
   cursor: pointer;
   user-select: none;
-  color: var(--ms-text-secondary, #cccccc);
+  color: var(--ms-text-main, #cccccc);
 }
 
 .ms-search-editor-check input[type='checkbox'] {
   width: 14px;
   height: 14px;
-  accent-color: var(--ms-focusBorder, #007acc);
+  accent-color: var(--ms-accent, #007acc);
 }
 
 .ms-search-editor-context-num {
@@ -121,8 +270,8 @@
   padding: 0 4px;
   border: 1px solid var(--ms-input-border, rgba(128, 128, 128, 0.35));
   border-radius: 3px;
-  background: var(--ms-input-background, #3c3c3c);
-  color: var(--ms-input-foreground, #cccccc);
+  background: var(--ms-input-bg, #3c3c3c);
+  color: var(--ms-input-fg, var(--ms-text-main, #cccccc));
   font-size: 12px;
   text-align: center;
 }
@@ -135,7 +284,7 @@
 
 .ms-search-editor-detail-label {
   font-size: 11px;
-  color: var(--ms-text-faded, #8c8c8c);
+  color: var(--ms-text-faded, #858585);
   margin-bottom: 3px;
 }
 
@@ -145,27 +294,28 @@
   gap: 5px;
   height: 26px;
   padding: 0 9px;
-  border: 1px solid var(--ms-button-border, rgba(128, 128, 128, 0.35));
+  border: 1px solid var(--ms-border-light, rgba(128, 128, 128, 0.35));
   border-radius: 3px;
-  background: var(--ms-button-secondaryBackground, rgba(128, 128, 128, 0.14));
-  color: var(--ms-text-primary, #e5e5e5);
+  background: var(--ms-bg-surface, rgba(128, 128, 128, 0.14));
+  color: var(--ms-text-main, #cccccc);
   font-size: 11.5px;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .ms-search-editor-action-btn:hover:not(:disabled) {
-  background: var(--ms-list-hoverBackground, rgba(128, 128, 128, 0.24));
+  background: var(--ms-icon-hover-bg, rgba(128, 128, 128, 0.24));
+  color: var(--ms-text-bright, #ffffff);
 }
 
 .ms-search-editor-action-btn.primary {
-  background: var(--ms-button-background, #0e639c);
+  background: var(--ms-accent, #007acc);
   border-color: transparent;
-  color: var(--ms-button-foreground, #ffffff);
+  color: var(--ms-statusbar-bar-fg, #ffffff);
 }
 
 .ms-search-editor-action-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -175,29 +325,69 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 11.5px;
-  color: var(--ms-text-faded, #9a9a9a);
+  color: var(--ms-text-faded, #858585);
 }
 
+/* Scrollable body: uses full editor background right up to the top panel in both Basic & Compact modes */
 .ms-search-editor-body {
-  flex: 1;
+  flex: 1 1 0%;
+  min-height: 0;
+  background: var(--ms-editor-background, var(--ms-bg-main, #1e1e1e));
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
   padding: 10px 14px 36px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
+.ms-search-editor--compact .ms-search-editor-body {
+  background: var(--ms-editor-background, var(--ms-bg-main, #1e1e1e));
+  padding: 8px 0 36px 8px;
+  gap: 10px;
+}
+
+.ms-search-editor-card-slot {
+  flex-shrink: 0;
+}
+
+.ms-search-editor-truncated-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  margin-right: 10px;
+  border-radius: 4px;
+  border: 1px solid var(--ms-border-light, rgba(128, 128, 128, 0.3));
+  background: var(--ms-bg-side, rgba(128, 128, 128, 0.1));
+  color: var(--ms-text-main, #cccccc);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.ms-search-editor-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 16px;
+  flex-shrink: 0;
+}
+
 .ms-search-editor-empty {
   padding: 36px 16px;
   text-align: center;
-  color: var(--ms-text-faded, #8c8c8c);
+  color: var(--ms-text-faded, #858585);
   font-size: 13px;
+  flex-shrink: 0;
 }
 
+/* Basic UI card layout */
 .ms-search-editor-file-card {
-  border: 1px solid var(--ms-panel-border, rgba(128, 128, 128, 0.24));
+  flex-shrink: 0;
+  border: 1px solid var(--ms-border-light, rgba(128, 128, 128, 0.28));
   border-radius: 4px;
-  background: var(--ms-editorWidget-background, rgba(128, 128, 128, 0.04));
+  background: transparent;
   overflow: hidden;
 }
 
@@ -207,8 +397,9 @@
   justify-content: space-between;
   gap: 8px;
   padding: 6px 10px;
-  background: var(--ms-sideBarSectionHeader-background, rgba(128, 128, 128, 0.09));
-  border-bottom: 1px solid var(--ms-panel-border, rgba(128, 128, 128, 0.18));
+  background: var(--ms-sidebar-section-header-bg, var(--ms-bg-side, rgba(128, 128, 128, 0.09)));
+  border-bottom: 1px solid var(--ms-border-light, rgba(128, 128, 128, 0.2));
+  color: var(--ms-text-main, #cccccc);
   cursor: pointer;
 }
 
@@ -221,9 +412,9 @@
 }
 
 .ms-search-editor-fullpath {
-  font-family: var(--ms-font-mono, monospace);
+  font-family: var(--ms-editor-font-family, var(--ms-font-mono, monospace));
   font-size: 12px;
-  color: var(--ms-text-primary, #e5e5e5);
+  color: var(--ms-text-bright, var(--ms-text-main, #cccccc));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -242,15 +433,20 @@
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 3px;
-  background: var(--ms-badge-background, rgba(0, 122, 204, 0.25));
-  color: var(--ms-badge-foreground, #ffffff);
+  background: var(--ms-accent, #007acc);
+  color: var(--ms-statusbar-bar-fg, #ffffff);
 }
 
 .ms-search-editor-hunk-wrap {
-  border-top: 1px solid var(--ms-panel-border, rgba(128, 128, 128, 0.14));
+  flex-shrink: 0;
+  border-top: 1px solid var(--ms-border-light, rgba(128, 128, 128, 0.16));
 }
 
 .ms-search-editor-hunk-wrap:first-child {
+  border-top: none;
+}
+
+.ms-search-editor--compact .ms-search-editor-hunk-wrap {
   border-top: none;
 }
 
@@ -260,14 +456,14 @@
   justify-content: space-between;
   padding: 3px 10px;
   font-size: 11px;
-  color: var(--ms-text-faded, #8c8c8c);
-  background: rgba(128, 128, 128, 0.05);
+  color: var(--ms-text-faded, #858585);
+  background: color-mix(in srgb, var(--ms-bg-side, #252526) 65%, transparent);
 }
 
 .ms-search-editor-hunk-jump {
   border: none;
   background: transparent;
-  color: var(--ms-textLink-foreground, #3794ff);
+  color: var(--ms-settings-link-color, var(--ms-accent, #3794ff));
   font-size: 11px;
   cursor: pointer;
   padding: 0 4px;
@@ -280,4 +476,97 @@
 .ms-search-editor-cell-host {
   width: 100%;
   position: relative;
+  flex-shrink: 0;
+}
+
+.ms-search-editor-cell-placeholder {
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 2px 6px;
+  box-sizing: border-box;
+  font-family: var(--ms-editor-font-family, var(--ms-font-mono, monospace));
+  font-size: var(--ms-editor-font-size, 13px);
+  line-height: 1.45;
+  color: var(--ms-text-main, #cccccc);
+  opacity: 0.72;
+}
+
+.ms-search-editor-placeholder-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  white-space: pre;
+  overflow: hidden;
+}
+
+.ms-search-editor-placeholder-ln {
+  min-width: 28px;
+  text-align: right;
+  color: var(--ms-text-faded, #858585);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.ms-search-editor-placeholder-code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Compact UI: borderless editor document feel */
+.ms-search-editor-compact-group {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  background: transparent;
+}
+
+.ms-search-editor-compact-path {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+  padding: 1px 14px 1px 4px;
+  margin: 0;
+  cursor: pointer;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+  touch-action: pan-x pan-y;
+  outline: none;
+}
+
+.ms-search-editor-compact-path::-webkit-scrollbar {
+  display: none;
+}
+
+.ms-search-editor-compact-path-text {
+  display: inline-block;
+  font-family: var(--ms-editor-font-family, var(--ms-font-mono, monospace));
+  font-size: var(--ms-editor-font-size, 13px);
+  line-height: 1.45;
+  color: var(--ms-code-fg, var(--ms-settings-link-color, #ce9178));
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  outline: none;
+  caret-color: transparent;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.ms-search-editor-compact-path-text::selection {
+  background: color-mix(in srgb, var(--ms-accent, #007acc) 40%, transparent);
+  color: var(--ms-text-bright, #ffffff);
+}
+
+.ms-search-editor-compact-hunks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
 }

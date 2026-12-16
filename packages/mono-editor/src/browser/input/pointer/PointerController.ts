@@ -26,6 +26,7 @@ export interface PointerExtraCallbacks {
   getMultiCursorModifier?: () => MultiCursorModifierMode;
   getSelectWholeUrl?: () => boolean;
   getTeardropHitboxPadding?: () => { left: number; bottom: number; right: number };
+  allowParentVerticalScroll?: () => boolean;
 }
 
 const TAP_SLOP = 12;
@@ -118,7 +119,7 @@ export class PointerController {
     this.onLinkClick = onLinkClick;
     this.extra = extra;
 
-    root.style.touchAction = 'none';
+    root.style.touchAction = extra?.allowParentVerticalScroll?.() ? 'pan-y' : 'none';
     root.addEventListener('pointerdown', this.onDown, { passive: false });
     root.addEventListener('pointermove', this.onMove, { passive: false });
     root.addEventListener('pointerup', this.onUp);
@@ -257,7 +258,10 @@ export class PointerController {
     }
 
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    e.preventDefault();
+    const allowParentPanY = e.pointerType === 'touch' && Boolean(this.extra?.allowParentVerticalScroll?.());
+    if (!allowParentPanY) {
+      e.preventDefault();
+    }
     const wasFlinging = this.scrollPhysics.stop();
     this.caughtFling = wasFlinging && e.pointerType === 'touch';
     this.teardrops.stopAutoScroll();
@@ -345,7 +349,10 @@ export class PointerController {
     }
 
     if (!this.active || e.pointerId !== this.pointerId) return;
-    e.preventDefault();
+    const allowParentPanY = e.pointerType === 'touch' && Boolean(this.extra?.allowParentVerticalScroll?.());
+    if (!allowParentPanY) {
+      e.preventDefault();
+    }
     const now = performance.now();
     const totalDx = e.clientX - this.startX;
     const totalDy = e.clientY - this.startY;
@@ -354,6 +361,27 @@ export class PointerController {
 
     if (!this.scrolling && !this.teardrops.handleDrag && !this.selecting && !this.longPressFired) {
       if (dist > SCROLL_THRESH) {
+        const ax = Math.abs(totalDx);
+        const ay = Math.abs(totalDy);
+        const canHorizontal = this.view.getWordWrap() === 'off';
+        let nextAxis: ScrollAxis;
+        if (!canHorizontal) {
+          nextAxis = 'y';
+        } else if (ax > ay * AXIS_LOCK_RATIO) {
+          nextAxis = 'x';
+        } else if (ay > ax * AXIS_LOCK_RATIO) {
+          nextAxis = 'y';
+        } else {
+          nextAxis = 'both';
+        }
+        if (allowParentPanY && nextAxis === 'y') {
+          this.clearLongPress();
+          this.active = false;
+          this.pointerId = null;
+          this.cachedRect = null;
+          this.view.setPointerHeld(false);
+          return;
+        }
         this.scrolling = true;
         this.pendingDouble = false;
         this.clearLongPress();
@@ -361,19 +389,7 @@ export class PointerController {
         this.scrollAnchorY = e.clientY;
         this.startScrollTop = this.view.scrollTop;
         this.startScrollLeft = this.view.scrollLeft;
-        const ax = Math.abs(totalDx);
-        const ay = Math.abs(totalDy);
-        const canHorizontal = this.view.getWordWrap() === 'off';
-        if (!canHorizontal) {
-          this.scrollAxis = 'y';
-        } else if (ax > ay * AXIS_LOCK_RATIO) {
-          this.scrollAxis = 'x';
-        } else if (ay > ax * AXIS_LOCK_RATIO) {
-          this.scrollAxis = 'y';
-        } else {
-          // Deliberate diagonal swipe unlocks smooth 2D pan
-          this.scrollAxis = 'both';
-        }
+        this.scrollAxis = nextAxis;
       }
     }
 

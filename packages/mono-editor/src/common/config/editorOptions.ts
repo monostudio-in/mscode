@@ -144,6 +144,8 @@ export interface OverlayScrollbarOptions {
   fadeDelayMs?: number;
   /** Hide vertical scrollbar when total document line count is strictly below this threshold (0 = always allow). */
   verticalMinLines?: number;
+  /** Whether mouse wheel & vertical touch gestures are unconditionally captured by the editor (default: true). */
+  alwaysConsumeMouseWheel?: boolean;
 }
 
 export interface MonoMinimapOptions {
@@ -378,6 +380,8 @@ export interface MonoEditorOptions {
   stickyScroll?: MonoStickyScrollOptions;
   bracketEnterIndent?: boolean;
   scrollBeyondLastLine?: boolean;
+  /** Top and bottom internal canvas padding in CSS px (default `{ top: 4, bottom: 0 }`). */
+  padding?: { top?: number; bottom?: number };
   quickSuggestions?:
     | boolean
     | {

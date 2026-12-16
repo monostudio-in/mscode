@@ -77,6 +77,9 @@ export interface IModelDecorationOptions {
   /** Mono canvas: optional trailing inline annotation rendered after end-of-line (e.g. Git Blame). */
   monoAfterText?: string;
   monoAfterColor?: string;
+  /** Mono canvas: optional custom line number color / bold weight for highlighted lines. */
+  monoLineNumberColor?: string;
+  monoLineNumberBold?: boolean;
 }
 
 export interface IModelDeltaDecoration {
@@ -108,6 +111,8 @@ export interface DecorationRenderItem {
   linesDecorationsClassName?: string | null;
   linesDecorationsKind?: 'added' | 'modified' | 'deleted';
   linesDecorationsColor?: string;
+  lineNumberColor?: string;
+  lineNumberBold?: boolean;
 }
 
 export interface IEditorDecorationsCollection {

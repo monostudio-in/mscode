@@ -107,6 +107,10 @@ export function createInitialOptionState(options: MonoEditorOptions): EditorOpti
       bottom: Math.max(0, Math.min(64, Math.round(options.teardrops?.hitboxPadding?.bottom ?? 12))),
       right: Math.max(0, Math.min(64, Math.round(options.teardrops?.hitboxPadding?.right ?? 10))),
     },
+    paddingTop: options.padding?.top != null ? Math.max(0, Math.round(options.padding.top)) : 4,
+    paddingBottom: options.padding?.bottom != null ? Math.max(0, Math.round(options.padding.bottom)) : 0,
+    alwaysConsumeMouseWheel: options.scrollbar?.alwaysConsumeMouseWheel !== false,
+    verticalScrollbarHidden: options.scrollbar?.vertical === 'hidden',
     ariaLabel: options.ariaLabel ?? 'Mono Code Editor',
     accessibilitySupport: options.accessibilitySupport ?? 'auto',
     theme: { ...DEFAULT_THEME, ...monoThemeService.toPartialEditorTheme(), ...options.theme },
@@ -127,7 +131,7 @@ export function createRootDom(host: HTMLElement, background: string): { root: HT
   root.tabIndex = -1;
 
   const canvas = document.createElement('canvas');
-  Object.assign(canvas.style, { display: 'block', width: '100%', height: '100%', touchAction: 'none' });
+  Object.assign(canvas.style, { display: 'block', width: '100%', height: '100%', touchAction: 'inherit' });
   root.appendChild(canvas);
   host.appendChild(root);
   return { root, canvas };
@@ -272,6 +276,9 @@ export function createEditorSubsystems(params: {
     () => params.onScrollCommit(true, false),
   );
   view.setRightInset(minimap.getWidth());
+  if (params.opts.paddingBottom > 0) {
+    view.setBottomInset(params.opts.paddingBottom);
+  }
   view.setOnPaint(() => {
     params.onSyncScrollbar(false);
     minimap.paint();
@@ -530,6 +537,9 @@ export function createEditorPointer(params: {
       getMultiCursorModifier: () => params.opts.multiCursorModifier,
       getSelectWholeUrl: () => params.opts.selectWholeUrl,
       getTeardropHitboxPadding: () => params.opts.teardropHitboxPadding,
+      allowParentVerticalScroll: () =>
+        !params.opts.alwaysConsumeMouseWheel &&
+        (params.opts.verticalScrollbarHidden || params.view.getMaxScrollTop() <= 0),
     },
   );
 }

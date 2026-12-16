@@ -97,6 +97,10 @@ export interface EditorOptionState {
   pinchZoom: boolean;
   mobileQuickKeys: boolean | MonoMobileQuickKeysOptions;
   teardropHitboxPadding: { left: number; bottom: number; right: number };
+  paddingTop: number;
+  paddingBottom: number;
+  alwaysConsumeMouseWheel: boolean;
+  verticalScrollbarHidden: boolean;
   ariaLabel: string;
   accessibilitySupport: 'auto' | 'on' | 'off';
   theme: MonoEditorTheme;
@@ -356,7 +360,27 @@ export function applyEditorOptionsPatch(
   }
   if (options.matchBrackets !== undefined) deps.view.setMatchBrackets(options.matchBrackets);
   if (options.occurrencesHighlight !== undefined) deps.view.setOccurrencesHighlight(options.occurrencesHighlight);
-  if (options.scrollbar) deps.scrollbar.setOptions(options.scrollbar);
+  if (options.padding) {
+    if (options.padding.top !== undefined) {
+      state.paddingTop = Math.max(0, Math.round(options.padding.top));
+      deps.view.projection.invalidate();
+    }
+    if (options.padding.bottom !== undefined) {
+      state.paddingBottom = Math.max(0, Math.round(options.padding.bottom));
+      deps.view.setBottomInset(state.paddingBottom);
+    }
+  }
+  if (options.scrollbar) {
+    deps.scrollbar.setOptions(options.scrollbar);
+    if (options.scrollbar.alwaysConsumeMouseWheel !== undefined) {
+      state.alwaysConsumeMouseWheel = options.scrollbar.alwaysConsumeMouseWheel !== false;
+    }
+    if (options.scrollbar.vertical !== undefined) {
+      state.verticalScrollbarHidden = options.scrollbar.vertical === 'hidden';
+    }
+    deps.root.style.touchAction =
+      !state.alwaysConsumeMouseWheel && state.verticalScrollbarHidden ? 'pan-y' : 'none';
+  }
   if (options.teardrops) {
     deps.handleVis?.setOptions(options.teardrops);
     if (options.teardrops.hitboxPadding) {
@@ -409,6 +433,7 @@ export function attachRootDomListeners(params: {
   getContributions: () => Iterable<IEditorContribution>;
   dispatchKeybinding: (e: KeyboardEvent) => boolean | { matched: boolean; preventDefault: boolean };
   onOutsidePointerDown: () => void;
+  shouldAllowParentWheel?: (dx: number, dy: number) => boolean;
   onWheelScroll: (dx: number, dy: number) => void;
   onWheelEnd: () => void;
 }): () => void {
@@ -461,10 +486,11 @@ export function attachRootDomListeners(params: {
         if (c.shouldAllowWheelTarget?.(target)) return;
       }
     }
-    e.preventDefault();
     const scale = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? 400 : 1;
     const dx = Math.max(-600, Math.min(600, e.deltaX * scale));
     const dy = Math.max(-600, Math.min(600, e.deltaY * scale));
+    if (params.shouldAllowParentWheel?.(dx, dy)) return;
+    e.preventDefault();
     params.onWheelScroll(dx, dy);
     if (wheelEndTimer !== undefined) window.clearTimeout(wheelEndTimer);
     wheelEndTimer = window.setTimeout(() => params.onWheelEnd(), 150);

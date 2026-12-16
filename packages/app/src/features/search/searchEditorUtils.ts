@@ -1,6 +1,10 @@
 // src/features/search/searchEditorUtils.ts
 import type { SearchMatch } from './store/searchStore';
 
+export type SearchEditorUiMode = 'compact' | 'basic';
+
+export const SEARCH_EDITOR_UI_MODE_STORAGE_KEY = 'mscode.searchEditor.uiMode';
+
 export interface SearchHunkMatchRange {
   /** 1-based line relative to the hunk text */
   hunkLine: number;
@@ -34,6 +38,7 @@ export interface PersistedSearchEditorState {
   useRegex: boolean;
   enableContext: boolean;
   contextLines: number;
+  uiMode: SearchEditorUiMode;
 }
 
 export const DEFAULT_SEARCH_EDITOR_STATE: PersistedSearchEditorState = {
@@ -46,7 +51,68 @@ export const DEFAULT_SEARCH_EDITOR_STATE: PersistedSearchEditorState = {
   useRegex: false,
   enableContext: true,
   contextLines: 2,
+  uiMode: 'compact',
 };
+
+export function readPreferredSearchEditorUiMode(): SearchEditorUiMode {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(SEARCH_EDITOR_UI_MODE_STORAGE_KEY);
+      if (raw === 'basic' || raw === 'compact') {
+        return raw;
+      }
+    }
+  } catch {
+    /* ignore storage error */
+  }
+  return 'compact';
+}
+
+export function writePreferredSearchEditorUiMode(mode: SearchEditorUiMode): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SEARCH_EDITOR_UI_MODE_STORAGE_KEY, mode);
+    }
+  } catch {
+    /* ignore storage error */
+  }
+}
+
+/**
+ * Formats a file path for Compact Search Editor header display (relative to workspace when inside it,
+ * with a trailing `:` matching VS Code Search Editor).
+ */
+export function formatSearchEditorPathLabel(
+  filePath: string,
+  workspacePath?: string | null,
+): string {
+  const normFile = filePath.replace(/\\/g, '/');
+  const normWs = (workspacePath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  if (normWs && normFile.startsWith(`${normWs}/`)) {
+    return `${normFile.slice(normWs.length + 1)}:`;
+  }
+  return `${normFile}:`;
+}
+
+/**
+ * Formats Compact Search Editor gutter line numbers (`302:` for matched lines, `301` for context lines).
+ */
+export function formatCompactHunkLineNumber(
+  actualLine: number,
+  matchedLines: ReadonlySet<number>,
+): string {
+  return matchedLines.has(actualLine) ? `${actualLine}:` : `${actualLine} `;
+}
+
+/**
+ * Removes a file result group from Search Editor results (used when dismissing or deleting via Backspace).
+ */
+export function dismissSearchResultByFilePath<T extends { filePath: string }>(
+  results: readonly T[],
+  filePath: string,
+): T[] {
+  return results.filter((item) => item.filePath !== filePath);
+}
 
 /**
  * Merges file search matches + optional context line windows into contiguous code hunks

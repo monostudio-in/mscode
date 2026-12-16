@@ -158,6 +158,15 @@ export class MonoEditor implements IMonoEditor {
       root: this.root, textarea: this.input.textarea, isDisposed: () => this.disposed,
       getContributions: () => this.contributions.values(), dispatchKeybinding: (e) => this.keybindings.dispatchDetailed(e),
       onOutsidePointerDown: () => { this.input.blur(); this.view.setCursorFocused(false); for (const c of this.contributions.values()) c.onOutsidePointerDown?.(); },
+      shouldAllowParentWheel: (dx, dy) => {
+        if (this.opts.alwaysConsumeMouseWheel) return false;
+        if (Math.abs(dy) <= Math.abs(dx) || dy === 0) return false;
+        const maxTop = this.view.getMaxScrollTop();
+        if (maxTop <= 0) return true;
+        if (dy > 0 && this.view.scrollTop >= maxTop - 0.5) return true;
+        if (dy < 0 && this.view.scrollTop <= 0.5) return true;
+        return false;
+      },
       onWheelScroll: (dx, dy) => { for (const c of this.contributions.values()) c.onPointerInteract?.('scroll'); this.handleVis.onScrollStart(); this.view.scrollBy(dx, dy); this.flushScrollDelta(); },
       onWheelEnd: () => { this.handleVis.onScrollEnd(); for (const c of this.contributions.values()) c.onScrollEnd?.(); },
     });

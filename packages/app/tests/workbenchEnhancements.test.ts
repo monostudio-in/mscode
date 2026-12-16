@@ -63,8 +63,14 @@ const {
   tokenizeInlineMarkdown,
 } = await import('@/features/editor/custom/markdownBlockUtils');
 const {
+  DEFAULT_SEARCH_EDITOR_STATE,
   applyHunkEditToFileContent,
   buildSearchMatchHunks,
+  dismissSearchResultByFilePath,
+  formatCompactHunkLineNumber,
+  formatSearchEditorPathLabel,
+  readPreferredSearchEditorUiMode,
+  writePreferredSearchEditorUiMode,
 } = await import('@/features/search/searchEditorUtils');
 const {
   LARGE_GIT_DIR_THRESHOLD_BYTES,
@@ -79,6 +85,12 @@ const {
   classifyVirtualGitRepo,
   isSafeVirtualGitRepoPath,
 } = await import('@/features/git/core/modules/virtualGitOrphanService');
+const {
+  matchesSearchGlob,
+  splitSearchExcludePatterns,
+} = await import('@/core/services/searchService');
+const { fs } = await import('@/core/fileSystem');
+const { WebSearchEngine } = await import('@/platforms/web/SearchEngine');
 
 describe('Breakpoint validation policy', () => {
   it('allows debuggable code files and rejects non-code/internal/untitled paths', () => {
@@ -242,6 +254,38 @@ describe('Markdown hybrid editor & Search editor helpers', () => {
       'extra line',
     ]);
   });
+
+  it('defaults search editor to compact UI, persists UI mode, formats compact labels, and dismisses results', () => {
+    memStorage.clear();
+    localStorage.clear();
+
+    expect(DEFAULT_SEARCH_EDITOR_STATE.uiMode).toBe('compact');
+    expect(readPreferredSearchEditorUiMode()).toBe('compact');
+    writePreferredSearchEditorUiMode('basic');
+    expect(readPreferredSearchEditorUiMode()).toBe('basic');
+    writePreferredSearchEditorUiMode('compact');
+    expect(readPreferredSearchEditorUiMode()).toBe('compact');
+
+    expect(
+      formatSearchEditorPathLabel(
+        '/storage/emulated/0/Ay/game9/src/vs/monaco.d.ts',
+        '/storage/emulated/0/Ay/game9',
+      ),
+    ).toBe('src/vs/monaco.d.ts:');
+
+    const matched = new Set([302, 381]);
+    expect(formatCompactHunkLineNumber(301, matched)).toBe('301 ');
+    expect(formatCompactHunkLineNumber(302, matched)).toBe('302:');
+
+    const remaining = dismissSearchResultByFilePath(
+      [
+        { filePath: '/ws/a.ts', fileName: 'a.ts', matches: [] },
+        { filePath: '/ws/b.ts', fileName: 'b.ts', matches: [] },
+      ],
+      '/ws/a.ts',
+    );
+    expect(remaining.map((r) => r.filePath)).toEqual(['/ws/b.ts']);
+  });
 });
 
 describe('Large .git migration & Orphan Virtual Git cleanup', () => {
@@ -354,4 +398,97 @@ describe('Large .git migration & Orphan Virtual Git cleanup', () => {
     expect(unlinkedWs.status).toBe('pointer-missing');
   });
 });
+
+describe('Search Service filters, binary/dir exclusions & cancellation', () => {
+  it('resolves ignoreDirs, ignoreExtensions & glob excludes while honoring explicit includes overrides', () => {
+    const resolved = splitSearchExcludePatterns(
+      ['.git', 'node_modules', 'dist', 'build', '.*'],
+      ['*.min.js', '*.map', 'coverage/**'],
+      ['node_modules/pkg/**'],
+    );
+    expect(resolved.ignoreDirs).not.toContain('node_modules');
+    expect(resolved.ignoreDirs).toContain('.git');
+    expect(resolved.ignoreDirs).toContain('dist');
+    expect(resolved.ignoreDirs).toContain('.*');
+    expect(resolved.ignoreExtensions).toContain('.min.js');
+    expect(resolved.ignoreExtensions).toContain('.map');
+    expect(resolved.ignoreExtensions).toContain('.png');
+
+    expect(matchesSearchGlob('src/components/Button.tsx', 'Button.tsx', '*.tsx')).toBe(true);
+    expect(matchesSearchGlob('src/components/Button.tsx', 'Button.tsx', 'src/**')).toBe(true);
+    expect(matchesSearchGlob('dist/bundle.js', 'bundle.js', '*.ts')).toBe(false);
+  });
+
+  it('skips ignoreDirs/binary files, truncates at maxResults, and honors AbortSignal cancellation in WebSearchEngine', async () => {
+    const origReadDir = fs.readDir.bind(fs);
+    const origReadFile = fs.readFile.bind(fs);
+
+    const tree: Record<string, Array<{ name: string; path: string; isDirectory: boolean }>> = {
+      '/ws': [
+        { name: 'node_modules', path: '/ws/node_modules', isDirectory: true },
+        { name: 'logo.png', path: '/ws/logo.png', isDirectory: false },
+        { name: 'src', path: '/ws/src', isDirectory: true },
+      ],
+      '/ws/node_modules': [
+        { name: 'dep.js', path: '/ws/node_modules/dep.js', isDirectory: false },
+      ],
+      '/ws/src': [
+        { name: 'app.ts', path: '/ws/src/app.ts', isDirectory: false },
+        { name: 'big.ts', path: '/ws/src/big.ts', isDirectory: false },
+      ],
+    };
+
+    const bigLines = Array.from({ length: 70 }, (_, i) => `const matchToken_${i} = 1;`).join('\n');
+    const files: Record<string, string> = {
+      '/ws/node_modules/dep.js': 'const matchToken = "ignored";',
+      '/ws/logo.png': 'matchToken',
+      '/ws/src/app.ts': 'const matchToken = true;',
+      '/ws/src/big.ts': bigLines,
+    };
+
+    (fs as any).readDir = async (dir: string) => tree[dir] ?? [];
+    (fs as any).readFile = async (p: string) => files[p] ?? '';
+
+    try {
+      const engine = new WebSearchEngine();
+      const filters = splitSearchExcludePatterns(['.git', 'node_modules', '.*'], [], []);
+      const res = await engine.search({
+        basePath: '/ws',
+        query: 'matchToken',
+        isRegex: false,
+        matchCase: true,
+        wholeWord: false,
+        ignoreDirs: filters.ignoreDirs,
+        ignoreExtensions: filters.ignoreExtensions,
+        includes: filters.includes,
+        excludes: filters.excludes,
+        maxResults: 50,
+      });
+
+      // Should skip node_modules and logo.png, and cap/truncate at 50 matches
+      expect(res.results.some((r) => r.filePath.includes('node_modules'))).toBe(false);
+      expect(res.results.some((r) => r.filePath.endsWith('logo.png'))).toBe(false);
+      expect(res.truncated).toBe(true);
+      expect(res.totalMatches).toBe(50);
+
+      // Aborted signal resolves empty immediately
+      const ac = new AbortController();
+      ac.abort();
+      const aborted = await engine.search({
+        basePath: '/ws',
+        query: 'matchToken',
+        isRegex: false,
+        matchCase: true,
+        wholeWord: false,
+        signal: ac.signal,
+      });
+      expect(aborted.results).toEqual([]);
+      expect(aborted.totalMatches).toBe(0);
+    } finally {
+      (fs as any).readDir = origReadDir;
+      (fs as any).readFile = origReadFile;
+    }
+  });
+});
+
 

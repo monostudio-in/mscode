@@ -1,337 +1,224 @@
 // src/features/editor/custom/MarkdownBlockEditor.tsx
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type IMonoEditor,
+  monoThemeService,
+  registerBuiltinThemes,
+  Uri,
+} from '@mono/editor';
+import {
+  createLiveMarkdownEditor,
+  type LiveMarkdownEditor,
+  type LiveMarkdownMode,
+} from '@mono/editor/preview';
 import type { CustomEditorComponentProps } from '@/core/extensionAPI/registry/editorRegistry';
 import { useFileLoader } from '@/features/editor/hooks/useFileLoader';
-import { Icon } from '@/ui/components/Icon/IconRegistry';
-import { t } from '@/core/l10n';
+import { useMonoPaletteProviders } from '@/features/editor/hooks/useMonoPaletteProviders';
+import { useMonoEditorBridge } from '@/features/editor/hooks/useMonoEditorBridge';
+import { useLspSync } from '@/features/editor/hooks/useLspSync';
+import { useEditorDebugDecorations } from '@/features/debug/editor/useEditorDebugDecorations';
+import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { useEditorPartStore } from '@/features/workbench/editorPartStore';
+import { DEFAULT_GROUP_ID } from '@/features/workbench/types';
 import {
-  getNextMarkdownLinePrefix,
-  parseMarkdownLines,
-  toggleMarkdownCheckboxLine,
-  tokenizeInlineMarkdown,
-  type ParsedMarkdownLine,
-} from './markdownBlockUtils';
+  getEffectiveSettingsForLanguage,
+  useSettingsStore,
+} from '@/features/settings/store/settingsStore';
+import { buildMonoEditorOptions } from '@/features/editor/mono/monoOptions';
+import { useTabStore } from '@/store/tabStore';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+import { monoKeybindingBridge } from '@/core/keybindings/monoKeybindingBridge';
+import { Breadcrumbs } from '@/features/editor/components/BreadCrumb/Breadcrumbs';
+import { useQuickKeyboardStore } from '@/store/quickKeyboardStore';
+import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { t, useLocale } from '@/core/l10n';
 import './MarkdownBlockEditor.css';
 
-function renderInlineTokens(text: string): React.ReactNode {
-  const tokens = tokenizeInlineMarkdown(text);
-  if (tokens.length === 0) return text;
-  return tokens.map((tok, idx) => {
-    switch (tok.type) {
-      case 'bold':
-        return <strong key={idx}>{renderInlineTokens(tok.text)}</strong>;
-      case 'italic':
-        return <em key={idx}>{renderInlineTokens(tok.text)}</em>;
-      case 'strike':
-        return <del key={idx}>{renderInlineTokens(tok.text)}</del>;
-      case 'code':
-        return (
-          <code key={idx} className="ms-md-inline-code">
-            {tok.text}
-          </code>
-        );
-      case 'link':
-        return (
-          <span key={idx} className="ms-md-inline-link" title={tok.url}>
-            {tok.text}
-          </span>
-        );
-      default:
-        return <React.Fragment key={idx}>{tok.text}</React.Fragment>;
-    }
-  });
+function computeMarkdownStats(text: string): { lines: number; words: number } {
+  const lines = text.length === 0 ? 1 : text.split(/\r?\n/).length;
+  const trimmed = text.trim();
+  const words = trimmed ? trimmed.split(/\s+/).length : 0;
+  return { lines, words };
 }
 
 export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
   tabId,
   filePath,
+  groupId = DEFAULT_GROUP_ID,
   tab,
 }) => {
+  useLocale();
+  const settings = useSettingsStore((s) => s.settings);
+  const activeTabId = useTabStore((s) => s.activeTabId);
+  const activeGroupId = useEditorPartStore((s) => s.activeGroupId);
+  const isFocusedView = activeGroupId === groupId && activeTabId === tabId;
+  const tabReadOnly = useTabStore(
+    (s) => Boolean(s.tabs.find((item) => item.id === tabId)?.readOnly) || Boolean(tab?.readOnly),
+  );
+
   const { initialContent, isLoading, handleEditorChange } = useFileLoader({ tabId, filePath });
-  const [content, setContent] = useState('');
-  const [activeLine, setActiveLine] = useState<number>(1);
-  const [sourceMode, setSourceMode] = useState<boolean>(false);
-  const isReadOnly = Boolean(tab?.readOnly);
 
-  const activeInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const pendingSelectionRef = useRef<{ line: number; start: number; end: number } | null>(null);
-  const lastLoadedRef = useRef<string | null>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const liveEditorRef = useRef<LiveMarkdownEditor | null>(null);
+  const isSyncingExternalRef = useRef(false);
 
-  useEffect(() => {
-    if (isLoading) return;
-    if (lastLoadedRef.current !== `${tabId}:${initialContent}`) {
-      lastLoadedRef.current = `${tabId}:${initialContent}`;
-      setContent(initialContent);
-    }
-  }, [initialContent, isLoading, tabId]);
-
-  const parsedLines = useMemo(() => parseMarkdownLines(content), [content]);
-
-  const updateDocument = useCallback(
-    (nextText: string) => {
-      if (isReadOnly) return;
-      lastLoadedRef.current = `${tabId}:${nextText}`;
-      setContent(nextText);
-      handleEditorChange(nextText);
-    },
-    [handleEditorChange, isReadOnly, tabId],
+  const [monoEditor, setMonoEditor] = useState<IMonoEditor | null>(null);
+  const [mode, setMode] = useState<LiveMarkdownMode>('live');
+  const [stats, setStats] = useState<{ lines: number; words: number }>(() =>
+    computeMarkdownStats(initialContent),
   );
 
-  // Sync textarea auto-height & focus when active line changes
+  useMonoPaletteProviders(isFocusedView ? monoEditor : null);
+  useMonoEditorBridge({
+    editor: monoEditor,
+    tabId,
+    filePath,
+    settings: settings as Record<string, unknown>,
+    isLoading,
+    tabReadOnly,
+  });
+  useLspSync(monoEditor, tabId);
+  useEditorDebugDecorations(monoEditor, filePath);
+
   useEffect(() => {
-    if (sourceMode) return;
-    const el = activeInputRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.max(24, el.scrollHeight)}px`;
-
-    const pending = pendingSelectionRef.current;
-    if (pending && pending.line === activeLine) {
-      pendingSelectionRef.current = null;
-      const len = el.value.length;
-      const start = Math.max(0, Math.min(len, pending.start));
-      const end = Math.max(0, Math.min(len, pending.end));
-      el.focus();
-      try {
-        el.setSelectionRange(start, end);
-      } catch {
-        /* ignore */
-      }
+    if (isFocusedView && monoEditor) {
+      useActiveEditorStore.getState().setActiveEditor(monoEditor, tabId, groupId);
+      commands.setActiveEditor?.(monoEditor as any);
+      (window as any).__monoEditor = monoEditor;
     }
-  }, [activeLine, content, sourceMode]);
+  }, [isFocusedView, monoEditor, tabId, groupId]);
 
-  const focusLine = useCallback((lineNumber: number, cursorOffset?: number) => {
-    const targetLine = Math.max(1, lineNumber);
-    pendingSelectionRef.current = {
-      line: targetLine,
-      start: cursorOffset ?? 999999,
-      end: cursorOffset ?? 999999,
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host || isLoading) return;
+
+    registerBuiltinThemes();
+    const themePartial = monoThemeService.toPartialEditorTheme();
+    const effectiveSettings = getEffectiveSettingsForLanguage(
+      useSettingsStore.getState().settings as Record<string, any>,
+      'markdown',
+    );
+    const monoOpts = buildMonoEditorOptions(effectiveSettings);
+
+    const modelUri = filePath
+      ? /^(file|untitled|mscode):/i.test(filePath)
+        ? Uri.parse(filePath)
+        : Uri.file(filePath)
+      : Uri.parse(`untitled:${tabId}`);
+
+    const liveEditor = createLiveMarkdownEditor(host, {
+      uri: modelUri,
+      value: initialContent,
+      mode: 'live',
+      readOnly: Boolean(monoOpts.readOnly) || tabReadOnly,
+      theme: themePartial,
+      editorOptions: monoOpts,
+      placeholder: t('Start typing Markdown... (cursor line edits in Mono Editor)'),
+    });
+
+    const editor = liveEditor.getEditor();
+    liveEditorRef.current = liveEditor;
+    setMonoEditor(editor);
+    setStats(computeMarkdownStats(initialContent));
+
+    useActiveEditorStore.getState().registerEditor(tabId, editor, groupId);
+    const curPart = useEditorPartStore.getState();
+    if (curPart.activeGroupId === groupId && curPart.groups[groupId]?.activeEditorId === tabId) {
+      useActiveEditorStore.getState().setActiveEditor(editor, tabId, groupId);
+    }
+    monoKeybindingBridge.attach(editor);
+
+    const subSave = editor.registerCommand('editor.action.save', () => {
+      void commands.executeCommand('workbench.action.files.save');
+    });
+
+    const subFocus = editor.onDidFocusEditorText?.(() => {
+      const part = useEditorPartStore.getState();
+      if (part.activeGroupId !== groupId) {
+        part.focusGroup(groupId);
+      }
+      useActiveEditorStore.getState().setActiveEditor(editor, tabId, groupId);
+      commands.setActiveEditor?.(editor as any);
+      (window as any).__monoEditor = editor;
+    });
+
+    const subContent = liveEditor.onDidChangeModelContent((ev) => {
+      setStats(computeMarkdownStats(ev.value));
+      if (isSyncingExternalRef.current) return;
+      handleEditorChange(ev.value);
+    });
+
+    const subMode = liveEditor.onDidChangeMode((nextMode) => {
+      setMode(nextMode);
+    });
+
+    const w = window as any;
+    w.__monoEditor = editor;
+    if (!w.__monoEditors) w.__monoEditors = new Set();
+    w.__monoEditors.add(editor);
+
+    if (curPart.activeGroupId === groupId && curPart.groups[groupId]?.activeEditorId === tabId) {
+      editor.focus();
+    }
+
+    return () => {
+      subSave.dispose();
+      subFocus?.dispose();
+      subContent.dispose();
+      subMode.dispose();
+      useActiveEditorStore.getState().unregisterEditor(tabId, editor, groupId);
+      const nextEditor = useActiveEditorStore.getState().activeEditor;
+      commands.setActiveEditor?.(nextEditor as any);
+      if (w.__monoEditor === editor) w.__monoEditor = nextEditor || null;
+      w.__monoEditors?.delete(editor);
+      liveEditor.dispose();
+      liveEditorRef.current = null;
+      setMonoEditor(null);
     };
-    setActiveLine(targetLine);
-  }, []);
+    // Mount once per group+tab/file while loaded; external value & settings sync via dedicated hooks
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabId, filePath, groupId, isLoading]);
 
-  const handleLineChange = useCallback(
-    (lineIndex: number, nextLineValue: string) => {
-      // Handle pasted multi-line blocks cleanly
-      const rawLines = content.split(/\r?\n/);
-      if (nextLineValue.includes('\n')) {
-        const pasted = nextLineValue.split(/\r?\n/);
-        rawLines.splice(lineIndex, 1, ...pasted);
-        const merged = rawLines.join('\n');
-        updateDocument(merged);
-        focusLine(lineIndex + pasted.length, pasted[pasted.length - 1]!.length);
-        return;
+  // Sync external file loads/saves cleanly into MonoEditor without recreating it
+  useEffect(() => {
+    const liveEditor = liveEditorRef.current;
+    if (!liveEditor || isLoading) return;
+    if (liveEditor.getValue() !== initialContent) {
+      isSyncingExternalRef.current = true;
+      try {
+        liveEditor.setValue(initialContent);
+        setStats(computeMarkdownStats(initialContent));
+      } finally {
+        isSyncingExternalRef.current = false;
       }
-      rawLines[lineIndex] = nextLineValue;
-      updateDocument(rawLines.join('\n'));
-    },
-    [content, focusLine, updateDocument],
-  );
-
-  const handleLineKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>, lineIndex: number, rawLine: string) => {
-      const el = e.currentTarget;
-      const selStart = el.selectionStart ?? 0;
-      const selEnd = el.selectionEnd ?? 0;
-      const rawLines = content.split(/\r?\n/);
-
-      if (e.key === 'ArrowUp' && !e.shiftKey) {
-        const beforeCursor = rawLine.slice(0, selStart);
-        if (!beforeCursor.includes('\n') && lineIndex > 0) {
-          e.preventDefault();
-          focusLine(lineIndex, selStart);
-        }
-        return;
-      }
-
-      if (e.key === 'ArrowDown' && !e.shiftKey) {
-        const afterCursor = rawLine.slice(selEnd);
-        if (!afterCursor.includes('\n') && lineIndex < rawLines.length - 1) {
-          e.preventDefault();
-          focusLine(lineIndex + 2, selStart);
-        }
-        return;
-      }
-
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        const before = rawLine.slice(0, selStart);
-        const after = rawLine.slice(selEnd);
-        const prefix = getNextMarkdownLinePrefix(rawLine);
-
-        // If pressing Enter on an empty list marker (e.g. "- "), exit the list cleanly
-        if (prefix && rawLine.trim() === prefix.trim() && after.length === 0) {
-          rawLines[lineIndex] = '';
-          updateDocument(rawLines.join('\n'));
-          focusLine(lineIndex + 1, 0);
-          return;
-        }
-
-        rawLines.splice(lineIndex, 1, before, `${prefix}${after}`);
-        updateDocument(rawLines.join('\n'));
-        focusLine(lineIndex + 2, prefix.length);
-        return;
-      }
-
-      if (e.key === 'Backspace' && selStart === 0 && selEnd === 0 && lineIndex > 0) {
-        e.preventDefault();
-        const prevLine = rawLines[lineIndex - 1] ?? '';
-        const mergeCursor = prevLine.length;
-        rawLines.splice(lineIndex - 1, 2, `${prevLine}${rawLine}`);
-        updateDocument(rawLines.join('\n'));
-        focusLine(lineIndex, mergeCursor);
-        return;
-      }
-
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        const nextLine = `${rawLine.slice(0, selStart)}  ${rawLine.slice(selEnd)}`;
-        rawLines[lineIndex] = nextLine;
-        updateDocument(rawLines.join('\n'));
-        pendingSelectionRef.current = {
-          line: lineIndex + 1,
-          start: selStart + 2,
-          end: selStart + 2,
-        };
-      }
-    },
-    [content, focusLine, updateDocument],
-  );
-
-  const applyLinePrefix = useCallback(
-    (prefix: string) => {
-      const rawLines = content.split(/\r?\n/);
-      const idx = Math.max(0, Math.min(rawLines.length - 1, activeLine - 1));
-      const cur = rawLines[idx] ?? '';
-      rawLines[idx] = cur.startsWith(prefix) ? cur.slice(prefix.length) : `${prefix}${cur}`;
-      updateDocument(rawLines.join('\n'));
-      focusLine(idx + 1);
-    },
-    [activeLine, content, focusLine, updateDocument],
-  );
-
-  const wrapSelectionOrLine = useCallback(
-    (left: string, right: string) => {
-      const rawLines = content.split(/\r?\n/);
-      const idx = Math.max(0, Math.min(rawLines.length - 1, activeLine - 1));
-      const el = activeInputRef.current;
-      const cur = rawLines[idx] ?? '';
-      if (el && document.activeElement === el) {
-        const s = el.selectionStart ?? cur.length;
-        const end = el.selectionEnd ?? cur.length;
-        const selected = cur.slice(s, end) || 'text';
-        rawLines[idx] = `${cur.slice(0, s)}${left}${selected}${right}${cur.slice(end)}`;
-        updateDocument(rawLines.join('\n'));
-        focusLine(idx + 1, s + left.length + selected.length);
-      } else {
-        rawLines[idx] = `${left}${cur || 'text'}${right}`;
-        updateDocument(rawLines.join('\n'));
-        focusLine(idx + 1);
-      }
-    },
-    [activeLine, content, focusLine, updateDocument],
-  );
-
-  const stats = useMemo(() => {
-    const words = content.trim() ? content.trim().split(/\s+/).length : 0;
-    return { lines: parsedLines.length, words };
-  }, [content, parsedLines.length]);
-
-  const renderPreviewLine = (item: ParsedMarkdownLine) => {
-    switch (item.kind) {
-      case 'empty':
-        return (
-          <div className="ms-md-preview-line is-empty">
-            {item.lineNumber === 1 && content.length === 0 ? (
-              <span style={{ color: 'var(--ms-text-faded)', fontStyle: 'italic' }}>
-                {t('Start typing Markdown... (active cursor line shows raw source)')}
-              </span>
-            ) : null}
-          </div>
-        );
-      case 'heading': {
-        const lvl = Math.min(6, Math.max(1, item.headingLevel || 1));
-        return (
-          <div className={`ms-md-preview-line ms-md-h${lvl}`}>
-            {renderInlineTokens(item.headingText || '')}
-          </div>
-        );
-      }
-      case 'hr':
-        return <div className="ms-md-hr" />;
-      case 'blockquote':
-        return (
-          <div className="ms-md-preview-line ms-md-blockquote">
-            {renderInlineTokens(item.blockquoteText || '')}
-          </div>
-        );
-      case 'task':
-        return (
-          <div
-            className="ms-md-preview-line ms-md-list"
-            style={{ paddingLeft: `${(item.listIndent?.length || 0) * 8 + 6}px` }}
-          >
-            <input
-              type="checkbox"
-              className="ms-md-checkbox"
-              checked={Boolean(item.checked)}
-              onClick={(e) => e.stopPropagation()}
-              onChange={() => {
-                if (isReadOnly) return;
-                updateDocument(toggleMarkdownCheckboxLine(content, item.lineNumber));
-              }}
-            />
-            <span className={item.checked ? 'ms-md-task-done' : ''}>
-              {renderInlineTokens(item.listText || '')}
-            </span>
-          </div>
-        );
-      case 'ul':
-        return (
-          <div
-            className="ms-md-preview-line ms-md-list"
-            style={{ paddingLeft: `${(item.listIndent?.length || 0) * 8 + 6}px` }}
-          >
-            <span className="ms-md-list-marker">•</span>
-            <span>{renderInlineTokens(item.listText || '')}</span>
-          </div>
-        );
-      case 'ol':
-        return (
-          <div
-            className="ms-md-preview-line ms-md-list"
-            style={{ paddingLeft: `${(item.listIndent?.length || 0) * 8 + 6}px` }}
-          >
-            <span className="ms-md-list-marker">{item.listMarker}</span>
-            <span>{renderInlineTokens(item.listText || '')}</span>
-          </div>
-        );
-      case 'fence-open':
-        return (
-          <div className="ms-md-preview-line ms-md-code-block">
-            <span className="ms-md-fence-pill">{item.fenceLang || 'code'}</span>
-          </div>
-        );
-      case 'fence-close':
-        return (
-          <div className="ms-md-preview-line ms-md-code-block">
-            <span className="ms-md-fence-pill">end</span>
-          </div>
-        );
-      case 'code-line':
-        return (
-          <div className="ms-md-preview-line ms-md-code-block">
-            {item.raw || ' '}
-          </div>
-        );
-      case 'table':
-        return <div className="ms-md-preview-line ms-md-table-line">{item.raw}</div>;
-      default:
-        return (
-          <div className="ms-md-preview-line">{renderInlineTokens(item.raw)}</div>
-        );
     }
-  };
+  }, [initialContent, isLoading]);
+
+  const handleInteraction = useCallback(() => {
+    if (tab?.showQuickBar === false) return;
+    useQuickKeyboardStore.getState().revealIfHiddenBySwipe();
+  }, [tab?.showQuickBar]);
+
+  const handleApplyPrefix = useCallback(
+    (prefix: string) => {
+      if (tabReadOnly) return;
+      liveEditorRef.current?.applyLinePrefix(prefix);
+    },
+    [tabReadOnly],
+  );
+
+  const handleWrapSelection = useCallback(
+    (left: string, right: string) => {
+      if (tabReadOnly) return;
+      liveEditorRef.current?.wrapSelection(left, right);
+    },
+    [tabReadOnly],
+  );
+
+  const handleModeChange = useCallback((nextMode: LiveMarkdownMode) => {
+    setMode(nextMode);
+    liveEditorRef.current?.setMode(nextMode);
+  }, []);
 
   if (isLoading) {
     return (
@@ -342,14 +229,34 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
   }
 
   return (
-    <div className="ms-md-editor">
+    <div
+      className="ms-md-editor"
+      data-engine="mono-live-markdown"
+      data-tab-id={tabId}
+      data-group-id={groupId}
+      onPointerDownCapture={() => {
+        const part = useEditorPartStore.getState();
+        if (part.activeGroupId !== groupId) {
+          part.focusGroup(groupId);
+        }
+        if (monoEditor) {
+          useActiveEditorStore.getState().setActiveEditor(monoEditor, tabId, groupId);
+        }
+      }}
+    >
+      <Breadcrumbs
+        editor={monoEditor}
+        filePath={filePath}
+        showBreadcrumb={tab?.showBreadcrumb !== false}
+      />
       <div className="ms-md-toolbar">
         <div className="ms-md-toolbar-group">
           <button
             type="button"
             className="ms-md-tool-btn"
             title={t('Heading')}
-            onClick={() => applyLinePrefix('# ')}
+            disabled={tabReadOnly}
+            onClick={() => handleApplyPrefix('# ')}
           >
             H1
           </button>
@@ -357,7 +264,8 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
             type="button"
             className="ms-md-tool-btn"
             title={t('Bold')}
-            onClick={() => wrapSelectionOrLine('**', '**')}
+            disabled={tabReadOnly}
+            onClick={() => handleWrapSelection('**', '**')}
           >
             B
           </button>
@@ -365,7 +273,8 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
             type="button"
             className="ms-md-tool-btn"
             title={t('Italic')}
-            onClick={() => wrapSelectionOrLine('*', '*')}
+            disabled={tabReadOnly}
+            onClick={() => handleWrapSelection('*', '*')}
           >
             I
           </button>
@@ -373,7 +282,8 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
             type="button"
             className="ms-md-tool-btn"
             title={t('Inline Code')}
-            onClick={() => wrapSelectionOrLine('`', '`')}
+            disabled={tabReadOnly}
+            onClick={() => handleWrapSelection('`', '`')}
           >
             {'</>'}
           </button>
@@ -381,7 +291,8 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
             type="button"
             className="ms-md-tool-btn"
             title={t('Task List')}
-            onClick={() => applyLinePrefix('- [ ] ')}
+            disabled={tabReadOnly}
+            onClick={() => handleApplyPrefix('- [ ] ')}
           >
             [ ]
           </button>
@@ -389,19 +300,21 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
             type="button"
             className="ms-md-tool-btn"
             title={t('Quote')}
-            onClick={() => applyLinePrefix('> ')}
+            disabled={tabReadOnly}
+            onClick={() => handleApplyPrefix('> ')}
           >
             &gt;
           </button>
         </div>
+
         <div className="ms-md-toolbar-group">
           <span className="ms-md-meta">
             {t('{0} lines · {1} words', stats.lines, stats.words)}
           </span>
           <button
             type="button"
-            className={`ms-md-tool-btn${!sourceMode ? ' active' : ''}`}
-            onClick={() => setSourceMode(false)}
+            className={`ms-md-tool-btn${mode === 'live' ? ' active' : ''}`}
+            onClick={() => handleModeChange('live')}
             title={t('Live Preview (active line edits raw Markdown)')}
           >
             <Icon name="eye" size={13} />
@@ -409,8 +322,8 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
           </button>
           <button
             type="button"
-            className={`ms-md-tool-btn${sourceMode ? ' active' : ''}`}
-            onClick={() => setSourceMode(true)}
+            className={`ms-md-tool-btn${mode === 'source' ? ' active' : ''}`}
+            onClick={() => handleModeChange('source')}
             title={t('Raw Markdown Source')}
           >
             <Icon name="code" size={13} />
@@ -419,51 +332,13 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
         </div>
       </div>
 
-      {sourceMode ? (
-        <textarea
-          className="ms-md-full-source"
-          value={content}
-          readOnly={isReadOnly}
-          onChange={(e) => updateDocument(e.target.value)}
-          spellCheck={false}
-        />
-      ) : (
-        <div className="ms-md-scroll">
-          <div className="ms-md-canvas">
-            {parsedLines.map((item, idx) => {
-              const isLineActive = activeLine === item.lineNumber;
-              return (
-                <div
-                  key={item.lineNumber}
-                  className={`ms-md-line-row${isLineActive ? ' is-active' : ''}`}
-                  onClick={() => {
-                    if (!isLineActive) {
-                      focusLine(item.lineNumber);
-                    }
-                  }}
-                >
-                  <div className="ms-md-gutter">{item.lineNumber}</div>
-                  <div className="ms-md-line-content">
-                    {isLineActive && !isReadOnly ? (
-                      <textarea
-                        ref={activeInputRef}
-                        rows={1}
-                        className="ms-md-source-input"
-                        value={item.raw}
-                        onChange={(e) => handleLineChange(idx, e.target.value)}
-                        onKeyDown={(e) => handleLineKeyDown(e, idx, item.raw)}
-                        spellCheck={false}
-                      />
-                    ) : (
-                      renderPreviewLine(item)
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      <div
+        ref={hostRef}
+        className="ms-md-mono-host"
+        onPointerDown={handleInteraction}
+        onTouchStart={handleInteraction}
+        onFocus={handleInteraction}
+      />
     </div>
   );
 };

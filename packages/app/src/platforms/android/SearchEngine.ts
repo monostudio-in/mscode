@@ -1,45 +1,49 @@
 // src/platforms/android/SearchEngine.ts
 
 import { registerPlugin } from '@capacitor/core';
-import type { ISearchEngine, SearchOptions } from '@/core/services/searchService';
-import type { SearchFileResult } from '@/features/search/store/searchStore';
+import type { ISearchEngine, SearchOptions, SearchResponse } from '@/core/services/searchService';
 
-/**
- * Defines the contract for the native Android search plugin.
- * This interface bridges the TypeScript frontend with the Java/Kotlin 
- * implementation layer that executes high-performance file indexing and pattern matching.
- */
 interface NativeSearchPlugin {
-  /**
-   * Executes a search operation across the filesystem.
-   * 
-   * @param options Search configuration, including query strings, filters, and depth parameters.
-   * @returns A promise resolving to an array of matching file results.
-   */
-  search(options: SearchOptions): Promise<{ results: SearchFileResult[] }>;
+  search(options: Omit<SearchOptions, 'signal'>): Promise<SearchResponse & { cancelled?: boolean }>;
+  cancelSearch(): Promise<void>;
 }
 
-/**
- * Android-specific implementation of the search engine service.
- * Utilizes the NativeSearch plugin to leverage hardware-accelerated search 
- * indexing and native file system traversal capabilities.
- */
 const CapacitorNativeSearch = registerPlugin<NativeSearchPlugin>('NativeSearch');
 
 export class AndroidSearchEngine implements ISearchEngine {
-  /**
-   * Performs an asynchronous search across the Android filesystem.
-   * 
-   * @param options Search criteria and filters.
-   * @returns A list of files matching the query criteria.
-   */
-  async search(options: SearchOptions): Promise<{ results: SearchFileResult[] }> {
+  private latestRequestId = 0;
+
+  async search(options: SearchOptions): Promise<SearchResponse> {
+    const { signal, ...nativeOptions } = options;
+    const requestId = ++this.latestRequestId;
+
+    if (signal?.aborted) {
+      void CapacitorNativeSearch.cancelSearch().catch(() => {});
+      return { results: [], truncated: false, totalMatches: 0 };
+    }
+
+    const onAbort = () => {
+      void CapacitorNativeSearch.cancelSearch().catch(() => {});
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
     try {
-      // Delegates the heavy lifting of filesystem indexing to the Android native engine
-      return await CapacitorNativeSearch.search(options);
+      const response = await CapacitorNativeSearch.search(nativeOptions);
+      if (signal?.aborted || requestId !== this.latestRequestId || response?.cancelled) {
+        return { results: [], truncated: false, totalMatches: 0 };
+      }
+      return {
+        results: response?.results ?? [],
+        truncated: Boolean(response?.truncated),
+        totalMatches: typeof response?.totalMatches === 'number' ? response.totalMatches : undefined,
+      };
     } catch (error) {
-      console.error("[AndroidSearchEngine] Search execution failed:", error);
-      return { results: [] };
+      if (!signal?.aborted) {
+        console.error('[AndroidSearchEngine] Search execution failed:', error);
+      }
+      return { results: [], truncated: false, totalMatches: 0 };
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
   }
 }

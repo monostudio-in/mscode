@@ -334,7 +334,7 @@ export function computeEditorMetrics(
     gutterNumberPad,
     charWidth,
     paddingLeft: 8,
-    paddingTop: 4,
+    paddingTop: opts.paddingTop,
   };
 }
 

@@ -284,5 +284,12 @@
   "Orphaned": "অরফানড (অব্যবহৃত)",
   "Delete Selected ({0})": "নির্বাচিত মুছুন ({0})",
   "Project folder no longer exists": "প্রোজেক্ট ফোল্ডার আর নেই",
-  "Missing .mscode/.git link in folder": "ফোল্ডারে .mscode/.git লিঙ্ক নেই"
+  "Missing .mscode/.git link in folder": "ফোল্ডারে .mscode/.git লিঙ্ক নেই",
+  "Search Editor UI Mode": "সার্চ এডিটর UI মোড",
+  "Compact UI": "কম্প্যাক্ট UI",
+  "Basic UI": "বেসিক UI",
+  "Toggle Context Lines": "কনটেক্সট লাইন টগল করুন",
+  "Start typing Markdown... (cursor line edits in Mono Editor)": "Markdown লেখা শুরু করুন... (কার্সার লাইন Mono Editor-এ এডিট হবে)",
+  "Showing first {0} matches. Refine your query for more.": "প্রথম {0}টি ফলাফল দেখানো হচ্ছে। আরও নির্দিষ্ট ফলাফলের জন্য সার্চ ছোট করুন।",
+  "Show more files ({0} remaining)": "আরও ফাইল দেখান (বাকি {0}টি)"
 }
