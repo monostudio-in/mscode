@@ -96,6 +96,7 @@ export function bootstrapExtensions() {
         id: 'ext-search',
         title: '', // Title = ""  =>  Behave as block 
         content: ExtensionSearchWrapper,
+        showGuideLine: false,
         hidden: false,
         defaultExpanded: true,
       },
@@ -103,6 +104,7 @@ export function bootstrapExtensions() {
         id: 'store',
         title: 'EXTENSIONS STORE',
         content: MarketplaceSection,
+        showGuideLine: false,
         fillHeight: true,
         scrollX: false,
         sticky: true,
@@ -118,6 +120,7 @@ export function bootstrapExtensions() {
         id: 'ext-installed',
         title: 'INSTALLED',
         content: InstalledSection,
+        showGuideLine: false,
         defaultExpanded: true,
         defaultHeight: 100,
         minHeight: 80,
