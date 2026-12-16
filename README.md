@@ -19,6 +19,8 @@ Mono Studio is an advanced, cross-platform code editor designed to bring desktop
 
 [🌐 Check Website](https://monostudio-code.vercel.app)
 
+Join [Telegram](https://t.me/monostudio_in) for Latest Release , Support & Updates
+
 --- 
 
 ![Title Image Description](packages/app/public/title_image.png)
