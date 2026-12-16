@@ -1,0 +1,12 @@
+node_modules/
+**/node_modules/
+.vercel
+.keystore
+packages/sdk
+Trust
+Trust2
+key.note
+app (*).apk
+packages/docs-site
+package-lock.json
+.git-lock/
