@@ -57,7 +57,7 @@ export const gutterPass: RenderPass = {
     const highlightGutter = renderLineHighlight === 'gutter' || renderLineHighlight === 'all';
 
     // Pre-index glyph margin and gutter diff bar decorations strictly for visible lines [firstModelLine..lastModelLine]
-    let glyphByLine: Map<number, PaintDecorationSpec> | null = null;
+    let glyphByLine: Map<number, PaintDecorationSpec[]> | null = null;
     let diffByLine: Map<number, PaintDecorationSpec> | null = null;
     if (decorations.length) {
       const visFirst = frame.firstModelLine;
@@ -68,7 +68,12 @@ export const gutterPass: RenderPass = {
         if (glyphMargin && (d.glyphMarginColor || d.glyphMarginSymbol || d.glyphMarginClassName)) {
           if (!glyphByLine) glyphByLine = new Map();
           if (d.range.startLineNumber >= visFirst && d.range.startLineNumber <= visLast) {
-            glyphByLine.set(d.range.startLineNumber, d);
+            let list = glyphByLine.get(d.range.startLineNumber);
+            if (!list) {
+              list = [];
+              glyphByLine.set(d.range.startLineNumber, list);
+            }
+            list.push(d);
           }
         }
         if (d.linesDecorationsKind || d.linesDecorationsColor || d.linesDecorationsClassName) {
@@ -116,22 +121,47 @@ export const gutterPass: RenderPass = {
           }
         }
 
-        // Glyph margin column (breakpoints, bookmarks, custom icons)
+        // Glyph margin column (breakpoints, execution arrow, bookmarks, custom icons)
         if (glyphMargin && glyphByLine) {
-          const gd = glyphByLine.get(line);
-          if (gd) {
+          const glyphs = glyphByLine.get(line);
+          if (glyphs && glyphs.length > 0) {
             const gcx = Math.round(glyphMarginWidth / 2);
             const gcy = Math.round(y + lineHeight / 2);
-            const color = gd.glyphMarginColor ?? '#e51400';
-            if (gd.glyphMarginSymbol) {
-              ctx.fillStyle = color;
-              ctx.textAlign = 'center';
-              ctx.fillText(gd.glyphMarginSymbol, gcx, y + (lineHeight - fontSize) / 2);
-            } else {
-              ctx.fillStyle = color;
-              ctx.beginPath();
-              ctx.arc(gcx, gcy, Math.min(5, Math.max(3.5, lineHeight * 0.24)), 0, Math.PI * 2);
-              ctx.fill();
+            const orderedGlyphs =
+              glyphs.length > 1
+                ? [
+                    ...glyphs.filter((g) => g.glyphMarginSymbol !== 'debug-arrow'),
+                    ...glyphs.filter((g) => g.glyphMarginSymbol === 'debug-arrow'),
+                  ]
+                : glyphs;
+
+            for (let gi = 0; gi < orderedGlyphs.length; gi++) {
+              const gd = orderedGlyphs[gi]!;
+              const color = gd.glyphMarginColor ?? '#e51400';
+              if (gd.glyphMarginSymbol === 'debug-arrow') {
+                const s = Math.min(6, Math.max(4.5, lineHeight * 0.28));
+                ctx.save();
+                ctx.fillStyle = color;
+                ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(gcx - s * 0.65, gcy - s * 0.85);
+                ctx.lineTo(gcx + s * 0.9, gcy);
+                ctx.lineTo(gcx - s * 0.65, gcy + s * 0.85);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+              } else if (gd.glyphMarginSymbol) {
+                ctx.fillStyle = color;
+                ctx.textAlign = 'center';
+                ctx.fillText(gd.glyphMarginSymbol, gcx, y + (lineHeight - fontSize) / 2);
+              } else {
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.arc(gcx, gcy, Math.min(5, Math.max(3.5, lineHeight * 0.24)), 0, Math.PI * 2);
+                ctx.fill();
+              }
             }
           }
         }

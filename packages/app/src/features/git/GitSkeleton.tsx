@@ -127,6 +127,13 @@ export function bootstrapGitPanel() {
               },
             ],
           });
+          actions.push({
+            id: 'git-virtual-cleanup',
+            icon: 'trash',
+            label: 'Virtual Git Storage Cleanup…',
+            order: 2,
+            onClick: () => commands.executeCommand('git.cleanupVirtualRepos'),
+          });
           return actions;
         } : [],
       },

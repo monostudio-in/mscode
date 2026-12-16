@@ -40,11 +40,12 @@ import {
   reloadTabFromDisk,
   useExternalConflictStore,
 } from '@/core/services/externalFileSyncService';
-import { saveTabById } from '@/core/services/fileSaveService';
+import { isUntitledPath, saveTabById } from '@/core/services/fileSaveService';
 import { useEditorPartStore } from '@/features/workbench/editorPartStore';
 import { DEFAULT_GROUP_ID } from '@/features/workbench/types';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { getTextEditorSnapshotForView } from '@/core/extensionAPI/modules/window/editorAPI';
+import { t } from '@/core/l10n';
 import './CodeEditor.css';
 
 interface CodeEditorProps {
@@ -116,6 +117,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const { initialContent, isLoading, handleEditorChange } = useFileLoader({ tabId, filePath });
   const externalConflict = useExternalConflictStore((s) => s.conflicts[tabId]);
   const [bannerDismissedAt, setBannerDismissedAt] = useState<number>(0);
+  const isUntitled = isUntitledPath(filePath);
+  const [hasTypedInUntitled, setHasTypedInUntitled] = useState<boolean>(false);
 
   useTerminalBoot();
   useMonoPaletteProviders(isFocusedView ? paletteHost : null);
@@ -288,6 +291,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     });
 
     const sub = editor.onDidChangeModelContent((e) => {
+      if (isUntitled && e.value.length > 0) {
+        setHasTypedInUntitled(true);
+      }
       if (isSyncingSiblingRef.current) return;
       handleEditorChange(e.value);
       // Propagate live edits to any sibling split view showing the exact same file
@@ -349,10 +355,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   useEffect(() => {
     const ed = editorRef.current;
     if (!ed || isLoading) return;
+    if (isUntitled && initialContent.length > 0) {
+      setHasTypedInUntitled(true);
+    }
     if (ed.getValue() !== initialContent) {
       ed.setValue(initialContent);
     }
-  }, [initialContent, isLoading]);
+  }, [initialContent, isLoading, isUntitled]);
 
   // Language
   useEffect(() => {
@@ -463,6 +472,42 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         onTouchStart={handleEditorInteraction}
         onFocus={handleEditorInteraction}
       />
+      {isUntitled && !isLoading && !hasTypedInUntitled && initialContent.length === 0 && (
+        <div className="ms-untitled-hint-overlay" aria-live="polite">
+          <div className="ms-untitled-hint-card">
+            <button
+              type="button"
+              className="ms-untitled-hint-action"
+              onClick={() => {
+                if (editorRef.current) {
+                  useActiveEditorStore.getState().setActiveEditor(editorRef.current, tabId, groupId);
+                }
+                void commands.executeCommand('workbench.action.editor.changeLanguageMode');
+              }}
+            >
+              <span className="ms-untitled-hint-glyph">{'{ }'}</span>
+              <span className="ms-untitled-hint-link">{t('Select a Language')}</span>
+            </button>
+
+            <button
+              type="button"
+              className="ms-untitled-hint-action"
+              onClick={() => {
+                void commands.executeCommand('workbench.action.editor.selectEditor', tabId);
+              }}
+            >
+              <Icon name="browser" size={14} className="ms-untitled-hint-icon" />
+              <span className="ms-untitled-hint-link">{t('Text Editor (default)')}</span>
+              <Icon name="chevron-down" size={12} className="ms-untitled-hint-chevron" />
+              <span className="ms-untitled-hint-suffix">- {t('Select an editor')}</span>
+            </button>
+
+            <div className="ms-untitled-hint-caption">
+              {t('Start typing to hide')}
+            </div>
+          </div>
+        </div>
+      )}
       {debugOverlay.hoverCard && (
         <div
           className="ms-debug-hover-card"

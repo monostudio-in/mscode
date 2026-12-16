@@ -10,10 +10,16 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  contain: layout style;
   touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
-  --ms-touch-scale: 0.992;
-  --ms-touch-bounce-scale: 0.985;
+  transition: background-color 120ms ease !important;
+  transform: none !important;
+}
+
+.ms-settings-item.ms-touch-active,
+.ms-settings-item:active {
+  transform: none !important;
 }
 
 .ms-settings-item:focus,
@@ -22,7 +28,7 @@
   z-index: 30;
 }
 
-/* Markdown / code blocks inside descriptions */
+/* Markdown / code blocks inside descriptions — keep static compositing to avoid scroll flicker */
 .ms-settings-item pre code,
 .ms-settings-item code {
   background-color: var(--ms-code-bg, rgba(127, 127, 127, 0.15));
@@ -35,14 +41,19 @@
 
 .ms-settings-item pre {
   width: 100%;
-  overflow-x: auto;
-  touch-action: pan-x pan-y;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  touch-action: pan-y;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+  word-break: break-word;
   margin: 6px 0 0;
   padding: 8px;
   border: 1px solid var(--ms-border-light, #333);
   background: var(--ms-code-bg, rgba(127, 127, 127, 0.1));
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 /* Status badges for Mono Editor settings migration */

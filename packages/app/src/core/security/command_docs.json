@@ -1,0 +1,427 @@
+{
+  "rm": {
+    "risk": "critical",
+    "summary": "Deletes files or directories permanently (cannot be undone).",
+    "flags": {
+      "-r": "Recursive: deletes folders and all their contents.",
+      "-R": "Recursive: deletes folders and all their contents.",
+      "-rf": "Recursive + Force: deletes everything silently without confirmation.",
+      "-fr": "Force + Recursive: deletes everything silently without confirmation.",
+      "-f": "Force: ignores warnings and read-only prompts.",
+      "--force": "Force: deletes without prompting.",
+      "--recursive": "Deletes directories and contents recursively."
+    }
+  },
+  "rmdir": {
+    "risk": "moderate",
+    "summary": "Removes empty directories from the filesystem.",
+    "flags": {
+      "-p": "Removes parent directories too if they become empty."
+    }
+  },
+  "shred": {
+    "risk": "critical",
+    "summary": "Overwrites files repeatedly to hide contents and optionally deletes them.",
+    "flags": {
+      "-u": "Truncate and remove file after overwriting.",
+      "-z": "Add a final overwrite with zeros."
+    }
+  },
+  "dd": {
+    "risk": "critical",
+    "summary": "Converts and copies raw bytes directly between files or block devices.",
+    "flags": {
+      "if=": "Input file or device path.",
+      "of=": "Output file or device path (can overwrite target data)."
+    }
+  },
+  "mkfs": {
+    "risk": "critical",
+    "summary": "Builds a new filesystem, erasing existing data on the target.",
+    "flags": {
+      "-t": "Specifies filesystem type."
+    }
+  },
+  "fdisk": {
+    "risk": "critical",
+    "summary": "Modifies disk partition tables.",
+    "flags": {
+      "-l": "Lists partition tables (read-only)."
+    }
+  },
+  "chmod": {
+    "risk": "moderate",
+    "summary": "Changes read, write, and execute permissions of files.",
+    "flags": {
+      "-R": "Applies permission changes recursively to all subfolders.",
+      "777": "Gives full read/write/execute access to everyone (security risk).",
+      "+x": "Grants execute permission so the file can run as a program."
+    }
+  },
+  "chown": {
+    "risk": "moderate",
+    "summary": "Changes the user and group ownership of files or directories.",
+    "flags": {
+      "-R": "Changes ownership recursively across subfolders."
+    }
+  },
+  "chgrp": {
+    "risk": "moderate",
+    "summary": "Changes group ownership of files or directories.",
+    "flags": {
+      "-R": "Applies group changes recursively."
+    }
+  },
+  "mv": {
+    "risk": "moderate",
+    "summary": "Moves or renames files and directories, potentially overwriting targets.",
+    "flags": {
+      "-f": "Overwrites destination files without prompting.",
+      "-n": "Does not overwrite existing files."
+    }
+  },
+  "cp": {
+    "risk": "moderate",
+    "summary": "Copies files or directories to another location.",
+    "flags": {
+      "-r": "Copies directories recursively.",
+      "-R": "Copies directories recursively.",
+      "-f": "Overwrites existing destination files if needed."
+    }
+  },
+  "ln": {
+    "risk": "moderate",
+    "summary": "Creates hard or symbolic links between files.",
+    "flags": {
+      "-s": "Creates a symbolic link.",
+      "-f": "Removes existing destination files before linking."
+    }
+  },
+  "unlink": {
+    "risk": "moderate",
+    "summary": "Deletes a single file entry from a directory.",
+    "flags": {}
+  },
+  "kill": {
+    "risk": "moderate",
+    "summary": "Sends a termination or control signal to a running process.",
+    "flags": {
+      "-9": "Forcefully terminates process immediately (SIGKILL).",
+      "-KILL": "Forcefully terminates process immediately."
+    }
+  },
+  "killall": {
+    "risk": "moderate",
+    "summary": "Terminates all running processes matching a given name.",
+    "flags": {
+      "-9": "Forcefully kills all matching processes."
+    }
+  },
+  "pkill": {
+    "risk": "moderate",
+    "summary": "Signals or kills running processes matching a pattern.",
+    "flags": {
+      "-9": "Sends SIGKILL to matching processes.",
+      "-f": "Matches against full command line."
+    }
+  },
+  "curl": {
+    "risk": "moderate",
+    "summary": "Transfers data from or to remote network URLs.",
+    "flags": {
+      "-s": "Silent mode: hides progress and error output.",
+      "-L": "Follows HTTP redirects.",
+      "-o": "Writes downloaded output to a specified file.",
+      "-O": "Saves remote file using its original name.",
+      "-X": "Specifies custom HTTP request method (e.g. POST)."
+    }
+  },
+  "wget": {
+    "risk": "moderate",
+    "summary": "Downloads files or scripts from remote HTTP/HTTPS URLs.",
+    "flags": {
+      "-q": "Quiet mode: suppresses output.",
+      "-O": "Writes downloaded output to target path (or '-' for stdout)."
+    }
+  },
+  "npm": {
+    "risk": "moderate",
+    "summary": "Node package manager; can download packages and run lifecycle scripts.",
+    "flags": {
+      "install": "Downloads dependencies and executes postinstall scripts.",
+      "i": "Installs dependencies and runs lifecycle scripts.",
+      "-g": "Installs packages globally across the environment.",
+      "--global": "Installs packages globally."
+    }
+  },
+  "npx": {
+    "risk": "moderate",
+    "summary": "Downloads and executes Node.js package binaries directly.",
+    "flags": {
+      "-y": "Automatically confirms package download without prompting."
+    }
+  },
+  "yarn": {
+    "risk": "moderate",
+    "summary": "JavaScript package manager; installs packages and runs scripts.",
+    "flags": {
+      "add": "Installs a new dependency.",
+      "global": "Installs packages globally."
+    }
+  },
+  "pnpm": {
+    "risk": "moderate",
+    "summary": "Fast Node package manager; installs dependencies and runs scripts.",
+    "flags": {
+      "add": "Adds and installs packages.",
+      "install": "Installs dependencies and executes lifecycle hooks."
+    }
+  },
+  "bun": {
+    "risk": "moderate",
+    "summary": "JavaScript runtime and package manager.",
+    "flags": {
+      "install": "Installs packages and runs lifecycle scripts.",
+      "add": "Adds a dependency package.",
+      "run": "Executes a project script."
+    }
+  },
+  "pip": {
+    "risk": "moderate",
+    "summary": "Python package installer; executes setup scripts and installs libraries.",
+    "flags": {
+      "install": "Downloads and installs Python packages.",
+      "uninstall": "Removes installed Python packages.",
+      "--break-system-packages": "Overrides system package protection."
+    }
+  },
+  "pip3": {
+    "risk": "moderate",
+    "summary": "Python 3 package installer; downloads and installs Python libraries.",
+    "flags": {
+      "install": "Downloads and installs Python 3 packages.",
+      "uninstall": "Removes Python 3 packages."
+    }
+  },
+  "apk": {
+    "risk": "moderate",
+    "summary": "Alpine Linux package manager; modifies system packages.",
+    "flags": {
+      "add": "Installs specified Alpine packages into proot.",
+      "del": "Removes installed Alpine packages.",
+      "upgrade": "Upgrades installed Alpine system packages.",
+      "--no-cache": "Avoids keeping downloaded package index locally."
+    }
+  },
+  "pkg": {
+    "risk": "moderate",
+    "summary": "Android Termux-compatible package manager modifying $PREFIX binaries.",
+    "flags": {
+      "install": "Installs packages into native environment.",
+      "uninstall": "Removes installed native packages.",
+      "upgrade": "Upgrades installed native packages."
+    }
+  },
+  "apt": {
+    "risk": "moderate",
+    "summary": "Debian/Ubuntu package manager; installs or removes software.",
+    "flags": {
+      "install": "Installs system packages.",
+      "remove": "Removes installed packages."
+    }
+  },
+  "apt-get": {
+    "risk": "moderate",
+    "summary": "Package handling utility for installing or removing system software.",
+    "flags": {
+      "install": "Installs packages.",
+      "-y": "Automatically answers yes to prompts."
+    }
+  },
+  "cargo": {
+    "risk": "moderate",
+    "summary": "Rust package manager and build system.",
+    "flags": {
+      "install": "Compiles and installs Rust binaries globally.",
+      "build": "Compiles the Rust project and build.rs scripts."
+    }
+  },
+  "go": {
+    "risk": "moderate",
+    "summary": "Go toolchain for compiling, installing, and running code.",
+    "flags": {
+      "install": "Compiles and installs Go binaries.",
+      "run": "Compiles and runs a Go program."
+    }
+  },
+  "composer": {
+    "risk": "moderate",
+    "summary": "PHP dependency manager; downloads packages and runs scripts.",
+    "flags": {
+      "install": "Installs PHP dependencies.",
+      "require": "Adds and installs a PHP package."
+    }
+  },
+  "git": {
+    "risk": "moderate",
+    "summary": "Distributed version control tool; remote/reset subcommands can alter repository state.",
+    "flags": {
+      "clone": "Downloads a remote Git repository.",
+      "push": "Uploads commits to a remote repository.",
+      "--force": "Overwrites remote or local history.",
+      "reset": "Resets index or working tree state."
+    }
+  },
+  "ssh": {
+    "risk": "moderate",
+    "summary": "Opens an encrypted remote shell connection to another host.",
+    "flags": {
+      "-i": "Specifies private identity key file."
+    }
+  },
+  "scp": {
+    "risk": "moderate",
+    "summary": "Copies files over SSH between local and remote machines.",
+    "flags": {
+      "-r": "Recursively copies directories."
+    }
+  },
+  "rsync": {
+    "risk": "moderate",
+    "summary": "Synchronizes files and directories, potentially deleting extra destination files.",
+    "flags": {
+      "--delete": "Deletes destination files missing from source.",
+      "-a": "Archive mode: preserves permissions and symlinks."
+    }
+  },
+  "tar": {
+    "risk": "moderate",
+    "summary": "Creates or extracts file archives on disk.",
+    "flags": {
+      "-x": "Extracts archive contents (can overwrite files).",
+      "-f": "Archive filename argument."
+    }
+  },
+  "unzip": {
+    "risk": "moderate",
+    "summary": "Extracts compressed ZIP archives onto disk.",
+    "flags": {
+      "-o": "Overwrites existing files without prompting."
+    }
+  },
+  "find": {
+    "risk": "moderate",
+    "summary": "Searches directory trees and can execute actions on matched files.",
+    "flags": {
+      "-exec": "Executes a command on every matched file.",
+      "-delete": "Deletes every matched file!"
+    }
+  },
+  "xargs": {
+    "risk": "moderate",
+    "summary": "Builds and executes command lines from standard input.",
+    "flags": {
+      "-I": "Replaces occurrences of placeholder string in command."
+    }
+  },
+  "sed": {
+    "risk": "moderate",
+    "summary": "Stream editor for filtering and transforming text.",
+    "flags": {
+      "-i": "In-place edit: overwrites the input file directly."
+    }
+  },
+  "sh": {
+    "risk": "moderate",
+    "summary": "POSIX command shell executing arbitrary shell commands or scripts.",
+    "flags": {
+      "-c": "Executes commands from an inline string argument."
+    }
+  },
+  "bash": {
+    "risk": "moderate",
+    "summary": "Bourne-Again shell executing commands or scripts.",
+    "flags": {
+      "-c": "Executes commands from an inline string argument."
+    }
+  },
+  "ash": {
+    "risk": "moderate",
+    "summary": "Alpine shell executing shell commands or scripts.",
+    "flags": {
+      "-c": "Executes commands from an inline string argument."
+    }
+  },
+  "su": {
+    "risk": "critical",
+    "summary": "Switches to another user or superuser (root) shell.",
+    "flags": {
+      "-c": "Runs a single command with elevated privileges."
+    }
+  },
+  "sudo": {
+    "risk": "critical",
+    "summary": "Executes a command with elevated superuser privileges.",
+    "flags": {}
+  },
+  "node": {
+    "risk": "moderate",
+    "summary": "Executes JavaScript scripts using the Node.js runtime.",
+    "flags": {
+      "-e": "Evaluates inline JavaScript code."
+    }
+  },
+  "python": {
+    "risk": "moderate",
+    "summary": "Executes Python scripts and modules.",
+    "flags": {
+      "-c": "Executes inline Python code.",
+      "-m": "Runs a Python library module as a script."
+    }
+  },
+  "python3": {
+    "risk": "moderate",
+    "summary": "Executes Python 3 scripts and modules.",
+    "flags": {
+      "-c": "Executes inline Python 3 code.",
+      "-m": "Runs a Python library module as a script."
+    }
+  },
+  "ls": {
+    "risk": "safe",
+    "summary": "Lists files and directories (read-only).",
+    "flags": {}
+  },
+  "cat": {
+    "risk": "safe",
+    "summary": "Reads and prints file contents to standard output.",
+    "flags": {}
+  },
+  "echo": {
+    "risk": "safe",
+    "summary": "Prints text strings to standard output.",
+    "flags": {}
+  },
+  "pwd": {
+    "risk": "safe",
+    "summary": "Prints the current working directory path.",
+    "flags": {}
+  },
+  "which": {
+    "risk": "safe",
+    "summary": "Locates an executable binary in PATH.",
+    "flags": {}
+  },
+  "test": {
+    "risk": "safe",
+    "summary": "Evaluates file types and values without modifying files.",
+    "flags": {}
+  },
+  "mkdir": {
+    "risk": "safe",
+    "summary": "Creates new empty directories.",
+    "flags": {
+      "-p": "Creates missing parent directories as needed."
+    }
+  }
+}

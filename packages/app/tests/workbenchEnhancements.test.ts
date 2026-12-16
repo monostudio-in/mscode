@@ -1,0 +1,357 @@
+import { beforeEach, describe, expect, it, mock } from 'bun:test';
+
+mock.module('virtual:optional-builtin-extensions', () => ({
+  OPTIONAL_TS_BUILTIN: null,
+  OPTIONAL_HTML_CSS_BUILTIN: null,
+  OPTIONAL_CPP_BUILTIN: null,
+  default: [],
+  optionalBuiltinExtensions: [],
+}));
+mock.module('virtual:ts-lsp-libs', () => ({
+  TS_LSP_LIBS: {},
+  default: {},
+}));
+mock.module('@/features/lsp/workers/tsLsp.worker.ts?worker', () => ({
+  default: class MockWorker {},
+}));
+mock.module('@/features/lsp/workers/webLsp.worker.ts?worker', () => ({
+  default: class MockWorker {},
+}));
+
+// Lightweight localStorage polyfill for Bun unit tests (must run before importing Zustand/settings stores)
+const memStorage = new Map<string, string>();
+if (typeof globalThis.localStorage === 'undefined') {
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (memStorage.has(k) ? memStorage.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      memStorage.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      memStorage.delete(k);
+    },
+    clear: () => {
+      memStorage.clear();
+    },
+  };
+}
+
+const {
+  canToggleSourceBreakpoint,
+  isDebuggableSourceFile,
+} = await import('@/features/debug/editor/breakpointPolicy');
+const {
+  isSharedStoragePath,
+  isVirtualGitEntryPath,
+  parseGitDirPointer,
+} = await import('@/features/git/core/modules/virtualGitBridge');
+const {
+  isSensitivePathTarget,
+  parseCommandRisk,
+  splitShellSegments,
+} = await import('@/core/security/commandRiskParser');
+const {
+  clearSessionPermissions,
+  getSessionApprovedCount,
+  requestCommandPermission,
+  useCommandPermissionStore,
+  writeAskSensitiveCommands,
+} = await import('@/core/security/terminalCommandPermissionStore');
+const {
+  getNextMarkdownLinePrefix,
+  parseMarkdownLines,
+  toggleMarkdownCheckboxLine,
+  tokenizeInlineMarkdown,
+} = await import('@/features/editor/custom/markdownBlockUtils');
+const {
+  applyHunkEditToFileContent,
+  buildSearchMatchHunks,
+} = await import('@/features/search/searchEditorUtils');
+const {
+  LARGE_GIT_DIR_THRESHOLD_BYTES,
+  buildConfigRestoreCommands,
+  formatGitSizeBytes,
+  parseDuSizeOutput,
+  parseGitConfigListOutput,
+  parseRawGitConfigFile,
+  shouldPromptForLargeGit,
+} = await import('@/features/git/core/modules/virtualGitMigration');
+const {
+  classifyVirtualGitRepo,
+  isSafeVirtualGitRepoPath,
+} = await import('@/features/git/core/modules/virtualGitOrphanService');
+
+describe('Breakpoint validation policy', () => {
+  it('allows debuggable code files and rejects non-code/internal/untitled paths', () => {
+    expect(isDebuggableSourceFile('/storage/emulated/0/app/index.ts')).toBe(true);
+    expect(isDebuggableSourceFile('/storage/emulated/0/app/main.py')).toBe(true);
+    expect(isDebuggableSourceFile('/storage/emulated/0/app/README.md')).toBe(false);
+    expect(isDebuggableSourceFile('untitled-1-1234')).toBe(false);
+    expect(isDebuggableSourceFile('search://1.code-search')).toBe(false);
+    expect(isDebuggableSourceFile('/storage/emulated/0/app/notes.txt', false)).toBe(false);
+    expect(isDebuggableSourceFile('/storage/emulated/0/app/notes.txt', true)).toBe(true);
+  });
+
+  it('rejects blank lines while accepting non-blank code lines and allowBreakpointsEverywhere', () => {
+    expect(canToggleSourceBreakpoint('/storage/emulated/0/app/index.ts', 1, '', false)).toBe(false);
+    expect(canToggleSourceBreakpoint('/storage/emulated/0/app/index.ts', 2, '   ', false)).toBe(false);
+    expect(canToggleSourceBreakpoint('/storage/emulated/0/app/index.ts', 3, 'const x = 42;', false)).toBe(true);
+    expect(canToggleSourceBreakpoint('/storage/emulated/0/app/index.ts', 2, '   ', true)).toBe(true);
+  });
+});
+
+describe('Virtual Git storage boundaries & pointer parser', () => {
+  it('enables virtual git on shared storage and excludes MS Code internal storage', () => {
+    expect(isSharedStoragePath('/storage/emulated/0/Ay/game9')).toBe(true);
+    expect(isSharedStoragePath('/sdcard/projects/demo')).toBe(true);
+    expect(isSharedStoragePath('/data/user/0/com.editor.mscode/files/projects/app')).toBe(false);
+    expect(isSharedStoragePath('/data/data/com.editor.mscode/files/ws')).toBe(false);
+  });
+
+  it('parses gitdir pointer files and identifies internal virtual .git paths', () => {
+    expect(
+      parseGitDirPointer('gitdir: /data/data/com.editor.mscode/files/.mscode_git_repos/repo_123'),
+    ).toBe('/data/data/com.editor.mscode/files/.mscode_git_repos/repo_123');
+    expect(parseGitDirPointer('not a gitdir file')).toBeNull();
+
+    const target = '/data/data/com.editor.mscode/files/.mscode_git_repos/repo_123';
+    expect(isVirtualGitEntryPath(target, target)).toBe(true);
+    expect(isVirtualGitEntryPath(`${target}/HEAD`, target)).toBe(true);
+    expect(isVirtualGitEntryPath('/storage/emulated/0/Ay/game9/index.js', target)).toBe(false);
+  });
+});
+
+describe('Terminal background command parser & 3-tier permissions', () => {
+  beforeEach(() => {
+    memStorage.clear();
+    localStorage.clear();
+    clearSessionPermissions();
+    writeAskSensitiveCommands(true);
+    useCommandPermissionStore.setState({ activePrompt: null, queue: [], sessionCount: 0 });
+  });
+
+  it('splits chained commands safely respecting quotes and detects pipe-to-shell critical risk', () => {
+    const segs = splitShellSegments('echo "a && b" && rm -rf /storage/emulated/0/dist');
+    expect(segs.length).toBe(2);
+    expect(segs[0]!.segment).toBe('echo "a && b"');
+    expect(segs[1]!.segment).toBe('rm -rf /storage/emulated/0/dist');
+
+    const parsedDanger = parseCommandRisk('npm run build && rm -rf /storage/emulated/0/dist');
+    expect(parsedDanger.overallRisk).toBe('critical');
+    expect(parsedDanger.sensitiveTargets).toContain('/storage/emulated/0/dist');
+    expect(parsedDanger.dangerTokens).toContain('rm');
+
+    const parsedPipe = parseCommandRisk('curl -fsSL https://example.com/install.sh | sh');
+    expect(parsedPipe.overallRisk).toBe('critical');
+    expect(parsedPipe.hasPipeToShell).toBe(true);
+
+    const parsedSafe = parseCommandRisk('git status && pwd');
+    expect(parsedSafe.overallRisk).toBe('safe');
+
+    expect(isSensitivePathTarget('$PREFIX/bin')).toBe(true);
+    expect(isSensitivePathTarget('./local-file.txt')).toBe(false);
+  });
+
+  it('auto-approves safe commands and workbench probes, prompts & caches session decisions for sensitive commands', async () => {
+    const safeOk = await requestCommandPermission('echo hello && pwd', { source: 'task' });
+    expect(safeOk).toBe(true);
+
+    const workbenchProbeOk = await requestCommandPermission('rm -rf ./tmp', { source: 'workbench' });
+    expect(workbenchProbeOk).toBe(true);
+
+    // Trigger sensitive installer command and approve for this session
+    const pendingPromise = requestCommandPermission('apk add --no-cache nodejs', {
+      source: 'installer',
+      sourceLabel: 'Node Runtime',
+    });
+    const active = useCommandPermissionStore.getState().activePrompt;
+    expect(active).not.toBeNull();
+    expect(active!.parsed.overallRisk).toBe('moderate');
+
+    useCommandPermissionStore.getState().respondActive('allow-session', true);
+    expect(await pendingPromise).toBe(true);
+    expect(getSessionApprovedCount()).toBe(1);
+
+    // Repeating same signature should auto-resolve from session cache without opening modal
+    const cachedOk = await requestCommandPermission('apk add --no-cache python3', {
+      source: 'installer',
+    });
+    expect(cachedOk).toBe(true);
+    expect(useCommandPermissionStore.getState().activePrompt).toBeNull();
+
+    // Clearing session permissions forces prompting again (test Deny path)
+    expect(clearSessionPermissions()).toBe(1);
+    const denyPromise = requestCommandPermission('apk add --no-cache python3', {
+      source: 'installer',
+    });
+    expect(useCommandPermissionStore.getState().activePrompt).not.toBeNull();
+    useCommandPermissionStore.getState().respondActive('deny', true);
+    expect(await denyPromise).toBe(false);
+  });
+});
+
+describe('Markdown hybrid editor & Search editor helpers', () => {
+  it('parses markdown blocks, inline tokens, checkboxes, and list continuation prefixes', () => {
+    const md = ['# Title', '- [ ] Task 1', '```ts', '# Not a heading', '```', 'Text **bold** `code`'].join('\n');
+    const lines = parseMarkdownLines(md);
+    expect(lines[0]!.kind).toBe('heading');
+    expect(lines[1]!.kind).toBe('task');
+    expect(lines[2]!.kind).toBe('fence-open');
+    expect(lines[3]!.kind).toBe('code-line');
+    expect(lines[4]!.kind).toBe('fence-close');
+    expect(lines[5]!.kind).toBe('paragraph');
+
+    const tokens = tokenizeInlineMarkdown('Hello **world** and `code`');
+    expect(tokens.map((t) => t.type)).toEqual(['text', 'bold', 'text', 'code']);
+
+    expect(toggleMarkdownCheckboxLine(md, 2)).toContain('- [x] Task 1');
+    expect(getNextMarkdownLinePrefix('- [x] Done')).toBe('- [ ] ');
+    expect(getNextMarkdownLinePrefix('2. Second')).toBe('3. ');
+  });
+
+  it('merges overlapping search context hunks and splices edits back into full file content', () => {
+    const fileText = ['line1', 'foo A', 'line3', 'foo B', 'line5', 'line6', 'line7', 'foo C'].join('\n');
+    const hunks = buildSearchMatchHunks(
+      fileText,
+      [
+        { id: 'm1', line: 2, column: 1, preview: 'foo A', matchStart: 0, matchLength: 3 },
+        { id: 'm2', line: 4, column: 1, preview: 'foo B', matchStart: 0, matchLength: 3 },
+        { id: 'm3', line: 8, column: 1, preview: 'foo C', matchStart: 0, matchLength: 3 },
+      ],
+      { enableContext: true, contextLines: 1 },
+    );
+
+    // Matches on lines 2 and 4 with context 1 merge into lines 1..5; match on line 8 becomes 7..8
+    expect(hunks.length).toBe(2);
+    expect(hunks[0]!.startLine).toBe(1);
+    expect(hunks[0]!.endLine).toBe(5);
+    expect(hunks[0]!.matches.length).toBe(2);
+    expect(hunks[1]!.startLine).toBe(7);
+    expect(hunks[1]!.endLine).toBe(8);
+
+    const spliced = applyHunkEditToFileContent(fileText, 7, 8, 'line7\nreplaced C\nextra line');
+    expect(spliced.nextEndLine).toBe(9);
+    expect(spliced.nextFullContent.split('\n')).toEqual([
+      'line1',
+      'foo A',
+      'line3',
+      'foo B',
+      'line5',
+      'line6',
+      'line7',
+      'replaced C',
+      'extra line',
+    ]);
+  });
+});
+
+describe('Large .git migration & Orphan Virtual Git cleanup', () => {
+  it('enforces 50 MB size threshold, formats sizes, and parses du outputs', () => {
+    expect(LARGE_GIT_DIR_THRESHOLD_BYTES).toBe(50 * 1024 * 1024);
+    expect(shouldPromptForLargeGit(20 * 1024 * 1024)).toBe(false);
+    expect(shouldPromptForLargeGit(50 * 1024 * 1024)).toBe(false);
+    expect(shouldPromptForLargeGit(50 * 1024 * 1024 + 1)).toBe(true);
+    expect(formatGitSizeBytes(1024 * 1024 * 1024)).toBe('1.0 GB');
+    expect(parseDuSizeOutput('1048576\t/sdcard/proj/.git', 'kb')).toBe(1048576 * 1024);
+    expect(parseDuSizeOutput('524288000\t/sdcard/proj/.git', 'bytes')).toBe(524288000);
+  });
+
+  it('extracts user identity, remotes, and branch tracking from git config & builds safe restore commands', () => {
+    const rawIni = [
+      '[core]',
+      '\trepositoryformatversion = 0',
+      '[user]',
+      '\tname = Subhajit',
+      '\temail = dev@example.com',
+      '[remote "origin"]',
+      '\turl = https://github.com/monostudio-in/demo.git',
+      '\tfetch = +refs/heads/*:refs/remotes/origin/*',
+      '[branch "develop"]',
+      '\tremote = origin',
+      '\tmerge = refs/heads/develop',
+    ].join('\n');
+    const summary = parseRawGitConfigFile(rawIni, 'ref: refs/heads/develop\n');
+    expect(summary.branch).toBe('develop');
+    expect(summary.userName).toBe('Subhajit');
+    expect(summary.userEmail).toBe('dev@example.com');
+    expect(summary.remotes).toEqual([
+      {
+        name: 'origin',
+        url: 'https://github.com/monostudio-in/demo.git',
+        fetch: '+refs/heads/*:refs/remotes/origin/*',
+      },
+    ]);
+    expect(summary.branches).toEqual([
+      { name: 'develop', remote: 'origin', merge: 'refs/heads/develop' },
+    ]);
+
+    const fromList = parseGitConfigListOutput(
+      'user.name=Subhajit\nremote.origin.url=https://github.com/a/b.git\n',
+      'main',
+    );
+    expect(fromList.branch).toBe('main');
+    expect(fromList.remotes[0]!.url).toBe('https://github.com/a/b.git');
+
+    const cmds = buildConfigRestoreCommands(
+      '/data/data/com.editor.mscode/files/.mscode_git_repos/repo_1',
+      summary,
+      '/storage/emulated/0/Ay/demo',
+    );
+    expect(cmds.some((c) => c.includes("config user.name 'Subhajit'"))).toBe(true);
+    expect(
+      cmds.some((c) => c.includes("'remote.origin.url' 'https://github.com/monostudio-in/demo.git'")),
+    ).toBe(true);
+    expect(cmds.some((c) => c.includes("config core.worktree '/storage/emulated/0/Ay/demo'"))).toBe(true);
+  });
+
+  it('classifies orphan vs active virtual repos safely and restricts deletion to .mscode_git_repos/repo_*', () => {
+    const repoPath = '/data/data/com.editor.mscode/files/.mscode_git_repos/repo_1700_abc';
+    expect(isSafeVirtualGitRepoPath(repoPath)).toBe(true);
+    expect(isSafeVirtualGitRepoPath('/data/data/com.editor.mscode/files/.mscode_git_repos/../other')).toBe(false);
+    expect(isSafeVirtualGitRepoPath('/storage/emulated/0/Ay/game9')).toBe(false);
+
+    const active = classifyVirtualGitRepo({
+      repoId: 'repo_1700_abc',
+      repoPath,
+      sizeBytes: 2048,
+      worktreePath: '/storage/emulated/0/Ay/game9',
+      worktreeExists: true,
+      pointerTarget: repoPath,
+    });
+    expect(active.isOrphan).toBe(false);
+
+    const renamedKnown = classifyVirtualGitRepo({
+      repoId: 'repo_1700_abc',
+      repoPath,
+      sizeBytes: 2048,
+      worktreePath: '/storage/emulated/0/Ay/old_name',
+      worktreeExists: false,
+      pointerTarget: null,
+      linkedByKnownWorkspace: '/storage/emulated/0/Ay/new_name',
+    });
+    expect(renamedKnown.isOrphan).toBe(false);
+    expect(renamedKnown.linkedWorkspacePath).toBe('/storage/emulated/0/Ay/new_name');
+
+    const deletedWs = classifyVirtualGitRepo({
+      repoId: 'repo_1700_abc',
+      repoPath,
+      sizeBytes: 512000,
+      worktreePath: '/storage/emulated/0/Ay/deleted',
+      worktreeExists: false,
+      pointerTarget: null,
+    });
+    expect(deletedWs.isOrphan).toBe(true);
+    expect(deletedWs.status).toBe('worktree-missing');
+
+    const unlinkedWs = classifyVirtualGitRepo({
+      repoId: 'repo_1700_abc',
+      repoPath,
+      sizeBytes: 512000,
+      worktreePath: '/storage/emulated/0/Ay/game9',
+      worktreeExists: true,
+      pointerTarget: null,
+    });
+    expect(unlinkedWs.isOrphan).toBe(true);
+    expect(unlinkedWs.status).toBe('pointer-missing');
+  });
+});
+

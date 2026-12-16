@@ -8,6 +8,9 @@ import { saveTabById, saveAllDirtyTabs } from '@/core/services/fileSaveService';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
 import { handleLanguageClick } from '@/features/statusbar/items/language';
 import { useStatusHubStore } from '@/features/statusbar/store/statusHubStore';
+import { usePaletteStore } from '@/store/paletteStore';
+import { customEditorRegistry, DEFAULT_TEXT_EDITOR_ID } from '@/core/extensionAPI/registry/editorRegistry';
+import { t } from '@/core/l10n';
 
 let isSavingActiveFile = false;
 
@@ -97,5 +100,74 @@ export function registerFileActions(): void {
       useStatusHubStore.getState().open();
     },
     { title: 'Status: Open Status Hub', category: 'View', icon: 'pulse' },
+  );
+
+  const openEditorSwitcher = (targetTabId?: string) => {
+    const { tabs, activeTabId, updateTab } = useTabStore.getState();
+    const resolvedId = targetTabId ?? activeTabId;
+    const tab = tabs.find((entry) => entry.id === resolvedId);
+    if (!tab) return;
+
+    const editors = customEditorRegistry.listEditorsForFile(tab.filePath || tab.title);
+    if (editors.length === 0) return;
+
+    const currentId = tab.customEditorId || DEFAULT_TEXT_EDITOR_ID;
+    usePaletteStore.getState().openQuickPick(
+      t('Select Editor for "{0}"', tab.title),
+      editors.map((ed) => ({
+        id: ed.id,
+        label: ed.displayName,
+        description: ed.id === currentId ? t('Active') : ed.description,
+        leftIcon: ed.icon || 'file-code',
+      })),
+      (selected) => {
+        if (!selected) return;
+        const nextTitle =
+          selected.id === 'mscode.searchEditor' && tab.title.startsWith('Untitled-')
+            ? 'Search Editor'
+            : tab.title;
+        updateTab(tab.id, {
+          customEditorId: selected.id,
+          title: nextTitle,
+          icon:
+            selected.id === 'mscode.searchEditor'
+              ? 'search'
+              : selected.id === 'mscode.markdownEditor'
+                ? 'markdown'
+                : tab.icon,
+        });
+      },
+    );
+  };
+
+  commands.registerCommand(
+    'workbench.action.reopenWith',
+    (targetTabId?: string) => openEditorSwitcher(typeof targetTabId === 'string' ? targetTabId : undefined),
+    { title: 'View: Reopen Editor With...', category: 'View', icon: 'symbol-misc' },
+  );
+
+  commands.registerCommand(
+    'workbench.action.editor.selectEditor',
+    (targetTabId?: string) => openEditorSwitcher(typeof targetTabId === 'string' ? targetTabId : undefined),
+    { title: 'Select an Editor', category: 'View', icon: 'symbol-misc' },
+  );
+
+  commands.registerCommand(
+    'search.action.openNewEditor',
+    () => {
+      const { tabs, addTab } = useTabStore.getState();
+      let counter = 1;
+      while (tabs.some((tab) => tab.title === `Search-${counter}`)) counter++;
+      const tabId = `search-editor-${counter}-${Date.now()}`;
+      addTab({
+        id: tabId,
+        type: 'code',
+        customEditorId: 'mscode.searchEditor',
+        title: `Search-${counter}`,
+        filePath: `mscode://search/${tabId}.code-search`,
+        icon: 'search',
+      });
+    },
+    { title: 'Search Editor: Open New Search Editor', category: 'Search', icon: 'search' },
   );
 }

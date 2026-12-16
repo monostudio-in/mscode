@@ -17,8 +17,12 @@ export const BreakpointsSection: React.FC = () => {
 
   const jumpToBreakpoint = (bp: ManagedSourceBreakpoint) => {
     const fileName = bp.filePath.split('/').pop() || bp.filePath;
-    useTabStore.getState().addTab({
-      id: `code-${bp.filePath}`,
+    const tabStore = useTabStore.getState();
+    const existing = tabStore.tabs.find(
+      (tab) => tab.id === bp.filePath || tab.filePath === bp.filePath || tab.id === `code-${bp.filePath}`,
+    );
+    tabStore.addTab({
+      id: existing?.id ?? bp.filePath,
       type: 'code',
       title: fileName,
       filePath: bp.filePath,

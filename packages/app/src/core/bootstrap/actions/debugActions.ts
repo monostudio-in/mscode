@@ -9,8 +9,12 @@ import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useSidebarStore } from '@/store/sidebarStore';
 import { useTermisStore } from '@/features/termis/store/termisStore';
 import { useNotificationStore } from '@/store/notificationStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { usePaletteStore, type QuickPickItem } from '@/store/paletteStore';
 import { detectLanguageIdFromFilePath } from '@/features/extensions/services/extensionHost';
+import { canToggleSourceBreakpoint } from '@/features/debug/editor/breakpointPolicy';
+import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { fs } from '@/core/fileSystem';
 import { t } from '@/core/l10n';
 import { getActiveMonoEditor } from './getActiveMonoEditor';
@@ -195,13 +199,21 @@ async function openOrCreateLaunchJson(): Promise<void> {
   }
 
   const root = workspaceFolder.replace(/\/+$/, '');
-  const mscodeDir = `${root}/.mscode`;
-  const mscodeLaunch = `${mscodeDir}/launch.json`;
+  const mscodeLaunch = `${root}/.mscode/launch.json`;
   const vscodeLaunch = `${root}/.vscode/launch.json`;
 
-  const hasMscode = await fs.stat(mscodeLaunch).then(() => true).catch(() => false);
-  const hasVscode = !hasMscode && (await fs.stat(vscodeLaunch).then(() => true).catch(() => false));
+  const hasMscode = await fs
+    .readFile(mscodeLaunch)
+    .then(() => true)
+    .catch(() => false);
+  const hasVscode =
+    !hasMscode &&
+    (await fs
+      .readFile(vscodeLaunch)
+      .then(() => true)
+      .catch(() => false));
   const targetPath = hasVscode ? vscodeLaunch : mscodeLaunch;
+  let createdContent: string | undefined;
 
   if (!hasMscode && !hasVscode) {
     let initialConfigs: DebugConfiguration[] = [];
@@ -228,17 +240,31 @@ async function openOrCreateLaunchJson(): Promise<void> {
         );
       }
     }
-    const content = debugSessionManager.configurations.buildStarterLaunchJson(initialConfigs);
-    try {
-      await fs.mkdir(mscodeDir);
-    } catch {
-      /* directory may already exist */
-    }
-    await fs.writeFile(mscodeLaunch, content);
+    createdContent = debugSessionManager.configurations.buildStarterLaunchJson(initialConfigs);
+    await workspaceConfigService.ensureConfigDir(root, '.mscode');
+    await fs.writeFile(mscodeLaunch, createdContent);
   }
 
-  useTabStore.getState().addTab({
-    id: `code-${targetPath}`,
+  const tabStore = useTabStore.getState();
+  const existing = tabStore.tabs.find(
+    (tab) => tab.id === targetPath || tab.filePath === targetPath || tab.id === `code-${targetPath}`,
+  );
+  const resolvedTabId = existing?.id ?? targetPath;
+
+  if (createdContent !== undefined) {
+    useEditorViewStateStore.getState().updateViewState(resolvedTabId, {
+      content: createdContent,
+      isDirty: false,
+    });
+  } else {
+    const stale = useEditorViewStateStore.getState().viewStates[resolvedTabId];
+    if (stale && !stale.isDirty && stale.content === '// File not found.') {
+      useEditorViewStateStore.getState().updateViewState(resolvedTabId, { content: undefined });
+    }
+  }
+
+  tabStore.addTab({
+    id: resolvedTabId,
     type: 'code',
     title: 'launch.json',
     filePath: targetPath,
@@ -402,6 +428,19 @@ export function registerDebugActions(): void {
     () => {
       const { filePath, line } = getActiveFileContext();
       if (!filePath) return;
+      const lineText = getActiveMonoEditor()?.getModel?.()?.getLineContent?.(line);
+      const allowEverywhere = Boolean(
+        useSettingsStore.getState().settings['debug.allowBreakpointsEverywhere'],
+      );
+      const hasExisting = debugSessionManager.breakpoints
+        .getSourceBreakpoints(filePath)
+        .some((b) => b.line === line);
+      if (
+        !hasExisting &&
+        !canToggleSourceBreakpoint(filePath, line, lineText, allowEverywhere)
+      ) {
+        return;
+      }
       debugSessionManager.breakpoints.toggleSourceBreakpoint(filePath, line);
     },
     { title: t('Toggle Breakpoint'), category: t('Debug'), icon: 'debug-breakpoint' },
@@ -412,6 +451,19 @@ export function registerDebugActions(): void {
     () => {
       const { filePath, line, column } = getActiveFileContext();
       if (!filePath) return;
+      const lineText = getActiveMonoEditor()?.getModel?.()?.getLineContent?.(line);
+      const allowEverywhere = Boolean(
+        useSettingsStore.getState().settings['debug.allowBreakpointsEverywhere'],
+      );
+      const hasExisting = debugSessionManager.breakpoints
+        .getSourceBreakpoints(filePath)
+        .some((b) => b.line === line && b.column === column);
+      if (
+        !hasExisting &&
+        !canToggleSourceBreakpoint(filePath, line, lineText, allowEverywhere)
+      ) {
+        return;
+      }
       debugSessionManager.breakpoints.toggleSourceBreakpoint(filePath, line, column);
     },
     { title: t('Inline Breakpoint'), category: t('Debug'), icon: 'debug-breakpoint' },
@@ -422,6 +474,13 @@ export function registerDebugActions(): void {
     async () => {
       const { filePath, line } = getActiveFileContext();
       if (!filePath) return;
+      const lineText = getActiveMonoEditor()?.getModel?.()?.getLineContent?.(line);
+      const allowEverywhere = Boolean(
+        useSettingsStore.getState().settings['debug.allowBreakpointsEverywhere'],
+      );
+      if (!canToggleSourceBreakpoint(filePath, line, lineText, allowEverywhere)) {
+        return;
+      }
       const cond = await promptInputFromPalette(
         t('Break when expression evaluates to true (e.g. i > 10)'),
       );
@@ -436,6 +495,13 @@ export function registerDebugActions(): void {
     async () => {
       const { filePath, line } = getActiveFileContext();
       if (!filePath) return;
+      const lineText = getActiveMonoEditor()?.getModel?.()?.getLineContent?.(line);
+      const allowEverywhere = Boolean(
+        useSettingsStore.getState().settings['debug.allowBreakpointsEverywhere'],
+      );
+      if (!canToggleSourceBreakpoint(filePath, line, lineText, allowEverywhere)) {
+        return;
+      }
       const msg = await promptInputFromPalette(
         t('Message to log when hit, expressions in {curly braces}'),
       );

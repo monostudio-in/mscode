@@ -44,6 +44,8 @@ export interface FileStat {
   mtime?: number;
   /** Creation / birth timestamp in epoch milliseconds (when supported by platform). */
   ctime?: number;
+  /** Marks a synthesized virtual `.git` directory node backed by app-private storage. */
+  isVirtualGit?: boolean;
 }
 
 /**

@@ -234,10 +234,27 @@ export async function ensureDebugAdapterRuntime(
 
       try {
         if (execMode === 'proot') {
+          if (!customExecutor) {
+            const onboarding = await import('@/features/termis/components/terminal/onboarding/terminalOnboardingStore');
+            if (!onboarding.hasCompletedTerminalOnboarding()) {
+              await onboarding.waitForTerminalOnboarding();
+            }
+          }
           await exec.ensureProotRootfs?.();
           const postRootfsCheck = await exec.runCommand(spec.checkCmd, execMode);
           if (postRootfsCheck.exitCode !== 0) {
             const apkCmd = `apk update || true; apk add --no-cache ${pkgs.join(' ')}`;
+            if (!customExecutor) {
+              const { requestCommandPermission } = await import('@/core/security/terminalCommandPermissionStore');
+              const allowed = await requestCommandPermission(apkCmd, {
+                source: 'installer',
+                sourceLabel: spec.label,
+                execType: 'proot',
+              });
+              if (!allowed) {
+                throw new Error(`EACCES: Cancelled installation of ${spec.label}.`);
+              }
+            }
             reportChunk(`> ${apkCmd}\n`, true);
             const installRes = await exec.runCommand(apkCmd, 'proot', (d) => reportChunk(d));
             if (installRes.exitCode !== 0) {
@@ -245,7 +262,19 @@ export async function ensureDebugAdapterRuntime(
             }
           }
         } else {
-          reportChunk(`pkg install ${pkgs.join(' ')}\n`, true);
+          const nativeInstallCmd = `pkg install ${pkgs.join(' ')}`;
+          if (!customExecutor) {
+            const { requestCommandPermission } = await import('@/core/security/terminalCommandPermissionStore');
+            const allowed = await requestCommandPermission(nativeInstallCmd, {
+              source: 'installer',
+              sourceLabel: spec.label,
+              execType: 'native',
+            });
+            if (!allowed) {
+              throw new Error(`EACCES: Cancelled installation of ${spec.label}.`);
+            }
+          }
+          reportChunk(`${nativeInstallCmd}\n`, true);
           await exec.pkgInstall?.(pkgs);
         }
 

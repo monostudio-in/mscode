@@ -141,6 +141,19 @@ class MonoKeybindingBridge {
         commands.registerCommand(
           canonId,
           (payload?: any) => {
+            if (payload?.__fromKeyboard && typeof document !== 'undefined') {
+              const active = document.activeElement as HTMLElement | null;
+              if (
+                active &&
+                !active.closest('.mono-editor, [data-mono-editor="true"]') &&
+                (active.closest('.ms-palette-overlay, .ms-modal-backdrop') ||
+                  active.tagName === 'INPUT' ||
+                  active.tagName === 'TEXTAREA' ||
+                  active.isContentEditable)
+              ) {
+                return;
+              }
+            }
             const target = this.getTargetEditor(editor);
             if (!target) return;
             if (!target.hasTextFocus?.()) target.focus();

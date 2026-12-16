@@ -16,6 +16,12 @@ import type {
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import { t, useLocale } from '@/core/l10n';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { useExplorerStore } from '@/features/explorer/store/exploreStore';
+import {
+  getCachedPanelLayout,
+  loadWorkspaceSidebarLayout,
+  persistPanelLayoutPatch,
+} from '@/core/services/sidebarLayoutPersistence';
 
 const SECTION_HEADER_HEIGHT = 26;
 
@@ -68,13 +74,18 @@ function resolveContent(content: SidebarSectionContent, ctx: SidebarSectionConte
 export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDef }) => {
   useLocale();
   const resizeControl = useSettingsStore(s => s.settings['workbench.sidebar.resizeControl']) ?? 'header';
+  const workspacePath = useExplorerStore(s => s.workspacePath);
 
   const headerMenuId = sidebarMenuId?.header 
     ? sidebarMenuId.header(panelDef.activityBarId) 
     : `sidebar/${panelDef.activityBarId}/header/actions`;
 
-  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
-  const [heightMap, setHeightMap] = useState<Record<string, number | 'auto'>>({});
+  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>(() => {
+    return getCachedPanelLayout(useExplorerStore.getState().workspacePath, panelDef.activityBarId).expanded ?? {};
+  });
+  const [heightMap, setHeightMap] = useState<Record<string, number | 'auto'>>(() => {
+    return getCachedPanelLayout(useExplorerStore.getState().workspacePath, panelDef.activityBarId).heights ?? {};
+  });
   const [containerHeight, setContainerHeight] = useState(0);
   const [autoContentHeights, setAutoContentHeights] = useState<Record<string, number>>({});
 
@@ -82,15 +93,36 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
   const contentRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
+    let alive = true;
+    const cached = getCachedPanelLayout(workspacePath, panelDef.activityBarId);
+    setExpandedMap(cached.expanded ?? {});
+    setHeightMap(cached.heights ?? {});
+
+    void loadWorkspaceSidebarLayout(workspacePath, panelDef.activityBarId).then((loaded) => {
+      if (!alive) return;
+      setExpandedMap(loaded.expanded ?? {});
+      setHeightMap(loaded.heights ?? {});
+    });
+
+    return () => {
+      alive = false;
+    };
+  }, [workspacePath, panelDef.activityBarId]);
+
+  useEffect(() => {
     const onExpand = (e: Event) => {
       const detail = (e as CustomEvent<{ activityBarId?: string; sectionId: string; expanded?: boolean }>).detail;
       if (!detail?.sectionId) return;
       if (detail.activityBarId && detail.activityBarId !== panelDef.activityBarId) return;
-      setExpandedMap(prev => ({ ...prev, [detail.sectionId]: detail.expanded ?? true }));
+      setExpandedMap(prev => {
+        const next = { ...prev, [detail.sectionId]: detail.expanded ?? true };
+        persistPanelLayoutPatch(workspacePath, panelDef.activityBarId, { expanded: next });
+        return next;
+      });
     };
     window.addEventListener('ms-sidebar-expand-section', onExpand);
     return () => window.removeEventListener('ms-sidebar-expand-section', onExpand);
-  }, [panelDef.activityBarId]);
+  }, [panelDef.activityBarId, workspacePath]);
 
   const isExpanded = useCallback((s: SidebarSectionDef) => {
     const isBlock = !s.title || s.title === '';
@@ -103,8 +135,12 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
   }, [heightMap]);
 
   const handleToggle = useCallback((id: string, state: boolean) => {
-    setExpandedMap(prev => ({ ...prev, [id]: state }));
-  }, []);
+    setExpandedMap(prev => {
+      const next = { ...prev, [id]: state };
+      persistPanelLayoutPatch(workspacePath, panelDef.activityBarId, { expanded: next });
+      return next;
+    });
+  }, [workspacePath, panelDef.activityBarId]);
 
   const visibleSections = useMemo(() => {
     return panelDef.sections.filter(s => {
@@ -290,9 +326,10 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
         next[belowSection.id] = Math.max(belowMin, Math.round(belowOld - clampedDelta));
       }
 
+      persistPanelLayoutPatch(workspacePath, panelDef.activityBarId, { heights: next });
       return next;
     });
-  }, [expandedSections, effectiveHeightMap, lastExpandedId]);
+  }, [expandedSections, effectiveHeightMap, lastExpandedId, workspacePath, panelDef.activityBarId]);
 
   const enhanceActionsWithViews = useCallback((rawActions?: MenuItem[] | (() => MenuItem[])): MenuItem[] => {
     const actions = typeof rawActions === 'function' ? rawActions() : rawActions;

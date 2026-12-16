@@ -546,6 +546,43 @@ export const terminalSection: IConfigurationSection = {
         'After sending Ctrl+C / `exit`, wait this many milliseconds before force-killing sessions during exclusive switch.',
     },
 
+    // ── Terminal & Security ──────────────────────────────────────────────────
+    'terminal.security.askSensitiveCommands': {
+      title: 'Sensitive Command Prompt',
+      subCategory: 'Terminal & Security',
+      type: 'image_select_option',
+      defaultValue: true,
+      order: 70,
+      tags: ['terminal', 'security', 'permission', 'background', 'commands', 'safety'],
+      options: [
+        {
+          value: true,
+          label: 'Ask Always (Recommended)',
+          description: 'Show a confirmation modal with risk badge and command docs before running moderate/critical background commands.',
+        },
+        {
+          value: false,
+          label: 'Always Allow (Advanced)',
+          description: 'Execute background commands from tasks, extensions, and installers without prompting.',
+        },
+      ],
+      markdownDescription:
+        'Controls whether MS Code asks for explicit confirmation before running sensitive background shell commands triggered by **tasks, extensions, or runtime installers**.',
+    },
+
+    'terminal.security.clearSessionPermissions': {
+      title: 'Clear Session Permissions',
+      subCategory: 'Terminal & Security',
+      type: 'button',
+      defaultValue: null,
+      order: 71,
+      tags: ['terminal', 'security', 'permission', 'reset', 'session', 'cache'],
+      buttonLabel: 'Clear Session Permissions',
+      buttonAction: 'terminal.security.clearSessionPermissions',
+      markdownDescription:
+        'Reset all background command patterns previously approved with **Allow this session**.',
+    },
+
     // ── LSP placeholders (not wired) ─────────────────────────────────────────
     'terminal.lsp.enabled': {
       title: 'Terminal LSP Integration',

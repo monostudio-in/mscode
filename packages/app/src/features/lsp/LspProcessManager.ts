@@ -329,8 +329,18 @@ class LspProcessManager {
       // 2) packages
       if (packages.length) {
         if (execMode === 'native' && Capacitor.isNativePlatform()) {
+          const { requestCommandPermission } = await import('@/core/security/terminalCommandPermissionStore');
+          const nativePkgCmd = `pkg install ${packages.join(' ')}`;
+          const allowed = await requestCommandPermission(nativePkgCmd, {
+            source: 'installer',
+            sourceLabel: `${lang.toUpperCase()} Language Server`,
+            execType: 'native',
+          });
+          if (!allowed) {
+            throw new Error('EACCES: Cancelled language server package installation.');
+          }
           this.log(channel, `> pkgInstall: ${packages.join(', ')}`);
-          reportInstallChunk(`pkg install ${packages.join(' ')}\n`, 14, 50, true);
+          reportInstallChunk(`${nativePkgCmd}\n`, 14, 50, true);
           try {
             const installRes = await NativeTerminal.pkgInstall({ packages });
             const summary = installRes?.summary || 'dependencies ready';
@@ -350,6 +360,15 @@ class LspProcessManager {
         } else {
           // Alpine: refresh apk index if empty, then install
           const apk = `apk update || true; apk add --no-cache ${packages.join(' ')}`;
+          const { requestCommandPermission } = await import('@/core/security/terminalCommandPermissionStore');
+          const allowed = await requestCommandPermission(apk, {
+            source: 'installer',
+            sourceLabel: `${lang.toUpperCase()} Language Server`,
+            execType: 'proot',
+          });
+          if (!allowed) {
+            throw new Error('EACCES: Cancelled language server Alpine installation.');
+          }
           this.log(channel, `> ${apk}`);
           const r = taskManager.execute(
             apk,
@@ -372,6 +391,15 @@ class LspProcessManager {
 
       // 3) postInstall (e.g. npm install -g pyright / intelephense)
       for (const cmd of posts) {
+        const { requestCommandPermission } = await import('@/core/security/terminalCommandPermissionStore');
+        const allowed = await requestCommandPermission(cmd, {
+          source: 'installer',
+          sourceLabel: `${lang.toUpperCase()} Language Server`,
+          execType: execMode,
+        });
+        if (!allowed) {
+          throw new Error(`EACCES: Cancelled setup command (${cmd}).`);
+        }
         this.log(channel, `> Executing: ${cmd}`);
         reportInstallChunk(`> ${cmd}\n`, posts.length && packages.length ? 62 : 20, 92, true);
         let out = '';
@@ -596,6 +624,10 @@ class LspProcessManager {
   private async ensureAlpineReady(channel: string): Promise<void> {
     this.log(channel, '[Alpine] Ensuring proot rootfs…');
     try {
+      const onboarding = await import('@/features/termis/components/terminal/onboarding/terminalOnboardingStore');
+      if (!onboarding.hasCompletedTerminalOnboarding()) {
+        await onboarding.waitForTerminalOnboarding();
+      }
       if (typeof NativeTerminal.ensureProotRootfs === 'function') {
         await NativeTerminal.ensureProotRootfs({});
         this.log(channel, '[Alpine] ensureProotRootfs OK');

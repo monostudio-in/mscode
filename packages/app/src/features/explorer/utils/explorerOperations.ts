@@ -19,6 +19,7 @@ import {
   normalizePath,
   pruneRedundantDescendants,
 } from './explorerTreeCopy';
+import { isVirtualGitEntryPath } from '@/features/git/core/modules/virtualGitBridge';
 import { t, tn } from '@/core/l10n';
 
 function showQuickToast(
@@ -81,6 +82,22 @@ export async function moveOrCopyPaths(
   const normTarget = normalizePath(targetDirPath);
   const pruned = pruneRedundantDescendants(sourcePaths);
   if (pruned.length === 0) return false;
+
+  const virtualGitDir = useExplorerStore.getState().virtualGitDir;
+  const blockedVirtual = pruned.some(
+    (src) =>
+      isVirtualGitEntryPath(src, virtualGitDir) ||
+      isVirtualGitEntryPath(normTarget, virtualGitDir),
+  );
+  if (blockedVirtual) {
+    showQuickToast(
+      mode === 'move' ? t('Move Blocked') : t('Copy Blocked'),
+      t('Virtual .git items cannot be copied or moved.'),
+      'warning',
+      2600,
+    );
+    return false;
+  }
 
   const validSources = pruned.filter((src) => {
     const normSrc = normalizePath(src);
@@ -186,8 +203,19 @@ export async function pasteClipboardItems(targetParentPath: string): Promise<voi
 /** Stage selected items for Copy or Cut and exit selection mode. */
 export function stageSelectedForClipboard(action: 'copy' | 'cut', explicitPaths?: string[]): void {
   const store = useExplorerStore.getState();
-  const paths = explicitPaths ?? store.selectedPaths;
-  if (paths.length === 0) return;
+  const rawPaths = explicitPaths ?? store.selectedPaths;
+  const paths = rawPaths.filter((p) => !isVirtualGitEntryPath(p, store.virtualGitDir));
+  if (paths.length === 0) {
+    if (rawPaths.length > 0) {
+      showQuickToast(
+        t('Action Blocked'),
+        t('Virtual .git items cannot be copied or moved.'),
+        'warning',
+        2400,
+      );
+    }
+    return;
+  }
 
   useClipboardStore.getState().setClipboardItems(paths, action);
   store.exitSelectionMode();

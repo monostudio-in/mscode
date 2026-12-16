@@ -1,0 +1,125 @@
+.ms-vgit-modal .ms-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ms-vgit-warning-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ms-text-bright, #e5e5e5);
+}
+
+.ms-vgit-meta-line {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ms-text-faded, #9a9a9a);
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.ms-vgit-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-vgit-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--ms-border-light, rgba(128, 128, 128, 0.28));
+  background: var(--ms-bg-side, rgba(128, 128, 128, 0.06));
+  color: var(--ms-text-main, #e5e5e5);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.ms-vgit-option.is-selected {
+  border-color: var(--ms-focusBorder, var(--ms-accent, #3794ff));
+  background: color-mix(in srgb, var(--ms-focusBorder, #3794ff) 11%, transparent);
+}
+
+.ms-vgit-option-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ms-vgit-option-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ms-text-bright, #ffffff);
+}
+
+.ms-vgit-option-meta {
+  font-size: 11.5px;
+  color: var(--ms-text-faded, #9a9a9a);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ms-vgit-option-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ms-text-secondary, #c8c8c8);
+}
+
+.ms-vgit-depth-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.ms-vgit-depth-btn {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--ms-border-light, rgba(128, 128, 128, 0.35));
+  background: transparent;
+  color: var(--ms-text-main, #e5e5e5);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.ms-vgit-depth-btn.is-active {
+  background: var(--ms-button-background, #0e639c);
+  border-color: var(--ms-button-background, #0e639c);
+  color: #ffffff;
+}
+
+.ms-vgit-full-confirm-box {
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(229, 184, 34, 0.45);
+  background: rgba(229, 184, 34, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-vgit-full-confirm-text {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ms-text-main, #e5e5e5);
+}
+
+.ms-vgit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
+}

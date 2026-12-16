@@ -16,6 +16,8 @@ import { bootstrapGitPanel } from './GitSkeleton';
 import { gitAccess } from './gitAccess';
 import { GitBackend } from './core/GitBackend';
 import { clearIgnoredDecorations, getCwd, syncIgnoredDecorations } from './store/_helpers';
+import { scheduleStartupOrphanVirtualGitCheck } from './core/modules/virtualGitOrphanService';
+import { useVirtualGitPromptStore } from './store/virtualGitPromptStore';
 import { onDidChangeLocale, t } from '@/core/l10n';
 
 
@@ -165,6 +167,36 @@ export function bootstrapGit() {
     commands.registerCommand('git.fetch', () => useGitStore.getState().fetch(), { title: 'Fetch', category: 'Git', icon: 'sync' });
     commands.registerCommand('git.clone', () => useGitStore.getState().cloneRepo(), { title: 'Clone Repository...', category: 'Git', icon: 'repo-clone' });
     commands.registerCommand('git.init', () => useGitStore.getState().initRepo(), { title: 'Initialize Repository', category: 'Git', icon: 'repo' });
+    commands.registerCommand('git.cleanupVirtualRepos', () => {
+        useVirtualGitPromptStore.getState().openCleanupModal();
+    }, { title: 'Virtual Git: Storage Cleanup', category: 'Git', icon: 'trash' });
+    commands.registerCommand('git.migrateToVirtualGit', async () => {
+        const ws = useExplorerStore.getState().workspacePath || getCwd();
+        if (!ws) {
+            useNotificationStore.getState().addNotification({
+                type: 'info',
+                title: t('Virtual Git'),
+                source: t('Git'),
+                message: t('Open a workspace folder on shared storage first.'),
+            });
+            return;
+        }
+        try {
+            await GitBackend.migrateWorkspaceGitToVirtual(ws);
+            useExplorerStore.getState().triggerRefresh();
+            await useGitStore.getState().refresh({ userInitiated: true });
+        } catch (err: any) {
+            const msg = String(err?.message || err);
+            if (!msg.toLowerCase().includes('cancelled')) {
+                useNotificationStore.getState().addNotification({
+                    type: 'error',
+                    title: t('Virtual Git Migration'),
+                    source: t('Git'),
+                    message: msg,
+                });
+            }
+        }
+    }, { title: 'Virtual Git: Migrate .git to Virtual Storage', category: 'Git', icon: 'repo' });
     commands.registerCommand('git.showOutput', () => { commands.executeCommand('workbench.action.output.toggleOutput'); }, { title: 'Show Git Output', category: 'Git', icon: 'output' });
     commands.registerCommand('git.openGraph', () => {
         import('@/store/tabStore').then(({ useTabStore }) => {
@@ -206,6 +238,7 @@ export function bootstrapGit() {
     });
 
     useGithubAuthStore.getState().initAuth();
+    scheduleStartupOrphanVirtualGitCheck();
 
     useExplorerStore.subscribe((state, prev) => {
         if (state.workspacePath !== prev.workspacePath) {

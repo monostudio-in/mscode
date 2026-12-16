@@ -79,8 +79,12 @@ export const DebugConsoleView: React.FC = () => {
     const filePath = entry.source?.path;
     if (!filePath) return;
     const title = entry.source?.name || filePath.split('/').pop() || filePath;
-    useTabStore.getState().addTab({
-      id: `code-${filePath}`,
+    const tabStore = useTabStore.getState();
+    const existing = tabStore.tabs.find(
+      (tab) => tab.id === filePath || tab.filePath === filePath || tab.id === `code-${filePath}`,
+    );
+    tabStore.addTab({
+      id: existing?.id ?? filePath,
       type: 'code',
       title,
       filePath,

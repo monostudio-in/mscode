@@ -5,9 +5,10 @@ import {
   type IModelDeltaDecoration,
   type IMonoEditor,
 } from '@mono/editor';
-import { debugSessionManager, useDebugStore } from '@/core/debug';
+import { debugSessionManager, normalizeDebugPath, useDebugStore } from '@/core/debug';
 import type { DapExceptionInfoResponse } from '@/core/debug';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { canToggleSourceBreakpoint } from './breakpointPolicy';
 
 export interface DebugHoverPopupState {
   expression: string;
@@ -38,6 +39,25 @@ function extractIdentifierAt(lineText: string, col1Based: number): string {
   return lineText.slice(start, end + 1).replace(/^\.+|\.+$/g, '');
 }
 
+function resolveFrameTokenEndColumn(
+  lineText: string,
+  startColumn: number,
+  explicitEndColumn?: number,
+): number {
+  if (explicitEndColumn && explicitEndColumn > startColumn) {
+    return explicitEndColumn;
+  }
+  const idx = Math.max(0, startColumn - 1);
+  if (idx >= lineText.length) return startColumn + 1;
+  const ch = lineText[idx]!;
+  if (/[A-Za-z0-9_$]/.test(ch)) {
+    let end = idx + 1;
+    while (end < lineText.length && /[A-Za-z0-9_$]/.test(lineText[end]!)) end++;
+    return end + 1;
+  }
+  return startColumn + 1;
+}
+
 /**
  * Connects a mounted MonoEditor instance to DAP breakpoints, execution frame highlight,
  * gutter click toggling, hover expression evaluation, and exception banners.
@@ -53,16 +73,21 @@ export function useEditorDebugDecorations(
   const activeSessionId = useDebugStore((s) => s.activeSessionId);
   const debugState = useDebugStore((s) => s.debugState);
   const inlineValuesMode = useSettingsStore((s) => s.settings['debug.inlineValues']);
+  const glyphMarginSetting = useSettingsStore((s) => Boolean(s.settings['editor.glyphMargin']));
+  const allowBreakpointsEverywhere = useSettingsStore(
+    (s) => Boolean(s.settings['debug.allowBreakpointsEverywhere']),
+  );
 
   const [hoverCard, setHoverCard] = useState<DebugHoverPopupState | null>(null);
+  const normFile = filePath ? normalizeDebugPath(filePath) : '';
 
-  // Sync breakpoint & execution line decorations
+  // Sync breakpoint & execution line decorations (+ ensure glyphMargin stays visible when debugging/breakpoints exist)
   useEffect(() => {
     if (!editor || !filePath) return;
 
     const decos: IModelDeltaDecoration[] = [];
     const fileBps = breakpoints.filter(
-      (bp) => bp.kind === 'source' && bp.filePath === filePath,
+      (bp) => bp.kind === 'source' && normalizeDebugPath(bp.filePath) === normFile,
     );
 
     for (const bp of fileBps) {
@@ -84,6 +109,8 @@ export function useEditorDebugDecorations(
           endColumn: 1,
         },
         options: {
+          glyphMarginColor: color,
+          glyphMarginSymbol: bp.logMessage ? '◆' : undefined,
           glyphMarginClassName: disabled
             ? 'ms-debug-bp-glyph-disabled'
             : bp.logMessage
@@ -96,7 +123,12 @@ export function useEditorDebugDecorations(
     }
 
     const frame = activeStackItem?.frame;
-    if (frame?.source?.path === filePath && frame.line > 0) {
+    const isFrameInFile =
+      Boolean(frame?.source?.path) &&
+      normalizeDebugPath(frame!.source!.path!) === normFile &&
+      frame!.line > 0;
+
+    if (isFrameInFile && frame) {
       decos.push({
         range: {
           startLineNumber: frame.line,
@@ -107,9 +139,44 @@ export function useEditorDebugDecorations(
         options: {
           isWholeLine: true,
           className: 'ms-debug-current-line',
+          monoBackgroundColor: 'rgba(255, 204, 0, 0.16)',
+          glyphMarginColor: '#ffcc00',
+          glyphMarginSymbol: 'debug-arrow',
+          glyphMarginClassName: 'ms-debug-current-frame',
           linesDecorationsColor: '#ffcc00',
         },
       });
+
+      const lineText = editor.getModel?.()?.getLineContent?.(frame.line) ?? '';
+      if (frame.column > 1 && lineText.length > 0) {
+        const endCol = resolveFrameTokenEndColumn(
+          lineText,
+          frame.column,
+          frame.endColumn,
+        );
+        if (endCol > frame.column) {
+          decos.push({
+            range: {
+              startLineNumber: frame.line,
+              startColumn: frame.column,
+              endLineNumber: frame.line,
+              endColumn: endCol,
+            },
+            options: {
+              className: 'ms-debug-current-token',
+              monoBackgroundColor: 'rgba(255, 204, 0, 0.34)',
+            },
+          });
+        }
+      }
+    }
+
+    const shouldEnableGlyphMargin =
+      glyphMarginSetting || fileBps.length > 0 || isFrameInFile || debugState !== 'inactive';
+    try {
+      editor.updateOptions?.({ glyphMargin: shouldEnableGlyphMargin });
+    } catch {
+      /* ignore if disposed */
     }
 
     const ids = editor.deltaDecorations([], decos);
@@ -120,7 +187,17 @@ export function useEditorDebugDecorations(
         /* editor already disposed */
       }
     };
-  }, [editor, filePath, breakpoints, allMuted, activeStackItem, inlineValuesMode]);
+  }, [
+    editor,
+    filePath,
+    normFile,
+    breakpoints,
+    allMuted,
+    activeStackItem,
+    inlineValuesMode,
+    debugState,
+    glyphMarginSetting,
+  ]);
 
   // Gutter click to toggle breakpoint + hover evaluation while stopped
   useEffect(() => {
@@ -132,10 +209,26 @@ export function useEditorDebugDecorations(
           e.target.type === MouseTargetType.GUTTER_LINE_NUMBERS) &&
         e.target.position?.lineNumber
       ) {
-        debugSessionManager.breakpoints.toggleSourceBreakpoint(
-          filePath,
-          e.target.position.lineNumber,
-        );
+        const lineNumber = e.target.position.lineNumber;
+        const hasExisting = debugSessionManager.breakpoints
+          .getSourceBreakpoints(filePath)
+          .some((b) => b.line === lineNumber);
+
+        if (!hasExisting) {
+          const lineText = editor.getModel?.()?.getLineContent?.(lineNumber);
+          if (
+            !canToggleSourceBreakpoint(
+              filePath,
+              lineNumber,
+              lineText,
+              allowBreakpointsEverywhere,
+            )
+          ) {
+            return;
+          }
+        }
+
+        debugSessionManager.breakpoints.toggleSourceBreakpoint(filePath, lineNumber);
       } else {
         setHoverCard(null);
       }
@@ -200,11 +293,19 @@ export function useEditorDebugDecorations(
       subMove?.dispose();
       subEdit.dispose();
     };
-  }, [editor, filePath, debugState, activeSessionId, activeStackItem?.frameId]);
+  }, [
+    editor,
+    filePath,
+    debugState,
+    activeSessionId,
+    activeStackItem?.frameId,
+    allowBreakpointsEverywhere,
+  ]);
 
   const exceptionBanner: EditorDebugOverlayState['exceptionBanner'] =
     activeExceptionInfo &&
-    activeStackItem?.frame?.source?.path === filePath &&
+    activeStackItem?.frame?.source?.path &&
+    normalizeDebugPath(activeStackItem.frame.source.path) === normFile &&
     activeStackItem.frame.line > 0
       ? {
           exceptionId: (activeExceptionInfo as DapExceptionInfoResponse).exceptionId || 'Exception',

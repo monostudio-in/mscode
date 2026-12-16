@@ -47,6 +47,12 @@ const itemVariants: Variants = {
 export const StartPage: React.FC = () => {
   const shortcuts: ShortcutItem[] = [
     {
+      label: 'Create a new file',
+      action: 'Ctrl + N',
+      keys: ['Ctrl', 'N'],
+      onClick: () => commands.executeCommand('workbench.action.files.newUntitledFile'),
+    },
+    {
       label: 'Open Command Palette',
       action: 'Ctrl + Shift + P',
       keys: ['Ctrl', 'Shift', 'P'],

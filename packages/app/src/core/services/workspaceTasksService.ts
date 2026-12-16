@@ -322,6 +322,27 @@ export const workspaceTasksService = {
     // Record privacy-sanitized command analytics (only active if user opted in)
     void projectAnalyticsService.recordTerminalCommand(fullCommand, execType, ws);
 
+    const { hasCompletedTerminalOnboarding, waitForTerminalOnboarding } = await import(
+      '@/features/termis/components/terminal/onboarding/terminalOnboardingStore'
+    );
+    if (!hasCompletedTerminalOnboarding()) {
+      await waitForTerminalOnboarding();
+    }
+
+    const { requestCommandPermission } = await import('@/core/security/terminalCommandPermissionStore');
+    const permitted = await requestCommandPermission(fullCommand, {
+      source: 'task',
+      sourceLabel: task.label,
+      execType,
+    });
+    if (!permitted) {
+      const outputStore = useOutputStore.getState();
+      const channelName = `Task: ${task.label}`;
+      outputStore.createChannel(channelName);
+      outputStore.appendLog(channelName, `\n[EACCES] Task "${task.label}" cancelled by user permission policy.\n`);
+      return { exitCode: 126 };
+    }
+
     // 2. Background execution via taskManager (streams to OutputPanel & TasksPanel)
     if (runner === 'background') {
       const channelName = `Task: ${task.label}`;

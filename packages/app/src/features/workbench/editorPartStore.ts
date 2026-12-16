@@ -453,7 +453,7 @@ export const useEditorPartStore = create<EditorPartState>((set, get) => {
     compactPagedGroupId: DEFAULT_GROUP_ID,
 
     openEditor: (rawTab, options = {}) => {
-      const processedTab = processTabDefaults(rawTab);
+      let processedTab = processTabDefaults(rawTab);
       const state = get();
       const prevFlat = deriveFlatTabs(state.grid, state.groups, state.activeGroupId);
       const wasOpenAnywhere = prevFlat.tabs.some((t) => t.id === processedTab.id);
@@ -526,8 +526,35 @@ export const useEditorPartStore = create<EditorPartState>((set, get) => {
         }
       }
 
+      const normTabPath = (p?: string) =>
+        (p || '').replace(/^file:\/\//, '').replace(/\/+/g, '/').replace(/\/$/, '');
+      const sameCodeTarget = (e: Tab) => {
+        if (e.id === processedTab.id) return true;
+        if (
+          processedTab.type === 'code' &&
+          e.type === 'code' &&
+          !processedTab.diffData &&
+          !e.diffData &&
+          processedTab.filePath &&
+          e.filePath &&
+          !(processedTab as any).customEditorId &&
+          !(e as any).customEditorId
+        ) {
+          return normTabPath(e.filePath) === normTabPath(processedTab.filePath);
+        }
+        return false;
+      };
+
       const group = nextGroups[targetGroupId] ?? createEmptyGroup(targetGroupId);
-      const existingIdx = group.editors.findIndex((e) => e.id === processedTab.id);
+      const existingIdx = group.editors.findIndex(sameCodeTarget);
+      const matchedTabId = existingIdx >= 0 ? group.editors[existingIdx]!.id : processedTab.id;
+      const resolvedTab =
+        existingIdx >= 0 && matchedTabId !== processedTab.id
+          ? { ...processedTab, id: matchedTabId }
+          : processedTab;
+      if (existingIdx >= 0 && matchedTabId !== processedTab.id) {
+        processedTab = resolvedTab;
+      }
 
       let nextEditors = [...group.editors];
       let nextPinned = [...group.pinnedIds];
@@ -535,9 +562,9 @@ export const useEditorPartStore = create<EditorPartState>((set, get) => {
       let isNewInGroup = false;
 
       if (existingIdx >= 0) {
-        nextEditors[existingIdx] = { ...nextEditors[existingIdx]!, ...processedTab };
+        nextEditors[existingIdx] = { ...nextEditors[existingIdx]!, ...resolvedTab };
         // Opening an already-open preview tab explicitly promotes it out of preview
-        if (nextPreview === processedTab.id && options.preview === false) {
+        if (nextPreview === matchedTabId && options.preview === false) {
           nextPreview = null;
         }
       } else {

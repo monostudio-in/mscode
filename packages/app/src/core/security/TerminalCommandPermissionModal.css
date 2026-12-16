@@ -1,0 +1,213 @@
+.ms-cmd-perm-modal .ms-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ms-cmd-perm-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ms-cmd-perm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ms-cmd-perm-badge.is-moderate {
+  background: rgba(229, 184, 34, 0.16);
+  border: 1px solid rgba(229, 184, 34, 0.55);
+  color: #e5b822;
+}
+
+.ms-cmd-perm-badge.is-critical {
+  background: rgba(241, 76, 76, 0.16);
+  border: 1px solid rgba(241, 76, 76, 0.65);
+  color: #f46666;
+}
+
+.ms-cmd-perm-source {
+  font-size: 11.5px;
+  color: var(--ms-text-faded, #9a9a9a);
+}
+
+.ms-cmd-perm-preview {
+  font-family: var(--ms-font-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 10px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--ms-panel-border, rgba(128, 128, 128, 0.3));
+  background: var(--ms-editor-background, #181818);
+  color: var(--ms-editor-foreground, #e5e5e5);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.ms-cmd-perm-danger-highlight {
+  background: rgba(241, 76, 76, 0.24);
+  color: #ff6b6b;
+  font-weight: 700;
+  border-radius: 2px;
+  padding: 0 2px;
+}
+
+.ms-cmd-perm-docs {
+  border: 1px solid var(--ms-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: 4px;
+  background: var(--ms-sideBar-background, rgba(128, 128, 128, 0.06));
+  overflow: hidden;
+}
+
+.ms-cmd-perm-docs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: transparent;
+  color: var(--ms-text-primary, #e5e5e5);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ms-cmd-perm-docs-body {
+  padding: 0 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ms-text-secondary, #cccccc);
+}
+
+.ms-cmd-perm-doc-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ms-cmd-perm-doc-cmd {
+  font-family: var(--ms-font-mono, monospace);
+  font-weight: 600;
+  color: var(--ms-text-primary, #ffffff);
+}
+
+.ms-cmd-perm-flag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ms-panel-border, rgba(128, 128, 128, 0.3));
+}
+
+.ms-cmd-perm-flag-code {
+  font-family: var(--ms-font-mono, monospace);
+  color: var(--ms-textLink-foreground, #3794ff);
+  margin-right: 6px;
+}
+
+.ms-cmd-perm-help-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 3px;
+  border: 1px solid var(--ms-button-border, rgba(128, 128, 128, 0.35));
+  background: var(--ms-button-secondaryBackground, rgba(128, 128, 128, 0.14));
+  color: var(--ms-text-primary, #e5e5e5);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.ms-cmd-perm-help-pre {
+  margin: 4px 0 0;
+  padding: 8px;
+  border-radius: 3px;
+  background: var(--ms-editor-background, #181818);
+  font-family: var(--ms-font-mono, monospace);
+  font-size: 11px;
+  max-height: 130px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.ms-cmd-perm-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ms-text-secondary, #cccccc);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ms-cmd-perm-check input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--ms-focusBorder, #007acc);
+}
+
+.ms-cmd-perm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.ms-cmd-perm-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ms-cmd-perm-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.ms-cmd-perm-btn.deny {
+  background: transparent;
+  border-color: var(--ms-panel-border, rgba(128, 128, 128, 0.38));
+  color: var(--ms-text-primary, #e5e5e5);
+}
+
+.ms-cmd-perm-btn.session {
+  background: var(--ms-button-secondaryBackground, rgba(128, 128, 128, 0.2));
+  border-color: var(--ms-panel-border, rgba(128, 128, 128, 0.35));
+  color: var(--ms-text-primary, #ffffff);
+}
+
+.ms-cmd-perm-btn.primary {
+  background: var(--ms-button-background, #0e639c);
+  color: var(--ms-button-foreground, #ffffff);
+}
+
+.ms-cmd-perm-btn.primary.is-critical {
+  background: #c93b3b;
+  color: #ffffff;
+}

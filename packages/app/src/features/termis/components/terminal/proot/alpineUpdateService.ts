@@ -345,6 +345,15 @@ export async function performAlpineUpdate(
     } else {
       // 2. Standard in-place Alpine apk stable upgrade inside proot
       const cmd = buildAlpineUpgradeCommand(installedVersion, target);
+      const { requestCommandPermission } = await import('@/core/security/terminalCommandPermissionStore');
+      const allowed = await requestCommandPermission(cmd, {
+        source: 'installer',
+        sourceLabel: 'Alpine Linux Update',
+        execType: 'proot',
+      });
+      if (!allowed) {
+        throw new Error('EACCES: Alpine Linux upgrade cancelled by user.');
+      }
       outStore.appendLog(ALPINE_OUTPUT_CHANNEL, `$ ${cmd}\n`);
       notifStore.updateNotification(ALPINE_UPDATE_NOTIF_ID, {
         progress: 45,
@@ -463,6 +472,10 @@ export async function checkForAlpineUpdate(
   const { force = false, silent = !force } = options;
 
   if (!force) {
+    const { hasCompletedTerminalOnboarding } = await import('../onboarding/terminalOnboardingStore');
+    if (!hasCompletedTerminalOnboarding()) {
+      return { status: 'skipped' };
+    }
     const autoCheck = useSettingsStore.getState().settings['terminal.alpine.autoCheckUpdates'];
     if (autoCheck === false) {
       return { status: 'skipped' };

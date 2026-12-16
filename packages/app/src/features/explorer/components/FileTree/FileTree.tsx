@@ -6,6 +6,8 @@ import type { FileStat } from '@/core/fileSystem/IFileSystem';
 import { useTabStore } from '@/store/tabStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { workspaceConfigService } from '@/core/services/workspaceConfigService';
+import { resolveWorkspaceVirtualGit } from '@/features/git/core/modules/virtualGitBridge';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
@@ -384,14 +386,39 @@ export const FileTree: React.FC = () => {
   useEffect(() => {
     let alive = true;
     if (workspacePath) {
-      fs.readDir(workspacePath)
-        .then(data => {
+      const configFolder = workspaceConfigService.getConfigFolderName(
+        useSettingsStore.getState().settings,
+      );
+      Promise.all([
+        fs.readDir(workspacePath),
+        resolveWorkspaceVirtualGit(workspacePath, configFolder).catch(() => null),
+      ])
+        .then(([data, virtualGit]) => {
           if (!alive) return;
-          setRootFiles(data);
-          registerLoadedDirStats(workspacePath, data);
+          useExplorerStore.getState().setVirtualGitDir(virtualGit?.targetGitDir ?? null);
+
+          let entries = data;
+          if (virtualGit?.targetGitDir) {
+            // Ensure migrated root pointer file (if lingering) doesn't appear as a file
+            entries = entries.filter((e) => !(e.name === '.git' && !e.isDirectory));
+            const hasGitFolder = entries.some((e) => e.name === '.git' && e.isDirectory);
+            if (!hasGitFolder) {
+              const virtualEntry: FileStat = {
+                name: '.git',
+                path: virtualGit.targetGitDir,
+                isDirectory: true,
+                isVirtualGit: true,
+              };
+              entries = [virtualEntry, ...entries];
+            }
+          }
+
+          setRootFiles(entries);
+          registerLoadedDirStats(workspacePath, entries);
         })
         .catch(console.error);
     } else {
+      useExplorerStore.getState().setVirtualGitDir(null);
       void Promise.resolve().then(() => {
         if (alive) setRootFiles([]);
       });

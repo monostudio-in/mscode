@@ -78,15 +78,60 @@ export function initTouchEffectDelegate(): () => void {
   delegateInstalled = true;
 
   let activeEl: HTMLElement | null = null;
+  let pendingEl: HTMLElement | null = null;
+  let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingRx = '50%';
+  let pendingRy = '50%';
+  let pendingIsRipple = false;
   let startX = 0;
   let startY = 0;
   const rippleTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
+  const triggerRipple = (item: HTMLElement) => {
+    const prevTimer = rippleTimers.get(item);
+    if (prevTimer) clearTimeout(prevTimer);
+    item.classList.remove('ms-touch-rippling');
+    void item.offsetWidth;
+    item.classList.add('ms-touch-rippling');
+    rippleTimers.set(
+      item,
+      setTimeout(() => {
+        item.classList.remove('ms-touch-rippling');
+        rippleTimers.delete(item);
+      }, 360),
+    );
+  };
+
+  const clearPendingTimer = () => {
+    if (pendingTimer !== null) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    pendingEl = null;
+  };
+
   const clearActive = () => {
+    clearPendingTimer();
     if (activeEl) {
       activeEl.classList.remove('ms-touch-active');
       activeEl = null;
     }
+  };
+
+  const activateElement = (item: HTMLElement) => {
+    activeEl = item;
+    item.style.setProperty('--ms-touch-x', pendingRx);
+    item.style.setProperty('--ms-touch-y', pendingRy);
+    item.classList.add('ms-touch-active');
+    if (pendingIsRipple) {
+      triggerRipple(item);
+    }
+  };
+
+  const isInsideScrollable = (el: HTMLElement): boolean => {
+    return Boolean(
+      el.closest('.ms-settings-scroll, .ms-filetree-container, .ms-scrollable, .ms-palette-list, [data-scrollable="true"]'),
+    );
   };
 
   const onPointerDown = (e: PointerEvent) => {
@@ -107,14 +152,13 @@ export function initTouchEffectDelegate(): () => void {
 
     // Avoid firing row press when interacting with nested buttons/inputs/selects inside Settings or Extension cards
     const interactiveChild = target.closest(
-      'button, input, textarea, select, a, .ms-select-trigger, .ms-select-dropdown, .ms-select-option, [role="option"], .ms-ext-card__actions, .ms-collapsible-actions, .ms-notif-close, .ms-notif-actions',
+      'button, input, textarea, select, a, label, .ms-select-trigger, .ms-select-dropdown, .ms-select-option, [role="option"], .ms-ext-card__actions, .ms-collapsible-actions, .ms-notif-close, .ms-notif-actions, .ms-checkbox-wrapper',
     );
     if (interactiveChild && interactiveChild !== item && item.contains(interactiveChild)) {
       return;
     }
 
     clearActive();
-    activeEl = item;
     startX = e.clientX;
     startY = e.clientY;
 
@@ -122,32 +166,35 @@ export function initTouchEffectDelegate(): () => void {
     if (rect.width > 0 && rect.height > 0) {
       const rx = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
       const ry = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
-      item.style.setProperty('--ms-touch-x', `${rx.toFixed(1)}%`);
-      item.style.setProperty('--ms-touch-y', `${ry.toFixed(1)}%`);
+      pendingRx = `${rx.toFixed(1)}%`;
+      pendingRy = `${ry.toFixed(1)}%`;
+    } else {
+      pendingRx = '50%';
+      pendingRy = '50%';
+    }
+    pendingIsRipple = document.documentElement.getAttribute('data-touch-effect') === 'ripple';
+
+    // Wait briefly for touch inside scrollable containers so slow/hold scrolling never flashes press state.
+    const shouldDefer = e.pointerType !== 'mouse' && isInsideScrollable(item);
+    if (shouldDefer) {
+      pendingEl = item;
+      pendingTimer = setTimeout(() => {
+        pendingTimer = null;
+        const el = pendingEl;
+        pendingEl = null;
+        if (el && el.isConnected) {
+          activateElement(el);
+        }
+      }, 120);
+      return;
     }
 
-    item.classList.add('ms-touch-active');
-
-    if (document.documentElement.getAttribute('data-touch-effect') === 'ripple') {
-      const prevTimer = rippleTimers.get(item);
-      if (prevTimer) clearTimeout(prevTimer);
-      item.classList.remove('ms-touch-rippling');
-      // Force restart for consecutive quick taps
-      void item.offsetWidth;
-      item.classList.add('ms-touch-rippling');
-      rippleTimers.set(
-        item,
-        setTimeout(() => {
-          item.classList.remove('ms-touch-rippling');
-          rippleTimers.delete(item);
-        }, 360),
-      );
-    }
+    activateElement(item);
   };
 
   const onPointerMove = (e: PointerEvent) => {
-    if (!activeEl) return;
-    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) {
+    if (!activeEl && !pendingEl) return;
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 5) {
       clearActive();
     }
   };
@@ -156,10 +203,17 @@ export function initTouchEffectDelegate(): () => void {
     clearActive();
   };
 
+  const onScroll = () => {
+    if (activeEl || pendingEl) {
+      clearActive();
+    }
+  };
+
   document.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
   document.addEventListener('pointermove', onPointerMove, { passive: true, capture: true });
   document.addEventListener('pointerup', onPointerEnd, { passive: true, capture: true });
   document.addEventListener('pointercancel', onPointerEnd, { passive: true, capture: true });
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true });
 
   return () => {
     delegateInstalled = false;
@@ -168,5 +222,6 @@ export function initTouchEffectDelegate(): () => void {
     document.removeEventListener('pointermove', onPointerMove, true);
     document.removeEventListener('pointerup', onPointerEnd, true);
     document.removeEventListener('pointercancel', onPointerEnd, true);
+    window.removeEventListener('scroll', onScroll, true);
   };
 }

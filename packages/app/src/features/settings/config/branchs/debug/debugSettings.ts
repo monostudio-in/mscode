@@ -117,6 +117,16 @@ export const debugSection: IConfigurationSection = {
       markdownDescription:
         'Controls the location of the debug execution toolbar.',
     },
+    'debug.toolbar.showInspectorButton': {
+      title: 'Show Debug Inspector Button in Toolbar',
+      subCategory: 'Workbench',
+      type: 'boolean',
+      defaultValue: false,
+      order: 10.5,
+      tags: ['debug', 'toolbar', 'mobile'],
+      markdownDescription:
+        'Show the button in the floating debug toolbar to toggle the bottom debugging inspector panel on compact screens.',
+    },
     'debug.showInStatusBar': {
       title: 'Show in Status Bar',
       subCategory: 'Workbench',

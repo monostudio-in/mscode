@@ -14,7 +14,7 @@ import { useSettingsStore }            from '@/features/settings/store/settingsS
 import { useTabStore }                 from '@/store/tabStore';
 import { useClipboardStore }           from '@/store/clipboardStore';
 import { useMenuStore }                from '@/store/menuStore';
-import { Filesystem, Directory }       from '@capacitor/filesystem';
+import { isVirtualGitEntryPath }       from '@/features/git/core/modules/virtualGitBridge';
 import {
   formatLastEditedLabel,
   normalizeMetadataPath,
@@ -158,9 +158,9 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   const dragWithoutSelection = Boolean(settings['workbench.explorer.dragAndDropWithoutSelection']);
   const metrics = resolveExplorerMetrics(settings);
 
-  // Touch active feedback + GIT ILLUSION STATE
+  // Touch active feedback
   const [isTouchActive, setIsTouchActive] = useState(false);
-  const [magicDir, setMagicDir] = useState<string | null>(null);
+  const virtualGitDir = useExplorerStore((s) => s.virtualGitDir);
 
   // Touch long-press + seamless drag-after-long-press refs
   const longPressTimerRef      = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -178,32 +178,11 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     };
   }, []);
 
-  useEffect(() => {
-    if (file.name === '.git' && !file.isDirectory) {
-      const checkMagic = async () => {
-         try {
-           const normalizedParent = parentPath.replace('/storage/emulated/0', '/sdcard');
-           const safeName = normalizedParent.replace(/[^a-zA-Z0-9]/g, '_');
-           
-           const uriRes = await Filesystem.getUri({ directory: Directory.Data, path: '' });
-           const dataPath = uriRes.uri.replace('file://', '');
-           const targetHostPath = `${dataPath}/.mscode_git_repos/${safeName}`;
-
-           const stat = await Filesystem.stat({ path: targetHostPath });
-           if (stat.type === 'directory') {
-              setMagicDir(targetHostPath);
-           }
-         } catch {
-           // Silently ignore
-         }
-      };
-      checkMagic();
-    }
-  }, [file.name, file.isDirectory, parentPath]);
-
-  // Override properties if magic is active
-  const isDir = file.isDirectory || magicDir !== null;
-  const targetPath = magicDir !== null ? magicDir : file.path;
+  const isDir = file.isDirectory;
+  const targetPath = file.path;
+  const isVirtualGitNode = Boolean(
+    file.isVirtualGit || isVirtualGitEntryPath(targetPath, virtualGitDir),
+  );
   const normTargetPath = normalizePath(targetPath);
   const normOrigPath = normalizePath(file.path);
 
@@ -227,7 +206,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   const isOpen           = expandedFolders.includes(targetPath);
   const isSelected       = selectedItem?.path === targetPath;
   const isMultiSelected  = selectionMode && selectedPaths.includes(targetPath);
-  const canDragCurrentItem = !inlineAction && (dragWithoutSelection || isMultiSelected);
+  const canDragCurrentItem = !inlineAction && !isVirtualGitNode && (dragWithoutSelection || isMultiSelected);
   const isActiveTab      = !isDir && activeTabId === targetPath;
   const isOpenInEditor   = !isDir && (openFilePaths.has(normTargetPath) || openFilePaths.has(normOrigPath));
   const hasBinaryWarning =
@@ -388,7 +367,8 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
           );
           const st = useExplorerStore.getState();
           const canTouchDrag =
-            allowDragWithoutSelection || (st.selectionMode && st.selectedPaths.includes(targetPath));
+            !isVirtualGitNode &&
+            (allowDragWithoutSelection || (st.selectionMode && st.selectedPaths.includes(targetPath)));
           if (!canTouchDrag) {
             return;
           }
@@ -455,6 +435,11 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   // ── HTML5 Mouse Drag & Drop Handlers ────────────────────────────────────────
 
   const handleDragStart = (e: React.DragEvent) => {
+    if (isVirtualGitNode) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     e.stopPropagation();
     // Dismiss any open context/selection menu immediately when dragging begins
     useMenuStore.getState().forceCloseMenu();

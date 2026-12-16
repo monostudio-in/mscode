@@ -482,6 +482,7 @@
   overflow-x: hidden;
   position: relative;
   contain: layout style;
+  overflow-anchor: none;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;

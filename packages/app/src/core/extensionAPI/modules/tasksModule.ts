@@ -3,6 +3,11 @@
 import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
+import { requestCommandPermission } from '@/core/security/terminalCommandPermissionStore';
+import {
+  hasCompletedTerminalOnboarding,
+  waitForTerminalOnboarding,
+} from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
 import {
   resolveExecBackend,
   type TerminalBackend,
@@ -23,12 +28,6 @@ export interface TaskExecuteOptions extends DualBackendOptions {
 export const createTasksModule = (extId: string) => ({
   /**
    * Run a shell command.
-   *
-   * Legacy:
-   *   execute(cmd, cwd, onData, channel|false, execType?)
-   *
-   * Options object (dual terminal):
-   *   execute(cmd, onData, { preferred: 'proot', backends: ['proot','native'], env: {...}, ... })
    */
   execute: (
     cmd: string,
@@ -59,7 +58,19 @@ export const createTasksModule = (extId: string) => ({
           if (resolved.cancelled || cancelled) return { exitCode: 130 };
           mode = resolved.backend;
         }
+        if (mode === 'proot' && !hasCompletedTerminalOnboarding()) {
+          await waitForTerminalOnboarding();
+        }
         if (cancelled) return { exitCode: 130 };
+        const allowed = await requestCommandPermission(cmd, {
+          source: 'extension',
+          sourceLabel: extId,
+          execType: mode,
+        });
+        if (!allowed || cancelled) {
+          onData('\r\n[EACCES] Command execution denied by user permission policy.\r\n');
+          return { exitCode: 126 };
+        }
         const handle = taskManager.execute(cmd, cwd, onData, channel, mode, opts.env);
         killFn = handle.kill;
         if (cancelled) {
@@ -100,14 +111,40 @@ export const createTasksModule = (extId: string) => ({
       mode = execType;
     }
 
-    const { result, kill } = taskManager.execute(
-      cmd,
-      cwd,
-      onData,
-      channel ?? false,
-      mode,
-    );
-    return { command: cmd, result, terminate: kill };
+    let killFn: (() => void) | null = null;
+    let cancelled = false;
+
+    const result = (async () => {
+      if (mode === 'proot' && !hasCompletedTerminalOnboarding()) {
+        await waitForTerminalOnboarding();
+      }
+      if (cancelled) return { exitCode: 130 };
+      const allowed = await requestCommandPermission(cmd, {
+        source: 'extension',
+        sourceLabel: extId,
+        execType: mode,
+      });
+      if (!allowed || cancelled) {
+        onData('\r\n[EACCES] Command execution denied by user permission policy.\r\n');
+        return { exitCode: 126 };
+      }
+      const handle = taskManager.execute(cmd, cwd, onData, channel ?? false, mode);
+      killFn = handle.kill;
+      if (cancelled) {
+        killFn();
+        return { exitCode: 130 };
+      }
+      return handle.result;
+    })();
+
+    return {
+      command: cmd,
+      result,
+      terminate: () => {
+        cancelled = true;
+        killFn?.();
+      },
+    };
   },
 
   runInBackground: (
@@ -138,7 +175,19 @@ export const createTasksModule = (extId: string) => ({
         if (resolved.cancelled || cancelled) return { exitCode: 130 };
         mode = resolved.backend;
       }
+      if (mode === 'proot' && !hasCompletedTerminalOnboarding()) {
+        await waitForTerminalOnboarding();
+      }
       if (cancelled) return { exitCode: 130 };
+      const allowed = await requestCommandPermission(command, {
+        source: 'extension',
+        sourceLabel: extId,
+        execType: mode,
+      });
+      if (!allowed || cancelled) {
+        useOutputStore.getState().appendLog(channel, '\n[EACCES] Command denied by user permission policy.\n');
+        return { exitCode: 126 };
+      }
       const handle = taskManager.execute(
         command,
         options?.cwd ?? fallbackCwd,

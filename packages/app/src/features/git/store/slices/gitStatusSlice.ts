@@ -79,7 +79,9 @@ async function discoverChildRepos(workspacePath: string, maxDepth: number): Prom
     for (const rawLine of out.split(/\r?\n/)) {
       const line = rawLine.trim();
       if (!line) continue;
-      const repoDir = normalizeGitPath(line.replace(/\/\.git\/?$/, ''));
+      const repoDir = normalizeGitPath(
+        line.replace(/\/(?:\.mscode\/)?\.git\/?$/, ''),
+      );
       if (!repoDir || repoDir === normWs || seen.has(repoDir)) continue;
       seen.add(repoDir);
       results.push(repoDir);

@@ -31,6 +31,10 @@ import { copyTextToClipboard, toRelativePath } from '../utils/explorerTreeCopy';
 import { t, tn } from '@/core/l10n';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { matchesHtmlPreviewExtension } from '@/features/browser/utils/urlUtils';
+import {
+  isVirtualGitEntryPath,
+  normalizeFsPath,
+} from '@/features/git/core/modules/virtualGitBridge';
 
 export function useExplorerActions() {
   const { addTab } = useTabStore();
@@ -254,24 +258,32 @@ export function useExplorerActions() {
   const openSelectionQuickMenu = (x: number, y: number, file: FileStat) => {
     if (!workspacePath || file.path === workspacePath) return;
 
-    const { selectedPaths, selectPath } = useExplorerStore.getState();
+    const { selectedPaths, selectPath, virtualGitDir } = useExplorerStore.getState();
+    const effectivePaths = selectedPaths.length > 0 ? selectedPaths : [file.path];
     if (selectedPaths.length === 0) {
       selectPath(file.path);
     }
+    const hasVirtualGitSelection = effectivePaths.some((p) =>
+      isVirtualGitEntryPath(p, virtualGitDir),
+    );
 
     const selectionItems: MenuItem[] = [
-      {
-        id: 'lp-copy',
-        label: 'Copy',
-        icon: 'copy',
-        onClick: () => stageSelectedForClipboard('copy'),
-      },
-      {
-        id: 'lp-cut',
-        label: 'Cut',
-        icon: 'move',
-        onClick: () => stageSelectedForClipboard('cut'),
-      },
+      ...(!hasVirtualGitSelection
+        ? [
+            {
+              id: 'lp-copy',
+              label: 'Copy',
+              icon: 'copy',
+              onClick: () => stageSelectedForClipboard('copy'),
+            },
+            {
+              id: 'lp-cut',
+              label: 'Cut',
+              icon: 'move',
+              onClick: () => stageSelectedForClipboard('cut'),
+            },
+          ]
+        : []),
       {
         id: 'lp-select-all',
         label: 'Select All',
@@ -328,6 +340,16 @@ export function useExplorerActions() {
     };
     
     const isRoot = clickedFile?.path === workspacePath;
+    const virtualGitDir = useExplorerStore.getState().virtualGitDir;
+    const isVirtualGitItem = Boolean(
+      clickedFile &&
+        (clickedFile.isVirtualGit || isVirtualGitEntryPath(clickedFile.path, virtualGitDir)),
+    );
+    const isVirtualGitRoot = Boolean(
+      clickedFile &&
+        (clickedFile.isVirtualGit ||
+          (virtualGitDir && normalizeFsPath(clickedFile.path) === normalizeFsPath(virtualGitDir))),
+    );
 
     contextKeyService.setContext('explorerResourceIsFolder', clickedFile ? clickedFile.isDirectory : true);
     contextKeyService.setContext('explorerResourcePath', clickedFile?.path || workspacePath);
@@ -430,7 +452,7 @@ export function useExplorerActions() {
         ]
       },
       {
-        options: clickedFile && !isRoot ? [
+        options: clickedFile && !isRoot && !isVirtualGitItem ? [
           { id: 'cut',  label: 'Cut',  icon: 'move', onClick: () => setClipboardFile(clickedFile.path, 'cut') },
           { id: 'copy', label: 'Copy', icon: 'copy', onClick: () => setClipboardFile(clickedFile.path, 'copy') },
         ] : []
@@ -441,7 +463,7 @@ export function useExplorerActions() {
             id: 'paste',
             label: activeClipboardCount > 1 ? t('Paste ({0} items)', activeClipboardCount) : 'Paste',
             icon: 'clippy',
-            disabled: !hasClipboard,
+            disabled: !hasClipboard || isVirtualGitItem,
             onClick: () => { void handlePaste(targetParentPath); ensureOpen(); },
           },
           ...(hasClipboard ? [{
@@ -506,7 +528,7 @@ export function useExplorerActions() {
           { id: 'of', label: 'Open Folder',  icon: 'folder-opened', onClick: () => commands.executeCommand('workbench.action.files.openFolder') },
           { id: 'cf', label: 'Close Folder', icon: 'close',         onClick: () => commands.executeCommand('workbench.action.closeFolder') },
         ] : (clickedFile ? [
-          { id: 'ren', label: 'Rename...',           icon: 'edit',  shortcut: 'F2',  onClick: () => setInlineAction({ type: 'rename', targetPath: clickedFile.path, parentPath: clickedParentPath, initialValue: clickedFile.name }) },
+          ...(!isVirtualGitRoot ? [{ id: 'ren', label: 'Rename...', icon: 'edit', shortcut: 'F2', onClick: () => setInlineAction({ type: 'rename', targetPath: clickedFile.path, parentPath: clickedParentPath, initialValue: clickedFile.name }) }] : []),
           { id: 'del', label: 'Delete Permanently',  icon: 'trash', shortcut: 'Del', onClick: () => handleDelete(clickedFile.path) },
         ] : [])
       }

@@ -156,6 +156,10 @@ function shortLabel(b: TerminalBackend): string {
 
 async function ensureBackendReadyWithoutGlobalSwitch(backend: TerminalBackend): Promise<boolean> {
   if (backend === 'proot' && Capacitor.isNativePlatform()) {
+    const onboarding = await import('@/features/termis/components/terminal/onboarding/terminalOnboardingStore');
+    if (!onboarding.hasCompletedTerminalOnboarding()) {
+      await onboarding.waitForTerminalOnboarding();
+    }
     try {
       const ready = await NativeTerminal.ensureProotRootfs?.({});
       if (ready && ready.ready === false) return true;

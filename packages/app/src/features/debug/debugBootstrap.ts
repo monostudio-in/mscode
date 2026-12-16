@@ -160,7 +160,7 @@ export function bootstrapDebug(): void {
         id: 'debug-variables',
         title: t('Variables'),
         content: VariablesSection,
-        defaultExpanded: true,
+        defaultExpanded: false,
         fillHeight: true,
         defaultHeight: 200,
         showGuideLine: false,
@@ -169,7 +169,7 @@ export function bootstrapDebug(): void {
         id: 'debug-watch',
         title: t('Watch'),
         content: WatchSection,
-        defaultExpanded: true,
+        defaultExpanded: false,
         fillHeight: false,
         defaultHeight: 140,
         showGuideLine: false,
@@ -178,7 +178,7 @@ export function bootstrapDebug(): void {
         id: 'debug-callstack',
         title: t('Call Stack'),
         content: CallStackSection,
-        defaultExpanded: true,
+        defaultExpanded: false,
         fillHeight: true,
         defaultHeight: 180,
         showGuideLine: false,
@@ -187,7 +187,7 @@ export function bootstrapDebug(): void {
         id: 'debug-breakpoints',
         title: t('Breakpoints'),
         content: BreakpointsSection,
-        defaultExpanded: true,
+        defaultExpanded: false,
         fillHeight: false,
         defaultHeight: 180,
         showGuideLine: false,
@@ -257,13 +257,19 @@ export function bootstrapDebug(): void {
     getLocale: () => getLocale() || 'en',
 
     revealLocation: async (source, line, column, session) => {
+      const norm = (p?: string) => (p || '').replace(/\\/g, '/').replace(/^file:\/\//i, '').replace(/\/+$/, '');
       if (source.path) {
         const title = source.name || source.path.split('/').pop() || source.path;
-        useTabStore.getState().addTab({
-          id: `code-${source.path}`,
+        const tabStore = useTabStore.getState();
+        const targetNorm = norm(source.path);
+        const existingTab = tabStore.tabs.find(
+          (tab) => tab.id === source.path || norm(tab.filePath) === targetNorm,
+        );
+        tabStore.addTab({
+          id: existingTab?.id ?? source.path,
           type: 'code',
           title,
-          filePath: source.path,
+          filePath: existingTab?.filePath ?? source.path,
         });
       } else if (source.sourceReference && source.sourceReference > 0 && session) {
         const fetched = await session.fetchSource(source).catch(() => null);
@@ -274,7 +280,7 @@ export function bootstrapDebug(): void {
             isDirty: false,
           });
           useTabStore.getState().addTab({
-            id: `code-${virtualPath}`,
+            id: virtualPath,
             type: 'code',
             title: source.name || 'Debug Source',
             filePath: virtualPath,

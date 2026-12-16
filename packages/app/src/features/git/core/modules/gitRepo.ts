@@ -11,6 +11,7 @@ import {
   isSharedStorage,
   askVirtualGitConsent,
   enableVirtualGit,
+  migrateRootVirtualPointerToMscode,
   GIT_REPOS_BASE,
 } from './gitRunner';
 
@@ -34,7 +35,7 @@ function isPermissionError(msg: string): boolean {
 
 /**
  * git init — always try a normal repo first.
- * If sdcard rejects .git, prompt for virtual separate-git-dir.
+ * If sdcard rejects .git, prompt for virtual separate-git-dir in `.mscode/.git`.
  */
 export async function init(cwd: string, defaultBranch = 'main'): Promise<void> {
   try {
@@ -59,10 +60,11 @@ export async function init(cwd: string, defaultBranch = 'main'): Promise<void> {
 }
 
 /**
- * git clone — try normal; on permission failure offer virtual separate-git-dir.
+ * git clone — try normal; on permission failure offer virtual separate-git-dir inside `.mscode/.git`.
  */
 export async function clone(url: string, parentDir: string): Promise<void> {
   const targetName = url.split('/').pop()?.replace(/\.git$/i, '') || 'repo';
+  const repoCwd = `${parentDir}/${targetName}`;
 
   try {
     await runVisible(`clone ${shellQuote(url)} ${shellQuote(targetName)}`, parentDir);
@@ -86,9 +88,9 @@ export async function clone(url: string, parentDir: string): Promise<void> {
       `clone --separate-git-dir=${shellQuote(internalGitDir)} ${shellQuote(url)} ${shellQuote(targetName)}`,
       parentDir,
     );
+    await migrateRootVirtualPointerToMscode(repoCwd);
   }
 
-  const repoCwd = `${parentDir}/${targetName}`;
   await applyCoreConfig(repoCwd);
 }
 

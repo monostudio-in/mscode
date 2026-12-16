@@ -9,6 +9,18 @@ import { useSettingsStore }     from '@/features/settings/store/settingsStore';
 import { NativeTerminal }       from '@/features/termis/components/terminal/core/TerminalProcess';
 import { gitAccess }            from '../../gitAccess';
 import { GIT_CHANNEL, logGit, openGitPanel } from './gitLogger';
+import { isSharedStoragePath } from './virtualGitBridge';
+import {
+  DEFAULT_SHALLOW_COMMIT_DEPTH,
+  buildConfigRestoreCommands,
+  extractSourceGitMetadata,
+  formatGitSizeBytes,
+  measureDirectorySizeBytes,
+  shouldPromptForLargeGit,
+  type ExtractedGitConfigSummary,
+  type VirtualGitMigrationMode,
+} from './virtualGitMigration';
+import { requestLargeGitMigrationChoice } from '../../store/virtualGitPromptStore';
 
 export type GitExecMode = 'native' | 'proot';
 
@@ -103,9 +115,11 @@ const virtualApproved = new Set<string>();
 /** Workspaces where the user declined virtual-git (don't spam). */
 const virtualDeclined = new Set<string>();
 
+/** Workspaces where core.worktree has already been verified this session. */
+const syncedWorktreePairs = new Set<string>();
+
 export function isSharedStorage(path: string): boolean {
-  const n = path.replace('/storage/emulated/0', '/sdcard');
-  return n.startsWith('/sdcard') || n.startsWith('/storage/');
+  return isSharedStoragePath(path);
 }
 
 function isPermissionError(msg: string): boolean {
@@ -186,8 +200,12 @@ export async function runPassive(
   const safeCwd = getSafeCwd(cwd);
   let output = '';
   try {
+    const virtualGitDir = await resolveVirtualGitDirForRun(safeCwd, command);
+    const gitPrefix = virtualGitDir
+      ? `git --git-dir=${shellQuote(virtualGitDir)} --work-tree=${shellQuote(safeCwd)} -c safe.directory="*"`
+      : `git -c safe.directory="*"`;
     const res = await taskManager.execute(
-      `git -c safe.directory="*" ${command}`,
+      `${gitPrefix} ${command}`,
       safeCwd,
       (data) => {
         output += data;
@@ -457,9 +475,13 @@ export async function withTempPatchFile<T>(
 
 // ─── Virtual Git (opt-in fallback) ───────────────────────────────────────────
 
+function getMscodePointerPath(safeCwd: string): string {
+  const clean = safeCwd.replace(/\/+$/, '');
+  return `${clean}/.mscode/.git`;
+}
+
 /**
- * Only validates existing gitdir: links — does NOT auto-migrate.
- * Real .git on sdcard is preferred until permission fails + user confirms.
+ * Reads an existing gitdir pointer file (`.mscode/.git` or legacy `.git`).
  */
 async function readValidVirtualGitDir(gitFilePath: string): Promise<{ isFile: boolean; targetPath: string; targetExists: boolean } | null> {
   const { exitCode: fileCheckExit, output: typeOut } = await runShellOutput(
@@ -486,7 +508,6 @@ async function readValidVirtualGitDir(gitFilePath: string): Promise<{ isFile: bo
     `[ -d ${shellQuote(targetPath)} ] && echo "yes" || echo "no"`,
   );
   if (targetExit !== 0) {
-    // Do not treat an inconclusive shell check as missing
     return { isFile: true, targetPath, targetExists: true };
   }
 
@@ -497,23 +518,91 @@ async function readValidVirtualGitDir(gitFilePath: string): Promise<{ isFile: bo
   };
 }
 
-async function validateVirtualGitLinks(cwd: string): Promise<void> {
-  const safeCwd = getSafeCwd(cwd);
-  const gitFilePath = `${safeCwd}/.git`;
+/**
+ * Ensures `.mscode/.git` holds any legacy root `.git` virtual pointer file on shared storage,
+ * removes broken links cleanly, and returns the active virtual `targetPath` if present.
+ */
+async function ensureRepoCoreWorktreeSynced(targetGitDir: string, safeWorktree: string): Promise<void> {
+  const cleanWorktree = safeWorktree.replace(/\/+$/, '');
+  const pairKey = `${targetGitDir}::${cleanWorktree}`;
+  if (syncedWorktreePairs.has(pairKey)) return;
+  syncedWorktreePairs.add(pairKey);
 
-  const virtualInfo = await readValidVirtualGitDir(gitFilePath);
-  if (!virtualInfo) return;
-
-  if (!virtualInfo.targetPath) return;
-
-  if (!virtualInfo.targetExists) {
-    await runShellOutput(`rm -f ${shellQuote(gitFilePath)}`);
-    logGit('Virtual Git', `Removed broken virtual link → ${virtualInfo.targetPath}`);
-    virtualApproved.delete(cwd);
-  } else {
-    // Already virtual — treat as approved so we don't re-prompt
-    virtualApproved.add(cwd);
+  try {
+    const curRes = await runShellOutput(
+      `git -c safe.directory="*" --git-dir=${shellQuote(targetGitDir)} config --local --get core.worktree 2>/dev/null`,
+      '/',
+    );
+    const currentWorktree = curRes.exitCode === 0 ? curRes.output.trim().replace(/\/+$/, '') : '';
+    if (currentWorktree !== cleanWorktree) {
+      await runShellOutput(
+        `git -c safe.directory="*" --git-dir=${shellQuote(targetGitDir)} config core.worktree ${shellQuote(cleanWorktree)}`,
+        '/',
+      ).catch(() => {});
+    }
+  } catch {
+    /* non-fatal */
   }
+}
+
+export async function migrateRootVirtualPointerToMscode(cwd: string): Promise<string | null> {
+  const safeCwd = getSafeCwd(cwd);
+  if (!isSharedStorage(safeCwd)) return null;
+
+  const mscodeDir = `${safeCwd.replace(/\/+$/, '')}/.mscode`;
+  const mscodePointerPath = getMscodePointerPath(safeCwd);
+  const legacyRootFilePath = `${safeCwd.replace(/\/+$/, '')}/.git`;
+
+  const mscodeVirtual = await readValidVirtualGitDir(mscodePointerPath);
+  if (mscodeVirtual) {
+    if (mscodeVirtual.targetPath && mscodeVirtual.targetExists) {
+      virtualApproved.add(cwd);
+      void ensureRepoCoreWorktreeSynced(mscodeVirtual.targetPath, safeCwd);
+      return mscodeVirtual.targetPath;
+    }
+    if (mscodeVirtual.targetPath && !mscodeVirtual.targetExists) {
+      await runShellOutput(`rm -f ${shellQuote(mscodePointerPath)}`);
+      logGit('Virtual Git', `Removed broken virtual link → ${mscodeVirtual.targetPath}`);
+      virtualApproved.delete(cwd);
+    }
+  }
+
+  // Auto-migrate legacy root `.git` file (never a real `.git/` directory) into `.mscode/.git`
+  const legacyVirtual = await readValidVirtualGitDir(legacyRootFilePath);
+  if (legacyVirtual && legacyVirtual.targetPath) {
+    if (!legacyVirtual.targetExists) {
+      await runShellOutput(`rm -f ${shellQuote(legacyRootFilePath)}`);
+      logGit('Virtual Git', `Removed broken legacy virtual link → ${legacyVirtual.targetPath}`);
+      virtualApproved.delete(cwd);
+      return null;
+    }
+    await runShellOutput(
+      `mkdir -p ${shellQuote(mscodeDir)} && printf 'gitdir: %s\n' ${shellQuote(legacyVirtual.targetPath)} > ${shellQuote(mscodePointerPath)} && rm -f ${shellQuote(legacyRootFilePath)}`,
+    );
+    await ensureVirtualExclude(legacyVirtual.targetPath);
+    void ensureRepoCoreWorktreeSynced(legacyVirtual.targetPath, safeCwd);
+    virtualApproved.add(cwd);
+    logGit('Virtual Git', `Migrated virtual pointer .git → .mscode/.git`);
+    return legacyVirtual.targetPath;
+  }
+
+  return null;
+}
+
+async function ensureVirtualExclude(gitDirPath: string): Promise<void> {
+  await runShellOutput(
+    `mkdir -p ${shellQuote(`${gitDirPath}/info`)} && touch ${shellQuote(`${gitDirPath}/info/exclude`)} && (grep -qxF '.mscode/.git' ${shellQuote(`${gitDirPath}/info/exclude`)} || printf '\\n.mscode/.git\\n' >> ${shellQuote(`${gitDirPath}/info/exclude`)})`,
+  ).catch(() => {});
+}
+
+async function resolveVirtualGitDirForRun(safeCwd: string, command: string): Promise<string | null> {
+  if (!safeCwd || safeCwd === '/' || !isSharedStorage(safeCwd)) return null;
+  if (/^\s*(?:-c\s+\S+\s+)*(?:init|clone)\b/.test(command)) return null;
+  return migrateRootVirtualPointerToMscode(safeCwd);
+}
+
+async function validateVirtualGitLinks(cwd: string): Promise<string | null> {
+  return migrateRootVirtualPointerToMscode(cwd);
 }
 
 /**
@@ -521,6 +610,7 @@ async function validateVirtualGitLinks(cwd: string): Promise<void> {
  * Returns true if user taps "Use Virtual Git".
  */
 export function askVirtualGitConsent(cwd: string, reason?: string): Promise<boolean> {
+  if (!isSharedStorage(cwd)) return Promise.resolve(false);
   if (virtualApproved.has(cwd)) return Promise.resolve(true);
   if (virtualDeclined.has(cwd)) return Promise.resolve(false);
 
@@ -558,96 +648,272 @@ export function askVirtualGitConsent(cwd: string, reason?: string): Promise<bool
   });
 }
 
-/**
- * Migrate real .git directory → filesDir/.mscode_git_repos + gitdir: pointer.
- * Or create separate-git-dir for a fresh repo.
- * Never overwrites an already-valid virtual gitdir pointer file.
- */
-export async function enableVirtualGit(cwd: string, opts?: { initBranch?: string }): Promise<string> {
-  await ensureGitInstalled();
-  const safeCwd = getSafeCwd(cwd);
-  const gitFilePath = `${safeCwd}/.git`;
+export interface EnableVirtualGitOptions {
+  initBranch?: string;
+  migrationMode?: VirtualGitMigrationMode;
+  shallowDepth?: number;
+  removeOriginal?: boolean;
+}
 
-  // Guard: if .git is already a valid virtual gitdir pointer, keep existing commits intact
-  const existingVirtual = await readValidVirtualGitDir(gitFilePath);
-  if (existingVirtual && existingVirtual.targetPath && existingVirtual.targetExists) {
+async function initEmptyVirtualRepoDir(
+  linuxRepoPath: string,
+  safeCwd: string,
+  branch: string,
+): Promise<void> {
+  let initRes = await runShellOutput(
+    `git -c safe.directory="*" init --bare -b ${shellQuote(branch)} ${shellQuote(linuxRepoPath)}`,
+    safeCwd,
+  );
+  if (initRes.exitCode !== 0) {
+    await runShellOutput(`rm -rf ${shellQuote(linuxRepoPath)}`).catch(() => {});
+    initRes = await runShellOutput(
+      `git -c safe.directory="*" init --bare ${shellQuote(linuxRepoPath)}`,
+      safeCwd,
+    );
+    if (initRes.exitCode !== 0) {
+      throw new Error(initRes.output.trim() || `Virtual git init failed (exit ${initRes.exitCode})`);
+    }
+    await runShellOutput(
+      `git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} symbolic-ref HEAD ${shellQuote(`refs/heads/${branch}`)}`,
+      safeCwd,
+    );
+  }
+}
+
+async function applyRestoredMetadataToVirtualRepo(
+  linuxRepoPath: string,
+  safeCwd: string,
+  rootGitPath: string | null,
+  summary: ExtractedGitConfigSummary,
+): Promise<void> {
+  const cmds = buildConfigRestoreCommands(linuxRepoPath, summary, safeCwd);
+  for (const cmd of cmds) {
+    await runShellOutput(cmd, safeCwd).catch(() => {});
+  }
+  if (rootGitPath) {
+    const excludeSrc = `${rootGitPath}/info/exclude`;
+    const excludeDst = `${linuxRepoPath}/info/exclude`;
+    await runShellOutput(
+      `[ -f ${shellQuote(excludeSrc)} ] && mkdir -p ${shellQuote(`${linuxRepoPath}/info`)} && cp -f ${shellQuote(excludeSrc)} ${shellQuote(excludeDst)} || true`,
+      '/',
+    ).catch(() => {});
+  }
+  await ensureVirtualExclude(linuxRepoPath);
+}
+
+async function writeMscodePointer(mscodePointerPath: string, linuxRepoPath: string): Promise<void> {
+  const ptrRes = await runShellOutput(
+    `printf 'gitdir: %s\n' ${shellQuote(linuxRepoPath)} > ${shellQuote(mscodePointerPath)}`,
+  );
+  if (ptrRes.exitCode !== 0) {
+    throw new Error(ptrRes.output.trim() || 'Failed to write .mscode/.git pointer file');
+  }
+}
+
+/**
+ * Migrate real .git directory → filesDir/.mscode_git_repos + `.mscode/.git` pointer,
+ * or create a virtual separate-git-dir repo cleanly without leaving a `.git` file at workspace root.
+ * When `.git` exceeds 50 MB, prompts the user to choose Fresh, Last N commits, or Full history.
+ */
+export async function enableVirtualGit(cwd: string, opts?: EnableVirtualGitOptions): Promise<string> {
+  if (!isSharedStorage(cwd)) {
+    throw new Error('Virtual Git is only used on shared/external storage where .git writes are restricted.');
+  }
+
+  await ensureGitInstalled();
+  const safeCwd = getSafeCwd(cwd).replace(/\/+$/, '');
+  const mscodeDir = `${safeCwd}/.mscode`;
+  const mscodePointerPath = getMscodePointerPath(safeCwd);
+  const rootGitPath = `${safeCwd}/.git`;
+
+  // Guard: if `.mscode/.git` (or auto-migrated legacy `.git`) is already valid, keep existing history
+  const existingTarget = await migrateRootVirtualPointerToMscode(safeCwd);
+  if (existingTarget) {
     virtualApproved.add(cwd);
-    return existingVirtual.targetPath;
+    return existingTarget;
   }
 
   const uniqueHash = `repo_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
   const linuxRepoPath = `${GIT_REPOS_BASE}/${uniqueHash}`;
 
-  const mkdirRes = await runShellOutput(`mkdir -p ${shellQuote(GIT_REPOS_BASE)}`);
+  const mkdirRes = await runShellOutput(
+    `mkdir -p ${shellQuote(GIT_REPOS_BASE)} && mkdir -p ${shellQuote(mscodeDir)}`,
+  );
   if (mkdirRes.exitCode !== 0) {
     throw new Error(mkdirRes.output.trim() || `Failed to create virtual git base directory ${GIT_REPOS_BASE}`);
   }
 
   const { exitCode: dirCheckExit, output: isDirOut } = await runShellOutput(
-    `[ -d ${shellQuote(gitFilePath)} ] && echo "dir" || echo "no"`,
+    `[ -d ${shellQuote(rootGitPath)} ] && echo "dir" || echo "no"`,
   );
   if (dirCheckExit !== 0) {
     throw new Error(isDirOut.trim() || 'Failed to inspect .git state');
   }
 
   if (isDirOut.trim() === 'dir') {
-    let moveRes = await runShellOutput(`mv ${shellQuote(gitFilePath)} ${shellQuote(linuxRepoPath)}`);
-    if (moveRes.exitCode !== 0) {
-      // Cross-device mv can fail between shared storage and app private storage; fallback to cp -a + rm -rf
-      const copyRes = await runShellOutput(
-        `cp -a ${shellQuote(gitFilePath)} ${shellQuote(linuxRepoPath)} && rm -rf ${shellQuote(gitFilePath)}`,
+    const sizeBytes = await measureDirectorySizeBytes(rootGitPath, runShellOutput);
+    const summary = await extractSourceGitMetadata(rootGitPath, runShellOutput);
+    const activeBranch = summary.branch || opts?.initBranch || 'main';
+
+    let mode: VirtualGitMigrationMode = opts?.migrationMode ?? 'full';
+    let shallowDepth = opts?.shallowDepth ?? DEFAULT_SHALLOW_COMMIT_DEPTH;
+    let removeOriginal = opts?.removeOriginal !== false;
+
+    if (!opts?.migrationMode && shouldPromptForLargeGit(sizeBytes)) {
+      const decision = await requestLargeGitMigrationChoice({
+        workspacePath: safeCwd,
+        rootGitPath,
+        sizeBytes,
+        summary,
+      });
+      if (!decision) {
+        throw new Error('Cancelled .git migration to virtual storage.');
+      }
+      mode = decision.mode;
+      shallowDepth = Math.max(1, decision.depth || DEFAULT_SHALLOW_COMMIT_DEPTH);
+      removeOriginal = decision.removeOriginal;
+    }
+
+    const notif = useNotificationStore.getState();
+    const loadingId = notif.addNotification({
+      type: 'loading',
+      title: 'Migrating Git Storage',
+      source: 'Git',
+      message:
+        mode === 'fresh'
+          ? 'Creating fresh virtual repository with existing remotes & config…'
+          : mode === 'lastN'
+            ? `Importing last ${shallowDepth} commits into virtual repository…`
+            : `Copying full repository (${formatGitSizeBytes(sizeBytes)}) to virtual storage…`,
+    });
+
+    const finalizeFresh = async (keepOriginal: boolean) => {
+      await initEmptyVirtualRepoDir(linuxRepoPath, safeCwd, activeBranch);
+      await applyRestoredMetadataToVirtualRepo(linuxRepoPath, safeCwd, rootGitPath, summary);
+      await writeMscodePointer(mscodePointerPath, linuxRepoPath);
+      if (!keepOriginal) {
+        await runShellOutput(`rm -rf ${shellQuote(rootGitPath)}`).catch(() => {});
+      }
+      logGit(
+        'Virtual Git',
+        `Initialized Fresh virtual repo (${activeBranch}, ${summary.remotes.length} remote(s)) → ${linuxRepoPath}`,
       );
-      if (copyRes.exitCode !== 0) {
-        await runShellOutput(`rm -rf ${shellQuote(linuxRepoPath)}`).catch(() => {});
-        throw new Error(
-          copyRes.output.trim() || moveRes.output.trim() || 'Failed to migrate .git to virtual storage',
-        );
-      }
-      moveRes = copyRes;
-    }
+    };
 
-    const ptrRes = await runShellOutput(
-      `printf 'gitdir: %s\n' ${shellQuote(linuxRepoPath)} > ${shellQuote(gitFilePath)}`,
-    );
-    if (ptrRes.exitCode !== 0) {
-      throw new Error(ptrRes.output.trim() || 'Failed to write virtual .git pointer file');
+    try {
+      if (mode === 'fresh') {
+        await finalizeFresh(!removeOriginal);
+      } else if (mode === 'lastN') {
+        try {
+          await initEmptyVirtualRepoDir(linuxRepoPath, safeCwd, activeBranch);
+          await applyRestoredMetadataToVirtualRepo(linuxRepoPath, safeCwd, rootGitPath, summary);
+
+          const fileUrl = `file://${rootGitPath}`;
+          let fetchRes = await runShellOutput(
+            `git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} fetch --no-tags --depth=${shallowDepth} ${shellQuote(fileUrl)} "refs/heads/*:refs/heads/*"`,
+            safeCwd,
+          );
+          if (fetchRes.exitCode !== 0) {
+            fetchRes = await runShellOutput(
+              `git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} fetch --no-tags --depth=${shallowDepth} ${shellQuote(fileUrl)} ${shellQuote(`refs/heads/${activeBranch}:refs/heads/${activeBranch}`)}`,
+              safeCwd,
+            );
+          }
+          if (fetchRes.exitCode !== 0) {
+            throw new Error(fetchRes.output.trim() || `Shallow local fetch failed (exit ${fetchRes.exitCode})`);
+          }
+
+          await runShellOutput(
+            `git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} symbolic-ref HEAD ${shellQuote(`refs/heads/${activeBranch}`)}`,
+            safeCwd,
+          ).catch(() => {});
+          await runShellOutput(
+            `git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} --work-tree=${shellQuote(safeCwd)} read-tree HEAD`,
+            safeCwd,
+          ).catch(() => {});
+          // Ensure configured remote URLs aren't overwritten by local fetch
+          await applyRestoredMetadataToVirtualRepo(linuxRepoPath, safeCwd, rootGitPath, summary);
+          await writeMscodePointer(mscodePointerPath, linuxRepoPath);
+          if (removeOriginal) {
+            await runShellOutput(`rm -rf ${shellQuote(rootGitPath)}`).catch(() => {});
+          }
+          logGit('Virtual Git', `Shallow-migrated last ${shallowDepth} commits → .mscode/.git (${linuxRepoPath})`);
+        } catch (shallowErr: any) {
+          await runShellOutput(`rm -rf ${shellQuote(linuxRepoPath)}`).catch(() => {});
+          logGit(
+            'Virtual Git',
+            `Shallow import failed (${shallowErr?.message || 'error'}); falling back to Fresh without deleting original .git`,
+          );
+          await finalizeFresh(true);
+          notif.addNotification({
+            type: 'info',
+            title: 'Fallback to Fresh Repository',
+            source: 'Git',
+            message:
+              'Shallow import failed; created a Fresh virtual repo with your remotes & config. Original .git was kept untouched.',
+          });
+        }
+      } else {
+        // Full copy: copy first, verify repo integrity, and ONLY delete original .git afterwards.
+        const copyRes = await runShellOutput(`cp -a ${shellQuote(rootGitPath)} ${shellQuote(linuxRepoPath)}`);
+        const verifyRes =
+          copyRes.exitCode === 0
+            ? await runShellOutput(
+                `git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} rev-parse --git-dir`,
+                safeCwd,
+              )
+            : { exitCode: 1, output: '' };
+
+        if (copyRes.exitCode !== 0 || verifyRes.exitCode !== 0) {
+          await runShellOutput(`rm -rf ${shellQuote(linuxRepoPath)}`).catch(() => {});
+          logGit(
+            'Virtual Git',
+            `Full copy failed (${copyRes.output.trim() || verifyRes.output.trim() || 'I/O error'}); falling back to Fresh without deleting original .git`,
+          );
+          await finalizeFresh(true);
+          notif.addNotification({
+            type: 'warning',
+            title: 'Full Copy Failed — Using Fresh Virtual Repo',
+            source: 'Git',
+            message:
+              'Full .git copy did not finish (storage may be full). Created a Fresh virtual repo with your remotes & config and kept the original .git folder intact.',
+          });
+        } else {
+          await writeMscodePointer(mscodePointerPath, linuxRepoPath);
+          await runShellOutput(
+            `git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} config core.worktree ${shellQuote(safeCwd)}`,
+          ).catch(() => {});
+          await ensureVirtualExclude(linuxRepoPath);
+          if (removeOriginal) {
+            await runShellOutput(`rm -rf ${shellQuote(rootGitPath)}`).catch(() => {});
+          }
+          logGit('Virtual Git', `Migrated full .git (${formatGitSizeBytes(sizeBytes)}) → .mscode/.git (${linuxRepoPath})`);
+        }
+      }
+    } finally {
+      notif.removeNotification(loadingId);
     }
-    logGit('Virtual Git', `Migrated .git → ${linuxRepoPath}`);
   } else {
-    // Only remove a broken/stale .git file (never blindly rm -rf a directory)
-    if (existingVirtual) {
-      const rmRes = await runShellOutput(`rm -f ${shellQuote(gitFilePath)}`);
-      if (rmRes.exitCode !== 0) {
-        throw new Error(rmRes.output.trim() || 'Failed to clear broken .git pointer file');
-      }
-    }
-
     const branch = opts?.initBranch || 'main';
-    let initRes = await runShellOutput(
-      `git -c safe.directory="*" init -b ${shellQuote(branch)} --separate-git-dir=${shellQuote(linuxRepoPath)}`,
+    await initEmptyVirtualRepoDir(linuxRepoPath, safeCwd, branch);
+    await runShellOutput(
+      `git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} config core.bare false && git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} config core.worktree ${shellQuote(safeCwd)}`,
       safeCwd,
     );
-    if (initRes.exitCode !== 0) {
-      // Fallback if git binary does not support `init -b`
-      await runShellOutput(`rm -rf ${shellQuote(linuxRepoPath)}`).catch(() => {});
-      await runShellOutput(`rm -f ${shellQuote(gitFilePath)}`).catch(() => {});
-      initRes = await runShellOutput(
-        `git -c safe.directory="*" init --separate-git-dir=${shellQuote(linuxRepoPath)}`,
-        safeCwd,
-      );
-      if (initRes.exitCode !== 0) {
-        throw new Error(initRes.output.trim() || `Virtual git init failed (exit ${initRes.exitCode})`);
-      }
-      await runShellOutput(
-        `git -c safe.directory="*" symbolic-ref HEAD ${shellQuote(`refs/heads/${branch}`)}`,
-        safeCwd,
-      );
-    }
-    logGit('Virtual Git', `Init with separate-git-dir → ${linuxRepoPath}`);
+    await writeMscodePointer(mscodePointerPath, linuxRepoPath);
+    await ensureVirtualExclude(linuxRepoPath);
+    logGit('Virtual Git', `Init virtual repo in .mscode/.git → ${linuxRepoPath}`);
   }
 
   virtualApproved.add(cwd);
   return linuxRepoPath;
+}
+
+/**
+ * Allows migrating an existing `.git` folder on shared storage directly from commands/menus.
+ */
+export async function migrateWorkspaceGitToVirtual(cwd: string): Promise<string> {
+  return enableVirtualGit(cwd);
 }
 
 async function handleBrokenRepoRecovery(cwd: string, failedCommand: string, hideLog: boolean): Promise<string> {
@@ -706,9 +972,8 @@ async function handlePermissionWithVirtualOffer(
     throw new Error(errMessage);
   }
 
-  // If .git is already a valid virtual gitdir pointer on app storage, retrying virtual migration cannot fix this error
   const safeCwd = getSafeCwd(cwd);
-  const existingVirtual = await readValidVirtualGitDir(`${safeCwd}/.git`);
+  const existingVirtual = await readValidVirtualGitDir(getMscodePointerPath(safeCwd));
   if (existingVirtual && existingVirtual.targetPath && existingVirtual.targetExists) {
     throw new Error(errMessage);
   }
@@ -738,22 +1003,25 @@ export async function run(
   if (myEpoch !== gitAbortEpoch) {
     throw new Error('Git operation stopped by user.');
   }
-  // Only validate existing virtual links — never auto-migrate
-  await validateVirtualGitLinks(cwd);
+  const activeVirtualGitDir = await validateVirtualGitLinks(cwd);
   if (myEpoch !== gitAbortEpoch) {
     throw new Error('Git operation stopped by user.');
   }
+
+  const safeCwd = cwd.startsWith('/storage/emulated/0')
+    ? cwd
+    : cwd.replace('/sdcard', '/storage/emulated/0');
+  const isInitOrClone = /^\s*(?:-c\s+\S+\s+)*(?:init|clone)\b/.test(command);
+  const virtualArgs =
+    activeVirtualGitDir && !isInitOrClone
+      ? `--git-dir=${shellQuote(activeVirtualGitDir)} --work-tree=${shellQuote(safeCwd)} `
+      : '';
 
   return new Promise((resolve, reject) => {
     let output = '';
     let settled = false;
     const execId = nextGitExecId++;
-    const safeCommand = `-c safe.directory="*" ${command}`;
-    // Prefer real path — /storage/emulated/0 works when app has storage access.
-    // /sdcard is only an alias; do not force virtual/shared storage.
-    const safeCwd = cwd.startsWith('/storage/emulated/0')
-      ? cwd
-      : cwd.replace('/sdcard', '/storage/emulated/0');
+    const safeCommand = `${virtualArgs}-c safe.directory="*" ${command}`;
 
     const execution = taskManager.execute(`git ${safeCommand}`, safeCwd, (data) => {
       output += data;
@@ -812,7 +1080,7 @@ export async function run(
 
           if (errMessage.includes('fatal: not a git repository')) {
             const { output: existsOut } = await runShellOutput(
-              `[ -e ${shellQuote(`${safeCwd}/.git`)} ] && echo "yes" || echo "no"`,
+              `([ -e ${shellQuote(`${safeCwd}/.git`)} ] || [ -e ${shellQuote(getMscodePointerPath(safeCwd))} ]) && echo "yes" || echo "no"`,
             );
             if (myEpoch !== gitAbortEpoch) {
               finishReject(new Error('Git operation stopped by user.'));

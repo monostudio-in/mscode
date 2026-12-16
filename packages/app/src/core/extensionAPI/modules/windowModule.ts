@@ -15,6 +15,7 @@ import { createWorkbenchAPI }    from './window/workbenchAPI';
 import { fileDecorationsAPI }  from './window/fileDecorationsAPI';
 import { createSidebarAPI }      from './window/sidebarAPI';
 import { createPreviewerAPI }    from './window/previewerAPI';
+import { createCustomEditorAPI } from './window/customEditorAPI';
 import { createBrowserAPI }      from './window/browserAPI';
 
 import { useTreeViewRegistry } from '../registry/treeViewRegistry';
@@ -37,6 +38,7 @@ export const createWindowModule = (extId: string) => {
     createWorkbenchAPI(),
     createSidebarAPI(extId),
     createPreviewerAPI(extId),
+    createCustomEditorAPI(extId),
     createBrowserAPI(extId),
   
     {

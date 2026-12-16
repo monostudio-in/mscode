@@ -380,3 +380,77 @@
   color: var(--ms-text-faded, #aaaaaa);
   cursor: pointer;
 }
+
+/* ── Centered Untitled Inline Hint Overlay ── */
+.ms-untitled-hint-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 12;
+  padding: 16px;
+}
+
+.ms-untitled-hint-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  text-align: center;
+  max-width: 92vw;
+}
+
+.ms-untitled-hint-action {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ms-text-faded, #9a9a9a);
+  font-size: 13px;
+  font-family: var(--ms-font-ui, sans-serif);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.ms-untitled-hint-action:hover,
+.ms-untitled-hint-action:focus-visible {
+  background: var(--ms-bg-surface, rgba(255, 255, 255, 0.06));
+  color: var(--ms-text-main, #e0e0e0);
+  outline: none;
+}
+
+.ms-untitled-hint-glyph {
+  font-family: var(--ms-font-mono, monospace);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ms-text-faded, #9a9a9a);
+}
+
+.ms-untitled-hint-link {
+  color: var(--ms-settings-link-color, #3794ff);
+}
+
+.ms-untitled-hint-chevron {
+  opacity: 0.85;
+}
+
+.ms-untitled-hint-suffix {
+  color: var(--ms-text-faded, #9a9a9a);
+  font-size: 12.5px;
+}
+
+.ms-untitled-hint-caption {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ms-text-faded, #858585);
+  opacity: 0.72;
+  letter-spacing: 0.01em;
+}
+

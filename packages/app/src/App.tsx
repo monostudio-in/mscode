@@ -19,6 +19,9 @@ import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import { CommandPalette } from '@/ui/components/CommandPalette/CommandPalette';
 import { GitIdentityModal } from '@/features/git/components/GitIdentityModal';
 import { TerminalModeOnboardingModal } from '@/features/termis/components/terminal/onboarding/TerminalModeOnboardingModal';
+import { TerminalCommandPermissionModal } from '@/core/security/TerminalCommandPermissionModal';
+import { LargeGitImportModal } from '@/features/git/components/LargeGitImportModal';
+import { VirtualGitCleanupModal } from '@/features/git/components/VirtualGitCleanupModal';
 import { useAppPaletteProviders } from '@/features/editor/hooks/registerAppPaletteProviders';
 
 import { keybindingManager } from '@/core/keybindings/keybindingManager';
@@ -424,7 +427,10 @@ const App = () => {
       <CommandPalette />
       <GlobalModal />
       <TerminalModeOnboardingModal />
+      <TerminalCommandPermissionModal />
       <GitIdentityModal />
+      <LargeGitImportModal />
+      <VirtualGitCleanupModal />
       <RenameFileModal />
       <FilePickerModal />
       <ToastContainer />

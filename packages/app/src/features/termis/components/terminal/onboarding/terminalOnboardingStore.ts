@@ -138,3 +138,15 @@ export const useTerminalOnboardingStore = create<TerminalOnboardingState>((set, 
     });
   },
 }));
+
+/**
+ * Blocks until the user completes first-run Terminal backend onboarding.
+ * Opens the Terminal Setup confirmation modal immediately if not yet confirmed.
+ */
+export function waitForTerminalOnboarding(): Promise<ExecMode> {
+  return new Promise<ExecMode>((resolve) => {
+    useTerminalOnboardingStore.getState().requireOnboarding((chosenMode) => {
+      resolve(chosenMode);
+    });
+  });
+}

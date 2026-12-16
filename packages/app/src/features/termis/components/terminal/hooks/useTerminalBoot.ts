@@ -5,101 +5,113 @@ import { Capacitor } from '@capacitor/core';
 import { useNotificationStore } from '@/store/notificationStore';
 import { NativeTerminal } from '../core/TerminalProcess';
 import { checkForAlpineUpdate } from '../proot/alpineUpdateService';
+import {
+  hasCompletedTerminalOnboarding,
+  useTerminalOnboardingStore,
+} from '../onboarding/terminalOnboardingStore';
 
 /**
  * Custom hook managing the terminal environment lifecycle during application boot.
- * Automates the validation and extraction of required binary runtime root files
- * if the host environment is not yet initialized.
+ * Waits until first-run Terminal onboarding has been confirmed by the user so Alpine
+ * is never silently downloaded/initialized in the background before confirmation.
  */
 export function useTerminalBoot(): void {
-    useEffect(() => {
-        // Initialization routines are exclusively required for native device platform hosts
-        if (!Capacitor.isNativePlatform()) return;
+  const onboardingCompleted = useTerminalOnboardingStore((s) => s.completed);
 
-        let updateTimer: ReturnType<typeof setTimeout> | null = null;
-        const scheduleAlpineUpdateCheck = () => {
-            if (updateTimer) clearTimeout(updateTimer);
-            updateTimer = setTimeout(() => {
-                void checkForAlpineUpdate({ force: false, silent: true });
-            }, 6000);
-        };
+  useEffect(() => {
+    // Initialization routines are exclusively required for native device platform hosts
+    if (!Capacitor.isNativePlatform()) return;
+    if (!onboardingCompleted && !hasCompletedTerminalOnboarding()) return;
 
-        const bootSetup = async (): Promise<void> => {
-            try {
-                // 1. Verify if the system root environment is already staged
-                const { isReady } = await NativeTerminal.checkSetup();
-                
-                if (isReady) {
-                    scheduleAlpineUpdateCheck();
-                    return; 
-                }
+    let cancelled = false;
+    let updateTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleAlpineUpdateCheck = () => {
+      if (cancelled) return;
+      if (updateTimer) clearTimeout(updateTimer);
+      updateTimer = setTimeout(() => {
+        if (!cancelled) {
+          void checkForAlpineUpdate({ force: false, silent: true });
+        }
+      }, 6000);
+    };
 
-                // 2. Alpine-branded setup status (version + progress-style loading)
-                const notifId = 'term-setup-boot';
-                useNotificationStore.getState().addNotification({
-                    id: notifId,
-                    type: 'loading',
-                    title: 'Alpine Linux',
-                    source: 'System',
-                    message:
-                        'Alpine minirootfs 3.24.4\n' +
-                        'Downloading / extracting rootfs…\n' +
-                        'This may take a minute on first launch.',
-                    progress: 15,
-                });
+    const bootSetup = async (): Promise<void> => {
+      try {
+        // 1. Verify if the system root environment is already staged
+        const { isReady } = await NativeTerminal.checkSetup();
+        if (cancelled) return;
 
-                // 3. Perform asynchronous file system setup and binary installation
-                try {
-                    useNotificationStore.getState().updateNotification(notifId, {
-                        progress: 40,
-                        message:
-                            'Alpine Linux 3.24.4\n' +
-                            'Installing root filesystem…',
-                    });
-                } catch { /* ignore */ }
+        if (isReady) {
+          scheduleAlpineUpdateCheck();
+          return;
+        }
 
-                await NativeTerminal.initSetup();
+        // 2. Alpine-branded setup status (version + progress-style loading)
+        const notifId = 'term-setup-boot';
+        useNotificationStore.getState().addNotification({
+          id: notifId,
+          type: 'loading',
+          title: 'Alpine Linux',
+          source: 'System',
+          message:
+            'Alpine minirootfs 3.24.4\n' +
+            'Downloading / extracting rootfs…\n' +
+            'This may take a minute on first launch.',
+          progress: 15,
+        });
 
-                // Prefer explicit proot rootfs ensure (CDN 3.24.4)
-                try {
-                    useNotificationStore.getState().updateNotification(notifId, {
-                        progress: 75,
-                        message: 'Alpine Linux 3.24.4\nFinishing setup…',
-                    });
-                    await NativeTerminal.ensureProotRootfs?.({});
-                } catch { /* initSetup may already cover native bootstrap */ }
+        try {
+          useNotificationStore.getState().updateNotification(notifId, {
+            progress: 40,
+            message: 'Alpine Linux 3.24.4\nInstalling root filesystem…',
+          });
+        } catch {
+          /* ignore */
+        }
 
-                // 4. Signal successful installation to the user interface
-                useNotificationStore.getState().updateNotification(notifId, {
-                    type: 'success',
-                    title: 'Alpine Linux Ready',
-                    message: 'Alpine 3.24.4 is installed. Linux terminal is ready.',
-                    progress: 100,
-                });
-                
-                // Clear the notification after a brief success delay
-                setTimeout(() => {
-                    useNotificationStore.getState().dismissToast(notifId);
-                }, 3000);
+        await NativeTerminal.initSetup();
+        if (cancelled) return;
 
-                scheduleAlpineUpdateCheck();
+        try {
+          useNotificationStore.getState().updateNotification(notifId, {
+            progress: 75,
+            message: 'Alpine Linux 3.24.4\nFinishing setup…',
+          });
+          await NativeTerminal.ensureProotRootfs?.({});
+        } catch {
+          /* initSetup may already cover native bootstrap */
+        }
 
-            } catch (error: any) {
-                // 5. Catch and log terminal startup failures to the diagnostic notification stack
-                console.error("❌ [Terminal] Boot setup failed:", error);
-                useNotificationStore.getState().addNotification({
-                    type: 'error',
-                    title: 'Terminal Setup Failed',
-                    source: 'System',
-                    message: error.message || 'An unknown error occurred during setup.',
-                });
-            }
-        };
+        if (cancelled) return;
+        useNotificationStore.getState().updateNotification(notifId, {
+          type: 'success',
+          title: 'Alpine Linux Ready',
+          message: 'Alpine 3.24.4 is installed. Linux terminal is ready.',
+          progress: 100,
+        });
 
-        bootSetup();
+        setTimeout(() => {
+          useNotificationStore.getState().dismissToast(notifId);
+        }, 3000);
 
-        return () => {
-            if (updateTimer) clearTimeout(updateTimer);
-        };
-    }, []);
+        scheduleAlpineUpdateCheck();
+      } catch (error: any) {
+        if (cancelled) return;
+        console.error('❌ [Terminal] Boot setup failed:', error);
+        useNotificationStore.getState().addNotification({
+          type: 'error',
+          title: 'Terminal Setup Failed',
+          source: 'System',
+          message: error.message || 'An unknown error occurred during setup.',
+        });
+      }
+    };
+
+    void bootSetup();
+
+    return () => {
+      cancelled = true;
+      if (updateTimer) clearTimeout(updateTimer);
+    };
+  }, [onboardingCompleted]);
 }

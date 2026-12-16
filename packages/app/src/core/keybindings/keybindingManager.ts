@@ -197,6 +197,18 @@ class KeybindingManager {
     return this.baseBindings.map((kb) => ({ ...kb }));
   }
 
+  private isExternalTextInputFocused(): boolean {
+    if (typeof document === 'undefined') return false;
+    const active = document.activeElement as HTMLElement | null;
+    if (!active) return false;
+    // Allow Mono Editor's internal textarea; block external inputs/textareas/overlays (Command Palette, Modals, Settings, Search).
+    if (active.closest('.mono-editor, [data-mono-editor="true"]')) return false;
+    if (active.closest('.ms-palette-overlay, .ms-modal-backdrop')) return true;
+    const tag = active.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return active.isContentEditable;
+  }
+
   /**
    * Captures raw input strokes, evaluates sequence variations against focus properties, 
    * and blocks operational defaults to safely divert instruction signals.
@@ -209,6 +221,7 @@ class KeybindingManager {
     const pressedCombo = this.getEventString(e);
     if (!pressedCombo) return;
 
+    const externalInputFocused = this.isExternalTextInputFocused();
     const wasInChordMode = !!this.activeChordPrefix;
     const sequenceToTest = this.activeChordPrefix
       ? `${this.activeChordPrefix} ${pressedCombo}`
@@ -219,6 +232,20 @@ class KeybindingManager {
     // Evaluate backwards (Right-to-Left) so User > Extension > Core > Mono precedence applies cleanly
     for (let i = this.keybindings.length - 1; i >= 0; i--) {
       const kb = this.keybindings[i];
+
+      if (externalInputFocused) {
+        if (kb.when && (kb.when.includes('editorTextFocus') || kb.when.includes('editorHasSelection'))) {
+          continue;
+        }
+        if (
+          kb.command.startsWith('editor.action.clipboard') ||
+          kb.command === 'editor.action.selectAll' ||
+          kb.command === 'editor.action.undo' ||
+          kb.command === 'editor.action.redo'
+        ) {
+          continue;
+        }
+      }
 
       if (kb.when && !contextKeyService.evaluate(kb.when)) continue;
       if (kb.whenEvaluator && !kb.whenEvaluator()) continue;

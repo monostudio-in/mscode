@@ -18,27 +18,44 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
   const activeSessionId = useDebugStore((s) => s.activeSessionId);
   const togglePhoneSheet = useDebugStore((s) => s.togglePhoneSheet);
   const viewportSizeClass = useDeviceStore((s) => s.viewportSizeClass);
+  const formFactor = useDeviceStore((s) => s.formFactor);
+  const pointerType = useDeviceStore((s) => s.pointer);
   const locationSetting = String(
     useSettingsStore((s) => s.settings['debug.toolBarLocation']) || 'floating',
+  );
+  const showInspectorInToolbar = Boolean(
+    useSettingsStore((s) => s.settings['debug.toolbar.showInspectorButton']),
   );
 
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number }>(() => ({
-    x: typeof window !== 'undefined' ? Math.max(8, Math.round(window.innerWidth / 2 - 155)) : 200,
+    x: typeof window !== 'undefined' ? Math.max(8, Math.round(window.innerWidth / 2 - 140)) : 200,
     y: 44,
   }));
-  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
-    null,
-  );
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
 
   const isCompact = viewportSizeClass === 'compact';
   const effectiveDocked = locationSetting === 'docked';
+  // Show grip only on large desktop/laptop screens (never on phones, even in horizontal orientation)
+  const showDesktopDragGrip =
+    !effectiveDocked &&
+    formFactor === 'desktop' &&
+    viewportSizeClass === 'expanded' &&
+    pointerType !== 'touch';
 
   useEffect(() => {
     if (effectiveDocked || typeof window === 'undefined') return;
     const clampToViewport = () => {
-      const w = toolbarRef.current?.offsetWidth || 260;
-      const h = toolbarRef.current?.offsetHeight || 44;
+      const w = toolbarRef.current?.offsetWidth || 240;
+      const h = toolbarRef.current?.offsetHeight || 30;
       const maxX = Math.max(8, window.innerWidth - w - 8);
       const maxY = Math.max(8, window.innerHeight - h - 8);
       setPos((prev) => ({
@@ -65,32 +82,60 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
 
   const onDragStart = (e: React.PointerEvent) => {
     if (effectiveDocked) return;
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const targetEl = e.target as Element | null;
+    if (targetEl?.closest('select, option')) return;
+    suppressClickRef.current = false;
     dragRef.current = {
+      pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       origX: pos.x,
       origY: pos.y,
+      moved: false,
     };
   };
 
   const onDragMove = (e: React.PointerEvent) => {
-    if (!dragRef.current) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    const w = toolbarRef.current?.offsetWidth || 260;
-    const h = toolbarRef.current?.offsetHeight || 44;
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      suppressClickRef.current = true;
+      toolbarRef.current?.setPointerCapture?.(e.pointerId);
+    }
+    const w = toolbarRef.current?.offsetWidth || 240;
+    const h = toolbarRef.current?.offsetHeight || 30;
     const maxX = Math.max(8, window.innerWidth - w - 8);
     const maxY = Math.max(8, window.innerHeight - h - 8);
     setPos({
-      x: Math.min(maxX, Math.max(8, dragRef.current.origX + dx)),
-      y: Math.min(maxY, Math.max(8, dragRef.current.origY + dy)),
+      x: Math.min(maxX, Math.max(8, drag.origX + dx)),
+      y: Math.min(maxY, Math.max(8, drag.origY + dy)),
     });
   };
 
-  const onDragEnd = () => {
+  const onDragEnd = (e: React.PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const didMove = drag.moved;
     dragRef.current = null;
+    if (didMove) {
+      toolbarRef.current?.releasePointerCapture?.(e.pointerId);
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 60);
+    }
+  };
+
+  const handleClickCapture = (e: React.MouseEvent) => {
+    if (suppressClickRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      suppressClickRef.current = false;
+    }
   };
 
   return (
@@ -100,16 +145,15 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
       style={!effectiveDocked ? { left: pos.x, top: pos.y } : undefined}
       role="toolbar"
       aria-label={t('Debug Controls')}
+      onPointerDown={!effectiveDocked ? onDragStart : undefined}
+      onPointerMove={!effectiveDocked ? onDragMove : undefined}
+      onPointerUp={!effectiveDocked ? onDragEnd : undefined}
+      onPointerCancel={!effectiveDocked ? onDragEnd : undefined}
+      onClickCapture={!effectiveDocked ? handleClickCapture : undefined}
     >
       <div className="ms-debug-toolbar-group">
-        {!effectiveDocked && (
-          <div
-            className="ms-debug-toolbar-drag"
-            title={t('Drag toolbar')}
-            onPointerDown={onDragStart}
-            onPointerMove={onDragMove}
-            onPointerUp={onDragEnd}
-          >
+        {showDesktopDragGrip && (
+          <div className="ms-debug-toolbar-drag" title={t('Drag toolbar')}>
             <Icon name="gripper" size={14} />
           </div>
         )}
@@ -121,7 +165,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
             title={t('Continue (F5)')}
             onClick={() => void commands.executeCommand('workbench.action.debug.continue')}
           >
-            <Icon name="debug-continue" size={16} />
+            <Icon name="debug-continue" size={15} />
           </button>
         ) : (
           <button
@@ -130,7 +174,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
             title={t('Pause (F6)')}
             onClick={() => void commands.executeCommand('workbench.action.debug.pause')}
           >
-            <Icon name="debug-pause" size={16} />
+            <Icon name="debug-pause" size={15} />
           </button>
         )}
 
@@ -141,7 +185,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
           disabled={!isStopped}
           onClick={() => void commands.executeCommand('workbench.action.debug.stepOver')}
         >
-          <Icon name="debug-step-over" size={16} />
+          <Icon name="debug-step-over" size={15} />
         </button>
 
         <button
@@ -151,7 +195,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
           disabled={!isStopped}
           onClick={() => void commands.executeCommand('workbench.action.debug.stepInto')}
         >
-          <Icon name="debug-step-into" size={16} />
+          <Icon name="debug-step-into" size={15} />
         </button>
 
         <button
@@ -161,7 +205,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
           disabled={!isStopped}
           onClick={() => void commands.executeCommand('workbench.action.debug.stepOut')}
         >
-          <Icon name="debug-step-out" size={16} />
+          <Icon name="debug-step-out" size={15} />
         </button>
 
         {supportsStepBack && (
@@ -172,7 +216,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
             disabled={!isStopped}
             onClick={() => void commands.executeCommand('workbench.action.debug.stepBack')}
           >
-            <Icon name="debug-step-back" size={16} />
+            <Icon name="debug-step-back" size={15} />
           </button>
         )}
 
@@ -182,7 +226,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
           title={t('Restart (Ctrl+Shift+F5)')}
           onClick={() => void commands.executeCommand('workbench.action.debug.restart')}
         >
-          <Icon name="debug-restart" size={16} />
+          <Icon name="debug-restart" size={15} />
         </button>
 
         <button
@@ -195,46 +239,48 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
             )
           }
         >
-          <Icon name={isAttach ? 'debug-disconnect' : 'debug-stop'} size={16} />
+          <Icon name={isAttach ? 'debug-disconnect' : 'debug-stop'} size={15} />
         </button>
       </div>
 
-      <div className="ms-debug-toolbar-group">
-        {sessions.length > 1 && (
-          <select
-            aria-label={t('Active Debug Session')}
-            value={active.id}
-            onChange={(e) => debugSessionManager.setActiveSession(e.target.value)}
-            style={{
-              height: 24,
-              maxWidth: 120,
-              fontSize: 11,
-              background: 'var(--ms-input-bg)',
-              color: 'var(--ms-input-fg)',
-              border: '1px solid var(--ms-input-border)',
-              borderRadius: 4,
-              padding: '0 4px',
-            }}
-          >
-            {sessions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        )}
+      {(sessions.length > 1 || (isCompact && showInspectorInToolbar)) && (
+        <div className="ms-debug-toolbar-group">
+          {sessions.length > 1 && (
+            <select
+              aria-label={t('Active Debug Session')}
+              value={active.id}
+              onChange={(e) => debugSessionManager.setActiveSession(e.target.value)}
+              style={{
+                height: 24,
+                maxWidth: 110,
+                fontSize: 11,
+                background: 'var(--ms-input-bg)',
+                color: 'var(--ms-input-fg)',
+                border: '1px solid var(--ms-input-border)',
+                borderRadius: 4,
+                padding: '0 4px',
+              }}
+            >
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          )}
 
-        {isCompact && (
-          <button
-            type="button"
-            className="ms-debug-toolbar-btn"
-            title={t('Toggle Debug Inspector')}
-            onClick={() => togglePhoneSheet()}
-          >
-            <Icon name="list-tree" size={16} />
-          </button>
-        )}
-      </div>
+          {isCompact && showInspectorInToolbar && (
+            <button
+              type="button"
+              className="ms-debug-toolbar-btn"
+              title={t('Toggle Debug Inspector')}
+              onClick={() => togglePhoneSheet()}
+            >
+              <Icon name="list-tree" size={15} />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

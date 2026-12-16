@@ -7,6 +7,7 @@ import {
   runShellOutput,
   shellQuote,
   getSafeCwd,
+  migrateWorkspaceGitToVirtual,
 }                                                                 from './modules/gitRunner';
 import { getConfig, setConfig, getUserIdentity }                  from './modules/gitConfig';
 import {
@@ -115,6 +116,7 @@ export const GitBackend = {
   init,
   clone,
   createGithubRepo,
+  migrateWorkspaceGitToVirtual,
 
   // Stash
   getStashes,

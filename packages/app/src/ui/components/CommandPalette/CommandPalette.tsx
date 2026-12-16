@@ -218,7 +218,12 @@ export const CommandPalette: React.FC = () => {
 
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 40);
+      if (document.activeElement instanceof HTMLElement && document.activeElement !== inputRef.current) {
+        document.activeElement.blur?.();
+      }
+      inputRef.current?.focus();
+      const tId = window.setTimeout(() => inputRef.current?.focus(), 40);
+      return () => window.clearTimeout(tId);
     }
   }, [isOpen]);
 
@@ -418,6 +423,7 @@ export const CommandPalette: React.FC = () => {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
+            onPaste={(e) => e.stopPropagation()}
           />
         </div>
 

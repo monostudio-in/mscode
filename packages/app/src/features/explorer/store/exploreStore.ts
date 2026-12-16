@@ -91,6 +91,7 @@ interface ExplorerState {
   refreshId: number;
   workspaceName: string | null;
   workspacePath: string | null;
+  virtualGitDir: string | null;
   expandedFolders: string[];
   explorerScrollTop: number;
   explorerScrollLeft: number;
@@ -115,6 +116,7 @@ interface ExplorerState {
   setInlineAction: (action: InlineAction | null) => void;
   triggerRefresh: () => void;
   setWorkspace: (name: string | null, path: string | null) => void;
+  setVirtualGitDir: (dir: string | null) => void;
   toggleFolder: (path: string, isOpen: boolean) => void;
   collapseAllFolders: () => void;
   setExplorerScroll: (scrollTop: number, scrollLeft?: number) => void;
@@ -155,6 +157,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   refreshId: 0,
   workspaceName: null,
   workspacePath: null,
+  virtualGitDir: null,
   expandedFolders: [],
   explorerScrollTop: 0,
   explorerScrollLeft: 0,
@@ -172,6 +175,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   
   setSelectedItem: (item) => set({ selectedItem: item }),
   setInlineAction: (action) => set({ inlineAction: action }),
+  setVirtualGitDir: (dir) => set({ virtualGitDir: dir }),
   triggerRefresh: () => set((state) => ({ refreshId: state.refreshId + 1 })),
 
   enterSelectionMode: (initialPath) => set((state) => {

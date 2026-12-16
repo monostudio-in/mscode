@@ -320,6 +320,24 @@ export const RichText: React.FC<RichTextProps> = memo(
       };
     }, [isComplex, onLinkClick, enableCodeCopy]);
 
+    const preprocessedText = useMemo(
+      () => (isComplex ? text.replace(/`?#([a-zA-Z0-9._-]+)#`?/g, '[`#$1`](#$1)') : ''),
+      [isComplex, text],
+    );
+
+    const markdownElement = useMemo(() => {
+      if (!isComplex || !preprocessedText) return null;
+      return (
+        <ReactMarkdown
+          remarkPlugins={REMARK_PLUGINS}
+          rehypePlugins={REHYPE_PLUGINS}
+          components={components}
+        >
+          {preprocessedText}
+        </ReactMarkdown>
+      );
+    }, [isComplex, preprocessedText, components]);
+
     if (!text) return null;
 
     if (!isComplex) {
@@ -330,17 +348,9 @@ export const RichText: React.FC<RichTextProps> = memo(
       );
     }
 
-    const preprocessedText = text.replace(/`?#([a-zA-Z0-9._-]+)#`?/g, '[`#$1`](#$1)');
-
     return (
       <div className={`ms-richtext markdown-body ${className}`.trim()}>
-        <ReactMarkdown
-          remarkPlugins={REMARK_PLUGINS}
-          rehypePlugins={REHYPE_PLUGINS}
-          components={components}
-        >
-          {preprocessedText}
-        </ReactMarkdown>
+        {markdownElement}
       </div>
     );
   },

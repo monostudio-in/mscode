@@ -24,6 +24,8 @@ import {
   unregisterExtensionPermissions,
   useExtensionModalStore,
 } from '@/store/extensionModalStore';
+import { customEditorRegistry } from '@/core/extensionAPI/registry/editorRegistry';
+import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
 import type { Extension } from '../types';
 import {
   LANGUAGE_ALIASES,
@@ -326,12 +328,16 @@ export const ExtensionHost = {
 
       useExtensionModalStore.getState().closeByExtension(extId);
       unregisterExtensionPermissions(extId);
+      customEditorRegistry.unregisterByExtension(extId);
+      customPreviewerRegistry.unregisterByExtension(extId);
       cleanupSandboxDOM(extId);
       activeMap.delete(extId);
       logHost(`🛑 Deactivated: ${extId}`);
     } catch (err: any) {
       useExtensionModalStore.getState().closeByExtension(extId);
       unregisterExtensionPermissions(extId);
+      customEditorRegistry.unregisterByExtension(extId);
+      customPreviewerRegistry.unregisterByExtension(extId);
       cleanupSandboxDOM(extId);
       activeMap.delete(extId);
       logHost(`❌ Deactivation error: ${extId} - ${err?.message || err}`, true);

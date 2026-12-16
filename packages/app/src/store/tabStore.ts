@@ -36,6 +36,8 @@ export interface Tab {
   showQuickBar?: boolean;
   showStatusBar?: boolean;
   showBreadcrumb?: boolean;
+  /** Selected custom editor provider ID (e.g., 'default', 'mscode.markdownEditor', 'mscode.searchEditor') */
+  customEditorId?: string;
   /** Optional resource URI (e.g. file:///...) */
   resource?: string;
   /** Optional target group / viewColumn metadata (additive). */
