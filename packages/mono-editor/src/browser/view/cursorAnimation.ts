@@ -50,6 +50,7 @@ export class CursorAnimationController {
   private blinkingMode: CursorBlinkingMode = 'blink';
   private smoothMode: CursorSmoothCaretAnimationMode = 'off';
   private focused = false;
+  private hideOnBlur = false;
   private pointerHeld = false;
   private lastActivityAt = 0;
   private pendingHint: CaretMotionHint = 'immediate';
@@ -90,6 +91,10 @@ export class CursorAnimationController {
     if (mode === 'off') {
       this.animActive = false;
     }
+  }
+
+  setHideOnBlur(hide: boolean): void {
+    this.hideOnBlur = hide;
   }
 
   setFocused(focused: boolean): void {
@@ -210,7 +215,7 @@ export class CursorAnimationController {
   }
 
   private computeBlink(now: number): { opacity: number; scaleY: number; needsContinuousRaf: boolean } {
-    if (!this.focused) return { opacity: 0.45, scaleY: 1, needsContinuousRaf: false };
+    if (!this.focused) return { opacity: this.hideOnBlur ? 0 : 0.45, scaleY: 1, needsContinuousRaf: false };
     if (this.pointerHeld || this.blinkingMode === 'solid') {
       return { opacity: 1, scaleY: 1, needsContinuousRaf: false };
     }

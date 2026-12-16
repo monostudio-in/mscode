@@ -1,5 +1,9 @@
 package com.editor.mscode.terminal;
 
+import com.editor.mscode.processes.ProcessRecord;
+import com.editor.mscode.processes.ProcessSupervisorManager;
+import com.editor.mscode.processes.SupervisorNative;
+
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
@@ -11,6 +15,7 @@ import java.net.ServerSocket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -20,15 +25,9 @@ import java.util.function.Consumer;
 
 /**
  * Java-side WebSocket server that bridges a process's stdio to WebSocket clients.
- *
- * Lifecycle:
- *  • One ProcessServer per LSP session.
- *  • Language-server process is spawned on first client open.
- *  • Client disconnect → process destroyed + server stopped.
- *  • forceStop() can also tear everything down explicitly (language switch / kill).
- *
- * Debug: logCallback receives stderr, exit codes, and spawn info so the JS
- * Output panel can show them without logcat (GitHub-workflow builds).
+ * Spawns children in an isolated setsid() process group and registers them with
+ * ProcessSupervisorManager so LSP & DAP servers appear in Process Manager with
+ * live RAM/CPU telemetry, stderr logs, and 4-check safe group termination.
  */
 public class ProcessServer extends WebSocketServer {
 
@@ -37,31 +36,56 @@ public class ProcessServer extends WebSocketServer {
     private final CountDownLatch readyLatch = new CountDownLatch(1);
     private final AtomicReference<Exception> startError = new AtomicReference<>();
     private final AtomicBoolean forceStopped = new AtomicBoolean(false);
-    /** Optional bridge to TerminalForegroundService.emitLog → Capacitor onLog. */
     private final Consumer<String> logCallback;
+    private final String displayCommand;
+    private final String execEnvironment;
 
-    /** All OS processes spawned by this server (normally one). */
-    private final ConcurrentLinkedQueue<Process> liveProcesses = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<ConnState> liveConnections = new ConcurrentLinkedQueue<>();
 
     private static final class ConnState {
-        final Process     process;
+        final String supervisorId;
+        final SupervisorNative.SpawnHandle nativeHandle;
+        final Process fallbackProcess;
         final OutputStream stdin;
 
-        ConnState(Process process, OutputStream stdin) {
-            this.process = process;
-            this.stdin   = stdin;
+        ConnState(String supervisorId, SupervisorNative.SpawnHandle nativeHandle, OutputStream stdin) {
+            this.supervisorId = supervisorId;
+            this.nativeHandle = nativeHandle;
+            this.fallbackProcess = null;
+            this.stdin = stdin;
+        }
+
+        ConnState(String supervisorId, Process fallbackProcess, OutputStream stdin) {
+            this.supervisorId = supervisorId;
+            this.nativeHandle = null;
+            this.fallbackProcess = fallbackProcess;
+            this.stdin = stdin;
         }
     }
 
     public ProcessServer(int port, String[] cmd, Map<String, String> env) {
-        this(port, cmd, env, null);
+        this(port, cmd, env, null, null, "native");
     }
 
     public ProcessServer(int port, String[] cmd, Map<String, String> env, Consumer<String> logCallback) {
+        this(port, cmd, env, logCallback, null, "native");
+    }
+
+    public ProcessServer(
+            int port,
+            String[] cmd,
+            Map<String, String> env,
+            Consumer<String> logCallback,
+            String displayCommand,
+            String execEnvironment) {
         super(new InetSocketAddress("127.0.0.1", port));
         this.cmd = cmd;
         this.env = env;
         this.logCallback = logCallback;
+        this.displayCommand = displayCommand != null ? displayCommand : Arrays.toString(cmd);
+        this.execEnvironment = "proot".equalsIgnoreCase(execEnvironment) || "alpine".equalsIgnoreCase(execEnvironment)
+            ? "alpine"
+            : "native";
     }
 
     private void log(String msg) {
@@ -79,9 +103,6 @@ public class ProcessServer extends WebSocketServer {
         }
     }
 
-    /**
-     * Starts the WebSocket server and BLOCKS until it is listening.
-     */
     public void startAndAwait() throws Exception {
         start();
         readyLatch.await();
@@ -89,15 +110,12 @@ public class ProcessServer extends WebSocketServer {
         if (err != null) throw err;
     }
 
-    /**
-     * Explicit teardown used on language switch / killLsp.
-     */
     public void forceStop() {
         if (!forceStopped.compareAndSet(false, true)) return;
 
-        Process p;
-        while ((p = liveProcesses.poll()) != null) {
-            destroyProcess(p);
+        ConnState st;
+        while ((st = liveConnections.poll()) != null) {
+            destroyConnState(st, true);
         }
 
         try {
@@ -111,15 +129,61 @@ public class ProcessServer extends WebSocketServer {
         }, "lsp-force-stop").start();
     }
 
-    private static void destroyProcess(Process process) {
-        if (process == null) return;
-        try {
-            process.destroy();
-            if (process.isAlive()) {
-                try { Thread.sleep(150); } catch (InterruptedException ignored) {}
-                if (process.isAlive()) process.destroyForcibly();
+    private static void destroyConnState(ConnState st, boolean markStopped) {
+        if (st == null) return;
+        ProcessSupervisorManager mgr = ProcessSupervisorManager.getInstance();
+        if (st.nativeHandle != null) {
+            try {
+                if (st.supervisorId != null) {
+                    mgr.signalProcess(st.supervisorId, "SIGTERM");
+                    Thread.sleep(150);
+                    ProcessRecord rec = mgr.getRecord(st.supervisorId);
+                    if (rec != null && rec.isActive()) {
+                        mgr.signalProcess(st.supervisorId, "SIGKILL");
+                    }
+                }
+            } catch (Throwable ignored) {}
+            st.nativeHandle.closeStreamsQuietly();
+            if (markStopped && st.supervisorId != null) {
+                mgr.markExternalExited(st.supervisorId, 0, 9);
             }
-        } catch (Exception ignored) {}
+            return;
+        }
+        Process p = st.fallbackProcess;
+        if (p != null) {
+            try {
+                p.destroy();
+                if (p.isAlive()) {
+                    try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+                    if (p.isAlive()) p.destroyForcibly();
+                }
+            } catch (Exception ignored) {}
+        }
+        if (markStopped && st.supervisorId != null) {
+            mgr.markExternalExited(st.supervisorId, 0, 9);
+        }
+    }
+
+    private static String inferBinaryName(String shellCmd, String defaultName) {
+        if (shellCmd == null || shellCmd.trim().isEmpty()) return defaultName;
+        String lower = shellCmd.toLowerCase();
+        String[] known = {
+            "typescript-language-server", "pyright-langserver", "pylsp", "clangd",
+            "rust-analyzer", "intelephense", "phpactor", "bash-language-server",
+            "vscode-html-language-server", "vscode-css-language-server",
+            "vscode-json-language-server", "dart", "debugpy", "js-debug", "lldb-vscode"
+        };
+        for (String k : known) {
+            if (lower.contains(k)) return k;
+        }
+        String[] tokens = shellCmd.trim().split("\\s+");
+        for (String t : tokens) {
+            if ("exec".equals(t) || "cd".equals(t) || t.contains("=")) continue;
+            String clean = t.replace("'", "").replace("\"", "");
+            int sl = clean.lastIndexOf('/');
+            return sl >= 0 ? clean.substring(sl + 1) : clean;
+        }
+        return defaultName;
     }
 
     @Override
@@ -146,27 +210,78 @@ public class ProcessServer extends WebSocketServer {
             log("[LSP] client connected — spawning process…");
             log("[LSP] cmd: " + Arrays.toString(cmd));
 
-            ProcessBuilder pb = new ProcessBuilder(cmd);
-            pb.environment().clear();
-            if (env != null) {
-                pb.environment().putAll(env);
+            String lowerCmd = displayCommand.toLowerCase();
+            boolean isDap = lowerCmd.contains("debugpy") || lowerCmd.contains("dap") || lowerCmd.contains("lldb") || lowerCmd.contains("js-debug");
+            String category = isDap ? "DAP" : "LSP";
+            String binName = inferBinaryName(displayCommand, isDap ? "dap-adapter" : "language-server");
+            String supervisorId = (isDap ? "dap_" : "lsp_") + getPort() + "_" + System.currentTimeMillis();
+
+            ProcessSupervisorManager mgr = ProcessSupervisorManager.getInstance();
+            final InputStream stdout;
+            final InputStream stderr;
+            final OutputStream stdin;
+            final ConnState state;
+            final SupervisorNative.SpawnHandle nativeHandle;
+            final Process fallbackProc;
+
+            if (SupervisorNative.isLoaded()) {
+                String workDir = env != null && env.get("HOME") != null ? env.get("HOME") : null;
+                nativeHandle = SupervisorNative.spawnSetsid(cmd, env, workDir);
+                fallbackProc = null;
+                stdout = nativeHandle.stdout;
+                stderr = nativeHandle.stderr;
+                stdin = nativeHandle.stdin;
+                state = new ConnState(supervisorId, nativeHandle, stdin);
+                mgr.registerExternalProcess(
+                    supervisorId,
+                    binName,
+                    category,
+                    execEnvironment,
+                    displayCommand,
+                    Collections.emptyList(),
+                    workDir,
+                    null,
+                    "owner",
+                    nativeHandle.pid,
+                    nativeHandle.pgid,
+                    nativeHandle.startTime,
+                    stdin
+                );
+                log("[LSP] process started (setsid pid=" + nativeHandle.pid + ")");
+            } else {
+                nativeHandle = null;
+                ProcessBuilder pb = new ProcessBuilder(cmd);
+                pb.environment().clear();
+                if (env != null) {
+                    pb.environment().putAll(env);
+                }
+                fallbackProc = pb.redirectErrorStream(false).start();
+                stdout = fallbackProc.getInputStream();
+                stderr = fallbackProc.getErrorStream();
+                stdin = fallbackProc.getOutputStream();
+                state = new ConnState(supervisorId, fallbackProc, stdin);
+                mgr.registerExternalProcess(
+                    supervisorId,
+                    binName,
+                    category,
+                    execEnvironment,
+                    displayCommand,
+                    Collections.emptyList(),
+                    "",
+                    null,
+                    "owner",
+                    -1,
+                    -1,
+                    0L,
+                    stdin
+                );
+                log("[LSP] process started (alive=" + fallbackProc.isAlive() + ")");
             }
 
-            // CRITICAL: do NOT merge stderr into stdout.
-            // LSP uses Content-Length framing on stdout; any log on the same
-            // stream corrupts the protocol and causes "initialize timeout".
-            Process process = pb.redirectErrorStream(false).start();
-            liveProcesses.add(process);
+            liveConnections.add(state);
+            conn.setAttachment(state);
 
-            log("[LSP] process started (alive=" + process.isAlive() + ")");
-
-            InputStream stdout = process.getInputStream();
-            InputStream stderr = process.getErrorStream();
-            OutputStream stdin = process.getOutputStream();
-
-            conn.setAttachment(new ConnState(process, stdin));
-
-            // Drain stderr → log bridge (Output panel / onLog) — never WebSocket
+            // Drain stderr → log bridge (Output panel / onLog) & Process Manager log ring buffer
             new Thread(() -> {
                 try {
                     byte[] buf = new byte[4096];
@@ -174,7 +289,7 @@ public class ProcessServer extends WebSocketServer {
                     while ((len = stderr.read(buf)) != -1) {
                         if (forceStopped.get()) break;
                         String chunk = new String(buf, 0, len, StandardCharsets.UTF_8);
-                        // Split lines so Output panel stays readable
+                        mgr.appendExternalLog(supervisorId, chunk);
                         for (String line : chunk.split("\n", -1)) {
                             if (!line.isEmpty()) {
                                 log("[LSP-stderr] " + line);
@@ -186,10 +301,19 @@ public class ProcessServer extends WebSocketServer {
                 }
             }, "lsp-stderr-reader").start();
 
-            // Exit code watcher — critical when process dies before initialize
+            // Exit code watcher
             new Thread(() -> {
                 try {
-                    int code = process.waitFor();
+                    int code;
+                    int sig = 0;
+                    if (nativeHandle != null) {
+                        SupervisorNative.WaitResult wr = SupervisorNative.waitPid(nativeHandle.pid);
+                        code = wr.exitCode;
+                        sig = wr.signaled ? wr.signal : 0;
+                    } else {
+                        code = fallbackProc.waitFor();
+                    }
+                    mgr.markExternalExited(supervisorId, code, sig);
                     log("[LSP] process exited with code " + code
                         + (code == 0 ? "" : " (non-zero → check typescript / node path)"));
                 } catch (InterruptedException e) {
@@ -260,8 +384,8 @@ public class ProcessServer extends WebSocketServer {
         try {
             ConnState state = conn.getAttachment();
             if (state != null) {
-                liveProcesses.remove(state.process);
-                destroyProcess(state.process);
+                liveConnections.remove(state);
+                destroyConnState(state, true);
             }
         } catch (Exception ignored) {}
 

@@ -3,6 +3,11 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { MockTerminalBackend } from './MockTerminalBackend';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
+import {
+  registerOwnerHooksByPrefix,
+  unregisterOwnerHooksByPrefix,
+  useProcessRegistryStore,
+} from '@/core/processes/processRegistryStore';
 
 /**
  * Declares the contract for the low-level Capacitor plugin architecture interface layer.
@@ -241,7 +246,10 @@ export class TerminalProcess {
           rows: this.options.rows,
         });
         this.started = true;
-        
+        registerOwnerHooksByPrefix(`term:${this.id}`, {
+          onOwnerStop: () => this.kill(),
+        });
+
         this.emit({ type: 'ready' });
 
       } else {
@@ -249,7 +257,21 @@ export class TerminalProcess {
         this.mockBackend = new MockTerminalBackend(this.options.cwd, (data) => {
           this.emit({ type: 'data', data });
         });
-        
+        useProcessRegistryStore.getState().registerObservedProcess(
+          {
+            id: `term:${this.id}`,
+            name: this.options.execType === 'proot' ? 'Alpine shell' : 'Native shell',
+            category: 'TERMINAL',
+            environment: this.options.execType === 'proot' ? 'alpine' : 'native',
+            command: this.options.shell || 'sh',
+            cwd: this.options.cwd || '/',
+            restartable: 'no',
+          },
+          {
+            onOwnerStop: () => this.kill(),
+          },
+        );
+
         this.emit({ type: 'ready' });
         this.mockBackend.start();
       }
@@ -324,12 +346,14 @@ export class TerminalProcess {
    */
   public kill(): void {
     this.started = false;
+    unregisterOwnerHooksByPrefix(`term:${this.id}`);
     if (this.isNative) {
       NativeTerminal.kill({ id: this.id }).catch(() => {});
       if (this.dataListenerRef) this.dataListenerRef.remove();
       if (this.logListenerRef) this.logListenerRef.remove();
       if (this.exitListenerRef) this.exitListenerRef.remove();
     } else {
+      useProcessRegistryStore.getState().markObservedExited(`term:${this.id}`, 0, null);
       this.emit({ type: 'exit', code: 0 });
     }
   }

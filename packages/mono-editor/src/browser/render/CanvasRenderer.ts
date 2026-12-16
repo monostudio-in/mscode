@@ -65,6 +65,9 @@ export class CanvasRenderer {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private dpr = 1;
+  private overflowBottomPx = 0;
+  private lastCssWidth = 0;
+  private lastCssHeight = 0;
   private layoutCache: TextLayoutCache;
   private passes: readonly RenderPass[];
   lastTeardrops: TeardropHit[] = [];
@@ -86,12 +89,28 @@ export class CanvasRenderer {
     });
   }
 
+  setOverflowBottomPx(px: number): void {
+    const next = Math.max(0, Math.round(px));
+    if (this.overflowBottomPx === next) return;
+    this.overflowBottomPx = next;
+    if (this.lastCssWidth > 0 && this.lastCssHeight > 0) {
+      this.resize(this.lastCssWidth, this.lastCssHeight);
+    }
+  }
+
+  getOverflowBottomPx(): number {
+    return this.overflowBottomPx;
+  }
+
   resize(cssWidth: number, cssHeight: number): void {
+    this.lastCssWidth = cssWidth;
+    this.lastCssHeight = cssHeight;
     this.dpr = Math.max(1, window.devicePixelRatio || 1);
+    const totalH = cssHeight + this.overflowBottomPx;
     this.canvas.width = Math.max(1, Math.floor(cssWidth * this.dpr));
-    this.canvas.height = Math.max(1, Math.floor(cssHeight * this.dpr));
+    this.canvas.height = Math.max(1, Math.floor(totalH * this.dpr));
     this.canvas.style.width = `${cssWidth}px`;
-    this.canvas.style.height = `${cssHeight}px`;
+    this.canvas.style.height = `${totalH}px`;
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
   }
 
@@ -143,6 +162,7 @@ export class CanvasRenderer {
   paint(opts: PaintOptions): void {
     const { ctx } = this;
     const { fontSize, fontFamily, fontWeight } = opts.metrics;
+    ctx.clearRect(0, 0, opts.cssWidth, opts.cssHeight + this.overflowBottomPx);
     ctx.font = buildCanvasFont(fontSize, fontFamily, fontWeight);
     ctx.textBaseline = 'top';
 

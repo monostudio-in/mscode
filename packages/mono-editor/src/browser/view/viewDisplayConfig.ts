@@ -28,6 +28,7 @@ export interface ViewDisplayPatch {
   cursorSurroundingLinesStyle?: CursorSurroundingLinesStyleMode;
   cursorRevealLines?: number;
   cursorSmoothCaretAnimation?: CursorSmoothCaretAnimationMode;
+  hideCursorOnBlur?: boolean;
   diagnosticUnderlineStyle?: DiagnosticUnderlineStyle;
   errorLens?: boolean | MonoErrorLensOptions;
   foldingHighlight?: boolean;

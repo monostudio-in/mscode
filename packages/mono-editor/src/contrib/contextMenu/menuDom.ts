@@ -47,10 +47,11 @@ export function applyMenuRootStyle(
   el: HTMLDivElement,
   style: typeof DEFAULT_MENU_STYLE,
   vertical: boolean,
+  isPortaled = false,
 ): void {
   ensureContextMenuStyle();
   Object.assign(el.style, {
-    position: 'absolute',
+    position: isPortaled ? 'fixed' : 'absolute',
     display: 'flex',
     flexDirection: vertical ? 'column' : 'row',
     alignItems: vertical ? 'stretch' : 'center',
@@ -60,7 +61,7 @@ export function applyMenuRootStyle(
     border: style.border,
     borderRadius: vertical ? '8px' : style.borderRadius,
     boxShadow: style.shadow,
-    zIndex: String(style.zIndex),
+    zIndex: String(isPortaled ? Math.max(Number(style.zIndex) || 0, 99999) : style.zIndex),
     pointerEvents: 'auto',
     userSelect: 'none',
     touchAction: vertical ? 'pan-y' : 'manipulation',

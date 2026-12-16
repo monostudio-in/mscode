@@ -298,6 +298,25 @@ export const TopTitle: React.FC = () => {
       });
     }
 
+    // Ensure Process Manager is always available in the Top Title menu even with legacy persisted configs
+    const hasProcessManager = raw.some(
+      (entry) =>
+        entry === 'mscode.processManager.open' ||
+        (typeof entry === 'object' &&
+          entry !== null &&
+          (entry.id === 'title.actions.process_manager' ||
+            entry.command === 'mscode.processManager.open')),
+    );
+    if (!hasProcessManager) {
+      items.push({
+        id: 'title.actions.process_manager',
+        label: t('Process Manager'),
+        icon: 'server-process',
+        order: 13.7,
+        onClick: () => commands.executeCommand('mscode.processManager.open'),
+      });
+    }
+
     // Ensure Settings is always available in the Top Title menu even with legacy persisted configs
     const hasSettings = raw.some(
       (entry) =>

@@ -8,6 +8,7 @@ import { loadKatex, loadMermaid, type KatexModule } from './lazyLoaders';
 import {
   parseMarkdownBlocks,
   scanMarkdownFeatures,
+  type CalloutType,
   type MarkdownBlock,
   type MarkdownInline,
 } from './markdownParser';
@@ -31,15 +32,46 @@ function isDarkColor(hex: string): boolean {
   return lum < 0.5;
 }
 
+export function getCalloutMeta(type: CalloutType, dark: boolean): { label: string; color: string; bg: string } {
+  switch (type) {
+    case 'tip':
+      return {
+        label: 'TIP',
+        color: dark ? '#3fb950' : '#1a7f37',
+        bg: dark ? 'rgba(63, 185, 80, 0.10)' : 'rgba(26, 127, 55, 0.08)',
+      };
+    case 'important':
+      return {
+        label: 'IMPORTANT',
+        color: dark ? '#a371f7' : '#8250df',
+        bg: dark ? 'rgba(163, 113, 247, 0.10)' : 'rgba(130, 80, 223, 0.08)',
+      };
+    case 'warning':
+      return {
+        label: 'WARNING',
+        color: dark ? '#d29922' : '#9a6700',
+        bg: dark ? 'rgba(210, 153, 34, 0.11)' : 'rgba(154, 103, 0, 0.08)',
+      };
+    case 'caution':
+      return {
+        label: 'CAUTION',
+        color: dark ? '#f85149' : '#cf222e',
+        bg: dark ? 'rgba(248, 81, 73, 0.10)' : 'rgba(207, 34, 46, 0.08)',
+      };
+    case 'note':
+    default:
+      return {
+        label: 'NOTE',
+        color: dark ? '#58a6ff' : '#0969da',
+        bg: dark ? 'rgba(88, 166, 255, 0.10)' : 'rgba(9, 105, 218, 0.08)',
+      };
+  }
+}
+
 let mermaidRenderCounter = 0;
 
 /**
  * Reusable, CSP-safe Rich Markdown Preview renderer (`@mono/editor/preview`).
- *
- * - Zero raw `.innerHTML =` — uses DOM builders, `katex.render()`, and `DOMParser('image/svg+xml')`.
- * - Dynamically lazy-loads `katex` ONLY when math (`$...$`/`$$...$$`) is present.
- * - Dynamically lazy-loads `mermaid` (with `securityLevel: 'strict'`) ONLY when ` ```mermaid ` is present.
- * - Syntax-highlights fenced code blocks using Mono's own `TokenizationSupport` + active theme.
  */
 export class MarkdownPreview {
   private readonly host: HTMLElement;
@@ -216,10 +248,86 @@ export class MarkdownPreview {
         const bq = document.createElement('blockquote');
         Object.assign(bq.style, {
           margin: '12px 0', padding: '6px 14px',
-          borderLeft: `1px solid ${ctx.accentCol}`, background: ctx.surfaceAlt, color: ctx.mutedCol,
+          borderLeft: `3px solid ${ctx.accentCol}`, background: ctx.surfaceAlt, color: ctx.mutedCol,
         });
         for (const inner of block.blocks) bq.appendChild(this.renderBlock(inner, ctx));
         return bq;
+      }
+
+      case 'callout': {
+        const meta = getCalloutMeta(block.calloutType, ctx.dark);
+        const box = document.createElement('div');
+        box.className = `mono-md-callout mono-md-callout-${block.calloutType}`;
+        Object.assign(box.style, {
+          margin: '14px 0',
+          padding: '10px 14px',
+          borderLeft: `3px solid ${meta.color}`,
+          borderRadius: '4px',
+          background: meta.bg,
+        });
+        const hdr = document.createElement('div');
+        hdr.textContent = meta.label;
+        Object.assign(hdr.style, {
+          fontSize: '11px',
+          fontWeight: '700',
+          letterSpacing: '0.04em',
+          color: meta.color,
+          marginBottom: block.blocks.length ? '6px' : '0',
+        });
+        box.appendChild(hdr);
+        for (const inner of block.blocks) box.appendChild(this.renderBlock(inner, ctx));
+        return box;
+      }
+
+      case 'details': {
+        const det = document.createElement('details');
+        if (block.open) det.open = true;
+        Object.assign(det.style, {
+          margin: '12px 0',
+          padding: '8px 12px',
+          border: `1px solid ${ctx.borderCol}`,
+          borderRadius: '4px',
+          background: ctx.surfaceAlt,
+        });
+        const sum = document.createElement('summary');
+        Object.assign(sum.style, {
+          cursor: 'pointer',
+          fontWeight: '600',
+        });
+        this.appendInlines(sum, block.summary, ctx);
+        det.appendChild(sum);
+        const content = document.createElement('div');
+        content.style.marginTop = '8px';
+        for (const inner of block.blocks) content.appendChild(this.renderBlock(inner, ctx));
+        det.appendChild(content);
+        return det;
+      }
+
+      case 'footnotes': {
+        const sec = document.createElement('section');
+        sec.className = 'mono-md-footnotes';
+        Object.assign(sec.style, {
+          marginTop: '20px',
+          paddingTop: '12px',
+          borderTop: `1px solid ${ctx.borderCol}`,
+          fontSize: '12.5px',
+          color: ctx.mutedCol,
+        });
+        const ol = document.createElement('ol');
+        Object.assign(ol.style, { margin: '0', paddingLeft: '20px' });
+        for (const item of block.items) {
+          const li = document.createElement('li');
+          li.id = `fn-${item.id}`;
+          li.style.margin = '4px 0';
+          const badge = document.createElement('strong');
+          badge.textContent = `[${item.id}] `;
+          badge.style.color = ctx.accentCol;
+          li.appendChild(badge);
+          this.appendInlines(li, item.inlines, ctx);
+          ol.appendChild(li);
+        }
+        sec.appendChild(ol);
+        return sec;
       }
 
       case 'list': {
@@ -228,6 +336,9 @@ export class MarkdownPreview {
         for (const item of block.items) {
           const li = document.createElement('li');
           li.style.margin = '4px 0';
+          if (item.depth && item.depth > 0) {
+            li.style.marginLeft = `${item.depth * 18}px`;
+          }
           if (item.checked !== undefined) {
             li.style.listStyle = 'none';
             const cb = document.createElement('input');
@@ -336,19 +447,44 @@ export class MarkdownPreview {
       overflow: 'hidden',
     });
 
-    if (language) {
-      const bar = document.createElement('div');
-      bar.textContent = language;
-      Object.assign(bar.style, {
-        padding: '4px 10px',
-        fontSize: '11px',
-        fontFamily: this.monoFontFamily,
-        color: mutedCol,
-        borderBottom: `1px solid ${borderCol}`,
-        textTransform: 'lowercase',
+    const bar = document.createElement('div');
+    Object.assign(bar.style, {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: '4px 10px',
+      fontSize: '11px',
+      fontFamily: this.monoFontFamily,
+      color: mutedCol,
+      borderBottom: `1px solid ${borderCol}`,
+      textTransform: 'lowercase',
+    });
+    const langLabel = document.createElement('span');
+    langLabel.textContent = language || 'code';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.textContent = 'Copy';
+    Object.assign(copyBtn.style, {
+      border: `1px solid ${borderCol}`,
+      background: 'transparent',
+      color: mutedCol,
+      borderRadius: '3px',
+      fontSize: '10px',
+      padding: '1px 6px',
+      cursor: 'pointer',
+    });
+    copyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void navigator.clipboard?.writeText(code).then(() => {
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => {
+          if (!this.disposed) copyBtn.textContent = 'Copy';
+        }, 1200);
       });
-      wrap.appendChild(bar);
-    }
+    });
+    bar.appendChild(langLabel);
+    bar.appendChild(copyBtn);
+    wrap.appendChild(bar);
 
     const pre = document.createElement('pre');
     Object.assign(pre.style, {
@@ -419,6 +555,9 @@ export class MarkdownPreview {
         case 'text':
           parent.appendChild(document.createTextNode(node.value));
           break;
+        case 'linebreak':
+          parent.appendChild(document.createElement('br'));
+          break;
         case 'code': {
           const code = document.createElement('code');
           code.textContent = node.value;
@@ -431,6 +570,21 @@ export class MarkdownPreview {
             border: `1px solid ${ctx.borderCol}`,
           });
           parent.appendChild(code);
+          break;
+        }
+        case 'kbd': {
+          const kbd = document.createElement('kbd');
+          kbd.textContent = node.value;
+          Object.assign(kbd.style, {
+            fontFamily: this.monoFontFamily,
+            fontSize: '0.82em',
+            padding: '1px 5px',
+            borderRadius: '3px',
+            background: ctx.surfaceAlt,
+            border: `1px solid ${ctx.borderCol}`,
+            boxShadow: `inset 0 -1px 0 ${ctx.borderCol}`,
+          });
+          parent.appendChild(kbd);
           break;
         }
         case 'math': {
@@ -457,6 +611,41 @@ export class MarkdownPreview {
           const el = document.createElement('del');
           this.appendInlines(el, node.children, ctx);
           parent.appendChild(el);
+          break;
+        }
+        case 'highlight': {
+          const el = document.createElement('mark');
+          Object.assign(el.style, {
+            background: ctx.dark ? 'rgba(250, 204, 21, 0.25)' : 'rgba(254, 240, 138, 0.85)',
+            color: 'inherit',
+            padding: '0 3px',
+            borderRadius: '2px',
+          });
+          this.appendInlines(el, node.children, ctx);
+          parent.appendChild(el);
+          break;
+        }
+        case 'superscript': {
+          const el = document.createElement('sup');
+          this.appendInlines(el, node.children, ctx);
+          parent.appendChild(el);
+          break;
+        }
+        case 'subscript': {
+          const el = document.createElement('sub');
+          this.appendInlines(el, node.children, ctx);
+          parent.appendChild(el);
+          break;
+        }
+        case 'footnoteRef': {
+          const sup = document.createElement('sup');
+          const a = document.createElement('a');
+          a.href = `#fn-${node.id}`;
+          a.textContent = `[${node.id}]`;
+          a.style.color = ctx.accentCol;
+          a.style.textDecoration = 'none';
+          sup.appendChild(a);
+          parent.appendChild(sup);
           break;
         }
         case 'link': {

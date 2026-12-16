@@ -5,6 +5,7 @@ import type { LspState } from './types';
 import { sendNotify, isTransportOpen } from './LspTransport';
 import { toLspUri, getDocUri, getModelKey, isNonLspModel } from './utils/uriHelpers';
 import { isTsJsFamily, isWebFamily } from './providers';
+import { noteLspActivity } from '@/core/processes/processRegistryStore';
 
 /** Delay before pushing a full-text didChange after the user stops typing. */
 const DID_CHANGE_DEBOUNCE_MS = 220;
@@ -54,6 +55,7 @@ export function sendFullDocumentChange(
   const uri = getDocUri(model, state);
   if (!state.openedUris.has(uri)) return;
 
+  noteLspActivity();
   sendNotify(state, 'textDocument/didChange', {
     textDocument: { uri, version: model.getVersionId?.() ?? 1 },
     contentChanges: [{ text: model.getValue() }],

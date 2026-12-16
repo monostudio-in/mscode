@@ -18,6 +18,7 @@ import { NotificationUI } from '@/ui/components/Notification/NotificationUI';
 import { QuickKeyboardBar } from '@/ui/components/QuickKeyboard/QuickKeyboardBar';
 import { StatusBar, StatusBarController } from '@/features/statusbar/StatusBar';
 import { StatusHubModal } from '@/features/statusbar/StatusHubModal';
+import { ProcessManagerPanel } from '@/features/processManager';
 import {
   normalizeStatusBarPosition,
   normalizeStatusBarSplit,
@@ -424,6 +425,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
       )}
 
       <StatusHubModal />
+      <ProcessManagerPanel />
 
       <ContextMenuHost />
       <DebugToolbar />

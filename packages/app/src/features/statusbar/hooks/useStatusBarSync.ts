@@ -19,6 +19,8 @@ import { handleEncodingClick, getFileEncodingLabel } from '../items/encoding';
 import { handleIndentClick } from '../items/indent';
 import { handleEOLClick } from '../items/eol';
 import { formatNumber, t, useLocale } from '@/core/l10n';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { useProcessRegistryStore } from '@/core/processes/processRegistryStore';
 
 function openProblemsPanel() {
   try {
@@ -119,8 +121,13 @@ function collectNonLspEditorMarkers(editor: IMonoEditor): IMarker[] {
 }
 
 export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: string | null) {
-  const { registerItem, updateItem } = useStatusBarStore.getState();
+  const { registerItem, updateItem, removeItem } = useStatusBarStore.getState();
   const localeKey = useLocale();
+  const showStatusBarRam = useSettingsStore(
+    (s) => s.settings?.['mscode.processes.showStatusBarRam'] === true,
+  );
+  const totalAppRamMB = useProcessRegistryStore((s) => s.systemSummary.totalAppRamMB);
+  const lowMemory = useProcessRegistryStore((s) => s.systemSummary.lowMemory);
 
   useEffect(() => {
     registerItem({
@@ -332,4 +339,31 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
     syncCounts(useProblemsStore.getState().markers);
     return useProblemsStore.subscribe((state) => syncCounts(state.markers));
   }, [editor, updateItem, localeKey]);
+
+  // Optional ~App RAM item in Status Bar (mscode.processes.showStatusBarRam)
+  useEffect(() => {
+    if (!showStatusBarRam) {
+      removeItem('process-ram');
+      return;
+    }
+    const ramMb = Math.max(0, Math.round(totalAppRamMB || 0));
+    const existing = useStatusBarStore.getState().items['process-ram'];
+    const payload = {
+      id: 'process-ram',
+      alignment: 'right' as const,
+      priority: 40,
+      icon: 'server-process',
+      label: `~${formatNumber(ramMb)} MB`,
+      color: lowMemory ? 'var(--ms-warning, #cca700)' : undefined,
+      tooltip: t('~Total App RAM — Tap to open Process Manager'),
+      onClick: () => {
+        void commands.executeCommand('mscode.processManager.open');
+      },
+    };
+    if (existing) {
+      updateItem('process-ram', payload);
+    } else {
+      registerItem(payload);
+    }
+  }, [showStatusBarRam, totalAppRamMB, lowMemory, localeKey, registerItem, updateItem, removeItem]);
 }

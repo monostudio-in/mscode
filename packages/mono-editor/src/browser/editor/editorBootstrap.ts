@@ -119,19 +119,36 @@ export function createInitialOptionState(options: MonoEditorOptions): EditorOpti
   };
 }
 
-export function createRootDom(host: HTMLElement, background: string): { root: HTMLDivElement; canvas: HTMLCanvasElement } {
+export function createRootDom(
+  host: HTMLElement,
+  background: string,
+  allowOverflow = false,
+): { root: HTMLDivElement; canvas: HTMLCanvasElement } {
   const root = document.createElement('div');
+  root.className = 'mono-editor';
+  root.dataset.monoEditor = 'true';
   Object.assign(root.style, {
-    position: 'relative', width: '100%', height: '100%', overflow: 'hidden', outline: 'none',
-    background, touchAction: 'none', userSelect: 'none',
+    position: 'relative',
+    width: '100%',
+    height: '100%',
+    overflow: allowOverflow ? 'visible' : 'clip',
+    outline: 'none',
+    background: allowOverflow ? 'transparent' : background,
+    touchAction: 'none',
+    userSelect: 'none',
   });
-  root.style.overflow = 'clip';
   root.style.setProperty('-webkit-user-select', 'none');
   root.style.setProperty('-webkit-touch-callout', 'none');
   root.tabIndex = -1;
 
   const canvas = document.createElement('canvas');
-  Object.assign(canvas.style, { display: 'block', width: '100%', height: '100%', touchAction: 'inherit' });
+  Object.assign(canvas.style, {
+    display: 'block',
+    width: '100%',
+    height: '100%',
+    touchAction: 'inherit',
+    pointerEvents: allowOverflow ? 'none' : 'auto',
+  });
   root.appendChild(canvas);
   host.appendChild(root);
   return { root, canvas };
@@ -191,6 +208,7 @@ export function createEditorSubsystems(params: {
     cursorSurroundingLinesStyle: params.opts.cursorSurroundingLinesStyle,
     cursorRevealLines: params.opts.cursorRevealLines,
     cursorSmoothCaretAnimation: params.opts.cursorSmoothCaretAnimation,
+    hideCursorOnBlur: Boolean(params.options.hideCursorOnBlur),
     diagnosticUnderlineStyle: params.opts.diagnosticUnderlineStyle,
     errorLens: params.opts.errorLens,
     foldingHighlight: params.opts.foldingHighlight,
@@ -198,6 +216,12 @@ export function createEditorSubsystems(params: {
     showUnused: params.opts.showUnused,
     wordWrapColumn: params.opts.wordWrapColumn,
   });
+  if (params.options._visibleLineRange !== undefined) {
+    view.setVisibleLineRange(params.options._visibleLineRange ?? null);
+  }
+  if (params.options.teardrops?.allowOverflow) {
+    view.setTeardropOverflowBottomPx(48);
+  }
   view.setMarkersProvider(() => params.markers.getModelMarkers());
   if (params.options.wordWrap || params.options.wrappingIndent || params.options.wordWrapColumn != null) {
     view.setWordWrap(params.options.wordWrap ?? 'off', params.options.wrappingIndent ?? 'same', params.opts.wordWrapColumn);
@@ -279,10 +303,49 @@ export function createEditorSubsystems(params: {
   if (params.opts.paddingBottom > 0) {
     view.setBottomInset(params.opts.paddingBottom);
   }
+  const overflowHitEls: HTMLDivElement[] = [];
+  const syncOverflowTeardropHits = () => {
+    const overflowPx = renderer.getOverflowBottomPx();
+    const hits =
+      overflowPx > 0 && view.handlesVisible && view.handleAlpha > 0.01
+        ? renderer.lastTeardrops.filter((td) => td.y + td.h > view.cssHeight - 1)
+        : [];
+    while (overflowHitEls.length > hits.length) {
+      overflowHitEls.pop()?.remove();
+    }
+    const pad = params.opts.teardropHitboxPadding;
+    for (let i = 0; i < hits.length; i++) {
+      const td = hits[i]!;
+      let el = overflowHitEls[i];
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'mono-teardrop-overflow-hit';
+        Object.assign(el.style, {
+          position: 'absolute',
+          pointerEvents: 'auto',
+          touchAction: 'none',
+          background: 'transparent',
+          zIndex: '15',
+        });
+        params.root.appendChild(el);
+        overflowHitEls.push(el);
+      }
+      const left = Math.round(td.x - pad.left);
+      const top = Math.max(Math.floor(view.cssHeight - 4), Math.round(td.y));
+      const width = Math.max(24, Math.round(td.w + pad.left + pad.right));
+      const height = Math.max(16, Math.round(td.y + td.h + pad.bottom - top));
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+      el.style.width = `${width}px`;
+      el.style.height = `${height}px`;
+    }
+  };
+
   view.setOnPaint(() => {
     params.onSyncScrollbar(false);
     minimap.paint();
     widgets.layoutAll();
+    syncOverflowTeardropHits();
     for (const c of params.contributions.values()) c.onPaint?.();
   });
 
@@ -341,26 +404,31 @@ export function createEditorSubsystems(params: {
       onReadOnlyEdit: showReadOnlyHint,
       onFocus: () => {
         view.setCursorFocused(true);
+        handleVis.onFocus();
         params.onTextFocus?.();
       },
       onBlur: () => {
+        handleVis.onBlur();
         setTimeout(() => {
           const active = document.activeElement;
-          if (
-            active &&
-            active !== input.textarea &&
-            active !== document.body &&
-            active !== document.documentElement &&
-            (!params.root.contains(active) ||
-              Boolean((active as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"], [data-mono-focusable="true"]')))
-          ) {
+          const stayedInEditor =
+            Boolean(active) &&
+            (active === input.textarea ||
+              (params.root.contains(active) &&
+                !(active as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"], [data-mono-focusable="true"]')));
+          if (!stayedInEditor) {
             view.setCursorFocused(false);
+            handleVis.onBlur();
           }
         }, 0);
         params.onTextBlur?.();
       },
     },
   );
+
+  if (params.options.teardrops?.hideOnBlur && (typeof document === 'undefined' || document.activeElement !== input.textarea)) {
+    handleVis.onBlur();
+  }
 
   return { renderer, view, widgets, scrollbar, minimap, handleVis, input, bracketColorizer, readOnlyFeedback };
 }

@@ -72,3 +72,26 @@
   position: relative;
   overflow: hidden;
 }
+
+.ms-md-mono-host .mono-live-md[data-mode="live"] .mono-scrollbar,
+.ms-md-mono-host .mono-live-md[data-mode="live"] .mono-scrollbar-track,
+.ms-md-mono-host .mono-live-md[data-mode="live"] .mono-scrollbar-thumb {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.ms-md-toolbar {
+  scrollbar-width: none;
+}
+.ms-md-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.ms-md-tool-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--ms-border-light, rgba(128, 128, 128, 0.25));
+  margin: 0 2px;
+  flex-shrink: 0;
+}

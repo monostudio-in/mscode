@@ -73,6 +73,7 @@ export class ContextMenuController {
     enabled: true,
     type: 'horizontal',
     animation: 'cascade',
+    portal: 'auto',
     horizontal: { showIcons: true, more: { showIcons: false, showShortcuts: false } },
     vertical: { showIcons: false, showShortcuts: true },
     restoreOnScrollEnd: true,
@@ -146,6 +147,10 @@ export class ContextMenuController {
     if (this.options.enabled === false) {
       this.hide();
     } else if (this.open) {
+      const targetParent = this.shouldUseBodyPortal() ? document.body : this.host;
+      if (this.el && this.el.parentElement !== targetParent) {
+        targetParent.appendChild(this.el);
+      }
       this.activePage = this.options.type === 'vertical' ? 'vertical' : 'horizontal';
       this.renderCurrentPage(false);
     }
@@ -291,6 +296,26 @@ export class ContextMenuController {
     this.hide();
   }
 
+  private shouldUseBodyPortal(): boolean {
+    if (typeof document === 'undefined' || !document.body) return false;
+    const mode = this.options.portal ?? 'auto';
+    if (mode === 'host') return false;
+    if (mode === 'body') return true;
+    const rect = this.host.getBoundingClientRect();
+    if (rect.height > 0 && rect.height < 140) return true;
+    if (typeof getComputedStyle === 'function') {
+      const cs = getComputedStyle(this.host);
+      if (cs.overflowY === 'hidden' || cs.overflowY === 'clip' || cs.overflow === 'hidden' || cs.overflow === 'clip') {
+        return rect.height > 0 && rect.height < 260;
+      }
+    }
+    return false;
+  }
+
+  private isMountedInBody(): boolean {
+    return typeof document !== 'undefined' && Boolean(this.el) && this.el!.parentElement === document.body && this.host !== document.body;
+  }
+
   private mountRoot(): void {
     const onOutside = (e: PointerEvent) => {
       const target = e.target as Node | null;
@@ -303,6 +328,7 @@ export class ContextMenuController {
     document.addEventListener('pointerdown', onOutside, { capture: true, passive: true });
     const el = document.createElement('div');
     el.className = `mono-ctx-menu ${this.style.className || ''}`.trim();
+    el.dataset.monoKeepFocus = 'true';
     el.setAttribute('role', 'menu');
     el.addEventListener('pointerdown', (e) => {
       // Only preventDefault on horizontal bar or mouse; allow touch vertical scroll inside vertical menus
@@ -316,7 +342,8 @@ export class ContextMenuController {
       e.stopPropagation();
     });
     el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
-    this.host.appendChild(el);
+    const mountParent = this.shouldUseBodyPortal() ? document.body : this.host;
+    mountParent.appendChild(el);
     this.el = el;
   }
 
@@ -328,12 +355,13 @@ export class ContextMenuController {
 
     let animatedRows: HTMLElement[] = [];
     let headerEl: HTMLElement | null = null;
+    const isPortaled = this.isMountedInBody();
 
     if (this.activePage === 'horizontal') {
-      applyMenuRootStyle(this.el, this.style, false);
+      applyMenuRootStyle(this.el, this.style, false, isPortaled);
       this.renderHorizontalBar();
     } else {
-      applyMenuRootStyle(this.el, this.style, true);
+      applyMenuRootStyle(this.el, this.style, true, isPortaled);
       const isMorePage = this.activePage === 'moreVertical';
       const groups = isMorePage
         ? (this.registryBridge?.getOverflowGroups() ?? [])
@@ -490,9 +518,32 @@ export class ContextMenuController {
     else this.el.style.overflowY = 'auto';
   }
 
+  private getViewportSafeArea(pad = 8): RectBox {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 800;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 600;
+    if (vv && vv.width > 0 && vv.height > 0) {
+      return {
+        left: vv.offsetLeft + pad,
+        top: vv.offsetTop + pad,
+        right: Math.max(vv.offsetLeft + 80, vv.offsetLeft + vv.width - pad),
+        bottom: Math.max(vv.offsetTop + 80, vv.offsetTop + vv.height - pad),
+      };
+    }
+    return {
+      left: pad,
+      top: pad,
+      right: Math.max(80, vw - pad),
+      bottom: Math.max(80, vh - pad),
+    };
+  }
+
   private placePanel(): void {
     if (!this.el) return;
     const rect = this.host.getBoundingClientRect();
+    const isPortaled = this.isMountedInBody();
+    const ox = isPortaled ? rect.left : 0;
+    const oy = isPortaled ? rect.top : 0;
     const menuRect = this.el.getBoundingClientRect();
     const w = menuRect.width || this.el.offsetWidth || 180;
     const h = menuRect.height || this.el.offsetHeight || 40;
@@ -501,9 +552,17 @@ export class ContextMenuController {
     const headerH = this.activePage === 'moreVertical' && (this.options.horizontal?.more?.backButton ?? 'off') !== 'off' ? 30 : 0;
 
     if (this.lastAnchorGeom) {
-      const safe = this.lastAnchorGeom.getSafeArea();
+      const safe = isPortaled ? this.getViewportSafeArea() : this.lastAnchorGeom.getSafeArea();
+      const anchors = isPortaled
+        ? this.lastAnchorGeom.anchorRects.map((r) => ({
+            left: r.left + ox,
+            right: r.right + ox,
+            top: r.top + oy,
+            bottom: r.bottom + oy,
+          }))
+        : this.lastAnchorGeom.anchorRects;
       const res = computeMenuPlacement(
-        this.lastAnchorGeom.anchorRects,
+        anchors,
         { width: w, height: h },
         safe,
         this.lastAnchorGeom.gap ?? 8,
@@ -520,22 +579,25 @@ export class ContextMenuController {
         { width: w, height: h },
         { width: rect.width, height: rect.height },
       );
-      this.el.style.left = `${p.left}px`;
-      this.el.style.top = `${p.top}px`;
+      this.el.style.left = `${p.left + ox}px`;
+      this.el.style.top = `${p.top + oy}px`;
       return;
     }
 
     const gap = this.lastLegacyOpts?.gap ?? 8;
     const anchor: RectBox = {
-      left: this.lastLocalX - 4,
-      right: this.lastLocalX + 4,
-      top: this.lastLocalY,
-      bottom: this.lastLegacyOpts?.avoidBelowY ?? this.lastLocalY + 24,
+      left: this.lastLocalX - 4 + ox,
+      right: this.lastLocalX + 4 + ox,
+      top: this.lastLocalY + oy,
+      bottom: (this.lastLegacyOpts?.avoidBelowY ?? this.lastLocalY + 24) + oy,
     };
+    const safeArea: RectBox = isPortaled
+      ? this.getViewportSafeArea()
+      : { left: 8, top: 8, right: Math.max(80, rect.width - 8), bottom: Math.max(80, rect.height - 8) };
     const res = computeMenuPlacement(
       [anchor],
       { width: w, height: h },
-      { left: 8, top: 8, right: Math.max(80, rect.width - 8), bottom: Math.max(80, rect.height - 8) },
+      safeArea,
       gap,
       effectiveMaxH,
     );

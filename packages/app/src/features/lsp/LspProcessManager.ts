@@ -11,6 +11,10 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useModalStore } from '@/store/modalStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
+import {
+  registerOwnerHooksByPrefix,
+  unregisterOwnerHooksByPrefix,
+} from '@/core/processes/processRegistryStore';
 
 const NativeTerminal = registerPlugin<any>('NativeTerminal');
 
@@ -75,6 +79,7 @@ class LspProcessManager {
       delete this.ports[lang];
       if (this.activeLanguage === lang) this.activeLanguage = null;
       if (cached?.port) {
+        unregisterOwnerHooksByPrefix(`lsp_${cached.port}_`);
         try {
           Promise.resolve(NativeTerminal.killLsp?.({ port: cached.port })).catch(() => {
             /* optional */
@@ -799,6 +804,23 @@ class LspProcessManager {
       if (port != null && port > 0) {
         this.ports[lang] = { port, execMode };
         this.activeLanguage = lang;
+        registerOwnerHooksByPrefix(`lsp_${port}_`, {
+          ownerKey: lang,
+          onOwnerRestart: () => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(
+                new CustomEvent('ms-lsp-restart', { detail: { language: lang } }),
+              );
+            }
+          },
+          onOwnerStop: () => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(
+                new CustomEvent('ms-lsp-stop', { detail: { language: lang } }),
+              );
+            }
+          },
+        });
         this.log(channel, `Server listening on ${port} (${execMode})`);
         return port;
       }

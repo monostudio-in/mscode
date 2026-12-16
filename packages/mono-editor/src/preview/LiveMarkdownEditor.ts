@@ -11,6 +11,7 @@ import { DEFAULT_TOKEN_COLORS } from '../common/languages/tokenization/tokenType
 import { TextModel } from '../common/model/TextModel';
 import { monoThemeService } from '../platform/theme';
 import { loadKatex, loadMermaid, type KatexModule } from './lazyLoaders';
+import { getCalloutMeta } from './MarkdownPreview';
 import {
   getMarkdownEnterContinuation,
   getMarkdownTaskToggleEdit,
@@ -59,9 +60,10 @@ let liveMermaidSeq = 0;
  *
  * - Keeps ONE persistent full-document `MonoEditor` instance (`language: 'markdown'`),
  *   preserving full Undo/Redo, Find, Keybindings, IME/Mobile input, and stateful Markdown tokenization.
- * - In `'live'` mode, non-cursor lines render rich `@mono/editor/preview` output (headings, inline formatting,
- *   interactive task checkboxes, GFM tables, KaTeX math, Mermaid diagrams, highlighted fenced code),
- *   while the active cursor line (or multi-line table/math/mermaid block) is edited live inside `MonoEditor`.
+ * - In `'live'` mode, non-cursor lines render rich `@mono/editor/preview` output,
+ *   while the active cursor line (or multi-line table/math/mermaid block) is edited live inside `MonoEditor`
+ *   with `_visibleLineRange` isolation (zero next-line bleed at small fonts), `teardrops.allowOverflow`,
+ *   hidden Mono scrollbars, and viewport-portaled context menus.
  * - In `'source'` mode, the same `MonoEditor` fills 100% of the viewport as a standard source editor.
  */
 export class LiveMarkdownEditor {
@@ -155,8 +157,6 @@ export class LiveMarkdownEditor {
       padding: '12px 0 64px',
       boxSizing: 'border-box',
       fontFamily: this.fontFamily,
-      fontSize: '14px',
-      lineHeight: '1.6',
     });
     this.previewEl = previewEl;
 
@@ -193,7 +193,18 @@ export class LiveMarkdownEditor {
       theme: this.theme,
     });
 
+    const onScrollHideMenu = () => {
+      if (!this.disposed && this.mode === 'live') {
+        this.editor.hideContextMenu();
+      }
+    };
+    this.scrollEl.addEventListener('scroll', onScrollHideMenu, { passive: true });
+    this.disposables.push({
+      dispose: () => this.scrollEl.removeEventListener('scroll', onScrollHideMenu),
+    });
+
     this.applySurfaceTheme();
+    this.syncPreviewTypography();
     this.applyContainerLayoutForMode();
     this.rebuildLiveTree(true);
 
@@ -214,6 +225,7 @@ export class LiveMarkdownEditor {
         const prevEnd = this.activeEndLine;
         this.resolveActiveRange(ev.position.lineNumber);
         if (this.mode === 'live' && (prevStart !== this.activeStartLine || prevEnd !== this.activeEndLine)) {
+          this.syncVisibleLineRangeOption();
           this.renderPreviewNodes();
         }
         this.scheduleSlotSync(true);
@@ -292,6 +304,7 @@ export class LiveMarkdownEditor {
           ...this.baseEditorOptions,
           ...patch,
         };
+        this.syncPreviewTypography();
         if (this.mode === 'live') {
           this.isSyncingModeOptions = true;
           try {
@@ -333,6 +346,7 @@ export class LiveMarkdownEditor {
   setMode(nextMode: LiveMarkdownMode): void {
     if (this.disposed || this.mode === nextMode) return;
     this.mode = nextMode;
+    this.root.dataset.mode = nextMode;
     this.isSyncingModeOptions = true;
     try {
       this.editor.updateOptions(this.buildModeEditorOptions(nextMode));
@@ -402,6 +416,7 @@ export class LiveMarkdownEditor {
       this.theme = { ...DEFAULT_THEME, ...this.theme, ...options.theme };
       this.applySurfaceTheme();
     }
+    this.syncPreviewTypography();
     this.isSyncingModeOptions = true;
     try {
       this.editor.updateOptions({
@@ -445,7 +460,7 @@ export class LiveMarkdownEditor {
     this.editor.focus();
   }
 
-  wrapSelection(left: string, right: string): void {
+  wrapSelection(left: string, right: string, placeholder = 'text'): void {
     if (this.disposed || this.baseEditorOptions.readOnly) return;
     const sel = this.editor.getSelection();
     const model = this.editor.getModel();
@@ -454,7 +469,6 @@ export class LiveMarkdownEditor {
     if (isEmpty) {
       const lineNum = sel.startLineNumber;
       const col = sel.startColumn;
-      const placeholder = 'text';
       this.editor.executeEdits('live-markdown-wrap', [
         {
           range: {
@@ -480,6 +494,29 @@ export class LiveMarkdownEditor {
       {
         range: sel,
         text: `${left}${selectedText}${right}`,
+      },
+    ]);
+    this.editor.focus();
+  }
+
+  insertBlockSnippet(snippet: string): void {
+    if (this.disposed || this.baseEditorOptions.readOnly) return;
+    const pos = this.editor.getPosition();
+    const model = this.editor.getModel();
+    const lineNum = Math.max(1, Math.min(model.getLineCount(), pos.lineNumber));
+    const cur = model.getLineContent(lineNum);
+    const prefix = cur.trim().length > 0 ? '\n' : '';
+    const insertCol = cur.length + 1;
+    const full = `${prefix}${snippet}`;
+    this.editor.executeEdits('live-markdown-snippet', [
+      {
+        range: {
+          startLineNumber: lineNum,
+          startColumn: insertCol,
+          endLineNumber: lineNum,
+          endColumn: insertCol,
+        },
+        text: full,
       },
     ]);
     this.editor.focus();
@@ -518,12 +555,50 @@ export class LiveMarkdownEditor {
     this.root.remove();
   }
 
+  private getEditorTypography(): { fontSize: number; lineHeight: number } {
+    const rawFs = Number(this.baseEditorOptions.fontSize ?? this.editor?.getOption?.('fontSize') ?? 14);
+    const fontSize = Number.isFinite(rawFs) && rawFs >= 6 ? rawFs : 14;
+    const rawLh = Number(this.baseEditorOptions.lineHeight ?? this.editor?.getOption?.('lineHeight'));
+    const lineHeight = Number.isFinite(rawLh) && rawLh >= 8 ? rawLh : Math.round(fontSize * 1.45);
+    return { fontSize, lineHeight };
+  }
+
+  private syncPreviewTypography(): void {
+    const { fontSize, lineHeight } = this.getEditorTypography();
+    this.previewEl.style.fontSize = `${fontSize}px`;
+    this.previewEl.style.lineHeight = `${lineHeight}px`;
+  }
+
+  private syncVisibleLineRangeOption(): void {
+    if (this.disposed || this.mode !== 'live' || this.isSyncingModeOptions) return;
+    this.isSyncingModeOptions = true;
+    try {
+      this.editor.updateOptions({
+        _visibleLineRange: {
+          startLineNumber: this.activeStartLine,
+          endLineNumber: this.activeEndLine,
+        },
+      });
+    } finally {
+      this.isSyncingModeOptions = false;
+    }
+  }
+
   private buildModeEditorOptions(mode: LiveMarkdownMode): Partial<MonoEditorOptions> {
     const base = this.baseEditorOptions;
     if (mode === 'source') {
       return {
         ...base,
         padding: { top: 8, bottom: 24 },
+        _visibleLineRange: null,
+        teardrops: {
+          ...(base.teardrops ?? {}),
+          allowOverflow: false,
+        },
+        contextMenu: {
+          ...(base.contextMenu ?? {}),
+          portal: 'auto',
+        },
         scrollbar: {
           ...(base.scrollbar ?? {}),
           vertical: 'auto',
@@ -539,11 +614,25 @@ export class LiveMarkdownEditor {
       stickyScroll: { enabled: false },
       scrollBeyondLastLine: false,
       padding: { top: 0, bottom: 0 },
+      _visibleLineRange: {
+        startLineNumber: this.activeStartLine,
+        endLineNumber: this.activeEndLine,
+      },
+      teardrops: {
+        ...(base.teardrops ?? {}),
+        allowOverflow: true,
+      },
+      contextMenu: {
+        ...(base.contextMenu ?? {}),
+        portal: 'body',
+      },
       scrollbar: {
         ...(base.scrollbar ?? {}),
         vertical: 'hidden',
-        horizontal: 'auto',
+        horizontal: 'hidden',
         verticalMinLines: 0,
+        verticalScrollbarSize: 0,
+        horizontalScrollbarSize: 0,
         alwaysConsumeMouseWheel: false,
       },
     };
@@ -559,6 +648,7 @@ export class LiveMarkdownEditor {
   }
 
   private applyContainerLayoutForMode(): void {
+    this.root.dataset.mode = this.mode;
     if (this.mode === 'source') {
       this.previewEl.style.display = 'none';
       this.scrollEl.style.overflowY = 'hidden';
@@ -575,6 +665,7 @@ export class LiveMarkdownEditor {
         zIndex: '2',
       });
     } else {
+      const { lineHeight } = this.getEditorTypography();
       this.previewEl.style.display = 'block';
       this.scrollEl.style.overflowY = 'auto';
       Object.assign(this.editorHostEl.style, {
@@ -583,9 +674,9 @@ export class LiveMarkdownEditor {
         left: '0',
         right: '0',
         top: '12px',
-        height: '24px',
+        height: `${Math.max(8, lineHeight)}px`,
         width: '100%',
-        overflow: 'hidden',
+        overflow: 'visible',
         zIndex: '2',
       });
     }
@@ -608,6 +699,9 @@ export class LiveMarkdownEditor {
     this.cachedItems = parseMarkdownLiveLines(this.cachedText);
     const pos = this.editor.getPosition();
     this.resolveActiveRange(pos.lineNumber);
+    if (this.mode === 'live') {
+      this.syncVisibleLineRangeOption();
+    }
     const features = scanMarkdownFeatures(this.cachedText);
     if (features.hasMath && !this.cachedKatex && !this.katexRequested) {
       this.katexRequested = true;
@@ -640,6 +734,7 @@ export class LiveMarkdownEditor {
     const layoutInfo = this.editor.getLayoutInfo();
     const gutterW = Math.max(0, Math.round(layoutInfo.contentLeft));
     const gutterTextPadRight = 10;
+    const { fontSize, lineHeight } = this.getEditorTypography();
 
     const frag = document.createDocumentFragment();
     let slotNode: HTMLDivElement | null = null;
@@ -653,6 +748,7 @@ export class LiveMarkdownEditor {
           slotNode = document.createElement('div');
           slotNode.className = 'mono-live-md-slot';
           slotNode.style.width = '100%';
+          slotNode.style.overflow = 'visible';
           frag.appendChild(slotNode);
           continue;
         }
@@ -661,6 +757,8 @@ export class LiveMarkdownEditor {
           gutterW > 0 ? String(item.startLine) : '',
           gutterColor,
           gutterTextPadRight,
+          fontSize,
+          lineHeight,
           () => this.focusEditorAt(item.startLine, 1),
         );
         const body = row.lastElementChild as HTMLDivElement;
@@ -684,6 +782,7 @@ export class LiveMarkdownEditor {
         slotNode = document.createElement('div');
         slotNode.className = 'mono-live-md-slot';
         slotNode.style.width = '100%';
+        slotNode.style.overflow = 'visible';
         frag.appendChild(slotNode);
         continue;
       }
@@ -693,6 +792,8 @@ export class LiveMarkdownEditor {
         gutterW > 0 ? String(item.lineNumber) : '',
         gutterColor,
         gutterTextPadRight,
+        fontSize,
+        lineHeight,
         (ev) => {
           const col = this.estimateClickColumn(ev, item.raw, gutterW);
           this.focusEditorAt(item.lineNumber, col);
@@ -705,6 +806,7 @@ export class LiveMarkdownEditor {
         surfaceAlt,
         mutedCol,
         accentCol,
+        lineHeight,
       });
       frag.appendChild(row);
     }
@@ -713,6 +815,7 @@ export class LiveMarkdownEditor {
       slotNode = document.createElement('div');
       slotNode.className = 'mono-live-md-slot';
       slotNode.style.width = '100%';
+      slotNode.style.overflow = 'visible';
       frag.appendChild(slotNode);
     }
 
@@ -729,15 +832,19 @@ export class LiveMarkdownEditor {
     lineLabel: string,
     gutterColor: string,
     gutterPadRight: number,
+    fontSize: number,
+    lineHeight: number,
     onClickRow: (ev: MouseEvent) => void,
   ): HTMLDivElement {
+    const safeLh = Math.max(8, lineHeight);
+    const gutterFs = Math.max(8, Math.min(12, Math.round(fontSize * 0.78)));
     const row = document.createElement('div');
     row.className = 'mono-live-md-row';
     Object.assign(row.style, {
       display: 'flex',
       alignItems: 'flex-start',
       width: '100%',
-      minHeight: '22px',
+      minHeight: `${safeLh}px`,
       cursor: 'text',
     });
     row.addEventListener('click', onClickRow);
@@ -753,8 +860,8 @@ export class LiveMarkdownEditor {
         flexShrink: '0',
         textAlign: 'right',
         fontFamily: this.monoFontFamily,
-        fontSize: '11px',
-        lineHeight: '22px',
+        fontSize: `${gutterFs}px`,
+        lineHeight: `${safeLh}px`,
         color: gutterColor,
         opacity: '0.55',
         userSelect: 'none',
@@ -767,9 +874,10 @@ export class LiveMarkdownEditor {
     Object.assign(body.style, {
       flex: '1',
       minWidth: '0',
-      padding: '1px 16px 1px 6px',
+      padding: safeLh < 16 ? '0 16px 0 6px' : '1px 16px 1px 6px',
       boxSizing: 'border-box',
       wordBreak: 'break-word',
+      lineHeight: `${safeLh}px`,
     });
     row.appendChild(body);
     return row;
@@ -784,11 +892,22 @@ export class LiveMarkdownEditor {
       surfaceAlt: string;
       mutedCol: string;
       accentCol: string;
+      lineHeight: number;
     },
   ): void {
     switch (item.lineKind) {
       case 'empty': {
-        body.style.minHeight = '22px';
+        body.style.minHeight = `${Math.max(8, ctx.lineHeight)}px`;
+        break;
+      }
+      case 'setext-underline': {
+        Object.assign(body.style, {
+          minHeight: '4px',
+          lineHeight: '4px',
+          opacity: '0.25',
+          fontSize: '8px',
+        });
+        body.textContent = '';
         break;
       }
       case 'heading': {
@@ -816,15 +935,92 @@ export class LiveMarkdownEditor {
         body.appendChild(hr);
         break;
       }
-      case 'blockquote': {
+      case 'callout-header': {
+        const meta = getCalloutMeta(item.calloutType ?? 'note', ctx.dark);
         Object.assign(body.style, {
-          borderLeft: `3px solid ${ctx.accentCol}`,
+          borderLeft: `3px solid ${meta.color}`,
           paddingLeft: '12px',
           marginLeft: '4px',
-          background: ctx.surfaceAlt,
-          color: ctx.mutedCol,
+          background: meta.bg,
+        });
+        const badge = document.createElement('span');
+        badge.textContent = item.calloutLabel ?? meta.label;
+        Object.assign(badge.style, {
+          fontSize: '0.78em',
+          fontWeight: '700',
+          letterSpacing: '0.04em',
+          color: meta.color,
+          marginRight: item.inlines.length ? '8px' : '0',
+        });
+        body.appendChild(badge);
+        if (item.inlines.length > 0) {
+          this.appendInlines(body, item.inlines, ctx);
+        }
+        break;
+      }
+      case 'blockquote': {
+        const depth = Math.max(1, item.quoteDepth ?? 1);
+        const calloutMeta = item.calloutType ? getCalloutMeta(item.calloutType, ctx.dark) : null;
+        const borderC = calloutMeta?.color ?? ctx.accentCol;
+        const bgC = calloutMeta?.bg ?? ctx.surfaceAlt;
+        Object.assign(body.style, {
+          borderLeft: `3px solid ${borderC}`,
+          paddingLeft: `${10 + (depth - 1) * 10}px`,
+          marginLeft: `${4 + (depth - 1) * 8}px`,
+          background: bgC,
+          color: calloutMeta ? 'inherit' : ctx.mutedCol,
         });
         this.appendInlines(body, item.inlines, ctx);
+        break;
+      }
+      case 'details-open':
+      case 'details-close': {
+        Object.assign(body.style, {
+          fontFamily: this.monoFontFamily,
+          fontSize: '0.82em',
+          color: ctx.mutedCol,
+          opacity: '0.6',
+          paddingLeft: '6px',
+        });
+        body.textContent = item.lineKind === 'details-open' ? '▾ details' : '▴ /details';
+        break;
+      }
+      case 'details-summary': {
+        Object.assign(body.style, {
+          fontWeight: '600',
+          background: ctx.surfaceAlt,
+          borderLeft: `2px solid ${ctx.accentCol}`,
+          paddingLeft: '10px',
+        });
+        const tri = document.createElement('span');
+        tri.textContent = '▶ ';
+        tri.style.color = ctx.accentCol;
+        body.appendChild(tri);
+        this.appendInlines(body, item.inlines, ctx);
+        break;
+      }
+      case 'footnote': {
+        Object.assign(body.style, {
+          fontSize: '0.88em',
+          color: ctx.mutedCol,
+          paddingLeft: '10px',
+          borderLeft: `2px solid ${ctx.borderCol}`,
+        });
+        const badge = document.createElement('strong');
+        badge.textContent = `[^${item.footnoteId ?? ''}] `;
+        badge.style.color = ctx.accentCol;
+        body.appendChild(badge);
+        this.appendInlines(body, item.inlines, ctx);
+        break;
+      }
+      case 'link-def': {
+        Object.assign(body.style, {
+          fontFamily: this.monoFontFamily,
+          fontSize: '0.82em',
+          color: ctx.mutedCol,
+          opacity: '0.72',
+        });
+        body.textContent = item.raw;
         break;
       }
       case 'task': {
@@ -904,7 +1100,7 @@ export class LiveMarkdownEditor {
         Object.assign(body.style, {
           background: ctx.surfaceAlt,
           fontFamily: this.monoFontFamily,
-          fontSize: '12px',
+          fontSize: '0.85em',
           paddingLeft: '10px',
         });
         const pill = document.createElement('span');
@@ -926,8 +1122,7 @@ export class LiveMarkdownEditor {
         Object.assign(body.style, {
           background: ctx.surfaceAlt,
           fontFamily: this.monoFontFamily,
-          fontSize: '13px',
-          lineHeight: '1.5',
+          fontSize: '0.92em',
           paddingLeft: '10px',
           whiteSpace: 'pre-wrap',
         });
@@ -1011,7 +1206,7 @@ export class LiveMarkdownEditor {
     Object.assign(table.style, {
       width: '100%',
       borderCollapse: 'collapse',
-      fontSize: '13px',
+      fontSize: '0.92em',
       fontVariantNumeric: 'tabular-nums',
     });
     const thead = document.createElement('thead');
@@ -1105,6 +1300,9 @@ export class LiveMarkdownEditor {
         case 'text':
           parent.appendChild(document.createTextNode(node.value));
           break;
+        case 'linebreak':
+          parent.appendChild(document.createElement('br'));
+          break;
         case 'code': {
           const code = document.createElement('code');
           code.textContent = node.value;
@@ -1117,6 +1315,21 @@ export class LiveMarkdownEditor {
             border: `1px solid ${ctx.borderCol}`,
           });
           parent.appendChild(code);
+          break;
+        }
+        case 'kbd': {
+          const kbd = document.createElement('kbd');
+          kbd.textContent = node.value;
+          Object.assign(kbd.style, {
+            fontFamily: this.monoFontFamily,
+            fontSize: '0.82em',
+            padding: '1px 5px',
+            borderRadius: '3px',
+            background: ctx.surfaceAlt,
+            border: `1px solid ${ctx.borderCol}`,
+            boxShadow: `inset 0 -1px 0 ${ctx.borderCol}`,
+          });
+          parent.appendChild(kbd);
           break;
         }
         case 'math': {
@@ -1145,13 +1358,66 @@ export class LiveMarkdownEditor {
           parent.appendChild(el);
           break;
         }
+        case 'highlight': {
+          const el = document.createElement('mark');
+          Object.assign(el.style, {
+            background: ctx.dark ? 'rgba(250, 204, 21, 0.25)' : 'rgba(254, 240, 138, 0.85)',
+            color: 'inherit',
+            padding: '0 3px',
+            borderRadius: '2px',
+          });
+          this.appendInlines(el, node.children, ctx);
+          parent.appendChild(el);
+          break;
+        }
+        case 'superscript': {
+          const el = document.createElement('sup');
+          this.appendInlines(el, node.children, ctx);
+          parent.appendChild(el);
+          break;
+        }
+        case 'subscript': {
+          const el = document.createElement('sub');
+          this.appendInlines(el, node.children, ctx);
+          parent.appendChild(el);
+          break;
+        }
+        case 'footnoteRef': {
+          const sup = document.createElement('sup');
+          const btn = document.createElement('span');
+          btn.textContent = `[${node.id}]`;
+          btn.title = `Jump to footnote [^${node.id}]`;
+          Object.assign(btn.style, {
+            color: ctx.accentCol,
+            cursor: 'pointer',
+          });
+          btn.addEventListener('click', (ev) => {
+            const target = this.cachedItems.find(
+              (it) => it.kind === 'line' && it.lineKind === 'footnote' && it.footnoteId === node.id,
+            );
+            if (target && target.kind === 'line') {
+              ev.stopPropagation();
+              this.focusEditorAt(target.lineNumber, 1);
+            }
+          });
+          sup.appendChild(btn);
+          parent.appendChild(sup);
+          break;
+        }
         case 'link': {
           const span = document.createElement('span');
-          span.title = node.href;
+          span.title = `${node.href} (Ctrl/Cmd+Click to open)`;
           Object.assign(span.style, {
             color: ctx.accentCol,
             textDecoration: 'underline',
             textUnderlineOffset: '2px',
+            cursor: 'pointer',
+          });
+          span.addEventListener('click', (ev) => {
+            if (ev.ctrlKey || ev.metaKey || ev.altKey) {
+              ev.stopPropagation();
+              window.dispatchEvent(new CustomEvent('mono:openExternal', { detail: { url: node.href } }));
+            }
           });
           this.appendInlines(span, node.label, ctx);
           parent.appendChild(span);
@@ -1263,7 +1529,8 @@ export class LiveMarkdownEditor {
   private estimateClickColumn(ev: MouseEvent, rawLine: string, gutterW: number): number {
     const rect = this.scrollEl.getBoundingClientRect();
     const relX = Math.max(0, ev.clientX - rect.left - gutterW - 6);
-    const approxCharW = 8;
+    const { fontSize } = this.getEditorTypography();
+    const approxCharW = Math.max(4, fontSize * 0.56);
     const est = Math.round(relX / approxCharW) + 1;
     return Math.max(1, Math.min(rawLine.length + 1, est));
   }
@@ -1290,10 +1557,11 @@ export class LiveMarkdownEditor {
   private syncLiveEditorSlot(ensureVisible: boolean): void {
     const slot = this.slotEl;
     if (!slot) return;
+    const { lineHeight } = this.getEditorTypography();
     const width = Math.max(100, this.scrollEl.clientWidth);
     const docTop = this.editor.getTopForLineNumber(this.activeStartLine);
     const docBottom = this.editor.getBottomForLineNumber(this.activeEndLine);
-    const slotHeight = Math.max(22, Math.round(docBottom - docTop));
+    const slotHeight = Math.max(Math.max(8, lineHeight), Math.round(docBottom - docTop));
 
     if (slot.style.height !== `${slotHeight}px`) {
       slot.style.height = `${slotHeight}px`;
@@ -1302,6 +1570,7 @@ export class LiveMarkdownEditor {
     const offsetTop = slot.offsetTop;
     this.editorHostEl.style.top = `${offsetTop}px`;
     this.editorHostEl.style.height = `${slotHeight}px`;
+    this.editorHostEl.style.overflow = 'visible';
     this.editor.layout({ width, height: slotHeight });
     this.editor.setScrollTop(docTop);
 

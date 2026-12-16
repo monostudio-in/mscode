@@ -49,12 +49,16 @@ public final class TerminalNotificationHelper {
         }
     }
 
+    public boolean startOrUpdateForeground(String text) {
+        return startOrUpdateForeground(text, 0);
+    }
+
     /**
      * Defensive startForeground wrapper (never throws even on Android 15 FGS quota limits).
      */
-    public boolean startOrUpdateForeground(String text) {
+    public boolean startOrUpdateForeground(String text, int importantProcessCount) {
         try {
-            Notification n = buildNotification(text);
+            Notification n = buildNotification(text, importantProcessCount);
             if (Build.VERSION.SDK_INT >= 34) {
                 service.startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             } else {
@@ -67,7 +71,7 @@ public final class TerminalNotificationHelper {
             foregroundActive = false;
             try {
                 NotificationManager nm = service.getSystemService(NotificationManager.class);
-                if (nm != null) nm.notify(NOTIF_ID, buildNotification(text));
+                if (nm != null) nm.notify(NOTIF_ID, buildNotification(text, importantProcessCount));
             } catch (Throwable ignored) {}
             return false;
         }
@@ -87,10 +91,21 @@ public final class TerminalNotificationHelper {
     }
 
     public Notification buildNotification(String text) {
+        return buildNotification(text, 0);
+    }
+
+    public Notification buildNotification(String text, int importantProcessCount) {
         Intent stopIntent = new Intent(service, TerminalForegroundService.class);
         stopIntent.setAction(TerminalForegroundService.ACTION_STOP);
         PendingIntent stopPi = PendingIntent.getService(
             service, 0, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        Intent stopTasksIntent = new Intent(service, TerminalForegroundService.class);
+        stopTasksIntent.setAction(TerminalForegroundService.ACTION_STOP_TASKS);
+        PendingIntent stopTasksPi = PendingIntent.getService(
+            service, 1, stopTasksIntent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
@@ -101,16 +116,42 @@ public final class TerminalNotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
             : null;
 
+        Intent openPmIntent = service.getPackageManager().getLaunchIntentForPackage(service.getPackageName());
+        PendingIntent openPmPi = null;
+        if (openPmIntent != null) {
+            openPmIntent = new Intent(openPmIntent);
+            openPmIntent.putExtra("mscode_action", "openProcessManager");
+            openPmPi = PendingIntent.getActivity(
+                service, 2, openPmIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+        }
+
+        String title = importantProcessCount > 0
+            ? ("Mono Studio: " + importantProcessCount + (importantProcessCount == 1 ? " process running" : " processes running"))
+            : "MS Code Terminal";
+
         NotificationCompat.Builder b = new NotificationCompat.Builder(service, CHANNEL_ID)
-            .setContentTitle("MS Code Terminal")
+            .setContentTitle(title)
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_manage)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi);
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE);
+
+        if (importantProcessCount > 0) {
+            if (openPmPi != null) {
+                b.addAction(android.R.drawable.ic_menu_info_details, "Open Process Manager", openPmPi);
+            }
+            b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop all tasks", stopTasksPi);
+        } else {
+            if (openPmPi != null) {
+                b.addAction(android.R.drawable.ic_menu_info_details, "Open Process Manager", openPmPi);
+            }
+            b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi);
+        }
 
         if (contentPi != null) b.setContentIntent(contentPi);
         return b.build();

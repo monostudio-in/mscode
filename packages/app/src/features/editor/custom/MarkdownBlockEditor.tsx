@@ -208,9 +208,17 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
   );
 
   const handleWrapSelection = useCallback(
-    (left: string, right: string) => {
+    (left: string, right: string, placeholder?: string) => {
       if (tabReadOnly) return;
-      liveEditorRef.current?.wrapSelection(left, right);
+      liveEditorRef.current?.wrapSelection(left, right, placeholder);
+    },
+    [tabReadOnly],
+  );
+
+  const handleInsertSnippet = useCallback(
+    (snippet: string) => {
+      if (tabReadOnly) return;
+      liveEditorRef.current?.insertBlockSnippet(snippet);
     },
     [tabReadOnly],
   );
@@ -251,60 +259,29 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
       />
       <div className="ms-md-toolbar">
         <div className="ms-md-toolbar-group">
-          <button
-            type="button"
-            className="ms-md-tool-btn"
-            title={t('Heading')}
-            disabled={tabReadOnly}
-            onClick={() => handleApplyPrefix('# ')}
-          >
-            H1
+          <button type="button" className="ms-md-tool-btn" title={t('Heading 1')} disabled={tabReadOnly} onClick={() => handleApplyPrefix('# ')}>H1</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Heading 2')} disabled={tabReadOnly} onClick={() => handleApplyPrefix('## ')}>H2</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Heading 3')} disabled={tabReadOnly} onClick={() => handleApplyPrefix('### ')}>H3</button>
+          <span className="ms-md-tool-sep" />
+          <button type="button" className="ms-md-tool-btn" title={t('Bold')} disabled={tabReadOnly} onClick={() => handleWrapSelection('**', '**')}><strong>B</strong></button>
+          <button type="button" className="ms-md-tool-btn" title={t('Italic')} disabled={tabReadOnly} onClick={() => handleWrapSelection('*', '*')}><em>I</em></button>
+          <button type="button" className="ms-md-tool-btn" title={t('Strikethrough')} disabled={tabReadOnly} onClick={() => handleWrapSelection('~~', '~~')}><s>S</s></button>
+          <button type="button" className="ms-md-tool-btn" title={t('Highlight')} disabled={tabReadOnly} onClick={() => handleWrapSelection('==', '==')}>==</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Inline Code')} disabled={tabReadOnly} onClick={() => handleWrapSelection('`', '`')}>{'</>'}</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Link')} disabled={tabReadOnly} onClick={() => handleWrapSelection('[', '](https://)', 'link')}>
+            <Icon name="link" size={12} />
           </button>
-          <button
-            type="button"
-            className="ms-md-tool-btn"
-            title={t('Bold')}
-            disabled={tabReadOnly}
-            onClick={() => handleWrapSelection('**', '**')}
-          >
-            B
-          </button>
-          <button
-            type="button"
-            className="ms-md-tool-btn"
-            title={t('Italic')}
-            disabled={tabReadOnly}
-            onClick={() => handleWrapSelection('*', '*')}
-          >
-            I
-          </button>
-          <button
-            type="button"
-            className="ms-md-tool-btn"
-            title={t('Inline Code')}
-            disabled={tabReadOnly}
-            onClick={() => handleWrapSelection('`', '`')}
-          >
-            {'</>'}
-          </button>
-          <button
-            type="button"
-            className="ms-md-tool-btn"
-            title={t('Task List')}
-            disabled={tabReadOnly}
-            onClick={() => handleApplyPrefix('- [ ] ')}
-          >
-            [ ]
-          </button>
-          <button
-            type="button"
-            className="ms-md-tool-btn"
-            title={t('Quote')}
-            disabled={tabReadOnly}
-            onClick={() => handleApplyPrefix('> ')}
-          >
-            &gt;
-          </button>
+          <span className="ms-md-tool-sep" />
+          <button type="button" className="ms-md-tool-btn" title={t('Task List')} disabled={tabReadOnly} onClick={() => handleApplyPrefix('- [ ] ')}>[ ]</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Bullet List')} disabled={tabReadOnly} onClick={() => handleApplyPrefix('- ')}>•</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Numbered List')} disabled={tabReadOnly} onClick={() => handleApplyPrefix('1. ')}>1.</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Quote')} disabled={tabReadOnly} onClick={() => handleApplyPrefix('> ')}>&gt;</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Callout')} disabled={tabReadOnly} onClick={() => handleInsertSnippet('> [!NOTE]\n> ')}>!</button>
+          <span className="ms-md-tool-sep" />
+          <button type="button" className="ms-md-tool-btn" title={t('Code Block')} disabled={tabReadOnly} onClick={() => handleInsertSnippet('```\n\n```')}>{'{ }'}</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Table')} disabled={tabReadOnly} onClick={() => handleInsertSnippet('| Column 1 | Column 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |')}>Tbl</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Math Block')} disabled={tabReadOnly} onClick={() => handleInsertSnippet('$$\nE = mc^2\n$$')}>$$</button>
+          <button type="button" className="ms-md-tool-btn" title={t('Horizontal Rule')} disabled={tabReadOnly} onClick={() => handleInsertSnippet('---')}>—</button>
         </div>
 
         <div className="ms-md-toolbar-group">

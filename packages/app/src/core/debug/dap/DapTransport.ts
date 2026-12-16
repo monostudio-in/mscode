@@ -318,6 +318,10 @@ export class WebSocketStdioDapTransport implements IDapTransport {
     );
   }
 
+  getBridgePort(): number | null {
+    return this.bridgePort;
+  }
+
   async start(): Promise<void> {
     const spawner = this.spawner ?? (await getDefaultNativeSpawner());
     const { port } = await spawner.spawn({

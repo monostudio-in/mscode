@@ -187,6 +187,7 @@ export interface PaintOptions {
   showFoldingControls?: ShowFoldingControlsMode;
   gutterHovered?: boolean;
   bracketPairGuides?: { vertical: BracketPairGuidesMode; horizontal: BracketPairGuidesMode };
+  visibleLineRange?: { startLineNumber: number; endLineNumber: number } | null;
 }
 
 export interface FrameContext {

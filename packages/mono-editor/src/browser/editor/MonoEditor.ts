@@ -86,7 +86,7 @@ export class MonoEditor implements IMonoEditor {
     this.folding = new FoldingModel(this.modelCtrl.model);
     this.folding.setStructureRangesProvider(() => this.structure.getFoldingRanges()); this.folding.setStrategy(this.opts.foldingStrategy); this.folding.updateSync();
     this.modelCtrl.attachSelectionCapture(this.selection);
-    const { root, canvas } = createRootDom(host, this.opts.theme.background);
+    const { root, canvas } = createRootDom(host, this.opts.theme.background, Boolean(options.teardrops?.allowOverflow));
     this.root = root; this.commands = new CommandService(this.keybindings); this.palette = new PaletteService(this.commands);
     this.commands.setContext('editorReadonly', this.opts.readOnly);
     const onPasteDone = (range: IRange) => {
@@ -145,7 +145,8 @@ export class MonoEditor implements IMonoEditor {
     this.themeUnsub = monoThemeService.onDidChangeColorTheme(() => {
       if (this.disposed) return;
       this.opts.theme = { ...this.opts.theme, ...monoThemeService.toPartialEditorTheme() };
-      this.root.style.background = this.opts.theme.background; this.applyAllWidgetThemes(); this.view.paint();
+      this.root.style.background = this.opts.rawOptions.teardrops?.allowOverflow ? 'transparent' : this.opts.theme.background;
+      this.applyAllWidgetThemes(); this.view.paint();
     });
     this.pointer = createEditorPointer({
       root: this.root, modelCtrl: this.modelCtrl, selection: this.selection, view: this.view, renderer: this.renderer,
@@ -157,7 +158,7 @@ export class MonoEditor implements IMonoEditor {
     this.detachDomListeners = attachRootDomListeners({
       root: this.root, textarea: this.input.textarea, isDisposed: () => this.disposed,
       getContributions: () => this.contributions.values(), dispatchKeybinding: (e) => this.keybindings.dispatchDetailed(e),
-      onOutsidePointerDown: () => { this.input.blur(); this.view.setCursorFocused(false); for (const c of this.contributions.values()) c.onOutsidePointerDown?.(); },
+      onOutsidePointerDown: () => { this.input.blur(); this.view.setCursorFocused(false); this.handleVis.onBlur(); for (const c of this.contributions.values()) c.onOutsidePointerDown?.(); },
       shouldAllowParentWheel: (dx, dy) => {
         if (this.opts.alwaysConsumeMouseWheel) return false;
         if (Math.abs(dy) <= Math.abs(dx) || dy === 0) return false;
@@ -271,8 +272,8 @@ export class MonoEditor implements IMonoEditor {
   saveViewState(): IEditorViewState | null { return this.disposed ? null : saveEditorViewState(this.selection, this.view, this.folding); }
   restoreViewState(s: IEditorViewState | null) { restoreEditorViewState(s, this.modelCtrl.model, this.selection, this.view, this.folding); this.view.paint(); this.syncTextarea(); }
 
-  focus() { this.syncTextarea(); this.input.focus(); this.view.setCursorFocused(true); this.events.emitFocus(); }
-  blur() { this.input.blur(); this.view.setCursorFocused(false); this.events.emitBlur(); }
+  focus() { this.syncTextarea(); this.input.focus(); this.view.setCursorFocused(true); this.handleVis.onFocus(); this.events.emitFocus(); }
+  blur() { this.input.blur(); this.view.setCursorFocused(false); this.handleVis.onBlur(); this.events.emitBlur(); }
   hasTextFocus() { return document.activeElement === this.input.textarea; }
   hasWidgetFocus() { const a = document.activeElement; return Boolean(a && (a === this.input.textarea || this.root.contains(a))); }
   layout(dimension?: IDimension) {
@@ -295,7 +296,7 @@ export class MonoEditor implements IMonoEditor {
   getOptions() { return getResolvedEditorOptions(this.opts); }
   getRawOptions() { return { ...this.opts.rawOptions }; }
   getOption<T = unknown>(name: string) { return getEditorOptionByName<T>(this.opts, name); }
-  setTheme(theme: Partial<MonoEditorTheme> | string) { this.opts.theme = resolveNamedOrPartialTheme(this.opts.theme, theme); this.root.style.background = this.opts.theme.background; this.applyAllWidgetThemes(); this.view.paint(); }
+  setTheme(theme: Partial<MonoEditorTheme> | string) { this.opts.theme = resolveNamedOrPartialTheme(this.opts.theme, theme); this.root.style.background = this.opts.rawOptions.teardrops?.allowOverflow ? 'transparent' : this.opts.theme.background; this.applyAllWidgetThemes(); this.view.paint(); }
 
   onDidChangeModel(l: (e: IModelChangedEvent) => void) { return this.events.onDidChangeModel(l); }
   onDidChangeModelContent(l: (e: MonoContentChangeEvent) => void) { return this.events.onDidChangeModelContent(l); }

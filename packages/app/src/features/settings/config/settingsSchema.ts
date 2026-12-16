@@ -7,6 +7,7 @@ import { gitSection } from './branchs/git/gitSettings';
 import { analyticsSection } from './branchs/analytics/analyticsSettings';
 import { browserSection } from './branchs/browser/browserSettings';
 import { debugSection } from './branchs/debug/debugSettings';
+import { processesSection } from './branchs/processes/processesSettings';
  
 export type { SettingDefinition, SettingType, SettingOption } from '@/core/extensionAPI/registry/configurationRegistry';
 
@@ -18,6 +19,7 @@ configRegistry.registerConfiguration(gitSection);
 configRegistry.registerConfiguration(analyticsSection);
 configRegistry.registerConfiguration(browserSection);
 configRegistry.registerConfiguration(debugSection);
+configRegistry.registerConfiguration(processesSection);
 
 /**
  * Cached map layout representing total registered configuration properties compiled down across namespaces.

@@ -202,7 +202,7 @@ class KeybindingManager {
     const active = document.activeElement as HTMLElement | null;
     if (!active) return false;
     // Allow Mono Editor's internal textarea; block external inputs/textareas/overlays (Command Palette, Modals, Settings, Search).
-    if (active.closest('.mono-editor, [data-mono-editor="true"]')) return false;
+    if (active.closest('.mono-editor, [data-mono-editor="true"], [data-engine="mono-editor"]')) return false;
     if (active.closest('.ms-palette-overlay, .ms-modal-backdrop')) return true;
     const tag = active.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;

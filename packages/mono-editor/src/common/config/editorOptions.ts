@@ -172,6 +172,8 @@ export interface MonoContextMenuOptions {
   enabled?: boolean;
   type?: 'horizontal' | 'vertical';
   animation?: 'cascade' | 'smooth' | 'none';
+  /** Where to mount the menu DOM node ('auto' portals to document.body when host is compact/clipped). */
+  portal?: 'auto' | 'body' | 'host';
   horizontal?: {
     showIcons?: boolean;
     more?: {
@@ -202,6 +204,10 @@ export interface MonoTeardropHitboxPadding {
 export interface MonoTeardropOptions {
   /** Hide teardrop handles while scrolling (default: false). Set true to hide them during scroll and show again when scrolling stops. */
   hideOnScroll?: boolean;
+  /** Hide teardrop handles when the editor loses focus (default: false). */
+  hideOnBlur?: boolean;
+  /** Allow teardrop handles to paint outside the bottom canvas box with a transparent overhang (default: false). */
+  allowOverflow?: boolean;
   /** Idle time in ms before teardrops fade to low opacity, or 'never' to disable fading (default: 10000). */
   idleFadeMs?: number | 'never';
   /** Idle time in ms with no cursor activity before teardrops hide, or 'never' to disable auto-hide (default: 20000). */
@@ -362,6 +368,8 @@ export interface MonoEditorOptions {
   /** Number of margin lines to reveal inside the viewport edge when scrolling an out-of-viewport cursor into view (default 1). */
   cursorRevealLines?: number;
   cursorSmoothCaretAnimation?: CursorSmoothCaretAnimationMode;
+  /** Hide cursor caret when editor loses focus (default: false; blurred cursor stays dimmed at 0.45 opacity). */
+  hideCursorOnBlur?: boolean;
   multiCursorModifier?: MultiCursorModifierMode;
   multiCursorPaste?: MultiCursorPasteMode;
   multiCursorLimit?: number;
@@ -483,6 +491,8 @@ export interface MonoEditorOptions {
   _sharedTextModel?: TextModel;
   /** @internal Compact nested peek editor mode (disables nested peek/minimap chrome). */
   _isPeekEditor?: boolean;
+  /** @internal Restrict canvas row rendering to an inclusive model line range (used by LiveMarkdownEditor). */
+  _visibleLineRange?: { startLineNumber: number; endLineNumber: number } | null;
 }
 
 export type EditorOptionKey = keyof MonoEditorOptions;

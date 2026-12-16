@@ -14,16 +14,20 @@ export {
   parseMarkdownBlocks,
   parseMarkdownInlines,
   parseMarkdownLiveLines,
+  collectMarkdownDefinitions,
   getMarkdownTaskToggleEdit,
   getMarkdownEnterContinuation,
   scanMarkdownFeatures,
   sanitizePreviewUrl,
 } from './markdownParser';
 export type {
+  CalloutType,
   LiveMarkdownItem,
   LiveMarkdownLineKind,
   MarkdownBlock,
   MarkdownInline,
+  MarkdownLinkDefMap,
+  MarkdownListItem,
   MarkdownFeatureScan,
   TableAlign,
 } from './markdownParser';

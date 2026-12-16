@@ -76,13 +76,21 @@ const MONO_COMMAND_META: Record<string, { title: string; category: string }> = {
  */
 class MonoKeybindingBridge {
   private boundEditors = new WeakSet<IMonoEditor>();
+  private attachedEditors = new Set<IMonoEditor>();
   private activeEditor: IMonoEditor | null = null;
 
   private hasSelectionCtx = contextKeyService.createKey('editorHasSelection', false);
   private hasTextFocusCtx = contextKeyService.createKey('editorTextFocus', false);
 
   public attach(editor: IMonoEditor): void {
-    this.activeEditor = editor;
+    this.attachedEditors.add(editor);
+    if (
+      !this.activeEditor ||
+      (this.activeEditor as any)?.isDisposed?.() ||
+      editor.hasTextFocus?.()
+    ) {
+      this.activeEditor = editor;
+    }
     (editor as any).setExternalKeybindingsManaged?.(true);
 
     if (this.boundEditors.has(editor)) return;
@@ -98,9 +106,28 @@ class MonoKeybindingBridge {
     });
   }
 
+  private getFocusedAttachedEditor(): IMonoEditor | null {
+    for (const ed of this.attachedEditors) {
+      if ((ed as any)?.isDisposed?.()) {
+        this.attachedEditors.delete(ed);
+        continue;
+      }
+      if (ed.hasTextFocus?.()) return ed;
+    }
+    return null;
+  }
+
   private getTargetEditor(fallback: IMonoEditor): IMonoEditor | null {
+    const focusedAttached = this.getFocusedAttachedEditor();
+    if (focusedAttached) return focusedAttached;
     const liveStoreEditor = useActiveEditorStore.getState().activeEditor;
-    const target = this.activeEditor ?? liveStoreEditor ?? fallback;
+    if (liveStoreEditor && !(liveStoreEditor as any)?.isDisposed?.() && liveStoreEditor.hasTextFocus?.()) {
+      return liveStoreEditor;
+    }
+    const target =
+      (this.activeEditor && !(this.activeEditor as any)?.isDisposed?.() ? this.activeEditor : null) ??
+      (liveStoreEditor && !(liveStoreEditor as any)?.isDisposed?.() ? liveStoreEditor : null) ??
+      fallback;
     if (!target || (target as any)?.isDisposed?.()) return null;
     return target;
   }
@@ -257,15 +284,24 @@ class MonoKeybindingBridge {
     });
 
     editor.onDidBlurEditorText?.(() => {
-      if (this.activeEditor === editor) {
-        this.hasTextFocusCtx.set(false);
-      }
+      setTimeout(() => {
+        const focused = this.getFocusedAttachedEditor();
+        if (focused) {
+          this.activeEditor = focused;
+          this.hasTextFocusCtx.set(true);
+          return;
+        }
+        if (this.activeEditor === editor) {
+          this.hasTextFocusCtx.set(false);
+        }
+      }, 0);
     });
 
     (editor as any).onDidDispose?.(() => {
+      this.attachedEditors.delete(editor);
       if (this.activeEditor === editor) {
-        const nextActive = useActiveEditorStore.getState().activeEditor;
-        this.activeEditor = nextActive && nextActive !== editor ? nextActive : null;
+        const nextActive = this.getFocusedAttachedEditor() ?? useActiveEditorStore.getState().activeEditor;
+        this.activeEditor = nextActive && nextActive !== editor && !(nextActive as any)?.isDisposed?.() ? nextActive : null;
         if (!this.activeEditor) {
           this.hasTextFocusCtx.set(false);
           this.hasSelectionCtx.set(false);

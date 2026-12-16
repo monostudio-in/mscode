@@ -44,11 +44,13 @@ export const backgroundPass: RenderPass = {
     const foldTint =
       theme.foldBackground ?? (f.dark ? 'rgba(56, 139, 253, 0.11)' : 'rgba(59, 130, 246, 0.09)');
 
+    const visRange = f.opts.visibleLineRange;
     for (let row = f.firstRow; row <= f.lastRow; row++) {
       const y = f.rowTopY(row);
       if (y + lineHeight < 0 || y > cssHeight) continue;
       const seg = f.getVisualLine(row);
       const line = seg.modelLine;
+      if (visRange && (line < visRange.startLineNumber || line > visRange.endLineNumber)) continue;
 
       if (folding?.enabled && foldingHighlight && folding.isCollapsed(line)) {
         ctx.fillStyle = foldTint;

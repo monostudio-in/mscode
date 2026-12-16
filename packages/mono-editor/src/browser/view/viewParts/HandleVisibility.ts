@@ -10,6 +10,7 @@ export type HandleVisState = 'hidden' | 'faded' | 'visible';
 
 export interface HandleVisibilityOptions {
   hideOnScroll?: boolean;
+  hideOnBlur?: boolean;
   idleFadeMs?: number | 'never';
   idleHideMs?: number | 'never';
 }
@@ -25,7 +26,9 @@ export class HandleVisibility {
   private timers: ReturnType<typeof setTimeout>[] = [];
   private scrolling = false;
   private typing = false;
+  private focused = true;
   private hideOnScroll = false;
+  private hideOnBlur = false;
   private idleFadeMs: number | 'never' = HandleVisibility.IDLE_FADE_MS;
   private idleHideMs: number | 'never' = HandleVisibility.IDLE_HIDE_MS;
   private onChange: (state: HandleVisState, alpha: number) => void;
@@ -43,6 +46,9 @@ export class HandleVisibility {
   private applyOptions(options: HandleVisibilityOptions): void {
     if (options.hideOnScroll !== undefined) {
       this.hideOnScroll = options.hideOnScroll;
+    }
+    if (options.hideOnBlur !== undefined) {
+      this.hideOnBlur = options.hideOnBlur;
     }
     if (options.idleFadeMs !== undefined) {
       this.idleFadeMs =
@@ -64,6 +70,11 @@ export class HandleVisibility {
 
   setOptions(options: HandleVisibilityOptions): void {
     this.applyOptions(options);
+    if (this.hideOnBlur && !this.focused) {
+      this.clearTimers();
+      this.setState('hidden');
+      return;
+    }
     if (!this.hideOnScroll && this.scrolling && this.state === 'hidden') {
       this.setState('visible');
     }
@@ -109,14 +120,14 @@ export class HandleVisibility {
 
   private scheduleIdle(): void {
     this.clearTimers();
-    if (this.scrolling || this.typing) return;
+    if (this.scrolling || this.typing || (!this.focused && this.hideOnBlur)) return;
     const fadeMs = typeof this.idleFadeMs === 'number' && this.idleFadeMs > 0 ? this.idleFadeMs : null;
     const hideMs = typeof this.idleHideMs === 'number' && this.idleHideMs > 0 ? this.idleHideMs : null;
 
     if (fadeMs !== null && (hideMs === null || fadeMs < hideMs)) {
       this.timers.push(
         setTimeout(() => {
-          if (this.scrolling || this.typing) return;
+          if (this.scrolling || this.typing || (!this.focused && this.hideOnBlur)) return;
           this.setState('faded');
         }, fadeMs),
       );
@@ -124,10 +135,27 @@ export class HandleVisibility {
     if (hideMs !== null) {
       this.timers.push(
         setTimeout(() => {
-          if (this.scrolling || this.typing) return;
+          if (this.scrolling || this.typing || (!this.focused && this.hideOnBlur)) return;
           this.setState('hidden');
         }, hideMs),
       );
+    }
+  }
+
+  onFocus(): void {
+    this.focused = true;
+    this.clearTimers();
+    this.setState('visible');
+    this.scheduleIdle();
+  }
+
+  onBlur(): void {
+    this.focused = false;
+    this.scrolling = false;
+    this.typing = false;
+    this.clearTimers();
+    if (this.hideOnBlur) {
+      this.setState('hidden');
     }
   }
 
@@ -135,7 +163,7 @@ export class HandleVisibility {
   onScrollStart(): void {
     this.scrolling = true;
     this.clearTimers();
-    if (this.hideOnScroll) {
+    if (this.hideOnScroll || (!this.focused && this.hideOnBlur)) {
       this.setState('hidden');
     }
   }
@@ -143,6 +171,10 @@ export class HandleVisibility {
   /** Finger up + fling finished */
   onScrollEnd(): void {
     this.scrolling = false;
+    if (!this.focused && this.hideOnBlur) {
+      this.setState('hidden');
+      return;
+    }
     if (this.hideOnScroll) {
       this.setState('visible');
     }
@@ -157,6 +189,10 @@ export class HandleVisibility {
     this.timers.push(
       setTimeout(() => {
         this.typing = false;
+        if (!this.focused && this.hideOnBlur) {
+          this.setState('hidden');
+          return;
+        }
         this.setState(this.idleFadeMs === 'never' ? 'visible' : 'faded');
         this.scheduleIdle();
       }, HandleVisibility.TYPE_FADE_MS),
@@ -165,6 +201,7 @@ export class HandleVisibility {
 
   /** Tap, select, handle touch, caret placed */
   onUserInteract(): void {
+    this.focused = true;
     this.typing = false;
     this.scrolling = false;
     this.clearTimers();

@@ -29,12 +29,14 @@ export const highlightsPass: RenderPass = {
     ctx.rect(f.contentLeft, 0, Math.max(0, cssWidth - f.contentLeft), cssHeight);
     ctx.clip();
 
+    const visRange = f.opts.visibleLineRange;
     for (let row = f.firstRow; row <= f.lastRow; row++) {
       const y = f.rowTopY(row);
       if (y + lineHeight < 0 || y > cssHeight) continue;
       const seg = f.getVisualLine(row);
       if (seg.isVirtualGhost) continue;
       const line = seg.modelLine;
+      if (visRange && (line < visRange.startLineNumber || line > visRange.endLineNumber)) continue;
       const content = model.getLineContent(line);
 
       if (hoverRange && line >= hoverRange.startLineNumber && line <= hoverRange.endLineNumber) {

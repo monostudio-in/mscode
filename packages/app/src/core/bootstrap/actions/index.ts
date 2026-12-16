@@ -17,6 +17,7 @@ import { registerTaskActions } from './taskActions';
 import { registerBrowserActions } from './browserActions';
 import { registerWorkbenchGroupActions } from './workbenchGroupActions';
 import { registerDebugActions } from './debugActions';
+import { registerProcessActions } from './processActions';
 
 export function bootstrapAction(): void {
   registerAppExitActions();
@@ -33,6 +34,7 @@ export function bootstrapAction(): void {
   registerBrowserActions();
   registerWorkbenchGroupActions();
   registerDebugActions();
+  registerProcessActions();
 }
 
 export { getActiveMonoEditor, triggerOnActiveEditor } from './getActiveMonoEditor';

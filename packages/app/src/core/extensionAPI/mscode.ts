@@ -22,6 +22,8 @@ import { createTerminalSwitchModule } from './modules/terminalSwitch';
 import { createAnalyticsModule } from './modules/analyticsModule';
 import { createL10nModule } from './modules/l10nModule';
 import { createDebugModule } from './modules/debugModule';
+import { createSystemModule } from './modules/systemModule';
+import { createProcessesModule } from './modules/processesModule';
 
 
 export interface Disposable {
@@ -199,6 +201,16 @@ export const createMSCodeAPI = (extId: string) => ({
    * trackers, breakpoints, and control debug sessions.
    */
   debug: createDebugModule(extId),
+
+  /**
+   * Live device RAM/CPU resource snapshot & Android memory pressure tier events.
+   */
+  system: createSystemModule(extId),
+
+  /**
+   * Supervised process spawning, streaming I/O, port declaration & lifecycle control.
+   */
+  processes: createProcessesModule(extId),
 
 });
 

@@ -278,6 +278,12 @@ export function applyEditorOptionsPatch(
     state.cursorSmoothCaretAnimation = options.cursorSmoothCaretAnimation;
     deps.view.setDisplayOptions({ cursorSmoothCaretAnimation: options.cursorSmoothCaretAnimation });
   }
+  if (options.hideCursorOnBlur !== undefined) {
+    deps.view.setDisplayOptions({ hideCursorOnBlur: options.hideCursorOnBlur });
+  }
+  if (options._visibleLineRange !== undefined) {
+    deps.view.setVisibleLineRange(options._visibleLineRange ?? null);
+  }
   if (options.multiCursorModifier != null) state.multiCursorModifier = options.multiCursorModifier;
   if (options.multiCursorPaste != null) {
     state.multiCursorPaste = options.multiCursorPaste;
@@ -312,7 +318,7 @@ export function applyEditorOptionsPatch(
   }
   if (options.theme) {
     state.theme = { ...state.theme, ...options.theme };
-    deps.root.style.background = state.theme.background;
+    deps.root.style.background = state.rawOptions.teardrops?.allowOverflow ? 'transparent' : state.theme.background;
     deps.applyAllWidgetThemes();
   }
   if (options.dynamicCaretColor !== undefined) deps.view.setDynamicCaretColor(options.dynamicCaretColor);
@@ -383,6 +389,14 @@ export function applyEditorOptionsPatch(
   }
   if (options.teardrops) {
     deps.handleVis?.setOptions(options.teardrops);
+    if (options.teardrops.allowOverflow !== undefined) {
+      const allow = Boolean(options.teardrops.allowOverflow);
+      deps.view.setTeardropOverflowBottomPx(allow ? 48 : 0);
+      deps.root.style.overflow = allow ? 'visible' : 'clip';
+      deps.root.style.background = allow ? 'transparent' : state.theme.background;
+      const canvasEl = deps.root.querySelector('canvas');
+      if (canvasEl) canvasEl.style.pointerEvents = allow ? 'none' : 'auto';
+    }
     if (options.teardrops.hitboxPadding) {
       const p = options.teardrops.hitboxPadding;
       state.teardropHitboxPadding = {

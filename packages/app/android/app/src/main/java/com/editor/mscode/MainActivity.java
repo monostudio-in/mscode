@@ -11,6 +11,7 @@ import androidx.core.splashscreen.SplashScreen;
 import com.editor.mscode.activity.EditorWebViewConfigurator;
 import com.editor.mscode.activity.SafeModeResetCoordinator;
 import com.editor.mscode.activity.SystemBarsInsetController;
+import com.editor.mscode.processes.ProcessSupervisorPlugin;
 import com.getcapacitor.BridgeActivity;
 
 /**
@@ -54,6 +55,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SafStoragePlugin.class);
         registerPlugin(MsStatusBarPlugin.class);
         registerPlugin(com.editor.mscode.media.MediaNotificationPlugin.class);
+        registerPlugin(ProcessSupervisorPlugin.class);
 
         super.onCreate(savedInstanceState);
 
@@ -72,6 +74,7 @@ public class MainActivity extends BridgeActivity {
 
         // Android 11+ All Files Access
         webViewConfigurator.requestAllFilesAccessIfNeeded();
+        handleProcessManagerIntent(getIntent());
     }
 
     @Override
@@ -80,6 +83,23 @@ public class MainActivity extends BridgeActivity {
         setIntent(intent);
         if (safeModeCoordinator != null) {
             safeModeCoordinator.handleNewIntent(intent, currentWebView());
+        }
+        handleProcessManagerIntent(intent);
+    }
+
+    private void handleProcessManagerIntent(Intent intent) {
+        if (intent == null) return;
+        String extraAction = intent.getStringExtra("mscode_action");
+        if ("openProcessManager".equals(extraAction)) {
+            mainHandler.postDelayed(() -> {
+                WebView wv = currentWebView();
+                if (wv != null) {
+                    wv.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('mscode:openProcessManager'));",
+                        null
+                    );
+                }
+            }, 350);
         }
     }
 

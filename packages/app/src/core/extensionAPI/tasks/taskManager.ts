@@ -3,6 +3,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { buildEnvExportPrefix } from './envUtils';
+import { useProcessRegistryStore } from '@/core/processes/processRegistryStore';
 
 /**
  * Native bridge interface contract communicating directly with the platform's custom Capacitor shell execution layer.
@@ -199,6 +200,8 @@ class TaskManager {
     const sessionId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const channel   = outputChannel === false ? '' : outputChannel;
 
+    const procId = `task:${sessionId}`;
+
     // Enforce isolation mapping: only log tasks explicitly requesting target visibility scopes
     if (channel) {
       const record: TaskRecord = {
@@ -218,9 +221,30 @@ class TaskManager {
       } catch { /* ignore if output store unavailable */ }
     };
 
+    const killTask = () => {
+      if (channel) {
+        this.updateTask(sessionId, { status: 'killed' });
+        mirror('\n[Process killed by user]');
+      }
+      if (Capacitor.isNativePlatform()) {
+        try {
+          Promise.resolve(NativeTerminal.killBackgroundProcess({ sessionId })).catch(() => {
+            /* ignore process already exited */
+          });
+        } catch {
+          /* ignore synchronous bridge error */
+        }
+      } else {
+        useProcessRegistryStore.getState().markObservedExited(procId, 137, 'SIGKILL');
+      }
+    };
+
     this.handlers.set(sessionId, (data) => {
       onData(data);
       mirror(data);
+      if (!Capacitor.isNativePlatform()) {
+        useProcessRegistryStore.getState().appendObservedLog(procId, data);
+      }
     });
 
     const result = new Promise<{ exitCode: number }>(resolve => {
@@ -230,6 +254,9 @@ class TaskManager {
             status:   code === 0 ? 'done' : 'failed',
             exitCode: code,
           });
+        }
+        if (!Capacitor.isNativePlatform()) {
+          useProcessRegistryStore.getState().markObservedExited(procId, code, null);
         }
         resolve({ exitCode: code });
       });
@@ -250,6 +277,21 @@ class TaskManager {
           execType, // 'native' (Termux $PREFIX) or 'proot' (Alpine)
         });
       } else {
+        useProcessRegistryStore.getState().registerObservedProcess(
+          {
+            id: procId,
+            name: cmd.trim().split(/\s+/)[0] || 'task',
+            category: 'BUILD_TASK',
+            command: cmd,
+            args: [],
+            cwd: cwd || '/',
+            environment: execType === 'proot' ? 'alpine' : 'native',
+            restartable: 'no',
+          },
+          {
+            onOwnerStop: killTask,
+          },
+        );
         // Fallback simulation mock grid rendering data sets on web browser sandbox footprints
         setTimeout(() => {
           const mockOut = `[Mock] $ ${cmd}\n[Mock] Done.\n`;
@@ -262,21 +304,7 @@ class TaskManager {
 
     return {
       result,
-      kill: () => {
-        if (channel) {
-          this.updateTask(sessionId, { status: 'killed' });
-          mirror('\n[Process killed by user]');
-        }
-        if (Capacitor.isNativePlatform()) {
-          try {
-            Promise.resolve(NativeTerminal.killBackgroundProcess({ sessionId })).catch(() => {
-              /* ignore process already exited */
-            });
-          } catch {
-            /* ignore synchronous bridge error */
-          }
-        }
-      },
+      kill: killTask,
     };
   }
 }

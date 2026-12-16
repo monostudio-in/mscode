@@ -91,6 +91,7 @@ export class ViewController {
   private topInsetPx = 0;
   private rightInsetPx = 0;
   private bottomInsetPx = 0;
+  private visibleLineRange: { startLineNumber: number; endLineNumber: number } | null = null;
   private viewZone: ViewZoneSpec | null = null;
   private extraViewZones: ViewZoneSpec[] = [];
   private markersProvider: (() => readonly IMarker[]) | null = null;
@@ -171,6 +172,7 @@ export class ViewController {
     if (patch.cursorSurroundingLinesStyle !== undefined) d.cursorSurroundingLinesStyle = patch.cursorSurroundingLinesStyle;
     if (patch.cursorRevealLines !== undefined) d.cursorRevealLines = Math.max(0, Math.round(patch.cursorRevealLines));
     if (patch.cursorSmoothCaretAnimation !== undefined) this.cursorAnim.setSmoothCaretMode(patch.cursorSmoothCaretAnimation);
+    if (patch.hideCursorOnBlur !== undefined) this.cursorAnim.setHideOnBlur(patch.hideCursorOnBlur);
     if (patch.diagnosticUnderlineStyle !== undefined) d.diagnosticUnderlineStyle = patch.diagnosticUnderlineStyle;
     if (patch.errorLens !== undefined) d.errorLens = typeof patch.errorLens === 'boolean' ? { enabled: patch.errorLens } : patch.errorLens;
     if (patch.foldingHighlight !== undefined) d.foldingHighlight = patch.foldingHighlight;
@@ -253,6 +255,22 @@ export class ViewController {
     this.bottomInsetPx = next; this.clampScroll(); this.schedulePaint();
   }
   getBottomInset(): number { return this.bottomInsetPx; }
+  setTeardropOverflowBottomPx(px: number): void {
+    this.renderer.setOverflowBottomPx(px);
+    this.schedulePaint();
+  }
+  getTeardropOverflowBottomPx(): number { return this.renderer.getOverflowBottomPx(); }
+  setVisibleLineRange(range: { startLineNumber: number; endLineNumber: number } | null): void {
+    const prev = this.visibleLineRange;
+    if (
+      prev?.startLineNumber === range?.startLineNumber &&
+      prev?.endLineNumber === range?.endLineNumber
+    ) {
+      return;
+    }
+    this.visibleLineRange = range ? { ...range } : null;
+    this.schedulePaint();
+  }
 
   setViewZone(zone: ViewZoneSpec | null): void {
     this.viewZone = zone ? { id: zone.id, afterLineNumber: Math.max(1, zone.afterLineNumber), heightPx: Math.max(0, Math.round(zone.heightPx)) } : null;
@@ -532,6 +550,7 @@ export class ViewController {
       getLineGhostInline: p.getLineGhostInline ?? undefined, getLineSemanticTokens: p.getLineSemanticTokens ?? undefined,
       getLineLinks: p.getLineLinks ?? undefined, hoverRange: p.getHoverRange?.() ?? null,
       documentHighlights: p.getDocumentHighlights?.() ?? [], ghostTextItalic: p.getGhostTextItalic?.() ?? false,
+      visibleLineRange: this.visibleLineRange,
     });
     this.onPaintCb?.();
   }

@@ -98,6 +98,7 @@ export const gutterPass: RenderPass = {
 
     const deleteTriangles: Array<{ y: number; edge: 'top' | 'bottom'; color: string }> = [];
 
+    const visRange = opts.visibleLineRange;
     for (let row = firstRow; row <= lastRow; row++) {
       const y = rowTopY(row);
       if (y + lineHeight < 0 || y > cssHeight) continue;
@@ -105,6 +106,7 @@ export const gutterPass: RenderPass = {
       if (seg.isVirtualGhost) continue;
 
       const line = seg.modelLine;
+      if (visRange && (line < visRange.startLineNumber || line > visRange.endLineNumber)) continue;
       const diffDeco = diffByLine?.get(line);
 
       if (seg.isFirstSegment) {

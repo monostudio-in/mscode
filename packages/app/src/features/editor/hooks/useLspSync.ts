@@ -653,8 +653,23 @@ export function useLspSync(editorInstance: any, tabId: string) {
   const tabs = useTabStore((s) => s.tabs);
   const currentWorkspacePath = useTabStore((s) => s.currentWorkspacePath);
   const bootingRef = useRef(false);
+  const prevActiveTabRef = useRef<string | null>(activeTabId);
   const [lifecycleTick, setLifecycleTick] = useState(0);
   const activeTabFilePath = tabs.find((t) => t.id === activeTabId)?.filePath ?? '';
+
+  // Lazy restart: if user previously killed LSP via Process Manager, switching/opening a file clears manual stop
+  useEffect(() => {
+    if (prevActiveTabRef.current !== activeTabId) {
+      prevActiveTabRef.current = activeTabId;
+      if (tabId === activeTabId && editorInstance) {
+        const langId = editorInstance.getModel?.()?.getLanguageId?.();
+        if (langId && manuallyStoppedLangs.has(langId)) {
+          manuallyStoppedLangs.delete(langId);
+          setLifecycleTick((t) => t + 1);
+        }
+      }
+    }
+  }, [activeTabId, tabId, editorInstance]);
 
   // React immediately when extensions register/unregister LSP servers or request start/stop/restart
   useEffect(() => {

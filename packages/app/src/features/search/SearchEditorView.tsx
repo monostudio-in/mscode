@@ -157,6 +157,7 @@ const SearchResultMonoCell: React.FC<SearchResultMonoCellProps> = React.memo(
     const matchedFileLinesRef = useRef<Set<number>>(new Set());
     const matchedHunkLinesRef = useRef<Set<number>>(new Set());
     const lastEditedTextRef = useRef<string | null>(null);
+    const lastDiskSyncedTextRef = useRef<string>(hunk.text);
     const isApplyingExternalRef = useRef(false);
     const saveTimerRef = useRef<number | null>(null);
     const onCellSavedRef = useRef(onCellSaved);
@@ -363,6 +364,10 @@ const SearchResultMonoCell: React.FC<SearchResultMonoCellProps> = React.memo(
           verticalMinLines: 0,
           alwaysConsumeMouseWheel: false,
         },
+        teardrops: {
+          ...(monoOpts.teardrops ?? {}),
+          hideOnBlur: true,
+        },
       });
 
       editorRef.current = editor;
@@ -396,6 +401,7 @@ const SearchResultMonoCell: React.FC<SearchResultMonoCellProps> = React.memo(
               nextText,
             );
             endLineRef.current = nextEndLine;
+            lastDiskSyncedTextRef.current = nextText;
             await fs.writeFile(filePath, nextFullContent);
 
             const openEditors = useActiveEditorStore.getState().getEditorsForTab(filePath);
@@ -458,15 +464,25 @@ const SearchResultMonoCell: React.FC<SearchResultMonoCellProps> = React.memo(
 
       const isSelfEditEcho =
         lastEditedTextRef.current !== null && lastEditedTextRef.current === hunk.text;
-      if (!isSelfEditEcho && !ed.hasTextFocus?.() && ed.getValue() !== hunk.text) {
+      const hasExternalChange = hunk.text !== lastDiskSyncedTextRef.current;
+      if (
+        !isSelfEditEcho &&
+        hasExternalChange &&
+        saveTimerRef.current === null &&
+        !ed.hasTextFocus?.() &&
+        ed.getValue() !== hunk.text
+      ) {
         isApplyingExternalRef.current = true;
         try {
           endLineRef.current = hunk.endLine;
           lastEditedTextRef.current = null;
+          lastDiskSyncedTextRef.current = hunk.text;
           ed.setValue(hunk.text);
         } finally {
           isApplyingExternalRef.current = false;
         }
+      } else if (isSelfEditEcho || !hasExternalChange) {
+        lastDiskSyncedTextRef.current = hunk.text;
       }
       applyMatchDecorations(ed, monoThemeService.toPartialEditorTheme().foreground);
       recomputeHeight(ed);
@@ -518,6 +534,10 @@ const SearchResultMonoCell: React.FC<SearchResultMonoCellProps> = React.memo(
           verticalMinLines: 0,
           alwaysConsumeMouseWheel: false,
         },
+        teardrops: {
+          ...(monoOpts.teardrops ?? {}),
+          hideOnBlur: true,
+        },
       });
       applyMatchDecorations(ed, themePartial.foreground);
       recomputeHeight(ed);
@@ -545,11 +565,6 @@ const SearchResultMonoCell: React.FC<SearchResultMonoCellProps> = React.memo(
           }
           if (editorRef.current) {
             activateCellEditor(editorRef.current);
-          }
-        }}
-        onKeyDown={(e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-            e.stopPropagation();
           }
         }}
       >

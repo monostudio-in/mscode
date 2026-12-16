@@ -33,9 +33,14 @@ import {
   registerBuiltinLspClientCommands,
   unbindLspCommandBridge,
 } from './lspCommandBridge';
+import {
+  noteLspActivity,
+  useProcessRegistryStore,
+} from '@/core/processes/processRegistryStore';
 
 export class LspService implements ILspService {
   private state = createInitialState();
+  private activeWorkerId: string | null = null;
 
   // §1  Public surface  –  ILspService properties & methods
 
@@ -87,6 +92,7 @@ export class LspService implements ILspService {
   }
 
   notifyDocumentOpen(model: monaco.editor.ITextModel): void {
+    noteLspActivity();
     notifyDocumentOpen(this.state, model);
   }
 
@@ -272,6 +278,28 @@ export class LspService implements ILspService {
     s.transport = transport;
     s.ws = null;
 
+    const workerId = `worker:lsp:${languageId}`;
+    this.activeWorkerId = workerId;
+    useProcessRegistryStore.getState().registerWorker({
+      id: workerId,
+      name: `${languageId} Web Worker`,
+      languageId,
+      startedAt: Date.now(),
+      ramMB: null,
+      terminate: () => {
+        try {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('ms-lsp-stop', { detail: { language: languageId } }),
+            );
+          }
+        } catch {
+          /* ignore */
+        }
+        this.disconnect();
+      },
+    });
+
     worker.onmessage = (event: MessageEvent) => {
       const msg = event.data;
       if (!msg || typeof msg !== 'object') return;
@@ -386,6 +414,11 @@ export class LspService implements ILspService {
       s.ws.onopen = s.ws.onmessage = s.ws.onerror = s.ws.onclose = null;
       if (s.ws.readyState < WebSocket.CLOSING) s.ws.close();
       s.ws = null;
+    }
+
+    if (this.activeWorkerId) {
+      useProcessRegistryStore.getState().unregisterWorker(this.activeWorkerId);
+      this.activeWorkerId = null;
     }
 
     s.pendingRequests.forEach((p) => p.reject(new Error('disconnected')));

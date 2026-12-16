@@ -196,12 +196,14 @@ export const decorationsAndCaretsPass: RenderPass = {
     ctx.rect(clipLeft, 0, Math.max(0, clipRight - clipLeft), cssHeight);
     ctx.clip();
 
+    const visRange = f.opts.visibleLineRange;
     for (let row = f.firstRow; row <= f.lastRow; row++) {
       const y = f.rowTopY(row);
       if (y + lineHeight < 0 || y > cssHeight) continue;
       const seg = f.getVisualLine(row);
       if (seg.isVirtualGhost) continue;
       const line = seg.modelLine;
+      if (visRange && (line < visRange.startLineNumber || line > visRange.endLineNumber)) continue;
       const content = model.getLineContent(line);
 
       const lineDecorations = f.decorationsForLine(line);

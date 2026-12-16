@@ -267,11 +267,16 @@ export const textPass: RenderPass = {
     ctx.rect(f.contentLeft, 0, Math.max(0, cssWidth - f.contentLeft), cssHeight);
     ctx.clip();
 
+    const visRange = f.opts.visibleLineRange;
     for (let row = f.firstRow; row <= f.lastRow; row++) {
       const y = f.rowTopY(row);
       if (y + lineHeight < 0 || y > cssHeight) continue;
       const seg = f.getVisualLine(row);
       const textY = y + (lineHeight - fontSize) / 2;
+
+      if (visRange && (seg.modelLine < visRange.startLineNumber || seg.modelLine > visRange.endLineNumber)) {
+        continue;
+      }
 
       if (seg.isVirtualGhost) {
         const gText = seg.ghostText ?? '';

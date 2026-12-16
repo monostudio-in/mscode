@@ -6,6 +6,9 @@ import android.os.Binder;
 import android.os.IBinder;
 import android.util.Log;
 
+import com.editor.mscode.processes.ProcessRecord;
+import com.editor.mscode.processes.ProcessSupervisorManager;
+import com.editor.mscode.processes.SupervisorNative;
 import com.editor.mscode.terminal.common.TerminalDataCleaner;
 import com.editor.mscode.terminal.common.TerminalNotificationHelper;
 import com.editor.mscode.terminal.native_termux.NativeLspCommandRewriter;
@@ -38,6 +41,7 @@ public class TerminalForegroundService extends Service {
     private static final String TAG = "TerminalService";
 
     public static final String ACTION_STOP = "com.editor.mscode.terminal.STOP";
+    public static final String ACTION_STOP_TASKS = "com.editor.mscode.terminal.STOP_TASKS";
 
     public class LocalBinder extends Binder {
         public TerminalForegroundService getService() {
@@ -93,6 +97,17 @@ public class TerminalForegroundService extends Service {
     private InitScriptWriter scriptWriter;
     private TerminalNotificationHelper notifHelper;
 
+    private final ProcessSupervisorManager.SupervisorListener fgsCountListener =
+        new ProcessSupervisorManager.SupervisorListener() {
+            @Override public void onStarted(ProcessRecord record) {}
+            @Override public void onExited(ProcessRecord record) {}
+            @Override public void onLogChunk(String id, String chunk, long offset) {}
+            @Override
+            public void onNotificationCountChanged(int importantProcessCount) {
+                updateForegroundNotification();
+            }
+        };
+
     // ─── Lifecycle ────────────────────────────────────────────────────────────
 
     @Override
@@ -102,7 +117,15 @@ public class TerminalForegroundService extends Service {
         scriptWriter = new InitScriptWriter(rootfs);
         notifHelper = new TerminalNotificationHelper(this);
         notifHelper.createChannel();
-        notifHelper.startOrUpdateForeground("Terminal ready");
+        ProcessSupervisorManager mgr = ProcessSupervisorManager.getInstance();
+        mgr.initContext(this);
+        mgr.addListener(fgsCountListener);
+        mgr.setStopAllUserTasksHook(() -> {
+            for (String bgId : new ArrayList<>(backgroundProcesses.keySet())) {
+                killBackgroundProcess(bgId);
+            }
+        });
+        updateForegroundNotification();
         emitLog("TerminalForegroundService started (native + Termux bootstrap mode)");
     }
 
@@ -112,10 +135,12 @@ public class TerminalForegroundService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        int n = sessions.size();
-        notifHelper.startOrUpdateForeground(
-            n > 0 ? ("Terminal running — " + n + " session" + (n == 1 ? "" : "s")) : "Terminal ready"
-        );
+        if (intent != null && ACTION_STOP_TASKS.equals(intent.getAction())) {
+            ProcessSupervisorManager.getInstance().stopAllUserTasks();
+            updateForegroundNotification();
+            return START_STICKY;
+        }
+        updateForegroundNotification();
         return START_STICKY;
     }
 
@@ -127,11 +152,29 @@ public class TerminalForegroundService extends Service {
 
     @Override
     public void onDestroy() {
+        ProcessSupervisorManager.getInstance().removeListener(fgsCountListener);
         for (TerminalSession s : sessions.values()) cleanupSession(s);
         sessions.clear();
         stopAllProcessServers();
         releaseWakeLock();
         super.onDestroy();
+    }
+
+    private void updateForegroundNotification() {
+        if (notifHelper == null) return;
+        int n = sessions.size();
+        int important = ProcessSupervisorManager.getInstance().countImportantBackgroundProcesses();
+        String msg;
+        if (important > 0 && n > 0) {
+            msg = important + " task(s) · " + n + " terminal(s)";
+        } else if (important > 0) {
+            msg = important + " active background task" + (important == 1 ? "" : "s");
+        } else if (n > 0) {
+            msg = "Terminal running — " + n + " session" + (n == 1 ? "" : "s");
+        } else {
+            msg = "Terminal ready";
+        }
+        notifHelper.startOrUpdateForeground(msg, important);
     }
 
     // ─── Setup & Package Management ───────────────────────────────────────────
@@ -291,8 +334,25 @@ public class TerminalForegroundService extends Service {
         session.running = true;
 
         emitLog("🟢 [" + sessionId + "] pid=" + session.childPid);
-        notifHelper.startOrUpdateForeground(sessions.size() + " session(s) running");
+        updateForegroundNotification();
         acquireWakeLock();
+
+        final ProcessSupervisorManager supMgr = ProcessSupervisorManager.getInstance();
+        supMgr.registerExternalProcess(
+            sessionId,
+            "proot".equals(mode) ? "sh (Alpine)" : "sh (Native)",
+            "TERMINAL",
+            "proot".equals(mode) ? "alpine" : "native",
+            "proot".equals(mode) ? "proot sh" : (nativeBuilder.usesBash() ? "bash -i" : "sh -i"),
+            java.util.Collections.emptyList(),
+            cwd,
+            null,
+            "no",
+            session.childPid,
+            session.childPid, // pty_helper calls setsid(), so pgid == childPid
+            SupervisorNative.readStartTime(session.childPid),
+            session.out
+        );
 
         final String sid = sessionId;
         session.readThread = new Thread(() -> {
@@ -300,21 +360,22 @@ public class TerminalForegroundService extends Service {
                 byte[] buf = new byte[4096];
                 int n;
                 while (session.running && (n = session.in.read(buf)) != -1) {
-                    emit(sid, new String(buf, 0, n, StandardCharsets.UTF_8));
+                    String chunk = new String(buf, 0, n, StandardCharsets.UTF_8);
+                    supMgr.appendExternalLog(sid, chunk);
+                    emit(sid, chunk);
                 }
             } catch (Exception ignored) {
             } finally {
                 session.running = false;
                 scriptWriter.cleanup(initPath);
                 int exitCode = PtyEngine.waitForChild(session.childPid);
+                supMgr.markExternalExited(sid, exitCode, null);
                 emitExit(sid, exitCode);
                 sessions.remove(sid);
                 if (sessions.isEmpty()) {
                     releaseWakeLock();
-                    notifHelper.startOrUpdateForeground("Terminal ready");
-                } else {
-                    notifHelper.startOrUpdateForeground(sessions.size() + " session(s) running");
                 }
+                updateForegroundNotification();
             }
         }, "pty-read-" + sessionId);
         session.readThread.setDaemon(true);
@@ -344,12 +405,11 @@ public class TerminalForegroundService extends Service {
 
     public void closeSession(String sessionId) {
         cleanupSession(sessions.remove(sessionId));
+        ProcessSupervisorManager.getInstance().markExternalExited(sessionId, 0, 9);
         if (sessions.isEmpty()) {
             releaseWakeLock();
-            notifHelper.startOrUpdateForeground("Terminal ready");
-        } else {
-            notifHelper.startOrUpdateForeground(sessions.size() + " session(s) running");
         }
+        updateForegroundNotification();
     }
 
     public int killAllSessionsOfType(String execType) {
@@ -455,6 +515,7 @@ public class TerminalForegroundService extends Service {
             Map<String, String> env, String cwd,
             BackgroundProcessListener listener) {
         new Thread(() -> {
+            final ProcessSupervisorManager supMgr = ProcessSupervisorManager.getInstance();
             try {
                 synchronized (rootfsLock) {
                     try { rootfs.ensureNativeBinaries(); } catch (Exception e) {
@@ -467,28 +528,78 @@ public class TerminalForegroundService extends Service {
                     }
                 }
 
-                ProcessBuilder pb = new ProcessBuilder(cmd);
-                pb.environment().clear();
-                if (env != null) pb.environment().putAll(env);
-
                 File workDir = resolveWorkDir(cwd);
-                pb.directory(workDir);
-                pb.redirectErrorStream(true);
+                String envTag = (env != null && "proot".equals(env.get("MSCODE_EXEC_MODE"))) ? "alpine" : "native";
+                String displayCmd = (cmd != null && cmd.length > 0) ? cmd[cmd.length - 1] : sessionId;
 
-                Process process = pb.start();
-                backgroundProcesses.put(sessionId, process);
+                if (SupervisorNative.isLoaded()) {
+                    SupervisorNative.SpawnHandle handle = SupervisorNative.spawnSetsid(cmd, env, workDir.getAbsolutePath());
+                    supMgr.registerExternalProcess(
+                        sessionId,
+                        "task",
+                        "BUILD_TASK",
+                        envTag,
+                        displayCmd,
+                        java.util.Collections.emptyList(),
+                        workDir.getAbsolutePath(),
+                        null,
+                        "generic",
+                        handle.pid,
+                        handle.pgid,
+                        handle.startTime,
+                        handle.stdin
+                    );
 
-                InputStream in = process.getInputStream();
-                byte[] buf = new byte[4096];
-                int len;
-                while ((len = in.read(buf)) != -1) {
-                    if (listener != null) listener.onData(new String(buf, 0, len, StandardCharsets.UTF_8));
+                    Thread errThread = new Thread(() -> {
+                        byte[] buf = new byte[4096];
+                        int n;
+                        try {
+                            while ((n = handle.stderr.read(buf)) != -1) {
+                                String s = new String(buf, 0, n, StandardCharsets.UTF_8);
+                                supMgr.appendExternalLog(sessionId, s);
+                                if (listener != null) listener.onData(s);
+                            }
+                        } catch (IOException ignored) {}
+                    }, "bg-err-" + sessionId);
+                    errThread.setDaemon(true);
+                    errThread.start();
+
+                    byte[] buf = new byte[4096];
+                    int len;
+                    while ((len = handle.stdout.read(buf)) != -1) {
+                        String s = new String(buf, 0, len, StandardCharsets.UTF_8);
+                        supMgr.appendExternalLog(sessionId, s);
+                        if (listener != null) listener.onData(s);
+                    }
+                    try { errThread.join(300); } catch (InterruptedException ignored) {}
+
+                    SupervisorNative.WaitResult wr = SupervisorNative.waitPid(handle.pid);
+                    handle.closeStreamsQuietly();
+                    supMgr.markExternalExited(sessionId, wr.exitCode, wr.signaled ? wr.signal : null);
+                    if (listener != null) listener.onExit(wr.exitCode);
+                } else {
+                    ProcessBuilder pb = new ProcessBuilder(cmd);
+                    pb.environment().clear();
+                    if (env != null) pb.environment().putAll(env);
+                    pb.directory(workDir);
+                    pb.redirectErrorStream(true);
+
+                    Process process = pb.start();
+                    backgroundProcesses.put(sessionId, process);
+
+                    InputStream in = process.getInputStream();
+                    byte[] buf = new byte[4096];
+                    int len;
+                    while ((len = in.read(buf)) != -1) {
+                        if (listener != null) listener.onData(new String(buf, 0, len, StandardCharsets.UTF_8));
+                    }
+
+                    int exitCode = process.waitFor();
+                    backgroundProcesses.remove(sessionId);
+                    if (listener != null) listener.onExit(exitCode);
                 }
-
-                int exitCode = process.waitFor();
-                backgroundProcesses.remove(sessionId);
-                if (listener != null) listener.onExit(exitCode);
             } catch (Exception e) {
+                supMgr.markExternalExited(sessionId, -1, null);
                 if (listener != null) {
                     listener.onData("\n[Service Error] " + e.getMessage() + "\n");
                     listener.onExit(-1);
@@ -500,6 +611,19 @@ public class TerminalForegroundService extends Service {
 
     public void killBackgroundProcess(String sessionId) {
         if (sessionId == null) return;
+        ProcessSupervisorManager supMgr = ProcessSupervisorManager.getInstance();
+        ProcessRecord rec = supMgr.getRecord(sessionId);
+        if (rec != null && rec.isActive() && rec.pid > 0) {
+            new Thread(() -> {
+                try {
+                    supMgr.signalProcess(sessionId, "SIGTERM");
+                    Thread.sleep(150);
+                    if (rec.isActive()) {
+                        supMgr.signalProcess(sessionId, "SIGKILL");
+                    }
+                } catch (Throwable ignored) {}
+            }, "bg-kill-" + sessionId).start();
+        }
         Process p = backgroundProcesses.remove(sessionId);
         if (p == null) return;
         new Thread(() -> {
@@ -557,7 +681,14 @@ public class TerminalForegroundService extends Service {
         }
 
         int port = ProcessServer.findFreePort();
-        ProcessServer server = new ProcessServer(port, cmd, envMap, this::emitLog);
+        ProcessServer server = new ProcessServer(
+            port,
+            cmd,
+            envMap,
+            this::emitLog,
+            shellCommand,
+            useProot ? "alpine" : "native"
+        );
         server.startAndAwait();
         processServers.put(port, server);
         emitLog("🔌 ProcessServer listening on port " + port + " execType=" + execType);

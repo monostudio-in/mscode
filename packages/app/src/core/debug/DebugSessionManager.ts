@@ -16,9 +16,15 @@ import { DapClient, type DebugAdapterTracker } from './dap/DapClient';
 import {
   createTransportFromDescriptor,
   resolveDescriptorPaths,
+  WebSocketStdioDapTransport,
   type DebugAdapterDescriptor,
   type NativeBridgeSpawner,
 } from './dap/DapTransport';
+import {
+  registerOwnerHooksByPrefix,
+  unregisterOwnerHooksByPrefix,
+  useProcessRegistryStore,
+} from '@/core/processes/processRegistryStore';
 import type {
   DapExceptionInfoResponse,
   DapRunInTerminalRequestArguments,
@@ -497,6 +503,43 @@ export class DebugSessionManager {
       return false;
     }
 
+    const bridgePort =
+      transport instanceof WebSocketStdioDapTransport ? transport.getBridgePort() : null;
+    if (bridgePort && bridgePort > 0) {
+      registerOwnerHooksByPrefix(`dap_${bridgePort}_`, {
+        ownerKey: session.id,
+        onOwnerRestart: async () => {
+          await this.restartSession(session);
+        },
+        onOwnerStop: () => this.stopDebugging(session),
+      });
+    } else if (descriptor.type !== 'inline') {
+      useProcessRegistryStore.getState().registerObservedProcess(
+        {
+          id: `dap_session_${session.id}`,
+          name: `${finalConfig.type} Debugger`,
+          category: 'DAP',
+          environment:
+            descriptor.type === 'executable' && descriptor.options?.execType === 'native'
+              ? 'native'
+              : 'alpine',
+          command:
+            descriptor.type === 'executable'
+              ? [descriptor.command, ...(descriptor.args ?? [])].join(' ')
+              : `tcp://127.0.0.1:${descriptor.port}`,
+          cwd: workspaceFolder || '/',
+          restartable: 'owner',
+          ownerKey: session.id,
+        },
+        {
+          onOwnerRestart: async () => {
+            await this.restartSession(session);
+          },
+          onOwnerStop: () => this.stopDebugging(session),
+        },
+      );
+    }
+
     for (const l of this.startListeners) l(session);
     this.notifyChange();
     return true;
@@ -548,6 +591,17 @@ export class DebugSessionManager {
       this.breakpoints.clearVerificationState();
       this.watches.clearValues();
     }
+    const reg = useProcessRegistryStore.getState();
+    const matchingProc = Object.values(reg.byId).find((p) => p.ownerKey === session.id);
+    if (matchingProc) {
+      if (matchingProc.id.startsWith('dap_')) {
+        const m = /^dap_(\d+)_/.exec(matchingProc.id);
+        if (m) unregisterOwnerHooksByPrefix(`dap_${m[1]}_`);
+      }
+      reg.markObservedExited(matchingProc.id, 0, null);
+    }
+    reg.markObservedExited(`dap_session_${session.id}`, 0, null);
+
     for (const l of this.terminateListeners) l(session);
     this.notifyChange();
   }
