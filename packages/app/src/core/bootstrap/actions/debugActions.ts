@@ -414,7 +414,7 @@ export function registerDebugActions(): void {
     'workbench.debug.action.toggleRepl',
     () => {
       const termis = useTermisStore.getState();
-      if (termis.isOpen && termis.activeView === 'debug-console') {
+      if (termis.isOpen && !termis.isMinimized && termis.activeView === 'debug-console') {
         termis.closePanel();
       } else {
         termis.openTermis('debug-console', 'auto');

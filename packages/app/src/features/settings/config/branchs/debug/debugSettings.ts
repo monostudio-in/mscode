@@ -289,5 +289,17 @@ export const debugSection: IConfigurationSection = {
       markdownDescription:
         'Choose whether to resize the Debug inspector panel by dragging its header bar directly or using a dedicated resize grip handle.',
     },
+    'debug.panel.onOverflowTabs': {
+      title: 'On Overflow Tabs',
+      subCategory: 'Panel Layout',
+      type: 'select',
+      defaultValue: 'keep',
+      order: 24,
+      tags: ['debug', 'panel', 'tabs', 'overflow', 'select', 'layout'],
+      enum: ['keep', 'makeSelect'],
+      enumItemLabels: ['Keep as it is (Default)', 'Make select option'],
+      markdownDescription:
+        'Controls how Debug panel tabs behave when they overflow horizontally. Very narrow panel widths automatically force a Select dropdown.',
+    },
   },
 };

@@ -73,6 +73,19 @@ export const terminalSection: IConfigurationSection = {
         'Choose whether to resize docked/floating Termis panels by dragging the header bar directly or using a dedicated resize grip handle.',
     },
 
+    'termis.onOverflowTabs': {
+      title: 'On Overflow Tabs',
+      subCategory: 'Layout',
+      type: 'select',
+      defaultValue: 'keep',
+      order: 0.75,
+      tags: ['terminal', 'termis', 'tabs', 'overflow', 'select', 'layout'],
+      enum: ['keep', 'makeSelect'],
+      enumItemLabels: ['Keep as it is (Default)', 'Make select option'],
+      markdownDescription:
+        'Controls how Termis header tabs (Problems, Output, Debug Console, Terminal) behave when they overflow horizontally. Very narrow panel widths automatically force a Select dropdown.',
+    },
+
     'termis.minimizeFloatingOnErrorClick': {
       title: 'Minimize Floating Terminal on Problem Click',
       subCategory: 'Layout',

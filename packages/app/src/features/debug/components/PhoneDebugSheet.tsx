@@ -55,8 +55,12 @@ interface PhoneDebugSheetProps {
   dockSlot?: DebugPanelLocation;
 }
 
+const DEBUG_FORCE_SELECT_HEADER_WIDTH = 260;
+const DEBUG_FORCE_SELECT_MIN_TABS_WIDTH = 120;
+const DEBUG_DEFAULT_REQUIRED_TABS_WIDTH = 275;
+
 export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) => {
-  useLocale();
+  const locale = useLocale();
   const inDebugMode = useDebugStore((s) => s.inDebugMode);
   const snap = useDebugStore((s) => s.phoneSheetSnap);
   const tab = useDebugStore((s) => s.phoneSheetTab);
@@ -69,6 +73,7 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
   const setPanelHeight = useDebugStore((s) => s.setPanelHeight);
   const setPanelWidth = useDebugStore((s) => s.setPanelWidth);
   const minimizePanel = useDebugStore((s) => s.minimizePanel);
+  const minimizePanelWithRestoreHeight = useDebugStore((s) => s.minimizePanelWithRestoreHeight);
   const restorePanel = useDebugStore((s) => s.restorePanel);
   const closePanel = useDebugStore((s) => s.closePanel);
 
@@ -77,13 +82,21 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
 
   const panelRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const requiredTabsWidthRef = useRef<number>(DEBUG_DEFAULT_REQUIRED_TABS_WIDTH);
+  const suppressTabClickRef = useRef<boolean>(false);
   const [headerWidth, setHeaderWidth] = useState(0);
+  const [actionsWidth, setActionsWidth] = useState(0);
+  const [requiredTabsWidth, setRequiredTabsWidth] = useState(DEBUG_DEFAULT_REQUIRED_TABS_WIDTH);
   const [isResizing, setIsResizing] = useState(false);
+  const [isDragPreviewMinimized, setIsDragPreviewMinimized] = useState(false);
   const [floatingPos, setFloatingPos] = useState<{ x: number; y: number }>(() => loadFloatingPos());
   const [isDraggingFloating, setIsDraggingFloating] = useState(false);
 
   const minimizeMode = settings['debug.panel.minimizeMode'] === 'floating' ? 'floating' : 'bar';
   const resizeControl = settings['debug.panel.resizeControl'] === 'handle' ? 'handle' : 'header';
+  const overflowTabsMode = settings['debug.panel.onOverflowTabs'] === 'makeSelect' ? 'makeSelect' : 'keep';
 
   const matchesSlot = !dockSlot || dockSlot === location;
   const isVisible = inDebugMode && snap !== 'closed' && matchesSlot;
@@ -97,7 +110,9 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
   const isSideDock = isLeftDock || isRightDock;
   const isTopDock = location === 'top';
   const isBottomFloatingDock = location === 'bottom-floating';
-  const isHeaderResizable = !isMinimizedEffective && resizeControl === 'header';
+  // Left/right side docks always use dedicated thin edge resizer instead of header drag
+  const isHeaderResizable = !isMinimizedEffective && !isSideDock && resizeControl === 'header';
+  const effectiveMinimized = isMinimizedEffective || isDragPreviewMinimized;
 
   useEffect(() => {
     if (!isVisible || isMinimizedEffective) return;
@@ -112,19 +127,40 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
   }, [isVisible, isMinimizedEffective, minimizePanel]);
 
   useEffect(() => {
+    requiredTabsWidthRef.current = isSideDock ? 215 : DEBUG_DEFAULT_REQUIRED_TABS_WIDTH;
+    setRequiredTabsWidth(requiredTabsWidthRef.current);
+  }, [locale, isSideDock]);
+
+  useEffect(() => {
     if (!isVisible) return;
-    const el = headerRef.current;
-    if (!el) return;
-    const updateWidth = () => {
-      const w = Math.round(el.getBoundingClientRect().width);
-      setHeaderWidth((prev) => (prev === w ? prev : w));
+    const headerEl = headerRef.current;
+    const actionsEl = actionsRef.current;
+    const measure = () => {
+      if (headerEl) {
+        const w = Math.round(headerEl.getBoundingClientRect().width);
+        setHeaderWidth((prev) => (prev === w ? prev : w));
+      }
+      if (actionsEl) {
+        const aw = Math.round(actionsEl.getBoundingClientRect().width);
+        setActionsWidth((prev) => (prev === aw ? prev : aw));
+      }
+      const tabsEl = tabsRef.current;
+      if (tabsEl && tabsEl.scrollWidth > 0) {
+        const nat = Math.ceil(tabsEl.scrollWidth);
+        if (Math.abs(nat - requiredTabsWidthRef.current) > 2) {
+          requiredTabsWidthRef.current = nat;
+          setRequiredTabsWidth(nat);
+        }
+      }
     };
-    updateWidth();
+    measure();
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(updateWidth);
-    ro.observe(el);
+    const ro = new ResizeObserver(measure);
+    if (headerEl) ro.observe(headerEl);
+    if (actionsEl) ro.observe(actionsEl);
+    if (tabsRef.current) ro.observe(tabsRef.current);
     return () => ro.disconnect();
-  }, [isVisible, location, isMinimizedEffective]);
+  }, [isVisible, location, isMinimizedEffective, tab, overflowTabsMode]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -139,7 +175,7 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
 
   const startDragResize = (
     e: React.PointerEvent<HTMLDivElement>,
-    options: { requireThreshold: boolean },
+    options: { requireThreshold: boolean; fromTabs?: boolean },
   ) => {
     if (isMinimizedEffective) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -152,8 +188,14 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
     const startHeight = rect && rect.height > 0 ? rect.height : panelHeight;
     const startWidth = rect && rect.width > 0 ? rect.width : panelWidth;
     const dockAtStart = location;
+    const isVerticalDock = dockAtStart !== 'left' && dockAtStart !== 'right';
+    const minimizeSnapThreshold = resizeControl === 'handle' ? 54 : 44;
+    const tabsEl = tabsRef.current;
+    const tabsCanScrollHoriz =
+      Boolean(options.fromTabs && tabsEl && tabsEl.scrollWidth > tabsEl.clientWidth + 2);
     let rafId = 0;
     let activated = !options.requireThreshold;
+    let dragMinimized = false;
 
     if (activated) {
       e.preventDefault();
@@ -178,11 +220,26 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
       if (activated && ev.cancelable) ev.preventDefault();
     };
 
+    const cleanupListeners = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('touchmove', preventTouchScroll);
+    };
+
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== activePointerId) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
       if (!activated) {
-        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+        if (Math.hypot(dx, dy) < 5) return;
+        // Let horizontal swipe on overflowing tabs scroll naturally instead of resizing
+        if (tabsCanScrollHoriz && Math.abs(dx) > Math.abs(dy)) {
+          cleanupListeners();
+          return;
+        }
         activated = true;
+        suppressTabClickRef.current = true;
         try {
           handleEl.setPointerCapture?.(activePointerId);
         } catch {
@@ -192,17 +249,15 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
       }
       if (ev.cancelable) ev.preventDefault();
       if (dockAtStart === 'right') {
-        const deltaX = startX - ev.clientX;
-        setPanelWidth(startWidth + deltaX);
+        setPanelWidth(startWidth - dx);
       } else if (dockAtStart === 'left') {
-        const deltaX = ev.clientX - startX;
-        setPanelWidth(startWidth + deltaX);
-      } else if (dockAtStart === 'top') {
-        const deltaY = ev.clientY - startY;
-        setPanelHeight(startHeight + deltaY);
-      } else {
-        const deltaY = startY - ev.clientY;
-        setPanelHeight(startHeight + deltaY);
+        setPanelWidth(startWidth + dx);
+      } else if (isVerticalDock) {
+        const rawHeight = dockAtStart === 'top' ? startHeight + dy : startHeight - dy;
+        const hitMin = rawHeight <= minimizeSnapThreshold;
+        dragMinimized = hitMin;
+        setIsDragPreviewMinimized(hitMin);
+        setPanelHeight(hitMin ? 36 : rawHeight);
       }
       scheduleResizeNotify();
     };
@@ -220,12 +275,16 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
           /* ignore */
         }
         setIsResizing(false);
+        setIsDragPreviewMinimized(false);
+        if (dragMinimized) {
+          minimizePanelWithRestoreHeight(startHeight);
+        }
         window.dispatchEvent(new Event('resize'));
+        window.setTimeout(() => {
+          suppressTabClickRef.current = false;
+        }, 80);
       }
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      window.removeEventListener('touchmove', preventTouchScroll);
+      cleanupListeners();
     };
 
     window.addEventListener('pointermove', onMove, { passive: false });
@@ -241,14 +300,11 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
   const handleHeaderResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isHeaderResizable) return;
     const target = e.target as HTMLElement | null;
-    if (
-      target?.closest(
-        'button, input, select, .ms-select-container, .ms-debug-sheet-tab, .ms-debug-sheet-actions',
-      )
-    ) {
+    if (target?.closest('input, textarea, select, option, .ms-select-container, .ms-debug-sheet-actions')) {
       return;
     }
-    startDragResize(e, { requireThreshold: true });
+    const fromTabs = Boolean(target?.closest('.ms-debug-sheet-tabs, .ms-debug-sheet-tab'));
+    startDragResize(e, { requireThreshold: true, fromTabs });
   };
 
   const handleFloatingPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -371,18 +427,18 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
   };
 
   const collapseIcon = isTopDock
-    ? isMinimizedEffective
+    ? effectiveMinimized
       ? 'chevron-down'
       : 'chevron-up'
     : isLeftDock
-      ? isMinimizedEffective
+      ? effectiveMinimized
         ? 'chevron-right'
         : 'chevron-left'
       : isRightDock
-        ? isMinimizedEffective
+        ? effectiveMinimized
           ? 'chevron-left'
           : 'chevron-right'
-        : isMinimizedEffective
+        : effectiveMinimized
           ? 'chevron-up'
           : 'chevron-down';
 
@@ -400,22 +456,32 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
 
   const dockClass = ` dock-${location}`;
 
-  const resizerElement =
-    !isMinimizedEffective && resizeControl === 'handle' ? (
-      <div
-        className={`ms-debug-sheet-resizer${isLeftDock ? ' is-vertical is-right-edge' : isRightDock ? ' is-vertical' : isTopDock ? ' is-bottom' : ' is-top'}`}
-        role="separator"
-        aria-orientation={isSideDock ? 'vertical' : 'horizontal'}
-        aria-label={t('Resize Debug Panel')}
-        onPointerDown={handleResizePointerDown}
-      >
-        <span className="ms-debug-sheet-resizer-grip" aria-hidden="true" />
-      </div>
-    ) : null;
+  const showDedicatedResizer =
+    !isMinimizedEffective && (isSideDock || resizeControl === 'handle');
 
+  const resizerElement = showDedicatedResizer ? (
+    <div
+      className={`ms-debug-sheet-resizer${isLeftDock ? ' is-vertical is-right-edge' : isRightDock ? ' is-vertical' : isTopDock ? ' is-bottom' : ' is-top'}`}
+      role="separator"
+      aria-orientation={isSideDock ? 'vertical' : 'horizontal'}
+      aria-label={t('Resize Debug Panel')}
+      onPointerDown={handleResizePointerDown}
+    >
+      <span className="ms-debug-sheet-resizer-grip" aria-hidden="true" />
+    </div>
+  ) : null;
+
+  const availableTabsWidth =
+    headerWidth > 0 ? Math.max(0, headerWidth - actionsWidth - 18) : 0;
+  const isVeryNarrowHeader =
+    (headerWidth > 0 &&
+      (headerWidth < DEBUG_FORCE_SELECT_HEADER_WIDTH ||
+        availableTabsWidth < DEBUG_FORCE_SELECT_MIN_TABS_WIDTH)) ||
+    (headerWidth === 0 && isSideDock);
+  const isTabsOverflowing =
+    headerWidth > 0 && availableTabsWidth + 2 < requiredTabsWidth;
   const isCompactHeader =
-    !isMinimizedBar &&
-    ((headerWidth > 0 && headerWidth < 380) || (headerWidth === 0 && isSideDock));
+    isVeryNarrowHeader || (overflowTabsMode === 'makeSelect' && isTabsOverflowing);
 
   const switchTab = (nextTab: PhoneDebugSheetTab) => {
     haptic('soft');
@@ -437,7 +503,7 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
     <>
       <div
         ref={panelRef}
-        className={`ms-debug-sheet${dockClass}${isResizing ? ' is-resizing' : ''}${isMinimizedBar ? ' is-minimized-bar' : ''}${isMinimizedFloating ? ' is-minimized-floating' : ''}`}
+        className={`ms-debug-sheet${dockClass}${isResizing ? ' is-resizing' : ''}${isMinimizedBar ? ' is-minimized-bar' : ''}${isMinimizedFloating ? ' is-minimized-floating' : ''}${isDragPreviewMinimized ? ' is-drag-minimized' : ''}`}
         style={panelStyle}
       >
         {!isTopDock && !isLeftDock && resizerElement}
@@ -493,12 +559,12 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
         ) : null}
 
         <div
-          className="ms-debug-sheet-content"
+          className={`ms-debug-sheet-content${isTopDock && !isMinimizedBar ? ' is-top-dock-content' : ''}`}
           style={isSideDock && isMinimizedBar ? { display: 'none' } : undefined}
         >
           <div
             ref={headerRef}
-            className={`ms-debug-sheet-header${isMinimizedBar ? ' is-minimized' : ''}${isBottomFloatingDock ? ' is-floating-dock' : ''}${isHeaderResizable ? ' is-header-resizable' : ''}`}
+            className={`ms-debug-sheet-header${isMinimizedBar ? ' is-minimized' : ''}${isBottomFloatingDock ? ' is-floating-dock' : ''}${isHeaderResizable ? ' is-header-resizable' : ''}${isTopDock && !isMinimizedBar ? ' is-top-bottom-header' : ''}`}
             data-mono-keep-focus="true"
             title={
               isMinimizedBar
@@ -545,7 +611,7 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
                 />
               </div>
             ) : (
-              <div className="ms-debug-sheet-tabs">
+              <div ref={tabsRef} className="ms-debug-sheet-tabs">
                 {tabs.map((item) => (
                   <button
                     key={item.id}
@@ -554,6 +620,7 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
                     className={`ms-debug-sheet-tab${tab === item.id ? ' active' : ''}`}
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (suppressTabClickRef.current) return;
                       switchTab(item.id);
                     }}
                   >
@@ -563,7 +630,7 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
               </div>
             )}
 
-            <div className="ms-debug-sheet-actions">
+            <div ref={actionsRef} className="ms-debug-sheet-actions">
               {!isMinimizedBar && (
                 <button
                   type="button"
@@ -580,8 +647,8 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
                 type="button"
                 data-ms-haptic="handled"
                 className="ms-debug-sheet-collapse-btn"
-                title={isMinimizedEffective ? t('Restore Debug Panel') : t('Collapse Debug Panel')}
-                aria-label={isMinimizedEffective ? t('Restore Debug Panel') : t('Collapse Debug Panel')}
+                title={effectiveMinimized ? t('Restore Debug Panel') : t('Collapse Debug Panel')}
+                aria-label={effectiveMinimized ? t('Restore Debug Panel') : t('Collapse Debug Panel')}
                 onClick={(e) => {
                   e.stopPropagation();
                   haptic('soft');

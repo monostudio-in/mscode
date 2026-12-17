@@ -18,6 +18,11 @@ import {
   type DebugCommandConfirmRequest,
 } from './DebugSessionManager';
 import type { DapCapabilities, DapExceptionInfoResponse, DapScope, DapThread } from './dap/protocol';
+import {
+  notifyDebugPanelConsoleActivated,
+  notifyDebugPanelConsoleDeactivated,
+  registerDebugPanelConsolePeer,
+} from './consoleSyncMediator';
 
 export interface DebugSessionSnapshot {
   id: string;
@@ -54,10 +59,12 @@ function notifyLayoutResize(): void {
   }
 }
 
+export const DEBUG_PANEL_MIN_BAR_HEIGHT = 36;
+
 export function clampDebugPanelHeight(height: number): number {
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const maxH = Math.max(180, Math.floor(vh * 0.82));
-  return Math.max(110, Math.min(maxH, Math.round(height)));
+  return Math.max(DEBUG_PANEL_MIN_BAR_HEIGHT, Math.min(maxH, Math.round(height)));
 }
 
 export function clampDebugPanelWidth(width: number): number {
@@ -95,7 +102,9 @@ function loadSavedPanelHeight(): number {
   try {
     const raw = localStorage.getItem(DEBUG_PANEL_HEIGHT_KEY);
     const n = raw ? Number(raw) : NaN;
-    if (Number.isFinite(n) && n >= 110 && n <= 1200) return clampDebugPanelHeight(n);
+    if (Number.isFinite(n) && n >= DEBUG_PANEL_MIN_BAR_HEIGHT && n <= 1200) {
+      return clampDebugPanelHeight(n);
+    }
   } catch {
     /* ignore */
   }
@@ -141,6 +150,8 @@ interface DebugStoreState {
   panelHeight: number;
   panelWidth: number;
   isPanelMinimized: boolean;
+  autoMinimizedByTermisConsole: boolean;
+  preAutoMinimizeSnap: 'half' | 'expanded';
   pendingConfirm: PendingConfirm | null;
 
   setSelectedConfigName: (name: string) => void;
@@ -157,6 +168,7 @@ interface DebugStoreState {
   setPanelHeight: (height: number) => void;
   setPanelWidth: (width: number) => void;
   minimizePanel: () => void;
+  minimizePanelWithRestoreHeight: (restoreHeight: number) => void;
   restorePanel: (tab?: PhoneDebugSheetTab) => void;
   closePanel: () => void;
   requestCommandConfirm: (req: DebugCommandConfirmRequest) => Promise<boolean>;
@@ -234,6 +246,8 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
   panelHeight: loadSavedPanelHeight(),
   panelWidth: loadSavedPanelWidth(),
   isPanelMinimized: false,
+  autoMinimizedByTermisConsole: false,
+  preAutoMinimizeSnap: 'half',
   pendingConfirm: null,
 
   setSelectedConfigName: (name) => set({ selectedConfigName: name }),
@@ -253,6 +267,14 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
 
   setPhoneSheetSnap: (snap) => {
     const prev = get();
+    const wasAutoMinimized = prev.autoMinimizedByTermisConsole;
+    const wasConsoleOpen =
+      prev.inDebugMode &&
+      prev.phoneSheetSnap !== 'closed' &&
+      !prev.isPanelMinimized &&
+      prev.phoneSheetTab === 'console';
+    const willBeOpen = prev.inDebugMode && snap !== 'closed' && snap !== 'collapsed';
+
     let nextLoc = prev.panelLocation;
     if (prev.phoneSheetSnap === 'closed' && snap !== 'closed') {
       nextLoc = loadSavedPanelLocation();
@@ -260,14 +282,33 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
     set({
       phoneSheetSnap: snap,
       isPanelMinimized: snap === 'collapsed',
+      autoMinimizedByTermisConsole: snap === 'collapsed' ? prev.autoMinimizedByTermisConsole : false,
       panelLocation: nextLoc,
       panelHeight: clampDebugPanelHeight(prev.panelHeight),
       panelWidth: clampDebugPanelWidth(prev.panelWidth),
     });
     notifyLayoutResize();
+
+    if (willBeOpen && prev.phoneSheetTab === 'console' && !wasAutoMinimized) {
+      notifyDebugPanelConsoleActivated();
+    } else if (wasConsoleOpen && !willBeOpen) {
+      notifyDebugPanelConsoleDeactivated();
+    }
   },
 
-  setPhoneSheetTab: (tab) => set({ phoneSheetTab: tab }),
+  setPhoneSheetTab: (tab) => {
+    const prev = get();
+    const oldTab = prev.phoneSheetTab;
+    const isCurrentlyOpen = prev.inDebugMode && prev.phoneSheetSnap !== 'closed' && !prev.isPanelMinimized;
+    set({ phoneSheetTab: tab });
+    if (isCurrentlyOpen && oldTab !== tab) {
+      if (tab === 'console') {
+        notifyDebugPanelConsoleActivated();
+      } else if (oldTab === 'console') {
+        notifyDebugPanelConsoleDeactivated();
+      }
+    }
+  },
 
   togglePhoneSheet: () => {
     const { phoneSheetSnap, isPanelMinimized } = get();
@@ -316,28 +357,90 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
   },
 
   minimizePanel: () => {
-    if (get().phoneSheetSnap === 'closed') return;
-    set({ isPanelMinimized: true, phoneSheetSnap: 'collapsed' });
+    const prev = get();
+    if (prev.phoneSheetSnap === 'closed') return;
+    const wasConsoleOpen =
+      prev.inDebugMode && !prev.isPanelMinimized && prev.phoneSheetTab === 'console';
+    set({
+      isPanelMinimized: true,
+      phoneSheetSnap: 'collapsed',
+      autoMinimizedByTermisConsole: false,
+    });
     notifyLayoutResize();
+    if (wasConsoleOpen) {
+      notifyDebugPanelConsoleDeactivated();
+    }
+  },
+
+  minimizePanelWithRestoreHeight: (restoreHeight) => {
+    const prev = get();
+    if (prev.phoneSheetSnap === 'closed') return;
+    const wasConsoleOpen =
+      prev.inDebugMode && !prev.isPanelMinimized && prev.phoneSheetTab === 'console';
+    const clampedRestore = clampDebugPanelHeight(restoreHeight);
+    set({
+      panelHeight: clampedRestore,
+      isPanelMinimized: true,
+      phoneSheetSnap: 'collapsed',
+      autoMinimizedByTermisConsole: false,
+    });
+    try {
+      localStorage.setItem(DEBUG_PANEL_HEIGHT_KEY, String(clampedRestore));
+    } catch {
+      /* ignore */
+    }
+    notifyLayoutResize();
+    if (wasConsoleOpen) {
+      notifyDebugPanelConsoleDeactivated();
+    }
   },
 
   restorePanel: (tab) => {
     const prev = get();
+    const wasAutoMinimized = prev.autoMinimizedByTermisConsole;
+    const nextTab = tab ?? prev.phoneSheetTab;
     const nextLoc = prev.phoneSheetSnap === 'closed' ? loadSavedPanelLocation() : prev.panelLocation;
+    const nextSnap =
+      prev.phoneSheetSnap === 'collapsed' && prev.preAutoMinimizeSnap
+        ? prev.preAutoMinimizeSnap
+        : prev.phoneSheetSnap === 'expanded'
+          ? 'expanded'
+          : 'half';
     set({
-      phoneSheetSnap: 'half',
+      phoneSheetSnap: nextSnap,
       isPanelMinimized: false,
+      autoMinimizedByTermisConsole: false,
       panelLocation: nextLoc,
-      phoneSheetTab: tab ?? prev.phoneSheetTab,
+      phoneSheetTab: nextTab,
       panelHeight: clampDebugPanelHeight(prev.panelHeight),
       panelWidth: clampDebugPanelWidth(prev.panelWidth),
     });
     notifyLayoutResize();
+
+    const switchingToConsoleFromAnotherTab = tab !== undefined && tab === 'console' && prev.phoneSheetTab !== 'console';
+    if (nextTab === 'console' && (!wasAutoMinimized || switchingToConsoleFromAnotherTab)) {
+      notifyDebugPanelConsoleActivated();
+    } else if (prev.phoneSheetTab === 'console' && nextTab !== 'console') {
+      notifyDebugPanelConsoleDeactivated();
+    }
   },
 
   closePanel: () => {
-    set({ phoneSheetSnap: 'closed', isPanelMinimized: false });
+    const prev = get();
+    const wasConsoleOpen =
+      prev.inDebugMode &&
+      prev.phoneSheetSnap !== 'closed' &&
+      !prev.isPanelMinimized &&
+      prev.phoneSheetTab === 'console';
+    set({
+      phoneSheetSnap: 'closed',
+      isPanelMinimized: false,
+      autoMinimizedByTermisConsole: false,
+    });
     notifyLayoutResize();
+    if (wasConsoleOpen) {
+      notifyDebugPanelConsoleDeactivated();
+    }
   },
 
   requestCommandConfirm: (req) =>
@@ -357,9 +460,46 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
       ...snap,
       phoneSheetSnap: !snap.inDebugMode ? 'closed' : prev.phoneSheetSnap,
       isPanelMinimized: !snap.inDebugMode ? false : prev.isPanelMinimized,
+      autoMinimizedByTermisConsole: !snap.inDebugMode ? false : prev.autoMinimizedByTermisConsole,
     }));
   },
 }));
+
+registerDebugPanelConsolePeer({
+  isConsoleOpen: () => {
+    const s = useDebugStore.getState();
+    return s.inDebugMode && s.phoneSheetSnap !== 'closed' && !s.isPanelMinimized && s.phoneSheetTab === 'console';
+  },
+  isAutoMinimized: () => {
+    const s = useDebugStore.getState();
+    return s.inDebugMode && s.phoneSheetSnap !== 'closed' && s.isPanelMinimized && s.autoMinimizedByTermisConsole;
+  },
+  autoMinimize: () => {
+    const s = useDebugStore.getState();
+    if (!s.inDebugMode || s.phoneSheetSnap === 'closed' || s.isPanelMinimized) return;
+    const savedSnap: 'half' | 'expanded' = s.phoneSheetSnap === 'expanded' ? 'expanded' : 'half';
+    useDebugStore.setState({
+      preAutoMinimizeSnap: savedSnap,
+      phoneSheetSnap: 'collapsed',
+      isPanelMinimized: true,
+      autoMinimizedByTermisConsole: true,
+    });
+    notifyLayoutResize();
+  },
+  autoExpand: () => {
+    const s = useDebugStore.getState();
+    if (!s.inDebugMode || s.phoneSheetSnap === 'closed' || !s.autoMinimizedByTermisConsole) return;
+    const restoreSnap = s.preAutoMinimizeSnap === 'expanded' ? 'expanded' : 'half';
+    useDebugStore.setState({
+      phoneSheetSnap: restoreSnap,
+      isPanelMinimized: false,
+      autoMinimizedByTermisConsole: false,
+      panelHeight: clampDebugPanelHeight(s.panelHeight),
+      panelWidth: clampDebugPanelWidth(s.panelWidth),
+    });
+    notifyLayoutResize();
+  },
+});
 
 let storeBound = false;
 export function bindDebugStore(): void {

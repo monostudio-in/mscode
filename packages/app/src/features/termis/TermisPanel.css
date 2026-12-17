@@ -107,11 +107,20 @@
   height: 100%;
 }
 
-/* ── Resizers (Top / Bottom / Vertical Left) ────────────────────────────── */
+.ms-panel-content.is-top-dock-content {
+  flex-direction: column-reverse;
+}
+
+.ms-termis-panel.is-drag-minimized .ms-panel-body,
+.ms-termis-panel.is-drag-minimized .ms-termis-status-bar {
+  display: none;
+}
+
+/* ── Resizers (Top / Bottom / Vertical Side) ────────────────────────────── */
 .ms-panel-resizer {
   position: relative;
   z-index: 25;
-  height: 12px;
+  height: 10px;
   width: 100%;
   cursor: ns-resize;
   touch-action: none;
@@ -128,15 +137,16 @@
 .ms-panel-resizer::after {
   content: '';
   position: absolute;
-  inset: -4px 0;
+  inset: -6px 0;
   touch-action: none;
 }
 
 .ms-panel-resizer.is-vertical {
-  width: 12px;
+  width: 5px;
   height: 100%;
   cursor: ew-resize;
   border-right: 1px solid var(--ms-border-dark);
+  overflow: visible;
 }
 
 .ms-panel-resizer.is-vertical.is-right-edge {
@@ -145,7 +155,7 @@
 }
 
 .ms-panel-resizer.is-vertical::after {
-  inset: 0 -4px;
+  inset: 0 -7px;
 }
 
 .ms-panel-resizer.is-bottom {
@@ -166,8 +176,9 @@
 }
 
 .ms-panel-resizer.is-vertical .ms-panel-resizer-grip {
-  width: 3px;
-  height: 36px;
+  width: 4px;
+  height: 34px;
+  border-radius: 999px;
 }
 
 .ms-termis-panel.is-resizing .ms-panel-resizer-grip {
@@ -176,8 +187,8 @@
 }
 
 .ms-termis-panel.is-resizing .ms-panel-resizer.is-vertical .ms-panel-resizer-grip {
-  width: 3px;
-  height: 48px;
+  width: 5px;
+  height: 46px;
 }
 
 /* ── Minimized Right Panel Restore Rail ─────────────────────────────────── */
@@ -266,6 +277,11 @@
   -webkit-user-select: none;
 }
 
+.ms-panel-header.is-top-bottom-header {
+  border-bottom: none;
+  border-top: 1px solid var(--ms-border-dark);
+}
+
 .ms-termis-panel.dock-right .ms-panel-header.is-header-resizable,
 .ms-termis-panel.dock-left .ms-panel-header.is-header-resizable {
   cursor: ew-resize;
@@ -310,6 +326,7 @@
   overflow-y: hidden;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
 }
 
 .ms-panel-tabs::-webkit-scrollbar {

@@ -27,7 +27,7 @@ import { registerMoreLanguages } from './moreLanguages';
 
 let registered = false;
 
-/** Idempotent — call once at app boot or from createMonoEditor. */
+/** Idempotent */
 export function registerDefaultLanguages(): void {
   registerDefaultLanguageConfigurations();
   if (registered) return;
@@ -42,7 +42,7 @@ export function registerDefaultLanguages(): void {
   languages.registerTokensProvider(createJavaScriptTokensProvider('javascriptreact'));
   languages.registerTokensProvider(createJavaScriptTokensProvider('typescriptreact'));
   languages.registerTokensProvider(createJsonTokensProvider());
-  languages.registerTokensProvider({ ...createJsonTokensProvider(), languageId: 'jsonc' });
+  languages.registerTokensProvider(createJsonTokensProvider('jsonc'));
   languages.registerTokensProvider(createCssTokensProvider());
   languages.registerTokensProvider(createHtmlTokensProvider());
   languages.registerTokensProvider(createPythonTokensProvider());
@@ -60,7 +60,6 @@ export function registerDefaultLanguages(): void {
   languages.registerTokensProvider(createShellTokensProvider('sh'));
   languages.registerTokensProvider(createShellTokensProvider('shellscript'));
   languages.registerTokensProvider(createSqlTokensProvider('sql'));
-  // Phase 8 extra languages
   languages.registerTokensProvider(createRustTokensProvider('rust'));
   languages.registerTokensProvider(createRustTokensProvider('rs'));
   languages.registerTokensProvider(createGoTokensProvider('go'));
@@ -74,6 +73,5 @@ export function registerDefaultLanguages(): void {
   languages.registerTokensProvider(createXmlTokensProvider('xml'));
   languages.registerTokensProvider(createTomlTokensProvider('toml'));
   languages.registerTokensProvider(createDockerfileTokensProvider('dockerfile'));
-  // Extended 30+ language pack
   registerMoreLanguages();
 }

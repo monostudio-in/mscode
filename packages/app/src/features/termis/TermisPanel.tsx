@@ -23,6 +23,7 @@ import { Select } from '@/ui/components/Select/Select';
 import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore';
 import { Modal } from '@/ui/components/Modal/Modal';
 import { useTerminalOnboardingStore } from './components/terminal/onboarding/terminalOnboardingStore';
+import { useLocale } from '@/core/l10n';
 import './TermisPanel.css';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -64,7 +65,12 @@ function loadFloatingPos(): { x: number; y: number } {
   );
 }
 
+const TERMIS_FORCE_SELECT_HEADER_WIDTH = 260;
+const TERMIS_FORCE_SELECT_MIN_TABS_WIDTH = 120;
+const TERMIS_DEFAULT_REQUIRED_TABS_WIDTH = 310;
+
 export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode = 'panel' }) => {
+  const locale = useLocale();
   const {
     isOpen,
     location,
@@ -77,13 +83,21 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     setPanelHeight,
     setPanelWidth,
     minimizePanel,
+    minimizePanelWithRestoreHeight,
     restorePanel,
     openTermis,
   } = useTermisStore();
   const panelRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const requiredTabsWidthRef = useRef<number>(TERMIS_DEFAULT_REQUIRED_TABS_WIDTH);
+  const suppressTabClickRef = useRef<boolean>(false);
   const [headerWidth, setHeaderWidth] = useState(0);
+  const [actionsWidth, setActionsWidth] = useState(0);
+  const [requiredTabsWidth, setRequiredTabsWidth] = useState(TERMIS_DEFAULT_REQUIRED_TABS_WIDTH);
   const [isResizing, setIsResizing] = useState(false);
+  const [isDragPreviewMinimized, setIsDragPreviewMinimized] = useState(false);
   const [floatingPos, setFloatingPos] = useState<{ x: number; y: number }>(() => loadFloatingPos());
   const [isDraggingFloating, setIsDraggingFloating] = useState(false);
 
@@ -104,6 +118,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
   const minimizeMode = settings['termis.minimizeMode'] === 'floating' ? 'floating' : 'bar';
   const resizeControl = settings['termis.resizeControl'] === 'handle' ? 'handle' : 'header';
+  const overflowTabsMode = settings['termis.onOverflowTabs'] === 'makeSelect' ? 'makeSelect' : 'keep';
   const isPanelMinimized = mode === 'panel' && isMinimized;
   const isMinimizedBar = isPanelMinimized && minimizeMode === 'bar';
   const isMinimizedFloating = isPanelMinimized && minimizeMode === 'floating';
@@ -112,27 +127,51 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   const isSideDock = isLeftDock || isRightDock;
   const isTopDock = mode === 'panel' && location === 'top';
   const isBottomFloatingDock = mode === 'panel' && location === 'bottom-floating';
-  const isHeaderResizable = mode === 'panel' && !isPanelMinimized && resizeControl === 'header';
+  // Left/right side docks always use dedicated thin edge resizer instead of header drag
+  const isHeaderResizable = mode === 'panel' && !isPanelMinimized && !isSideDock && resizeControl === 'header';
+  const effectiveMinimized = isPanelMinimized || isDragPreviewMinimized;
 
   // Keep runtime TERMINAL_CONFIG in sync with Settings → Terminal → Backend
   useEffect(() => {
     applyTerminalPolicy(settings);
   }, [settings]);
 
-  // Track header width to switch docked narrow headers between Select and scrollable tabs
+  // Reset cached natural tab width when locale or dock orientation changes
   useEffect(() => {
-    const el = headerRef.current;
-    if (!el) return;
-    const updateWidth = () => {
-      const w = Math.round(el.getBoundingClientRect().width);
-      setHeaderWidth(prev => (prev === w ? prev : w));
+    requiredTabsWidthRef.current = isSideDock ? 230 : TERMIS_DEFAULT_REQUIRED_TABS_WIDTH;
+    setRequiredTabsWidth(requiredTabsWidthRef.current);
+  }, [locale, isSideDock]);
+
+  // Track header, actions, and natural tab strip widths for overflow detection
+  useEffect(() => {
+    const headerEl = headerRef.current;
+    const actionsEl = actionsRef.current;
+    const measure = () => {
+      if (headerEl) {
+        const w = Math.round(headerEl.getBoundingClientRect().width);
+        setHeaderWidth(prev => (prev === w ? prev : w));
+      }
+      if (actionsEl) {
+        const aw = Math.round(actionsEl.getBoundingClientRect().width);
+        setActionsWidth(prev => (prev === aw ? prev : aw));
+      }
+      const tabsEl = tabsRef.current;
+      if (tabsEl && tabsEl.scrollWidth > 0) {
+        const nat = Math.ceil(tabsEl.scrollWidth);
+        if (Math.abs(nat - requiredTabsWidthRef.current) > 2) {
+          requiredTabsWidthRef.current = nat;
+          setRequiredTabsWidth(nat);
+        }
+      }
     };
-    updateWidth();
+    measure();
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(updateWidth);
-    ro.observe(el);
+    const ro = new ResizeObserver(measure);
+    if (headerEl) ro.observe(headerEl);
+    if (actionsEl) ro.observe(actionsEl);
+    if (tabsRef.current) ro.observe(tabsRef.current);
     return () => ro.disconnect();
-  }, [mode, isOpen, location, isMinimized]);
+  }, [mode, isOpen, location, isMinimized, activeView, overflowTabsMode]);
 
   // Keep draggable floating button within viewport bounds on resize / rotation
   useEffect(() => {
@@ -189,7 +228,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
   const startDragResize = (
     e: React.PointerEvent<HTMLDivElement>,
-    options: { requireThreshold: boolean },
+    options: { requireThreshold: boolean; fromTabs?: boolean },
   ) => {
     if (mode !== 'panel' || isMinimized) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -202,8 +241,14 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     const startHeight = rect && rect.height > 0 ? rect.height : panelHeight;
     const startWidth = rect && rect.width > 0 ? rect.width : panelWidth;
     const dockAtStart = location;
+    const isVerticalDock = dockAtStart !== 'left' && dockAtStart !== 'right';
+    const minimizeSnapThreshold = resizeControl === 'handle' ? 54 : 44;
+    const tabsEl = tabsRef.current;
+    const tabsCanScrollHoriz =
+      Boolean(options.fromTabs && tabsEl && tabsEl.scrollWidth > tabsEl.clientWidth + 2);
     let rafId = 0;
     let activated = !options.requireThreshold;
+    let dragMinimized = false;
 
     if (activated) {
       e.preventDefault();
@@ -228,11 +273,26 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
       if (activated && ev.cancelable) ev.preventDefault();
     };
 
+    const cleanupListeners = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('touchmove', preventTouchScroll);
+    };
+
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== activePointerId) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
       if (!activated) {
-        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+        if (Math.hypot(dx, dy) < 5) return;
+        // If user swiped horizontally on overflowing tabs, let tab strip scroll instead of resizing
+        if (tabsCanScrollHoriz && Math.abs(dx) > Math.abs(dy)) {
+          cleanupListeners();
+          return;
+        }
         activated = true;
+        suppressTabClickRef.current = true;
         try {
           handleEl.setPointerCapture?.(activePointerId);
         } catch {
@@ -242,17 +302,15 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
       }
       if (ev.cancelable) ev.preventDefault();
       if (dockAtStart === 'right') {
-        const deltaX = startX - ev.clientX;
-        setPanelWidth(startWidth + deltaX);
+        setPanelWidth(startWidth - dx);
       } else if (dockAtStart === 'left') {
-        const deltaX = ev.clientX - startX;
-        setPanelWidth(startWidth + deltaX);
-      } else if (dockAtStart === 'top') {
-        const deltaY = ev.clientY - startY;
-        setPanelHeight(startHeight + deltaY);
-      } else {
-        const deltaY = startY - ev.clientY;
-        setPanelHeight(startHeight + deltaY);
+        setPanelWidth(startWidth + dx);
+      } else if (isVerticalDock) {
+        const rawHeight = dockAtStart === 'top' ? startHeight + dy : startHeight - dy;
+        const hitMin = rawHeight <= minimizeSnapThreshold;
+        dragMinimized = hitMin;
+        setIsDragPreviewMinimized(hitMin);
+        setPanelHeight(hitMin ? 36 : rawHeight);
       }
       scheduleResizeNotify();
     };
@@ -270,12 +328,16 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
           /* ignore */
         }
         setIsResizing(false);
+        setIsDragPreviewMinimized(false);
+        if (dragMinimized) {
+          minimizePanelWithRestoreHeight(startHeight);
+        }
         window.dispatchEvent(new Event('resize'));
+        window.setTimeout(() => {
+          suppressTabClickRef.current = false;
+        }, 80);
       }
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      window.removeEventListener('touchmove', preventTouchScroll);
+      cleanupListeners();
     };
 
     window.addEventListener('pointermove', onMove, { passive: false });
@@ -291,14 +353,11 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
   const handleHeaderResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isHeaderResizable) return;
     const target = e.target as HTMLElement | null;
-    if (
-      target?.closest(
-        'button, input, select, .ms-select-container, .ms-panel-tab, .ms-panel-actions',
-      )
-    ) {
+    if (target?.closest('input, textarea, select, option, .ms-select-container, .ms-panel-actions')) {
       return;
     }
-    startDragResize(e, { requireThreshold: true });
+    const fromTabs = Boolean(target?.closest('.ms-panel-tabs, .ms-panel-tab'));
+    startDragResize(e, { requireThreshold: true, fromTabs });
   };
 
   const handleFloatingPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -579,18 +638,18 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
           : 'terminal';
 
   const collapseIcon = isTopDock
-    ? isMinimized
+    ? effectiveMinimized
       ? 'chevron-down'
       : 'chevron-up'
     : isLeftDock
-      ? isMinimized
+      ? effectiveMinimized
         ? 'chevron-right'
         : 'chevron-left'
       : isRightDock
-        ? isMinimized
+        ? effectiveMinimized
           ? 'chevron-left'
           : 'chevron-right'
-        : isMinimized
+        : effectiveMinimized
           ? 'chevron-up'
           : 'chevron-down';
 
@@ -611,23 +670,34 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
   const dockClass = mode === 'panel' ? ` dock-${location}` : '';
 
-  const resizerElement =
-    mode === 'panel' && !isPanelMinimized && resizeControl === 'handle' ? (
-      <div
-        className={`ms-panel-resizer${isLeftDock ? ' is-vertical is-right-edge' : isRightDock ? ' is-vertical' : isTopDock ? ' is-bottom' : ' is-top'}`}
-        role="separator"
-        aria-orientation={isSideDock ? 'vertical' : 'horizontal'}
-        aria-label="Resize Termis panel"
-        onPointerDown={handleResizePointerDown}
-      >
-        <span className="ms-panel-resizer-grip" aria-hidden="true" />
-      </div>
-    ) : null;
+  const showDedicatedResizer =
+    mode === 'panel' && !isPanelMinimized && (isSideDock || resizeControl === 'handle');
 
+  const resizerElement = showDedicatedResizer ? (
+    <div
+      className={`ms-panel-resizer${isLeftDock ? ' is-vertical is-right-edge' : isRightDock ? ' is-vertical' : isTopDock ? ' is-bottom' : ' is-top'}`}
+      role="separator"
+      aria-orientation={isSideDock ? 'vertical' : 'horizontal'}
+      aria-label="Resize Termis panel"
+      onPointerDown={handleResizePointerDown}
+    >
+      <span className="ms-panel-resizer-grip" aria-hidden="true" />
+    </div>
+  ) : null;
+
+  const availableTabsWidth =
+    headerWidth > 0 ? Math.max(0, headerWidth - actionsWidth - 18) : 0;
+  const isVeryNarrowHeader =
+    mode === 'panel' &&
+    ((headerWidth > 0 &&
+      (headerWidth < TERMIS_FORCE_SELECT_HEADER_WIDTH ||
+        availableTabsWidth < TERMIS_FORCE_SELECT_MIN_TABS_WIDTH)) ||
+      (headerWidth === 0 && isSideDock));
+  const isTabsOverflowing =
+    headerWidth > 0 && availableTabsWidth + 2 < requiredTabsWidth;
   const isCompactHeader =
     mode === 'panel' &&
-    !isMinimizedBar &&
-    ((headerWidth > 0 && headerWidth < 460) || (headerWidth === 0 && isSideDock));
+    (isVeryNarrowHeader || (overflowTabsMode === 'makeSelect' && isTabsOverflowing));
 
   const switchView = (nextView: 'terminal' | 'output' | 'problems' | 'debug-console') => {
     haptic('soft');
@@ -643,7 +713,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     <>
       <div
         ref={panelRef}
-        className={`ms-termis-panel ${mode}${dockClass}${isResizing ? ' is-resizing' : ''}${isMinimizedBar ? ' is-minimized-bar' : ''}${isMinimizedFloating ? ' is-minimized-floating' : ''}`}
+        className={`ms-termis-panel ${mode}${dockClass}${isResizing ? ' is-resizing' : ''}${isMinimizedBar ? ' is-minimized-bar' : ''}${isMinimizedFloating ? ' is-minimized-floating' : ''}${isDragPreviewMinimized ? ' is-drag-minimized' : ''}`}
         style={panelStyle}
       >
         {!isTopDock && !isLeftDock && resizerElement}
@@ -697,12 +767,12 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
         ) : null}
 
         <div
-          className="ms-panel-content"
+          className={`ms-panel-content${isTopDock && !isMinimizedBar ? ' is-top-dock-content' : ''}`}
           style={isSideDock && isMinimizedBar ? { display: 'none' } : undefined}
         >
           <div
             ref={headerRef}
-            className={`ms-panel-header${isMinimizedBar ? ' is-minimized' : ''}${isBottomFloatingDock ? ' is-floating-dock' : ''}${isHeaderResizable ? ' is-header-resizable' : ''}`}
+            className={`ms-panel-header${isMinimizedBar ? ' is-minimized' : ''}${isBottomFloatingDock ? ' is-floating-dock' : ''}${isHeaderResizable ? ' is-header-resizable' : ''}${isTopDock && !isMinimizedBar ? ' is-top-bottom-header' : ''}`}
             data-mono-keep-focus="true"
             title={
               isMinimizedBar
@@ -751,11 +821,12 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
                 />
               </div>
             ) : (
-              <div className="ms-panel-tabs">
+              <div ref={tabsRef} className="ms-panel-tabs">
                 <div
                   className={`ms-panel-tab ${activeView === 'problems' ? 'active' : ''}`}
                   onClick={e => {
                     e.stopPropagation();
+                    if (suppressTabClickRef.current) return;
                     switchView('problems');
                   }}
                 >
@@ -765,6 +836,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
                   className={`ms-panel-tab ${activeView === 'output' ? 'active' : ''}`}
                   onClick={e => {
                     e.stopPropagation();
+                    if (suppressTabClickRef.current) return;
                     switchView('output');
                   }}
                 >
@@ -774,6 +846,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
                   className={`ms-panel-tab ${activeView === 'debug-console' ? 'active' : ''}`}
                   onClick={e => {
                     e.stopPropagation();
+                    if (suppressTabClickRef.current) return;
                     switchView('debug-console');
                   }}
                 >
@@ -783,6 +856,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
                   className={`ms-panel-tab ${activeView === 'terminal' ? 'active' : ''}`}
                   onClick={e => {
                     e.stopPropagation();
+                    if (suppressTabClickRef.current) return;
                     switchView('terminal');
                   }}
                 >
@@ -791,7 +865,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
               </div>
             )}
 
-            <div className="ms-panel-actions">
+            <div ref={actionsRef} className="ms-panel-actions">
               {activeView === 'terminal' && !isMinimizedBar && (
                 <>
                   <button
@@ -842,8 +916,8 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
                   <button
                     type="button"
                     className="ms-panel-collapse-btn"
-                    title={isMinimized ? 'Restore Termis' : 'Collapse Termis'}
-                    aria-label={isMinimized ? 'Restore Termis' : 'Collapse Termis'}
+                    title={effectiveMinimized ? 'Restore Termis' : 'Collapse Termis'}
+                    aria-label={effectiveMinimized ? 'Restore Termis' : 'Collapse Termis'}
                     onClick={e => {
                       e.stopPropagation();
                       haptic('soft');

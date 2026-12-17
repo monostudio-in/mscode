@@ -332,15 +332,15 @@ export function bootstrapDebug(): void {
     const mobileSheetMode = String(settings['debug.mobile.sheet'] ?? 'never');
     const isCompact = useDeviceStore.getState().viewportSizeClass === 'compact';
 
-    if (isCompact) {
-      const shouldOpenForStart =
-        mobileSheetMode === 'always' ||
-        (mobileSheetMode === 'auto' &&
-          (openDebugMode === 'openOnSessionStart' || openDebugMode === 'openOnFirstSessionStart'));
-      if (shouldOpenForStart) {
-        useDebugStore.getState().setPhoneSheetSnap('half');
-      }
-    } else if (openDebugMode === 'openOnSessionStart' || openDebugMode === 'openOnFirstSessionStart') {
+    const shouldOpenSheetForStart =
+      mobileSheetMode === 'always' ||
+      (isCompact &&
+        mobileSheetMode === 'auto' &&
+        (openDebugMode === 'openOnSessionStart' || openDebugMode === 'openOnFirstSessionStart'));
+
+    if (shouldOpenSheetForStart) {
+      useDebugStore.getState().setPhoneSheetSnap('half');
+    } else if (!isCompact && (openDebugMode === 'openOnSessionStart' || openDebugMode === 'openOnFirstSessionStart')) {
       const sb = useSidebarStore.getState();
       if (sb.activePanel !== 'debug' || sb.state === 'collapsed') {
         sb.clickActivityIcon('debug');
@@ -349,7 +349,7 @@ export function bootstrapDebug(): void {
     }
 
     if (openConsoleMode === 'openOnSessionStart' || openConsoleMode === 'openOnFirstSessionStart') {
-      if (!isCompact) {
+      if (!isCompact && mobileSheetMode !== 'always') {
         useTermisStore.getState().openTermis('debug-console', 'auto');
       }
     }
@@ -363,11 +363,11 @@ export function bootstrapDebug(): void {
       const settings = useSettingsStore.getState().settings;
       const openDebugMode = settings['debug.openDebug'] ?? 'openOnDebugBreak';
       const mobileSheetMode = String(settings['debug.mobile.sheet'] ?? 'never');
-      if (
-        useDeviceStore.getState().viewportSizeClass === 'compact' &&
-        mobileSheetMode !== 'never' &&
-        (openDebugMode === 'openOnDebugBreak' || mobileSheetMode === 'always')
-      ) {
+      const isCompact = useDeviceStore.getState().viewportSizeClass === 'compact';
+      const shouldOpenOnBreak =
+        mobileSheetMode === 'always' ||
+        (isCompact && mobileSheetMode === 'auto' && openDebugMode === 'openOnDebugBreak');
+      if (shouldOpenOnBreak) {
         useDebugStore.getState().setPhoneSheetSnap('half');
       }
     }

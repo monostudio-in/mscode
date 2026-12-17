@@ -576,11 +576,19 @@
   height: 100%;
 }
 
+.ms-debug-sheet-content.is-top-dock-content {
+  flex-direction: column-reverse;
+}
+
+.ms-debug-sheet.is-drag-minimized .ms-debug-sheet-body {
+  display: none;
+}
+
 /* Resizers */
 .ms-debug-sheet-resizer {
   position: relative;
   z-index: 25;
-  height: 12px;
+  height: 10px;
   width: 100%;
   cursor: ns-resize;
   touch-action: none;
@@ -597,15 +605,16 @@
 .ms-debug-sheet-resizer::after {
   content: '';
   position: absolute;
-  inset: -4px 0;
+  inset: -6px 0;
   touch-action: none;
 }
 
 .ms-debug-sheet-resizer.is-vertical {
-  width: 12px;
+  width: 5px;
   height: 100%;
   cursor: ew-resize;
   border-right: 1px solid var(--ms-border-dark);
+  overflow: visible;
 }
 
 .ms-debug-sheet-resizer.is-vertical.is-right-edge {
@@ -614,7 +623,7 @@
 }
 
 .ms-debug-sheet-resizer.is-vertical::after {
-  inset: 0 -4px;
+  inset: 0 -7px;
 }
 
 .ms-debug-sheet-resizer.is-bottom {
@@ -635,8 +644,9 @@
 }
 
 .ms-debug-sheet-resizer.is-vertical .ms-debug-sheet-resizer-grip {
-  width: 3px;
-  height: 36px;
+  width: 4px;
+  height: 34px;
+  border-radius: 999px;
 }
 
 .ms-debug-sheet.is-resizing .ms-debug-sheet-resizer-grip {
@@ -645,8 +655,8 @@
 }
 
 .ms-debug-sheet.is-resizing .ms-debug-sheet-resizer.is-vertical .ms-debug-sheet-resizer-grip {
-  width: 3px;
-  height: 48px;
+  width: 5px;
+  height: 46px;
 }
 
 /* Minimized side rail */
@@ -731,6 +741,11 @@
   -webkit-user-select: none;
 }
 
+.ms-debug-sheet-header.is-top-bottom-header {
+  border-bottom: none;
+  border-top: 1px solid var(--ms-border-dark);
+}
+
 .ms-debug-sheet.dock-right .ms-debug-sheet-header.is-header-resizable,
 .ms-debug-sheet.dock-left .ms-debug-sheet-header.is-header-resizable {
   cursor: ew-resize;
@@ -775,6 +790,7 @@
   overflow-y: hidden;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
 }
 
 .ms-debug-sheet-tabs::-webkit-scrollbar {

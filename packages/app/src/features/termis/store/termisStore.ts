@@ -4,6 +4,11 @@ import { create } from 'zustand';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { useTabStore } from '@/store/tabStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import {
+  notifyTermisDebugConsoleActivated,
+  notifyTermisDebugConsoleDeactivated,
+  registerTermisConsolePeer,
+} from '@/core/debug/consoleSyncMediator';
 
 export type TermisView = 'terminal' | 'output' | 'problems' | 'debug-console';
 export type TermisLocation = 'tab' | 'bottom-floating' | 'bottom' | 'top' | 'left' | 'right';
@@ -32,10 +37,12 @@ function notifyLayoutResize(): void {
   }
 }
 
+export const TERMIS_MIN_BAR_HEIGHT = 36;
+
 export function clampPanelHeight(height: number): number {
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const maxH = Math.max(180, Math.floor(vh * 0.82));
-  return Math.max(110, Math.min(maxH, Math.round(height)));
+  return Math.max(TERMIS_MIN_BAR_HEIGHT, Math.min(maxH, Math.round(height)));
 }
 
 export function clampPanelWidth(width: number): number {
@@ -49,7 +56,7 @@ function loadSavedBottomHeight(): number {
   try {
     const raw = localStorage.getItem(TERMIS_HEIGHT_KEY);
     const n = raw ? Number(raw) : NaN;
-    if (Number.isFinite(n) && n >= 110 && n <= 1200) return clampPanelHeight(n);
+    if (Number.isFinite(n) && n >= TERMIS_MIN_BAR_HEIGHT && n <= 1200) return clampPanelHeight(n);
   } catch {
     /* ignore */
   }
@@ -102,6 +109,8 @@ interface TermisState {
   panelWidth: number;
   /** True when minimized automatically by tapping into editor under smartFloatingCollapse. */
   autoMinimizedByEditor: boolean;
+  /** True when minimized automatically because Debug Panel opened its Console tab. */
+  autoMinimizedByDebugConsole: boolean;
   activeView: TermisView;
 
   // ── Actions ──
@@ -109,6 +118,7 @@ interface TermisState {
   closePanel: () => void;
   togglePanel: () => void;
   minimizePanel: () => void;
+  minimizePanelWithRestoreHeight: (restoreHeight: number) => void;
   minimizeByEditor: () => void;
   restoreFromEditorCollapse: () => void;
   restorePanel: (view?: TermisView) => void;
@@ -136,6 +146,7 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   panelHeight: loadSavedBottomHeight(),
   panelWidth: loadSavedRightWidth(),
   autoMinimizedByEditor: false,
+  autoMinimizedByDebugConsole: false,
   activeView: 'terminal',
 
   openPanel: () => {
@@ -143,10 +154,21 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   },
 
   closePanel: () => {
-    if (get().isOpen || get().isMinimized) {
-      set({ isOpen: false, isMinimized: false, autoMinimizedByEditor: false });
+    const prev = get();
+    const wasConsoleOpen =
+      prev.isOpen && isDockedLocation(prev.location) && !prev.isMinimized && prev.activeView === 'debug-console';
+    if (prev.isOpen || prev.isMinimized) {
+      set({
+        isOpen: false,
+        isMinimized: false,
+        autoMinimizedByEditor: false,
+        autoMinimizedByDebugConsole: false,
+      });
       msEvents.emit('onDidCloseTermisPanel');
       notifyLayoutResize();
+      if (wasConsoleOpen) {
+        notifyTermisDebugConsoleDeactivated();
+      }
     }
   },
 
@@ -160,36 +182,85 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   },
 
   minimizePanel: () => {
-    const { isOpen, location } = get();
+    const { isOpen, isMinimized, location, activeView } = get();
     if (isOpen && isDockedLocation(location)) {
-      set({ isMinimized: true, autoMinimizedByEditor: false });
+      const wasConsoleOpen = !isMinimized && activeView === 'debug-console';
+      set({
+        isMinimized: true,
+        autoMinimizedByEditor: false,
+        autoMinimizedByDebugConsole: false,
+      });
       notifyLayoutResize();
+      if (wasConsoleOpen) {
+        notifyTermisDebugConsoleDeactivated();
+      }
+    }
+  },
+
+  minimizePanelWithRestoreHeight: (restoreHeight) => {
+    const { isOpen, isMinimized, location, activeView } = get();
+    if (isOpen && isDockedLocation(location)) {
+      const wasConsoleOpen = !isMinimized && activeView === 'debug-console';
+      const clampedRestore = clampPanelHeight(restoreHeight);
+      set({
+        panelHeight: clampedRestore,
+        isMinimized: true,
+        autoMinimizedByEditor: false,
+        autoMinimizedByDebugConsole: false,
+      });
+      try {
+        localStorage.setItem(TERMIS_HEIGHT_KEY, String(clampedRestore));
+      } catch {
+        /* ignore */
+      }
+      notifyLayoutResize();
+      if (wasConsoleOpen) {
+        notifyTermisDebugConsoleDeactivated();
+      }
     }
   },
 
   minimizeByEditor: () => {
-    const { isOpen, isMinimized, location } = get();
+    const { isOpen, isMinimized, location, activeView } = get();
     if (isOpen && !isMinimized && location === 'bottom-floating') {
-      set({ isMinimized: true, autoMinimizedByEditor: true });
+      set({
+        isMinimized: true,
+        autoMinimizedByEditor: true,
+        autoMinimizedByDebugConsole: false,
+      });
       notifyLayoutResize();
+      if (activeView === 'debug-console') {
+        notifyTermisDebugConsoleDeactivated();
+      }
     }
   },
 
   restoreFromEditorCollapse: () => {
-    const { autoMinimizedByEditor, isOpen, isMinimized, location, panelHeight, panelWidth } = get();
+    const { autoMinimizedByEditor, isOpen, isMinimized, location, panelHeight, panelWidth, activeView } = get();
     if (autoMinimizedByEditor && isOpen && isMinimized && location === 'bottom-floating') {
       set({
         isMinimized: false,
         autoMinimizedByEditor: false,
+        autoMinimizedByDebugConsole: false,
         panelHeight: clampPanelHeight(panelHeight),
         panelWidth: clampPanelWidth(panelWidth),
       });
       notifyLayoutResize();
+      if (activeView === 'debug-console') {
+        notifyTermisDebugConsoleActivated();
+      }
     }
   },
 
   restorePanel: (view) => {
-    const { activeView: oldView, location, lastDockedLocation, panelHeight, panelWidth } = get();
+    const {
+      activeView: oldView,
+      location,
+      lastDockedLocation,
+      panelHeight,
+      panelWidth,
+      autoMinimizedByDebugConsole,
+    } = get();
     const nextView = view ?? oldView;
     const targetDock: TermisDockedLocation = isDockedLocation(location) ? location : lastDockedLocation;
     set({
@@ -197,12 +268,20 @@ export const useTermisStore = create<TermisState>((set, get) => ({
       location: targetDock,
       isMinimized: false,
       autoMinimizedByEditor: false,
+      autoMinimizedByDebugConsole: false,
       activeView: nextView,
       panelHeight: clampPanelHeight(panelHeight),
       panelWidth: clampPanelWidth(panelWidth),
     });
     if (oldView !== nextView) msEvents.emit('onDidChangeTermisActiveView', nextView);
     notifyLayoutResize();
+
+    const switchingToConsoleFromAnotherTab = view !== undefined && view === 'debug-console' && oldView !== 'debug-console';
+    if (nextView === 'debug-console' && (!autoMinimizedByDebugConsole || switchingToConsoleFromAnotherTab)) {
+      notifyTermisDebugConsoleActivated();
+    } else if (oldView === 'debug-console' && nextView !== 'debug-console') {
+      notifyTermisDebugConsoleDeactivated();
+    }
   },
 
   toggleMinimize: () => {
@@ -231,17 +310,29 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   },
 
   setActiveView: (view) => {
-    const oldView = get().activeView;
+    const prev = get();
+    const oldView = prev.activeView;
     set({ activeView: view });
-    if (oldView !== view) msEvents.emit('onDidChangeTermisActiveView', view);
+    if (oldView !== view) {
+      msEvents.emit('onDidChangeTermisActiveView', view);
+      if (prev.isOpen && isDockedLocation(prev.location) && !prev.isMinimized) {
+        if (view === 'debug-console') {
+          notifyTermisDebugConsoleActivated();
+        } else if (oldView === 'debug-console') {
+          notifyTermisDebugConsoleDeactivated();
+        }
+      }
+    }
   },
 
   openTermis: (view, targetLocation = 'auto') => {
     const resolvedLocation: TermisLocation =
       targetLocation === 'auto' ? getDefaultTermisLocation() : targetLocation;
-    const targetView = view ?? get().activeView;
-    const oldView = get().activeView;
-    const wasDockedOpen = get().isOpen && isDockedLocation(get().location);
+    const prev = get();
+    const targetView = view ?? prev.activeView;
+    const oldView = prev.activeView;
+    const wasDockedOpen = prev.isOpen && isDockedLocation(prev.location);
+    const wasAutoMinByDebug = prev.autoMinimizedByDebugConsole;
 
     const tabStore = useTabStore.getState();
 
@@ -259,14 +350,21 @@ export const useTermisStore = create<TermisState>((set, get) => ({
         isOpen: true,
         isMinimized: false,
         autoMinimizedByEditor: false,
+        autoMinimizedByDebugConsole: false,
         location: resolvedLocation,
         lastDockedLocation: resolvedLocation,
         activeView: targetView,
-        panelHeight: clampPanelHeight(get().panelHeight),
-        panelWidth: clampPanelWidth(get().panelWidth),
+        panelHeight: clampPanelHeight(prev.panelHeight),
+        panelWidth: clampPanelWidth(prev.panelWidth),
       });
       if (!wasDockedOpen) msEvents.emit('onDidOpenTermisPanel');
       notifyLayoutResize();
+
+      if (targetView === 'debug-console' && (!wasAutoMinByDebug || oldView !== 'debug-console')) {
+        notifyTermisDebugConsoleActivated();
+      } else if (wasDockedOpen && oldView === 'debug-console' && targetView !== 'debug-console') {
+        notifyTermisDebugConsoleDeactivated();
+      }
     } else {
       // Close docked panel if open, then open/focus the Termis tab
       if (wasDockedOpen) {
@@ -274,14 +372,19 @@ export const useTermisStore = create<TermisState>((set, get) => ({
           isOpen: false,
           isMinimized: false,
           autoMinimizedByEditor: false,
+          autoMinimizedByDebugConsole: false,
           location: 'tab',
           activeView: targetView,
         });
         notifyLayoutResize();
+        if (oldView === 'debug-console' && !prev.isMinimized) {
+          notifyTermisDebugConsoleDeactivated();
+        }
       } else {
         set({
           isMinimized: false,
           autoMinimizedByEditor: false,
+          autoMinimizedByDebugConsole: false,
           location: 'tab',
           activeView: targetView,
         });
@@ -376,3 +479,36 @@ export function handleSmartFloatingCollapseKeyboardChange(
   if (!enabled) return;
   useTermisStore.getState().restoreFromEditorCollapse();
 }
+
+registerTermisConsolePeer({
+  isConsoleOpen: () => {
+    const s = useTermisStore.getState();
+    return s.isOpen && isDockedLocation(s.location) && !s.isMinimized && s.activeView === 'debug-console';
+  },
+  isAutoMinimized: () => {
+    const s = useTermisStore.getState();
+    return s.isOpen && isDockedLocation(s.location) && s.isMinimized && s.autoMinimizedByDebugConsole;
+  },
+  autoMinimize: () => {
+    const s = useTermisStore.getState();
+    if (!s.isOpen || !isDockedLocation(s.location) || s.isMinimized) return;
+    useTermisStore.setState({
+      isMinimized: true,
+      autoMinimizedByEditor: false,
+      autoMinimizedByDebugConsole: true,
+    });
+    notifyLayoutResize();
+  },
+  autoExpand: () => {
+    const s = useTermisStore.getState();
+    if (!s.isOpen || !isDockedLocation(s.location) || !s.autoMinimizedByDebugConsole) return;
+    useTermisStore.setState({
+      isMinimized: false,
+      autoMinimizedByEditor: false,
+      autoMinimizedByDebugConsole: false,
+      panelHeight: clampPanelHeight(s.panelHeight),
+      panelWidth: clampPanelWidth(s.panelWidth),
+    });
+    notifyLayoutResize();
+  },
+});

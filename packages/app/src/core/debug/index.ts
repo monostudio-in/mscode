@@ -8,4 +8,5 @@ export * from './ConfigurationManager';
 export * from './DebugModels';
 export * from './DebugSession';
 export * from './DebugSessionManager';
+export * from './consoleSyncMediator';
 export * from './debugStore';
