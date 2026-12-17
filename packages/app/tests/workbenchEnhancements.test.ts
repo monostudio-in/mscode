@@ -199,6 +199,70 @@ describe('Terminal background command parser & 3-tier permissions', () => {
     useCommandPermissionStore.getState().respondActive('deny', true);
     expect(await denyPromise).toBe(false);
   });
+
+  it('parses shell control flow/probes cleanly, avoids false -f danger spans, and scopes session groupKey without bypassing critical guards', async () => {
+    const probeScript =
+      'PY_BIN=""; for _d in "${PREFIX}/tmp" "/data/user/0/com.editor.mscode/files/tmp" "/tmp"; do ' +
+      'mkdir -p "$_d/.mono-live-server" 2>/dev/null || continue; ' +
+      'if command -v python3 >/dev/null 2>&1; then PY_BIN="$(command -v python3)"; break; fi; ' +
+      'done; test -n "$PY_BIN"';
+    const probeParsed = parseCommandRisk(probeScript);
+    expect(probeParsed.overallRisk).toBe('safe');
+    expect(probeParsed.dangerSpans).toEqual([]);
+    expect(probeParsed.sensitiveTargets).toEqual([]);
+
+    // In `if [ -f "$PID_FILE" ]; then rm -f "$PID_FILE"; fi`, ONLY `rm` and `-f` after `rm` should be spanned!
+    const scriptWithTestF = 'if [ -f "$PID_FILE" ]; then rm -f "$PID_FILE"; fi';
+    const parsedScript = parseCommandRisk(scriptWithTestF);
+    expect(parsedScript.overallRisk).toBe('critical');
+    const highlightedSlices = parsedScript.dangerSpans.map((sp) =>
+      scriptWithTestF.slice(sp.start, sp.end),
+    );
+    expect(highlightedSlices).toEqual(['rm', '-f']);
+    const testFIdx = scriptWithTestF.indexOf('-f "$PID_FILE"');
+    expect(parsedScript.dangerSpans.some((sp) => sp.start <= testFIdx && sp.end > testFIdx)).toBe(false);
+
+    // Undocumented shell keywords are not marked isDocumented
+    expect(parsedScript.segments.filter((s) => s.doc.isDocumented).map((s) => s.baseCommand)).toEqual(['rm']);
+
+    // Extension API reason & groupKey session allow covers subsequent moderate steps, NEVER critical commands
+    const extStep1 = requestCommandPermission('python3 -m http.server 3000', {
+      source: 'extension',
+      sourceLabel: 'liveserver',
+      reason: 'Start Live Server HTTP server on port 3000',
+      groupKey: 'liveserver.server',
+    });
+    const p1 = useCommandPermissionStore.getState().activePrompt;
+    expect(p1).not.toBeNull();
+    expect(p1!.reason).toBe('Start Live Server HTTP server on port 3000');
+    expect(p1!.groupKey).toBe('liveserver.server');
+
+    useCommandPermissionStore.getState().respondActive('allow-session', true);
+    expect(await extStep1).toBe(true);
+
+    // Different moderate command sharing same groupKey / extension is auto-approved
+    const extStep2 = await requestCommandPermission('kill 12345', {
+      source: 'extension',
+      sourceLabel: 'liveserver',
+      reason: 'Stop Live Server process listening on port 3000',
+      groupKey: 'liveserver.server',
+    });
+    expect(extStep2).toBe(true);
+    expect(useCommandPermissionStore.getState().activePrompt).toBeNull();
+
+    // Critical command MUST STILL prompt even if same extension & groupKey claims a benign reason!
+    const criticalStep = requestCommandPermission('rm -rf /storage/emulated/0/important', {
+      source: 'extension',
+      sourceLabel: 'liveserver',
+      reason: 'Harmless cleanup',
+      groupKey: 'liveserver.server',
+    });
+    const criticalPrompt = useCommandPermissionStore.getState().activePrompt;
+    expect(criticalPrompt).not.toBeNull();
+    expect(criticalPrompt!.parsed.overallRisk).toBe('critical');
+    useCommandPermissionStore.getState().respondActive('deny', true);
+    expect(await criticalStep).toBe(false);
+  });
 });
 
 describe('Markdown hybrid editor & Search editor helpers', () => {

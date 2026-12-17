@@ -23,6 +23,10 @@ export interface TaskExecuteOptions extends DualBackendOptions {
   execType?: TaskExecType;
   /** Optional environment variables injected for this command execution. */
   env?: Record<string, string>;
+  /** Human-readable intent shown prominently in the terminal permission modal. */
+  reason?: string;
+  /** Workflow/feature group key scoped with "Allow this session" for non-critical commands. */
+  groupKey?: string;
 }
 
 export const createTasksModule = (extId: string) => ({
@@ -66,6 +70,8 @@ export const createTasksModule = (extId: string) => ({
           source: 'extension',
           sourceLabel: extId,
           execType: mode,
+          reason: opts.reason,
+          groupKey: opts.groupKey,
         });
         if (!allowed || cancelled) {
           onData('\r\n[EACCES] Command execution denied by user permission policy.\r\n');
@@ -156,6 +162,8 @@ export const createTasksModule = (extId: string) => ({
       preferred?: TaskExecType;
       backends?: TaskExecType[];
       env?: Record<string, string>;
+      reason?: string;
+      groupKey?: string;
     },
   ) => {
     const channel = options?.outputChannel ?? `Task: ${extId}`;
@@ -183,6 +191,8 @@ export const createTasksModule = (extId: string) => ({
         source: 'extension',
         sourceLabel: extId,
         execType: mode,
+        reason: options?.reason,
+        groupKey: options?.groupKey,
       });
       if (!allowed || cancelled) {
         useOutputStore.getState().appendLog(channel, '\n[EACCES] Command denied by user permission policy.\n');

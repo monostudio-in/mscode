@@ -2,101 +2,80 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/ui/components/Modal/Modal';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
-import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
 import { t, useLocale } from '@/core/l10n';
-import { useCommandPermissionStore } from './terminalCommandPermissionStore';
+import type { DangerSpan } from './commandRiskParser';
+import { useCommandPermissionStore, type PendingCommandPrompt } from './terminalCommandPermissionStore';
 import './TerminalCommandPermissionModal.css';
 
-function renderHighlightedCommand(command: string, dangerTokens: string[], isCritical: boolean): React.ReactNode {
-  if (!isCritical || dangerTokens.length === 0) {
+function renderHighlightedCommand(command: string, dangerSpans: DangerSpan[], isCritical: boolean): React.ReactNode {
+  if (!isCritical || !dangerSpans || dangerSpans.length === 0) {
     return command;
   }
-  const escaped = dangerTokens
-    .filter((tok) => tok.length >= 2)
-    .sort((a, b) => b.length - a.length)
-    .map((tok) => tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (escaped.length === 0) return command;
 
-  const regex = new RegExp(`(${escaped.join('|')})`, 'g');
-  const parts = command.split(regex);
-  return parts.map((part, idx) =>
-    dangerTokens.includes(part) ? (
-      <span key={idx} className="ms-cmd-perm-danger-highlight">
-        {part}
-      </span>
-    ) : (
-      <React.Fragment key={idx}>{part}</React.Fragment>
-    ),
-  );
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+
+  for (let i = 0; i < dangerSpans.length; i++) {
+    const span = dangerSpans[i]!;
+    const start = Math.max(cursor, Math.min(command.length, span.start));
+    const end = Math.max(start, Math.min(command.length, span.end));
+    if (start > cursor) {
+      nodes.push(<React.Fragment key={`t-${i}-${cursor}`}>{command.slice(cursor, start)}</React.Fragment>);
+    }
+    if (end > start) {
+      nodes.push(
+        <span key={`d-${i}-${start}`} className="ms-cmd-perm-danger-highlight">
+          {command.slice(start, end)}
+        </span>,
+      );
+    }
+    cursor = end;
+  }
+
+  if (cursor < command.length) {
+    nodes.push(<React.Fragment key={`tail-${cursor}`}>{command.slice(cursor)}</React.Fragment>);
+  }
+
+  return nodes;
 }
 
-export const TerminalCommandPermissionModal: React.FC = () => {
-  useLocale();
-  const activePrompt = useCommandPermissionStore((s) => s.activePrompt);
-  const respondActive = useCommandPermissionStore((s) => s.respondActive);
+interface PromptDialogProps {
+  prompt: PendingCommandPrompt;
+  onRespond: (decision: 'deny' | 'allow-once' | 'allow-session', askAlwaysNextTime?: boolean) => void;
+}
+
+const PermissionPromptDialog: React.FC<PromptDialogProps> = ({ prompt, onRespond }) => {
+  const isCritical = prompt.parsed.overallRisk === 'critical';
+  const hasReason = Boolean(prompt.reason && prompt.reason.trim());
 
   const [askAlways, setAskAlways] = useState(true);
   const [docsExpanded, setDocsExpanded] = useState(true);
-  const [countdown, setCountdown] = useState(0);
-  const [helpText, setHelpText] = useState<string | null>(null);
-  const [loadingHelp, setLoadingHelp] = useState(false);
+  // Security guard: critical commands always show raw highlighted command automatically
+  const [rawExpanded, setRawExpanded] = useState(isCritical || !hasReason);
+  const [countdown, setCountdown] = useState(isCritical ? 2 : 0);
 
-  const isCritical = activePrompt?.parsed.overallRisk === 'critical';
-
-  // Reset modal transient state on each prompt and enforce 2s safety delay on critical commands
   useEffect(() => {
-    if (!activePrompt) return;
-    setAskAlways(true);
-    setDocsExpanded(true);
-    setHelpText(null);
-    setLoadingHelp(false);
+    if (!isCritical) return undefined;
+    const t1 = window.setTimeout(() => setCountdown(1), 1000);
+    const t2 = window.setTimeout(() => setCountdown(0), 2000);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isCritical]);
 
-    if (activePrompt.parsed.overallRisk === 'critical') {
-      setCountdown(2);
-      const t1 = window.setTimeout(() => setCountdown(1), 1000);
-      const t2 = window.setTimeout(() => setCountdown(0), 2000);
-      return () => {
-        window.clearTimeout(t1);
-        window.clearTimeout(t2);
-      };
-    }
-    setCountdown(0);
-    return undefined;
-  }, [activePrompt?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Strictly show built-in documented commands only (omit shell syntax / undocumented tokens)
+  const documentedSegments = useMemo(() => {
+    const seen = new Set<string>();
+    return prompt.parsed.segments.filter((seg) => {
+      if (!seg.baseCommand || !seg.doc.isDocumented) return false;
+      if (seen.has(seg.baseCommand)) return false;
+      seen.add(seg.baseCommand);
+      return true;
+    });
+  }, [prompt]);
 
-  const undocumentedBaseCmd = useMemo(() => {
-    if (!activePrompt) return null;
-    const missing = activePrompt.parsed.segments.find((s) => !s.doc.isDocumented && s.baseCommand);
-    return missing?.baseCommand ?? null;
-  }, [activePrompt]);
-
-  const handleViewHelp = async () => {
-    if (!undocumentedBaseCmd || loadingHelp) return;
-    setLoadingHelp(true);
-    let out = '';
-    try {
-      const cmdSafe = undocumentedBaseCmd.replace(/[^a-zA-Z0-9._-]/g, '');
-      const job = taskManager.execute(
-        `${cmdSafe} --help 2>&1 | head -n 40`,
-        '/',
-        (chunk) => {
-          out += chunk;
-        },
-        false,
-        activePrompt?.execType ?? 'proot',
-      );
-      await job.result;
-      setHelpText(out.trim() || t('No --help output available for "{0}".', cmdSafe));
-    } catch (err: any) {
-      setHelpText(String(err?.message || err));
-    } finally {
-      setLoadingHelp(false);
-    }
-  };
-
-  if (!activePrompt) return null;
-
-  const { parsed, source, sourceLabel } = activePrompt;
+  const { parsed, source, sourceLabel, reason } = prompt;
   const sourceTitle =
     source === 'extension'
       ? t('Extension: {0}', sourceLabel || 'Extension')
@@ -108,10 +87,10 @@ export const TerminalCommandPermissionModal: React.FC = () => {
 
   return (
     <Modal
-      isOpen={Boolean(activePrompt)}
+      isOpen
       title={t('Command Security Approval')}
       iconName={isCritical ? 'error' : 'warning'}
-      onClose={() => respondActive('deny', true)}
+      onClose={() => onRespond('deny', true)}
       closeOnBackdrop={false}
       className="ms-cmd-perm-modal"
       footerActions={
@@ -119,7 +98,7 @@ export const TerminalCommandPermissionModal: React.FC = () => {
           <button
             type="button"
             className="ms-cmd-perm-btn deny"
-            onClick={() => respondActive('deny', true)}
+            onClick={() => onRespond('deny', true)}
           >
             {t('Deny')}
           </button>
@@ -127,7 +106,7 @@ export const TerminalCommandPermissionModal: React.FC = () => {
             type="button"
             className="ms-cmd-perm-btn session"
             disabled={allowOnceDisabled}
-            onClick={() => respondActive('allow-session', askAlways)}
+            onClick={() => onRespond('allow-session', askAlways)}
           >
             {t('Allow this session')}
           </button>
@@ -135,7 +114,7 @@ export const TerminalCommandPermissionModal: React.FC = () => {
             type="button"
             className={`ms-cmd-perm-btn primary${isCritical ? ' is-critical' : ''}`}
             disabled={allowOnceDisabled}
-            onClick={() => respondActive('allow-once', askAlways)}
+            onClick={() => onRespond('allow-once', askAlways)}
           >
             {allowOnceDisabled
               ? t('Allow once ({0}s)', countdown)
@@ -152,25 +131,50 @@ export const TerminalCommandPermissionModal: React.FC = () => {
         <span className="ms-cmd-perm-source">{sourceTitle}</span>
       </div>
 
-      <div className="ms-cmd-perm-preview">
-        {renderHighlightedCommand(parsed.rawCommand, parsed.dangerTokens, isCritical)}
-      </div>
+      {hasReason && (
+        <div className={`ms-cmd-perm-reason${isCritical ? ' is-critical' : ''}`}>
+          <Icon name={isCritical ? 'error' : 'info'} size={14} />
+          <span>{reason}</span>
+        </div>
+      )}
 
-      <div className="ms-cmd-perm-docs">
+      {isCritical && hasReason && (
+        <div className="ms-cmd-perm-critical-alert">
+          {t('Critical operation detected in command — inspect highlighted tokens carefully before allowing.')}
+        </div>
+      )}
+
+      {hasReason && !isCritical && (
         <button
           type="button"
-          className="ms-cmd-perm-docs-head"
-          onClick={() => setDocsExpanded((v) => !v)}
+          className="ms-cmd-perm-raw-toggle"
+          onClick={() => setRawExpanded((v) => !v)}
         >
-          <span>{t('Command Documentation & Flags')}</span>
-          <Icon name={docsExpanded ? 'chevron-down' : 'chevron-right'} size={14} />
+          <Icon name={rawExpanded ? 'chevron-down' : 'chevron-right'} size={13} />
+          <span>{rawExpanded ? t('Hide raw command') : t('Show raw command')}</span>
         </button>
+      )}
 
-        {docsExpanded && (
-          <div className="ms-cmd-perm-docs-body">
-            {parsed.segments
-              .filter((seg, idx, arr) => seg.baseCommand && arr.findIndex((x) => x.baseCommand === seg.baseCommand) === idx)
-              .map((seg) => (
+      {rawExpanded && (
+        <div className="ms-cmd-perm-preview">
+          {renderHighlightedCommand(parsed.rawCommand, parsed.dangerSpans, isCritical)}
+        </div>
+      )}
+
+      {documentedSegments.length > 0 && (
+        <div className="ms-cmd-perm-docs">
+          <button
+            type="button"
+            className="ms-cmd-perm-docs-head"
+            onClick={() => setDocsExpanded((v) => !v)}
+          >
+            <span>{t('Command Documentation & Flags')}</span>
+            <Icon name={docsExpanded ? 'chevron-down' : 'chevron-right'} size={14} />
+          </button>
+
+          {docsExpanded && (
+            <div className="ms-cmd-perm-docs-body">
+              {documentedSegments.map((seg) => (
                 <div key={seg.baseCommand} className="ms-cmd-perm-doc-item">
                   <div>
                     <span className="ms-cmd-perm-doc-cmd">{seg.baseCommand}</span>
@@ -193,26 +197,10 @@ export const TerminalCommandPermissionModal: React.FC = () => {
                   ))}
                 </div>
               ))}
-
-            {undocumentedBaseCmd && (
-              <div>
-                <button
-                  type="button"
-                  className="ms-cmd-perm-help-btn"
-                  disabled={loadingHelp}
-                  onClick={() => void handleViewHelp()}
-                >
-                  <Icon name="question" size={13} />
-                  <span>
-                    {loadingHelp ? t('Loading --help...') : t('View --help')}
-                  </span>
-                </button>
-                {helpText && <pre className="ms-cmd-perm-help-pre">{helpText}</pre>}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <label className="ms-cmd-perm-check">
         <input
@@ -224,4 +212,13 @@ export const TerminalCommandPermissionModal: React.FC = () => {
       </label>
     </Modal>
   );
+};
+
+export const TerminalCommandPermissionModal: React.FC = () => {
+  useLocale();
+  const activePrompt = useCommandPermissionStore((s) => s.activePrompt);
+  const respondActive = useCommandPermissionStore((s) => s.respondActive);
+
+  if (!activePrompt) return null;
+  return <PermissionPromptDialog key={activePrompt.id} prompt={activePrompt} onRespond={respondActive} />;
 };

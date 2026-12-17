@@ -85,8 +85,22 @@ public class TerminalForegroundService extends Service {
 
     // ─── State ────────────────────────────────────────────────────────────────
 
+    private static final class SupervisorBgHandle {
+        final int pid;
+        final int pgid;
+        final long startTime;
+        volatile boolean stopped;
+
+        SupervisorBgHandle(int pid, int pgid, long startTime) {
+            this.pid = pid;
+            this.pgid = pgid > 0 ? pgid : pid;
+            this.startTime = startTime > 0 ? startTime : SupervisorNative.readStartTime(pid);
+        }
+    }
+
     private final ConcurrentHashMap<String, TerminalSession> sessions = new ConcurrentHashMap<>();
     private final Map<String, Process> backgroundProcesses = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, SupervisorBgHandle> supervisorBgHandles = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Integer, ProcessServer> processServers = new ConcurrentHashMap<>();
 
     private final Object rootfsLock = new Object();
@@ -123,6 +137,9 @@ public class TerminalForegroundService extends Service {
         mgr.setStopAllUserTasksHook(() -> {
             for (String bgId : new ArrayList<>(backgroundProcesses.keySet())) {
                 killBackgroundProcess(bgId);
+            }
+            for (String supBgId : new ArrayList<>(supervisorBgHandles.keySet())) {
+                killBackgroundProcess(supBgId);
             }
         });
         updateForegroundNotification();
@@ -558,6 +575,8 @@ public class TerminalForegroundService extends Service {
 
                 if (SupervisorNative.isLoaded()) {
                     SupervisorNative.SpawnHandle handle = SupervisorNative.spawnSetsid(cmd, env, workDir.getAbsolutePath());
+                    SupervisorBgHandle bgHandle = new SupervisorBgHandle(handle.pid, handle.pgid, handle.startTime);
+                    supervisorBgHandles.put(sessionId, bgHandle);
                     if (!silent) {
                         supMgr.registerExternalProcess(
                             sessionId,
@@ -600,6 +619,8 @@ public class TerminalForegroundService extends Service {
                     try { errThread.join(300); } catch (InterruptedException ignored) {}
 
                     SupervisorNative.WaitResult wr = SupervisorNative.waitPid(handle.pid);
+                    bgHandle.stopped = true;
+                    supervisorBgHandles.remove(sessionId);
                     handle.closeStreamsQuietly();
                     if (!silent) supMgr.markExternalExited(sessionId, wr.exitCode, wr.signaled ? wr.signal : null);
                     if (listener != null) listener.onExit(wr.exitCode);
@@ -625,6 +646,8 @@ public class TerminalForegroundService extends Service {
                     if (listener != null) listener.onExit(exitCode);
                 }
             } catch (Exception e) {
+                SupervisorBgHandle bgRemoved = supervisorBgHandles.remove(sessionId);
+                if (bgRemoved != null) bgRemoved.stopped = true;
                 if (!silent) supMgr.markExternalExited(sessionId, -1, null);
                 if (listener != null) {
                     listener.onData("\n[Service Error] " + e.getMessage() + "\n");
@@ -639,6 +662,7 @@ public class TerminalForegroundService extends Service {
         if (sessionId == null) return;
         ProcessSupervisorManager supMgr = ProcessSupervisorManager.getInstance();
         ProcessRecord rec = supMgr.getRecord(sessionId);
+        SupervisorBgHandle bgHandle = supervisorBgHandles.get(sessionId);
         if (rec != null && rec.isActive() && rec.pid > 0) {
             new Thread(() -> {
                 try {
@@ -649,6 +673,17 @@ public class TerminalForegroundService extends Service {
                     }
                 } catch (Throwable ignored) {}
             }, "bg-kill-" + sessionId).start();
+        } else if (bgHandle != null && !bgHandle.stopped && bgHandle.pid > 0 && SupervisorNative.isLoaded()) {
+            new Thread(() -> {
+                try {
+                    int uid = SupervisorNative.getMyUid();
+                    SupervisorNative.sendGroupSignal(bgHandle.pid, bgHandle.pgid, bgHandle.startTime, uid, 15);
+                    Thread.sleep(150);
+                    if (!bgHandle.stopped) {
+                        SupervisorNative.sendGroupSignal(bgHandle.pid, bgHandle.pgid, bgHandle.startTime, uid, 9);
+                    }
+                } catch (Throwable ignored) {}
+            }, "bg-kill-sup-" + sessionId).start();
         }
         Process p = backgroundProcesses.remove(sessionId);
         if (p == null) return;
