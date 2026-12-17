@@ -21,6 +21,8 @@ export interface ExplorerSuggestionItem {
   matchIndices: number[];
   /** Ranking score (higher is better). */
   score: number;
+  /** True when a file with this name already exists in the target directory. */
+  exists?: boolean;
 }
 
 export interface ComputeSuggestionsParams {

@@ -39,6 +39,8 @@ export interface ExplorerNameInputProps {
   showPasteButton?: boolean;
   /** Shows a spinning loader SVG inside the paste button while analyzing clipboard content. */
   pastingLoading?: boolean;
+  /** Shows a brief check flash SVG immediately after paste analysis succeeds. */
+  pastingDoneFlash?: boolean;
   /** Visual hint when pasted code content is staged and ready to be written on create. */
   pasteHasContentReady?: boolean;
   /** Triggered when the embedded paste button is clicked. */
@@ -134,6 +136,25 @@ const PasteLoaderSvg: React.FC = () => (
   </svg>
 );
 
+const PasteDoneSvg: React.FC = () => (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 16 16"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+  >
+    <path
+      d="M3.2 8.4L6.4 11.6L12.8 4.8"
+      stroke="var(--ms-accent)"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export const ExplorerNameInput: React.FC<ExplorerNameInputProps> = ({
   value,
   onChange,
@@ -150,6 +171,7 @@ export const ExplorerNameInput: React.FC<ExplorerNameInputProps> = ({
   inputRef: externalInputRef,
   showPasteButton = false,
   pastingLoading = false,
+  pastingDoneFlash = false,
   pasteHasContentReady = false,
   onPasteClick,
   pasteSuggestions = [],
@@ -438,7 +460,9 @@ export const ExplorerNameInput: React.FC<ExplorerNameInputProps> = ({
         if (el) {
           el.focus();
           const len = item.insertText.length;
-          el.setSelectionRange(len, len);
+          const dotIdx = item.insertText.lastIndexOf('.');
+          const caret = dotIdx > 0 && !item.isDirectory ? dotIdx : len;
+          el.setSelectionRange(caret, caret);
         }
       });
     },
@@ -568,7 +592,13 @@ export const ExplorerNameInput: React.FC<ExplorerNameInputProps> = ({
             }
           }}
         >
-          {pastingLoading ? <PasteLoaderSvg /> : <PasteClipboardSvg />}
+          {pastingLoading ? (
+            <PasteLoaderSvg />
+          ) : pastingDoneFlash ? (
+            <PasteDoneSvg />
+          ) : (
+            <PasteClipboardSvg />
+          )}
         </button>
       )}
 
@@ -625,6 +655,9 @@ export const ExplorerNameInput: React.FC<ExplorerNameInputProps> = ({
                     <span className="ms-explorer-suggest-label">
                       {renderHighlightedLabel(item.label, item.matchIndices)}
                     </span>
+                    {item.exists && (
+                      <span className="ms-explorer-suggest-exists">{t('exists')}</span>
+                    )}
                     <span className="ms-explorer-suggest-detail">{item.detail}</span>
                   </div>
                 );

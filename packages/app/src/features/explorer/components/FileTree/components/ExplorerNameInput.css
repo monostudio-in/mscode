@@ -199,6 +199,16 @@
   font-weight: 700;
 }
 
+.ms-explorer-suggest-exists {
+  font-size: 10px;
+  color: var(--ms-warning, #e5a54b);
+  border: 1px solid color-mix(in srgb, var(--ms-warning, #e5a54b) 45%, transparent);
+  border-radius: 3px;
+  padding: 0 4px;
+  line-height: 1.35;
+  flex-shrink: 0;
+}
+
 .ms-explorer-suggest-detail {
   font-size: 10.5px;
   color: var(--ms-text-faded);

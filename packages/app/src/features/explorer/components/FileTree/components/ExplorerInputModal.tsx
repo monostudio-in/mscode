@@ -1,14 +1,22 @@
 // src/features/explorer/components/FileTree/components/ExplorerInputModal.tsx
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '@/ui/components/Modal/Modal';
 import { InputAction } from '@/ui/components/InputBox/InputBox';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
-import type { InlineAction } from '@/features/explorer/store/exploreStore';
+import { useExplorerStore, type InlineAction } from '@/features/explorer/store/exploreStore';
 import { toast } from '@/store/toastStore';
 import { ExplorerNameInput } from './ExplorerNameInput';
 import type { ExplorerSuggestionItem } from '../../../utils/explorerInputSuggestions';
-import { analyzePastedTextForNewFile, readClipboardText } from '../../../utils/smartPasteAnalyzer';
+import { readClipboardText } from '../../../utils/clipboardRead';
+import {
+  analyzeClipboard,
+  analyzeClipboardWithProviders,
+  THRESHOLDS,
+  type RankedCandidate,
+  type ReasonCode,
+  type SmartPasteAnalysis,
+} from '../../../smartPaste';
 import {
   deleteTempPasteFile,
   readTempPasteFile,
@@ -29,19 +37,81 @@ interface ExplorerInputModalProps {
   onCancel: () => void;
 }
 
+function getReasonLabel(code: ReasonCode): string {
+  switch (code) {
+    case 'header-path':
+      return t('Header file path');
+    case 'header-path-leaf':
+      return t('Header filename');
+    case 'fence-title':
+      return t('Code fence title');
+    case 'filename-line':
+      return t('Filename hint');
+    case 'mandatory-class':
+      return t('Mandatory class name');
+    case 'test-file':
+      return t('Test file');
+    case 'special-file':
+      return t('Special file');
+    case 'entry-point':
+      return t('Entry point');
+    case 'primary-symbol':
+      return t('Primary symbol');
+    case 'secondary-symbol':
+      return t('Declared symbol');
+    case 'markup-title':
+      return t('Document title');
+    case 'repeated-symbol':
+      return t('Repeated name');
+    case 'convention-match':
+      return t('Matches project style');
+    case 'collision-variant':
+      return t('Unique variant');
+    case 'filename-input':
+      return t('Pasted filename');
+    case 'provider':
+      return t('Suggested');
+    case 'fallback':
+    default:
+      return t('Default name');
+  }
+}
+
+function toSuggestionItems(candidates: RankedCandidate[]): ExplorerSuggestionItem[] {
+  return candidates.map((c) => ({
+    insertText: c.name,
+    label: c.name,
+    isDirectory: false,
+    detail: getReasonLabel(c.reasonCode),
+    matchIndices: [],
+    score: c.score,
+    exists: c.exists,
+  }));
+}
+
 interface ModalCheckboxProps {
   checked: boolean;
+  disabled?: boolean;
   label: string;
   onToggle: () => void;
 }
 
-const ModalCheckbox: React.FC<ModalCheckboxProps> = ({ checked, label, onToggle }) => (
+const ModalCheckbox: React.FC<ModalCheckboxProps> = ({
+  checked,
+  disabled = false,
+  label,
+  onToggle,
+}) => (
   <div
     role="checkbox"
     aria-checked={checked}
-    tabIndex={0}
-    onClick={onToggle}
+    aria-disabled={disabled}
+    tabIndex={disabled ? -1 : 0}
+    onClick={() => {
+      if (!disabled) onToggle();
+    }}
     onKeyDown={(e) => {
+      if (disabled) return;
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         onToggle();
@@ -53,8 +123,13 @@ const ModalCheckbox: React.FC<ModalCheckboxProps> = ({ checked, label, onToggle 
       alignItems: 'center',
       gap: '6px',
       fontSize: '12px',
-      color: checked ? 'var(--ms-text-main)' : 'var(--ms-text-faded)',
-      cursor: 'pointer',
+      color: disabled
+        ? 'var(--ms-text-faded)'
+        : checked
+          ? 'var(--ms-text-main)'
+          : 'var(--ms-text-faded)',
+      opacity: disabled ? 0.52 : 1,
+      cursor: disabled ? 'not-allowed' : 'pointer',
       userSelect: 'none',
       WebkitTapHighlightColor: 'transparent',
     }}
@@ -65,10 +140,10 @@ const ModalCheckbox: React.FC<ModalCheckboxProps> = ({ checked, label, onToggle 
         width: '14px',
         height: '14px',
         borderRadius: '3px',
-        border: checked
+        border: checked && !disabled
           ? '1px solid var(--ms-accent)'
           : '1px solid var(--ms-border-light, var(--ms-text-faded))',
-        background: checked ? 'var(--ms-accent)' : 'transparent',
+        background: checked && !disabled ? 'var(--ms-accent)' : 'transparent',
         color: '#ffffff',
         display: 'inline-flex',
         alignItems: 'center',
@@ -101,15 +176,20 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
   const [openAfterRename, setOpenAfterRename] = useState(false);
 
   const [pastingLoading, setPastingLoading] = useState(false);
-  const [pasteSuggestions, setPasteSuggestions] = useState<ExplorerSuggestionItem[]>([]);
+  const [pastingDoneFlash, setPastingDoneFlash] = useState(false);
+  const [analysis, setAnalysis] = useState<SmartPasteAnalysis | null>(null);
   const [pasteAutoFilledValue, setPasteAutoFilledValue] = useState<string | null>(null);
-  const [pasteIsPushable, setPasteIsPushable] = useState(false);
-  const [pasteStatusHint, setPasteStatusHint] = useState<string | null>(null);
+  const [showEvidence, setShowEvidence] = useState(false);
+
+  const loadedDirEntries = useExplorerStore((s) => s.loadedDirEntries);
+  const workspacePath = useExplorerStore((s) => s.workspacePath);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const tempHandleRef = useRef<TempPasteFileHandle | null>(null);
   const submittingRef = useRef(false);
   const activeRunIdRef = useRef(0);
+  const userEditedRef = useRef(false);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const cleanupTempFile = useCallback(() => {
     const existing = tempHandleRef.current;
@@ -122,19 +202,60 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
   useEffect(() => {
     return () => {
       activeRunIdRef.current += 1;
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
       cleanupTempFile();
     };
   }, [cleanupTempFile]);
 
+  const pasteSuggestions = useMemo(
+    () => (analysis ? toSuggestionItems(analysis.candidates) : []),
+    [analysis],
+  );
+
+  const handleInputValueChange = useCallback((nextVal: string) => {
+    userEditedRef.current = true;
+    setValue(nextVal);
+  }, []);
+
+  const handleExtensionChipSelect = (nextExt: string) => {
+    userEditedRef.current = true;
+    const trimmed = value.trim();
+    const base =
+      trimmed ||
+      analysis?.candidates[0]?.name ||
+      `untitled${nextExt}`;
+    const dot = base.lastIndexOf('.');
+    const nextName = dot > 0 ? `${base.slice(0, dot)}${nextExt}` : `${base}${nextExt}`;
+    setValue(nextName);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        const newDot = nextName.lastIndexOf('.');
+        const pos = newDot > 0 ? newDot : nextName.length;
+        el.setSelectionRange(pos, pos);
+      }
+    });
+  };
+
   const handlePasteFromClipboard = useCallback(async () => {
     if (pastingLoading) return;
     const runId = ++activeRunIdRef.current;
-    const startedAt = Date.now();
+    if (flashTimerRef.current) {
+      clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = null;
+    }
+    setPastingDoneFlash(false);
     setPastingLoading(true);
+    setShowEvidence(false);
+    userEditedRef.current = false;
     cleanupTempFile();
 
     try {
-      const rawClipboard = await readClipboardText();
+      const [rawClipboard] = await Promise.all([
+        readClipboardText(),
+        new Promise<void>((resolve) => setTimeout(resolve, 140)),
+      ]);
       if (runId !== activeRunIdRef.current) return;
 
       if (!rawClipboard || !rawClipboard.trim()) {
@@ -143,58 +264,87 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
         return;
       }
 
-      const handle = await writeTempPasteFile(rawClipboard);
-      if (runId !== activeRunIdRef.current) {
-        void deleteTempPasteFile(handle);
+      const normParent = action.parentPath.replace(/\\/g, '/').replace(/\/+$/, '') || '/';
+      const dirEntries =
+        loadedDirEntries[normParent] || loadedDirEntries[`${normParent}/`] || [];
+      const siblings = dirEntries
+        .map((e) => e.path.split('/').filter(Boolean).pop() || '')
+        .filter(Boolean);
+
+      const pasteCtx = {
+        targetDir: normParent,
+        workspacePath,
+        siblings,
+        loadedDirEntries,
+      };
+
+      const offlineResult = analyzeClipboard(rawClipboard, pasteCtx);
+
+      if (offlineResult.isBinary) {
+        toast.warning(t('Binary content cannot be pushed as text.'));
+        setAnalysis(offlineResult);
+        setPushPastedContent(false);
+        setPastingLoading(false);
         return;
       }
-      tempHandleRef.current = handle;
 
-      const storedContent = await readTempPasteFile(handle);
-      const analysis = analyzePastedTextForNewFile(storedContent);
-
-      // Ensure a crisp minimum spinner duration so the loader state is readable
-      const elapsed = Date.now() - startedAt;
-      if (elapsed < 180) {
-        await new Promise((resolve) => setTimeout(resolve, 180 - elapsed));
+      let activeContent = '';
+      if (offlineResult.pushable) {
+        const handle = await writeTempPasteFile(offlineResult.contentToPush);
+        if (runId !== activeRunIdRef.current) {
+          void deleteTempPasteFile(handle);
+          return;
+        }
+        tempHandleRef.current = handle;
+        activeContent = await readTempPasteFile(handle);
+        void activeContent;
       }
+
       if (runId !== activeRunIdRef.current) {
         cleanupTempFile();
         return;
       }
 
-      setPasteIsPushable(analysis.isPushableContent);
-      setPasteSuggestions(analysis.suggestions);
+      setAnalysis(offlineResult);
+      setPushPastedContent(offlineResult.pushable);
 
-      const topCandidate = analysis.candidates[0]?.name ?? '';
-      if (topCandidate) {
-        setValue(topCandidate);
-        setPasteAutoFilledValue(topCandidate);
-      }
-
-      if (!analysis.isPushableContent) {
-        setPasteStatusHint(t('Filename detected — content will not be pushed'));
-        cleanupTempFile();
-      } else if (analysis.detectedLanguage) {
-        setPasteStatusHint(
-          t(
-            'Detected {0} · {1} suggestions',
-            analysis.detectedLanguage.toUpperCase(),
-            analysis.suggestions.length,
-          ),
-        );
+      const autoName = offlineResult.autoFillName;
+      if (autoName) {
+        setValue(autoName);
+        setPasteAutoFilledValue(autoName);
       } else {
-        setPasteStatusHint(
-          t('Pasted content staged · {0} suggestions', analysis.suggestions.length),
-        );
+        setPasteAutoFilledValue(null);
       }
+
+      setPastingDoneFlash(true);
+      flashTimerRef.current = setTimeout(() => {
+        setPastingDoneFlash(false);
+        flashTimerRef.current = null;
+      }, 850);
 
       requestAnimationFrame(() => {
         const el = inputRef.current;
         if (el) {
           el.focus();
-          const len = topCandidate.length;
-          el.setSelectionRange(len, len);
+          if (autoName) {
+            const dotIdx = autoName.lastIndexOf('.');
+            const caret = dotIdx > 0 ? dotIdx : autoName.length;
+            el.setSelectionRange(caret, caret);
+          }
+        }
+      });
+
+      // Async external providers never overwrite manual user edits
+      void analyzeClipboardWithProviders(rawClipboard, pasteCtx).then((enhanced) => {
+        if (runId !== activeRunIdRef.current) return;
+        if (enhanced.candidates !== offlineResult.candidates) {
+          setAnalysis((prev) =>
+            prev ? { ...prev, candidates: enhanced.candidates } : enhanced,
+          );
+          if (!userEditedRef.current && !autoName && enhanced.autoFillName) {
+            setValue(enhanced.autoFillName);
+            setPasteAutoFilledValue(enhanced.autoFillName);
+          }
         }
       });
     } catch {
@@ -206,7 +356,7 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
         setPastingLoading(false);
       }
     }
-  }, [pastingLoading, cleanupTempFile]);
+  }, [pastingLoading, cleanupTempFile, action.parentPath, loadedDirEntries, workspacePath]);
 
   const handleClose = useCallback(() => {
     activeRunIdRef.current += 1;
@@ -242,7 +392,12 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
     submittingRef.current = true;
     let initialContent: string | undefined;
 
-    if (isNewFile && pushPastedContent && pasteIsPushable && tempHandleRef.current) {
+    if (
+      isNewFile &&
+      pushPastedContent &&
+      analysis?.pushable &&
+      tempHandleRef.current
+    ) {
       try {
         initialContent = await readTempPasteFile(tempHandleRef.current);
       } catch {
@@ -262,6 +417,24 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
   };
 
   const parentLabel = action.parentPath?.split('/').filter(Boolean).pop() || '/';
+  const isFilenamePaste = Boolean(
+    analysis && !analysis.pushable && !analysis.isBinary,
+  );
+  const canPushContent = Boolean(analysis?.pushable);
+  const effectivePushChecked = canPushContent && pushPastedContent;
+  const topEvidence = analysis?.candidates[0]?.evidence ?? [];
+  const lowConfidence = Boolean(
+    analysis?.language &&
+      (analysis.language.confidence < THRESHOLDS.autoFillMinConfidence ||
+        (analysis.topLanguages.length > 1 &&
+          analysis.language.confidence - (analysis.topLanguages[1]?.confidence ?? 0) < 20)),
+  );
+  const altExtOptions = useMemo(() => {
+    if (!analysis || analysis.topLanguages.length === 0) return [];
+    return Array.from(
+      new Set(analysis.topLanguages.map((l) => l.ext).filter((e) => e.length > 0)),
+    ).slice(0, 2);
+  }, [analysis]);
 
   return (
     <Modal isOpen={true} title={title} iconName={iconName} onClose={handleClose}>
@@ -274,7 +447,7 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
           <ExplorerNameInput
             inputRef={inputRef}
             value={value}
-            onChange={setValue}
+            onChange={handleInputValueChange}
             onSubmit={(val) => void handleConfirm(val)}
             onCancel={handleClose}
             kind={action.type}
@@ -286,7 +459,8 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
             variant="modal"
             showPasteButton={isNewFile}
             pastingLoading={pastingLoading}
-            pasteHasContentReady={isNewFile && pasteIsPushable && pushPastedContent}
+            pastingDoneFlash={pastingDoneFlash}
+            pasteHasContentReady={isNewFile && effectivePushChecked}
             onPasteClick={() => void handlePasteFromClipboard()}
             pasteSuggestions={isNewFile ? pasteSuggestions : undefined}
             pasteAutoFilledValue={isNewFile ? pasteAutoFilledValue : null}
@@ -295,7 +469,10 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
           {value && (
             <InputAction
               icon={<Icon name="clear-all" size={14} />}
-              onClick={() => setValue('')}
+              onClick={() => {
+                userEditedRef.current = true;
+                setValue('');
+              }}
               title={t('Clear')}
             />
           )}
@@ -333,19 +510,86 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
           )}
         </div>
 
-        {isNewFile && pasteStatusHint && (
-          <div
-            style={{
-              marginTop: '6px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '11.5px',
-              color: pasteIsPushable ? 'var(--ms-accent)' : 'var(--ms-text-faded)',
-            }}
-          >
-            <Icon name="sparkle" size={12} />
-            <span>{pasteStatusHint}</span>
+        {isNewFile && analysis && (
+          <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+              {analysis.language && (
+                <button
+                  type="button"
+                  onClick={() => setShowEvidence((prev) => !prev)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '2px 7px',
+                    borderRadius: '3px',
+                    border: '1px solid var(--ms-border-light)',
+                    background: 'var(--ms-bg-main)',
+                    color: 'var(--ms-text-main)',
+                    fontSize: '11px',
+                    cursor: 'pointer',
+                  }}
+                  title={t('Show detection reasons')}
+                >
+                  <Icon name="sparkle" size={11} color="var(--ms-accent)" />
+                  <span>
+                    {analysis.language.id.toUpperCase()} · {analysis.language.confidence}%
+                  </span>
+                </button>
+              )}
+
+              {lowConfidence &&
+                altExtOptions.map((ext) => (
+                  <button
+                    key={ext}
+                    type="button"
+                    onClick={() => handleExtensionChipSelect(ext)}
+                    style={{
+                      padding: '2px 6px',
+                      borderRadius: '3px',
+                      border: '1px solid var(--ms-border-light)',
+                      background: 'transparent',
+                      color: 'var(--ms-accent)',
+                      fontSize: '11px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {ext}
+                  </button>
+                ))}
+
+              {isFilenamePaste && (
+                <span style={{ fontSize: '11.5px', color: 'var(--ms-text-faded)' }}>
+                  {t('Filename detected — pasted as name only')}
+                </span>
+              )}
+
+              {analysis.preprocess.fenceCount > 1 && (
+                <span style={{ fontSize: '11px', color: 'var(--ms-text-faded)' }}>
+                  {t('{0} code blocks — first used', analysis.preprocess.fenceCount)}
+                </span>
+              )}
+            </div>
+
+            {showEvidence && topEvidence.length > 0 && (
+              <div
+                style={{
+                  fontSize: '11px',
+                  color: 'var(--ms-text-faded)',
+                  padding: '5px 8px',
+                  borderRadius: '4px',
+                  background: 'var(--ms-bg-main)',
+                  border: '1px solid var(--ms-border-light)',
+                }}
+              >
+                {topEvidence.map((ev, i) => (
+                  <div key={`${ev.reasonCode}-${i}`}>
+                    • {getReasonLabel(ev.reasonCode)}
+                    {ev.detail ? ` (${ev.detail})` : ''}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -357,7 +601,8 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
               onToggle={() => setOpenAfterCreate((prev) => !prev)}
             />
             <ModalCheckbox
-              checked={pushPastedContent}
+              checked={effectivePushChecked}
+              disabled={analysis !== null && !canPushContent}
               label={t('Push pasted content')}
               onToggle={() => setPushPastedContent((prev) => !prev)}
             />

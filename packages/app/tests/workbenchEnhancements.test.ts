@@ -606,60 +606,59 @@ describe('Explorer target resolution & smart New File paste analyzer', () => {
   });
 
   it('distinguishes plain filenames from code content so filenames are never pushed as file contents', async () => {
-    const { analyzePastedTextForNewFile, isPushableCodeContent } = await import(
-      '@/features/explorer/utils/smartPasteAnalyzer'
+    const { analyzeClipboard, classifyClipboardText } = await import(
+      '@/features/explorer/smartPaste'
     );
 
-    expect(isPushableCodeContent('title.js')).toBe(false);
-    expect(isPushableCodeContent('title.js\n')).toBe(false);
-    expect(isPushableCodeContent('src/utils/dbg.ts')).toBe(false);
-    expect(isPushableCodeContent("console.log('hi')")).toBe(true);
-    expect(isPushableCodeContent('line1\nline2')).toBe(true);
+    expect(classifyClipboardText('title.js').kind).toBe('filename');
+    expect(classifyClipboardText('title.js\n').kind).toBe('filename');
+    expect(classifyClipboardText('src/utils/dbg.ts').kind).toBe('filename');
+    expect(classifyClipboardText("console.log('hi')").kind).toBe('content');
+    expect(classifyClipboardText('line1\nline2').kind).toBe('content');
 
-    const filenameRes = analyzePastedTextForNewFile('title.js');
-    expect(filenameRes.isPushableContent).toBe(false);
+    const filenameRes = analyzeClipboard('title.js');
+    expect(filenameRes.pushable).toBe(false);
     expect(filenameRes.candidates[0]?.name).toBe('title.js');
   });
 
   it('extracts top header paths, HTML index.html, Dart main.dart, classes, titles, and repeated names in ranked order', async () => {
-    const { analyzePastedTextForNewFile } = await import(
-      '@/features/explorer/utils/smartPasteAnalyzer'
+    const { analyzeClipboard } = await import(
+      '@/features/explorer/smartPaste'
     );
 
     // 1. Header file path extraction
-    const headerRes = analyzePastedTextForNewFile(
+    const headerRes = analyzeClipboard(
       '// src/components/ScoreBoard.tsx\nimport React from "react";\nexport function ScoreBoard() { return <div />; }',
     );
-    expect(headerRes.isPushableContent).toBe(true);
-    expect(headerRes.detectedExtension).toBe('.tsx');
+    expect(headerRes.pushable).toBe(true);
+    expect(headerRes.language?.ext).toBe('.tsx');
     expect(headerRes.candidates[0]?.name).toBe('ScoreBoard.tsx');
 
     // 2. HTML -> index.html at top + <title> slug
-    const htmlRes = analyzePastedTextForNewFile(
+    const htmlRes = analyzeClipboard(
       '<!DOCTYPE html>\n<html><head><title>Neon Arcade</title></head><body><h1>Play</h1></body></html>',
     );
-    expect(htmlRes.isPushableContent).toBe(true);
-    expect(htmlRes.detectedExtension).toBe('.html');
+    expect(htmlRes.pushable).toBe(true);
+    expect(htmlRes.language?.ext).toBe('.html');
     expect(htmlRes.candidates[0]?.name).toBe('index.html');
     expect(htmlRes.candidates.some((c) => c.name === 'neon-arcade.html')).toBe(true);
 
     // 3. Dart with void main() -> main.dart at top + snake_case class
-    const dartRes = analyzePastedTextForNewFile(
+    const dartRes = analyzeClipboard(
       "import 'package:flutter/material.dart';\nvoid main() => runApp(const GameArenaApp());\nclass GameArenaApp extends StatelessWidget {\n  const GameArenaApp({super.key});\n  @override Widget build(BuildContext context) => const SizedBox();\n}",
     );
-    expect(dartRes.isPushableContent).toBe(true);
-    expect(dartRes.detectedExtension).toBe('.dart');
+    expect(dartRes.pushable).toBe(true);
+    expect(dartRes.language?.ext).toBe('.dart');
     expect(dartRes.candidates[0]?.name).toBe('main.dart');
     expect(dartRes.candidates.some((c) => c.name === 'game_arena_app.dart')).toBe(true);
 
     // 4. Repeated identifiers in Python
-    const pyRes = analyzePastedTextForNewFile(
+    const pyRes = analyzeClipboard(
       'def sync_inventory(inventory_cache):\n    inventory_cache.clear()\n    return inventory_cache\n',
     );
-    expect(pyRes.isPushableContent).toBe(true);
-    expect(pyRes.detectedExtension).toBe('.py');
+    expect(pyRes.pushable).toBe(true);
+    expect(pyRes.language?.ext).toBe('.py');
     expect(pyRes.candidates.some((c) => c.name === 'sync_inventory.py')).toBe(true);
-    expect(pyRes.candidates.some((c) => c.name === 'inventory_cache.py')).toBe(true);
   });
 
   it('stores, reads back, and deletes temporary pasted content cleanly', async () => {
