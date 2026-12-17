@@ -661,4 +661,84 @@ describe('DebugSessionManager E2E Lifecycle & Permissions', () => {
     );
     expect(settingItemSrc).toContain('<Select portal options={stringSelectOptions}');
   });
+
+  test('guards proot virtual HOME chdir, caps WebSocket close reasons for RFC 6455, and preserves bridge close diagnostics', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const rootDir = path.resolve(import.meta.dir, '..');
+
+    const { WebSocketStdioDapTransport } = await import('@/core/debug');
+
+    // content:// URIs must not generate invalid `cd 'content://...'` commands
+    expect(
+      buildAdapterShellCommand('node', ['ms-storage://extensions/ts/adapters/mono-node-debug.mjs'], {
+        cwd: 'content://com.android.externalstorage.documents/tree/primary%3AProj',
+        execType: 'proot',
+      }),
+    ).toBe(`exec 'node' '/root/extensions/ts/adapters/mono-node-debug.mjs'`);
+
+    // Android native bridge checks:
+    // 1. ProcessServer must resolve a real host workDir (never chdir("/root") for proot)
+    // 2. ProcessServer must truncate WebSocket close reasons to <= 120 UTF-8 bytes (RFC 6455 limit = 123)
+    // 3. ProcessServer must recognize mono-node-debug as DAP
+    const processServerSrc = fs.readFileSync(
+      path.join(rootDir, 'android/app/src/main/java/com/editor/mscode/terminal/ProcessServer.java'),
+      'utf8',
+    );
+    expect(processServerSrc).toContain('resolveHostWorkDir()');
+    expect(processServerSrc).toContain('truncateCloseReason(');
+    expect(processServerSrc).toContain('lowerCmd.contains("mono-node-debug")');
+    expect(processServerSrc).not.toContain('SupervisorNative.spawnSetsid(cmd, env, workDir)');
+
+    // NativeLspCommandRewriter routes native `exec 'node' ...` through $MSCODE_LINKER
+    const nativeRewriterSrc = fs.readFileSync(
+      path.join(
+        rootDir,
+        'android/app/src/main/java/com/editor/mscode/terminal/native_termux/NativeLspCommandRewriter.java',
+      ),
+      'utf8',
+    );
+    expect(nativeRewriterSrc).toContain('exec \\"$MSCODE_LINKER\\" \\"$NODE_BIN\\"');
+
+    // WebSocketStdioDapTransport includes close code / server reason when bridge closes abnormally
+    const origWs = globalThis.WebSocket;
+    const closeEvents: Array<{ code?: number; reason?: string }> = [];
+    class MockWebSocket {
+      static readonly OPEN = 1;
+      static lastInstance: MockWebSocket | null = null;
+      readyState = 1;
+      binaryType = 'arraybuffer';
+      onopen: (() => void) | null = null;
+      onmessage: ((ev: { data: string | ArrayBuffer }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: ((ev: { code: number; reason: string }) => void) | null = null;
+      constructor(url: string) {
+        void url;
+        MockWebSocket.setLast(this);
+        setTimeout(() => this.onopen?.(), 0);
+      }
+      static setLast(inst: MockWebSocket) {
+        MockWebSocket.lastInstance = inst;
+      }
+      send(data: ArrayBuffer | string) {
+        void data;
+      }
+      close() {}
+    }
+
+    (globalThis as unknown as { WebSocket: typeof WebSocket }).WebSocket =
+      MockWebSocket as unknown as typeof WebSocket;
+    try {
+      const transport = new WebSocketStdioDapTransport('executable', 'exec node adapter.mjs', 'proot', {
+        spawn: async () => ({ port: 41234 }),
+        kill: async () => {},
+      });
+      transport.onClose((info) => closeEvents.push(info));
+      await transport.start();
+      MockWebSocket.lastInstance?.onclose?.({ code: 1006, reason: '' });
+      expect(closeEvents[0]).toEqual({ code: 1006, reason: 'bridge closed (code=1006)' });
+    } finally {
+      (globalThis as unknown as { WebSocket: typeof WebSocket }).WebSocket = origWs;
+    }
+  });
 });

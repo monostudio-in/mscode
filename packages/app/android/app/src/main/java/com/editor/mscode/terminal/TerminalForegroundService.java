@@ -721,8 +721,18 @@ public class TerminalForegroundService extends Service {
                 else if (arch.contains("x86")) arch = "x86";
                 rootfs.ensureBinaries(arch);
                 rootfs.ensureRootfs(arch);
+                // Ensure guest tmp dir exists for PROOT_TMP_DIR & /dev/shm bind mount
+                //noinspection ResultOfMethodCallIgnored
+                new File(rootfs.getRootfsPath(), "tmp").mkdirs();
             } else {
                 rootfs.ensureNativeBinaries();
+                if (scriptWriter != null) {
+                    try {
+                        scriptWriter.writeSharedEnv();
+                    } catch (Exception e) {
+                        emitLog("spawnProcessServer writeSharedEnv: " + e.getMessage());
+                    }
+                }
             }
         }
 

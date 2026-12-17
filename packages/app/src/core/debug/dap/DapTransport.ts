@@ -140,7 +140,7 @@ export function buildAdapterShellCommand(
 ): string {
   const execType = options?.execType ?? 'proot';
   const parts: string[] = [];
-  if (options?.cwd) {
+  if (options?.cwd && !options.cwd.startsWith('content:')) {
     parts.push(`cd ${shellQuote(resolveDebugStoragePath(options.cwd, execType, options.nativeDataDir))}`);
   }
   if (options?.env && Object.keys(options.env).length > 0) {
@@ -381,13 +381,19 @@ export class WebSocketStdioDapTransport implements IDapTransport {
       ws.onclose = (ev) => {
         clearTimeout(openTimeout);
         if (!opened) {
-          reject(new Error(`DAP bridge closed before opening (code=${ev.code}).`));
+          reject(
+            new Error(
+              `DAP bridge closed before opening (code=${ev.code}${ev.reason ? `, reason=${ev.reason}` : ''}).`,
+            ),
+          );
           return;
         }
         if (!this.closed) {
           this.closed = true;
+          const fallbackReason =
+            ev.code && ev.code !== 1000 ? `bridge closed (code=${ev.code})` : 'bridge closed';
           for (const l of this.closeListeners) {
-            l({ code: ev.code, reason: ev.reason || 'bridge closed' });
+            l({ code: ev.code, reason: ev.reason || fallbackReason });
           }
         }
       };

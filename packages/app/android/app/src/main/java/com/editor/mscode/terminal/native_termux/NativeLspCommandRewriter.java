@@ -317,6 +317,37 @@ public final class NativeLspCommandRewriter {
                  + "fi";
         }
 
+        // 13b) Standalone or `cd '...' && exec 'node' ...` invocations (e.g. DAP adapters):
+        //      in mksh, `exec 'node'` bypasses shell functions and fails with EACCES if libtermux-exec
+        //      cannot intercept writable $PREFIX/bin/node on targetSdk > 28; route via $MSCODE_LINKER.
+        if (!s.isEmpty() && !s.contains("MSCODE_LINKER") && !s.contains("elf ")
+                && !s.contains(";") && !s.contains("|") && !s.contains("\n")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^((?:(?:cd|export)\\s+.+?&&\\s*)*)(?:exec\\s+)?(?:'node'|\"node\"|node)(?:\\s+(.*))?$")
+                .matcher(s);
+            if (m.matches()) {
+                String leadingCd = m.group(1) != null ? m.group(1) : "";
+                String nodeArgs = m.group(2) != null ? m.group(2).trim() : "";
+                String nodeBin = prefix + "/bin/node";
+                String argsSuffix = nodeArgs.isEmpty() ? "" : " " + nodeArgs;
+                return leadingCd
+                     + "NODE_BIN=\"" + nodeBin + "\"; "
+                     + "[ -f \"$NODE_BIN\" ] || NODE_BIN=\"$(command -v node 2>/dev/null || true)\"; "
+                     + "if [ -z \"$NODE_BIN\" ]; then echo \"[DAP] node binary missing — run: pkg install nodejs\" >&2; exit 127; fi; "
+                     + "if [ -z \"$MSCODE_LINKER\" ]; then "
+                     + "  MSCODE_LINKER=/system/bin/linker64; "
+                     + "  [ -x \"$MSCODE_LINKER\" ] || MSCODE_LINKER=/system/bin/linker; "
+                     + "  export MSCODE_LINKER; "
+                     + "fi; "
+                     + "if [ -x \"$MSCODE_LINKER\" ] && [ -f \"$NODE_BIN\" ]; then "
+                     + "  export MSCODE_NODE_BIN=\"$NODE_BIN\"; "
+                     + "  exec \"$MSCODE_LINKER\" \"$NODE_BIN\"" + argsSuffix + "; "
+                     + "else "
+                     + "  exec \"$NODE_BIN\"" + argsSuffix + "; "
+                     + "fi";
+            }
+        }
+
         // 14) Generic fallback for simple `<tool> [args]` LSP commands installed in $PREFIX/bin
         //     Routes #!/usr/bin/env node, #!/usr/bin/env python, and raw ELFs through elf()/linker64.
         if (!s.isEmpty() && !s.contains(";") && !s.contains("&&") && !s.contains("|") && !s.contains("\n")) {

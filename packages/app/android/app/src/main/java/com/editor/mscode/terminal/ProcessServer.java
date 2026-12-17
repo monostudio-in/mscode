@@ -8,6 +8,7 @@ import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
 
+import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -19,7 +20,9 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -97,6 +100,69 @@ public class ProcessServer extends WebSocketServer {
         }
     }
 
+    /**
+     * RFC 6455 close frames are control frames limited to 125 payload bytes
+     * (2-byte status code + up to 123 UTF-8 bytes reason). Cap at 120 UTF-8 bytes
+     * so oversized error reasons are never silently dropped as 1006 empty closes.
+     */
+    public static String truncateCloseReason(String reason) {
+        if (reason == null) return "bridge closed";
+        String sanitized = reason.replace('\r', ' ').replace('\n', ' ').trim();
+        if (sanitized.isEmpty()) return "bridge closed";
+        byte[] utf8 = sanitized.getBytes(StandardCharsets.UTF_8);
+        if (utf8.length <= 120) return sanitized;
+        int limit = 117;
+        while (limit > 0 && (utf8[limit] & 0xC0) == 0x80) {
+            limit--;
+        }
+        return new String(utf8, 0, limit, StandardCharsets.UTF_8) + "...";
+    }
+
+    private static void closeSafely(WebSocket conn, int code, String reason) {
+        if (conn == null) return;
+        try {
+            conn.close(code, truncateCloseReason(reason));
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Resolves a host-accessible working directory for supervisor_jni chdir().
+     * In proot/alpine mode, HOME="/root" is a virtual guest path inside Alpine rootfs
+     * and does not exist on the Android host, so chdir("/root") would fail with EACCES/ENOENT.
+     */
+    private String resolveHostWorkDir() {
+        if (!"alpine".equals(execEnvironment) && env != null) {
+            String home = env.get("HOME");
+            if (home != null && !home.isEmpty()) {
+                File dir = new File(home);
+                if (dir.isDirectory() && dir.canExecute()) {
+                    return dir.getAbsolutePath();
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String resolveDisplayCwd(String shellCmd, String fallbackWorkDir) {
+        if (shellCmd != null) {
+            String trimmed = shellCmd.trim();
+            if (trimmed.startsWith("cd ")) {
+                String rest = trimmed.substring(3).trim();
+                if (rest.startsWith("'")) {
+                    int end = rest.indexOf('\'', 1);
+                    if (end > 1) return rest.substring(1, end);
+                } else if (rest.startsWith("\"")) {
+                    int end = rest.indexOf('"', 1);
+                    if (end > 1) return rest.substring(1, end);
+                } else {
+                    int sp = rest.indexOf(' ');
+                    return sp > 0 ? rest.substring(0, sp) : rest;
+                }
+            }
+        }
+        return fallbackWorkDir != null ? fallbackWorkDir : "";
+    }
+
     public static int findFreePort() throws Exception {
         try (ServerSocket s = new ServerSocket(0)) {
             return s.getLocalPort();
@@ -171,14 +237,26 @@ public class ProcessServer extends WebSocketServer {
             "typescript-language-server", "pyright-langserver", "pylsp", "clangd",
             "rust-analyzer", "intelephense", "phpactor", "bash-language-server",
             "vscode-html-language-server", "vscode-css-language-server",
-            "vscode-json-language-server", "dart", "debugpy", "js-debug", "lldb-vscode"
+            "vscode-json-language-server", "dart", "debugpy", "js-debug",
+            "lldb-dap", "lldb-vscode", "mono-node-debug"
         };
         for (String k : known) {
             if (lower.contains(k)) return k;
         }
         String[] tokens = shellCmd.trim().split("\\s+");
+        boolean skipNext = false;
         for (String t : tokens) {
-            if ("exec".equals(t) || "cd".equals(t) || t.contains("=")) continue;
+            if (skipNext) {
+                skipNext = false;
+                continue;
+            }
+            if ("cd".equals(t)) {
+                skipNext = true;
+                continue;
+            }
+            if ("exec".equals(t) || "&&".equals(t) || ";".equals(t) || "export".equals(t) || t.contains("=")) {
+                continue;
+            }
             String clean = t.replace("'", "").replace("\"", "");
             int sl = clean.lastIndexOf('/');
             return sl >= 0 ? clean.substring(sl + 1) : clean;
@@ -203,7 +281,7 @@ public class ProcessServer extends WebSocketServer {
     @Override
     public void onOpen(WebSocket conn, ClientHandshake handshake) {
         if (forceStopped.get()) {
-            conn.close(1001, "server stopping");
+            closeSafely(conn, 1001, "server stopping");
             return;
         }
         try {
@@ -211,7 +289,12 @@ public class ProcessServer extends WebSocketServer {
             log("[LSP] cmd: " + Arrays.toString(cmd));
 
             String lowerCmd = displayCommand.toLowerCase();
-            boolean isDap = lowerCmd.contains("debugpy") || lowerCmd.contains("dap") || lowerCmd.contains("lldb") || lowerCmd.contains("js-debug");
+            boolean isDap = lowerCmd.contains("debugpy")
+                || lowerCmd.contains("dap")
+                || lowerCmd.contains("lldb")
+                || lowerCmd.contains("js-debug")
+                || lowerCmd.contains("mono-node-debug")
+                || lowerCmd.contains("node-debug");
             String category = isDap ? "DAP" : "LSP";
             String binName = inferBinaryName(displayCommand, isDap ? "dap-adapter" : "language-server");
             String supervisorId = (isDap ? "dap_" : "lsp_") + getPort() + "_" + System.currentTimeMillis();
@@ -225,8 +308,9 @@ public class ProcessServer extends WebSocketServer {
             final Process fallbackProc;
 
             if (SupervisorNative.isLoaded()) {
-                String workDir = env != null && env.get("HOME") != null ? env.get("HOME") : null;
-                nativeHandle = SupervisorNative.spawnSetsid(cmd, env, workDir);
+                String hostWorkDir = resolveHostWorkDir();
+                String displayCwd = resolveDisplayCwd(displayCommand, hostWorkDir);
+                nativeHandle = SupervisorNative.spawnSetsid(cmd, env, hostWorkDir);
                 fallbackProc = null;
                 stdout = nativeHandle.stdout;
                 stderr = nativeHandle.stderr;
@@ -239,7 +323,7 @@ public class ProcessServer extends WebSocketServer {
                     execEnvironment,
                     displayCommand,
                     Collections.emptyList(),
-                    workDir,
+                    displayCwd,
                     null,
                     "owner",
                     nativeHandle.pid,
@@ -267,7 +351,7 @@ public class ProcessServer extends WebSocketServer {
                     execEnvironment,
                     displayCommand,
                     Collections.emptyList(),
-                    "",
+                    resolveDisplayCwd(displayCommand, ""),
                     null,
                     "owner",
                     -1,
@@ -281,8 +365,12 @@ public class ProcessServer extends WebSocketServer {
             liveConnections.add(state);
             conn.setAttachment(state);
 
+            final AtomicReference<String> lastStderr = new AtomicReference<>("");
+            final AtomicInteger exitCodeRef = new AtomicInteger(-1);
+            final CountDownLatch exitLatch = new CountDownLatch(1);
+
             // Drain stderr → log bridge (Output panel / onLog) & Process Manager log ring buffer
-            new Thread(() -> {
+            Thread errThread = new Thread(() -> {
                 try {
                     byte[] buf = new byte[4096];
                     int len;
@@ -291,7 +379,9 @@ public class ProcessServer extends WebSocketServer {
                         String chunk = new String(buf, 0, len, StandardCharsets.UTF_8);
                         mgr.appendExternalLog(supervisorId, chunk);
                         for (String line : chunk.split("\n", -1)) {
-                            if (!line.isEmpty()) {
+                            String trimmedLine = line.trim();
+                            if (!trimmedLine.isEmpty()) {
+                                lastStderr.set(trimmedLine);
                                 log("[LSP-stderr] " + line);
                             }
                         }
@@ -299,7 +389,8 @@ public class ProcessServer extends WebSocketServer {
                 } catch (Exception e) {
                     log("[LSP-stderr] reader ended: " + e.getMessage());
                 }
-            }, "lsp-stderr-reader").start();
+            }, "lsp-stderr-reader");
+            errThread.start();
 
             // Exit code watcher
             new Thread(() -> {
@@ -313,10 +404,13 @@ public class ProcessServer extends WebSocketServer {
                     } else {
                         code = fallbackProc.waitFor();
                     }
+                    exitCodeRef.set(code);
+                    exitLatch.countDown();
                     mgr.markExternalExited(supervisorId, code, sig);
                     log("[LSP] process exited with code " + code
                         + (code == 0 ? "" : " (non-zero → check typescript / node path)"));
                 } catch (InterruptedException e) {
+                    exitLatch.countDown();
                     log("[LSP] exit waiter interrupted");
                 }
             }, "lsp-exit-waiter").start();
@@ -338,12 +432,25 @@ public class ProcessServer extends WebSocketServer {
                 } catch (Exception e) {
                     log("[LSP-stdout] reader error: " + e.getMessage());
                 }
-                conn.close(1000, "process exited");
+                try { errThread.join(150); } catch (InterruptedException ignored) {}
+                try { exitLatch.await(150, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+                int code = exitCodeRef.get();
+                String errTail = lastStderr.get();
+                if (code != 0 && code != -1) {
+                    String detail = (errTail != null && !errTail.isEmpty())
+                        ? ("exit " + code + ": " + errTail)
+                        : ("process exited with code " + code);
+                    closeSafely(conn, 1011, detail);
+                } else if (firstStdout.get() && errTail != null && !errTail.isEmpty()) {
+                    closeSafely(conn, 1011, errTail);
+                } else {
+                    closeSafely(conn, 1000, "process exited");
+                }
             }, "lsp-stdout-reader").start();
 
         } catch (Exception e) {
             log("[LSP] Failed to start process: " + e.getMessage());
-            conn.close(1011, "Failed to start process: " + e.getMessage());
+            closeSafely(conn, 1011, "Failed to start process: " + e.getMessage());
         }
     }
 
