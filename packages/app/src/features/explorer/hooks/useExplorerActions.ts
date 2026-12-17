@@ -35,6 +35,7 @@ import {
   isVirtualGitEntryPath,
   normalizeFsPath,
 } from '@/features/git/core/modules/virtualGitBridge';
+import type { ExplorerInputSubmitOptions } from '../components/FileTree/components/ExplorerInputModal';
 
 export function useExplorerActions() {
   const { addTab } = useTabStore();
@@ -93,7 +94,7 @@ export function useExplorerActions() {
 
   const handleInlineSubmit = async (
     value: string,
-    options?: { openAfterCreate?: boolean },
+    options?: ExplorerInputSubmitOptions,
   ) => {
     const trimmed = value.trim().replace(/^\/+/, '');
     if (!trimmed || !inlineAction) return setInlineAction(null);
@@ -101,7 +102,7 @@ export function useExplorerActions() {
 
     try {
       if (inlineAction.type === 'newFile') {
-        await fs.writeFile(targetPath, '');
+        await fs.writeFile(targetPath, options?.initialContent ?? '');
         recordFileEdited(targetPath, workspacePath);
         if (options?.openAfterCreate) {
           const createdName = targetPath.split('/').filter(Boolean).pop() || trimmed;
@@ -118,6 +119,14 @@ export function useExplorerActions() {
         useTabStore.getState().updateTabPaths(inlineAction.targetPath, targetPath);
         useExplorerStore.getState().migrateBinaryWarningPath(inlineAction.targetPath, targetPath);
         migrateFileMetadata(inlineAction.targetPath, targetPath);
+        if (!inlineAction.isDirectory && options?.openAfterRename) {
+          const renamedName = targetPath.split('/').filter(Boolean).pop() || trimmed;
+          handleFileClick({
+            name: renamedName,
+            path: targetPath,
+            isDirectory: false,
+          });
+        }
       }
     } catch (err) {
       console.error(err);
@@ -528,7 +537,7 @@ export function useExplorerActions() {
           { id: 'of', label: 'Open Folder',  icon: 'folder-opened', onClick: () => commands.executeCommand('workbench.action.files.openFolder') },
           { id: 'cf', label: 'Close Folder', icon: 'close',         onClick: () => commands.executeCommand('workbench.action.closeFolder') },
         ] : (clickedFile ? [
-          ...(!isVirtualGitRoot ? [{ id: 'ren', label: 'Rename...', icon: 'edit', shortcut: 'F2', onClick: () => setInlineAction({ type: 'rename', targetPath: clickedFile.path, parentPath: clickedParentPath, initialValue: clickedFile.name }) }] : []),
+          ...(!isVirtualGitRoot ? [{ id: 'ren', label: 'Rename...', icon: 'edit', shortcut: 'F2', onClick: () => setInlineAction({ type: 'rename', targetPath: clickedFile.path, parentPath: clickedParentPath, initialValue: clickedFile.name, isDirectory: clickedFile.isDirectory }) }] : []),
           { id: 'del', label: 'Delete Permanently',  icon: 'trash', shortcut: 'Del', onClick: () => handleDelete(clickedFile.path) },
         ] : [])
       }

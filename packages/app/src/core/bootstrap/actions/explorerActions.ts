@@ -11,6 +11,7 @@ import { usePaletteStore } from '@/store/paletteStore';
 import { confirmUnsavedBeforeClosing } from '@/core/services/tabCloseGuard';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
+import { resolveExplorerTargetParentPath } from '@/features/explorer/utils/explorerTargetPath';
 
 type FolderChangeTabMode = 'keepAll' | 'workspaceOnly' | 'closeAll';
 
@@ -151,19 +152,12 @@ const resolveCreateTarget = (type: 'newFile' | 'newFolder'): void => {
     toggleFolder,
   } = useExplorerStore.getState();
 
-  let targetParentPath = workspacePath || '/';
-
-  if (selectedItem) {
-    targetParentPath = selectedItem.isDirectory
-      ? selectedItem.path
-      : selectedItem.path.substring(0, selectedItem.path.lastIndexOf('/')) ||
-        workspacePath ||
-        '/';
-  }
+  const targetParentPath = resolveExplorerTargetParentPath(selectedItem, workspacePath);
 
   setInlineAction({ type, parentPath: targetParentPath, initialValue: '' });
 
   if (
+    workspacePath &&
     targetParentPath !== workspacePath &&
     !expandedFolders.includes(targetParentPath)
   ) {

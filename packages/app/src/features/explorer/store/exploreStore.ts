@@ -12,6 +12,7 @@ export type InlineAction = {
   targetPath?: string; 
   parentPath: string;  
   initialValue: string;
+  isDirectory?: boolean;
 };
 
 const EXPLORER_SCROLL_SNAPSHOT_KEY = 'ms-explorer-scroll-snapshot';

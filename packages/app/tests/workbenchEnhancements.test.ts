@@ -563,3 +563,117 @@ describe('Search Service filters, binary/dir exclusions & cancellation', () => {
     expect(script).toContain('/info/exclude');
   });
 });
+
+describe('Explorer target resolution & smart New File paste analyzer', () => {
+  it('never resolves virtual mscode://internal paths as create targets and falls back to workspacePath', async () => {
+    const {
+      isSelectableExplorerPath,
+      isVirtualOrInternalPath,
+      resolveExplorerTargetParentPath,
+    } = await import('@/features/explorer/utils/explorerTargetPath');
+
+    const ws = '/storage/emulated/0/Ay/game9';
+
+    expect(isVirtualOrInternalPath('mscode://internal/settings.ui')).toBe(true);
+    expect(isVirtualOrInternalPath('untitled-1')).toBe(true);
+    expect(isVirtualOrInternalPath('search://1.code-search')).toBe(true);
+    expect(isVirtualOrInternalPath(`${ws}/src/main.ts`)).toBe(false);
+
+    expect(isSelectableExplorerPath('mscode://internal/settings.ui', ws)).toBe(false);
+    expect(isSelectableExplorerPath('/storage/emulated/0/Other/a.ts', ws)).toBe(false);
+    expect(isSelectableExplorerPath(`${ws}/src/main.ts`, ws)).toBe(true);
+
+    // Virtual Settings tab open or no selection -> falls back cleanly to workspacePath
+    expect(resolveExplorerTargetParentPath(null, ws)).toBe(ws);
+    expect(
+      resolveExplorerTargetParentPath(
+        { path: 'mscode://internal/settings.ui', isDirectory: false },
+        ws,
+      ),
+    ).toBe(ws);
+    expect(
+      resolveExplorerTargetParentPath(
+        { path: `${ws}/src`, isDirectory: true },
+        ws,
+      ),
+    ).toBe(`${ws}/src`);
+    expect(
+      resolveExplorerTargetParentPath(
+        { path: `${ws}/src/dbg.js`, isDirectory: false },
+        ws,
+      ),
+    ).toBe(`${ws}/src`);
+  });
+
+  it('distinguishes plain filenames from code content so filenames are never pushed as file contents', async () => {
+    const { analyzePastedTextForNewFile, isPushableCodeContent } = await import(
+      '@/features/explorer/utils/smartPasteAnalyzer'
+    );
+
+    expect(isPushableCodeContent('title.js')).toBe(false);
+    expect(isPushableCodeContent('title.js\n')).toBe(false);
+    expect(isPushableCodeContent('src/utils/dbg.ts')).toBe(false);
+    expect(isPushableCodeContent("console.log('hi')")).toBe(true);
+    expect(isPushableCodeContent('line1\nline2')).toBe(true);
+
+    const filenameRes = analyzePastedTextForNewFile('title.js');
+    expect(filenameRes.isPushableContent).toBe(false);
+    expect(filenameRes.candidates[0]?.name).toBe('title.js');
+  });
+
+  it('extracts top header paths, HTML index.html, Dart main.dart, classes, titles, and repeated names in ranked order', async () => {
+    const { analyzePastedTextForNewFile } = await import(
+      '@/features/explorer/utils/smartPasteAnalyzer'
+    );
+
+    // 1. Header file path extraction
+    const headerRes = analyzePastedTextForNewFile(
+      '// src/components/ScoreBoard.tsx\nimport React from "react";\nexport function ScoreBoard() { return <div />; }',
+    );
+    expect(headerRes.isPushableContent).toBe(true);
+    expect(headerRes.detectedExtension).toBe('.tsx');
+    expect(headerRes.candidates[0]?.name).toBe('ScoreBoard.tsx');
+
+    // 2. HTML -> index.html at top + <title> slug
+    const htmlRes = analyzePastedTextForNewFile(
+      '<!DOCTYPE html>\n<html><head><title>Neon Arcade</title></head><body><h1>Play</h1></body></html>',
+    );
+    expect(htmlRes.isPushableContent).toBe(true);
+    expect(htmlRes.detectedExtension).toBe('.html');
+    expect(htmlRes.candidates[0]?.name).toBe('index.html');
+    expect(htmlRes.candidates.some((c) => c.name === 'neon-arcade.html')).toBe(true);
+
+    // 3. Dart with void main() -> main.dart at top + snake_case class
+    const dartRes = analyzePastedTextForNewFile(
+      "import 'package:flutter/material.dart';\nvoid main() => runApp(const GameArenaApp());\nclass GameArenaApp extends StatelessWidget {\n  const GameArenaApp({super.key});\n  @override Widget build(BuildContext context) => const SizedBox();\n}",
+    );
+    expect(dartRes.isPushableContent).toBe(true);
+    expect(dartRes.detectedExtension).toBe('.dart');
+    expect(dartRes.candidates[0]?.name).toBe('main.dart');
+    expect(dartRes.candidates.some((c) => c.name === 'game_arena_app.dart')).toBe(true);
+
+    // 4. Repeated identifiers in Python
+    const pyRes = analyzePastedTextForNewFile(
+      'def sync_inventory(inventory_cache):\n    inventory_cache.clear()\n    return inventory_cache\n',
+    );
+    expect(pyRes.isPushableContent).toBe(true);
+    expect(pyRes.detectedExtension).toBe('.py');
+    expect(pyRes.candidates.some((c) => c.name === 'sync_inventory.py')).toBe(true);
+    expect(pyRes.candidates.some((c) => c.name === 'inventory_cache.py')).toBe(true);
+  });
+
+  it('stores, reads back, and deletes temporary pasted content cleanly', async () => {
+    const {
+      deleteTempPasteFile,
+      readTempPasteFile,
+      writeTempPasteFile,
+    } = await import('@/features/explorer/utils/tempPasteStorage');
+
+    const sample = 'export const answer = 42;\n';
+    const handle = await writeTempPasteFile(sample);
+    expect(await readTempPasteFile(handle)).toBe(sample);
+    await deleteTempPasteFile(handle);
+    expect(await readTempPasteFile(handle)).toBe('');
+  });
+});
+

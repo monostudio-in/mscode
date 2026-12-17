@@ -43,6 +43,58 @@
   border-radius: 4px;
 }
 
+.ms-explorer-name-input-wrap--has-paste .ms-explorer-name-input {
+  padding-right: 34px;
+}
+
+.ms-explorer-input-paste-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ms-text-faded);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ms-explorer-input-paste-btn:hover:not(:disabled) {
+  background: var(--ms-icon-hover-bg);
+  color: var(--ms-text-main);
+}
+
+.ms-explorer-input-paste-btn.is-ready {
+  color: var(--ms-accent);
+}
+
+.ms-explorer-input-paste-btn:disabled {
+  cursor: wait;
+  opacity: 0.9;
+}
+
+.ms-explorer-paste-spinner {
+  animation: ms-paste-spin 720ms linear infinite;
+}
+
+@keyframes ms-paste-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Ghost / shadow text overlay — exact font & padding sync with input */
 .ms-explorer-ghost-layer {
   position: absolute;
@@ -64,6 +116,10 @@
 .ms-explorer-name-input-wrap--modal .ms-explorer-ghost-layer {
   padding: 7px 10px;
   font-size: 13.5px;
+}
+
+.ms-explorer-name-input-wrap--has-paste .ms-explorer-ghost-layer {
+  padding-right: 34px;
 }
 
 .ms-explorer-ghost-typed {

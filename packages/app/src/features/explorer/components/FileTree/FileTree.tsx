@@ -25,6 +25,7 @@ import {
   isDescendantPath,
   normalizePath,
 } from '../../utils/explorerTreeCopy';
+import { isSelectableExplorerPath } from '../../utils/explorerTargetPath';
 
 import './FileTree.css';
 
@@ -368,8 +369,16 @@ export const FileTree: React.FC = () => {
   }, [workspacePath, rootFiles.length]);
 
   useEffect(() => {
-    if (activeTabId) setSelectedItem({ path: activeTabId, isDirectory: false });
-  }, [activeTabId, setSelectedItem]);
+    if (!activeTabId) return;
+    if (isSelectableExplorerPath(activeTabId, workspacePath)) {
+      setSelectedItem({ path: activeTabId, isDirectory: false });
+    } else {
+      const curSelected = useExplorerStore.getState().selectedItem;
+      if (curSelected && !isSelectableExplorerPath(curSelected.path, workspacePath)) {
+        setSelectedItem(null);
+      }
+    }
+  }, [activeTabId, workspacePath, setSelectedItem]);
 
   // Escape key exits selection mode cleanly
   useEffect(() => {
