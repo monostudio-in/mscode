@@ -45,7 +45,7 @@
   cursor: pointer;
 }
 
-.ms-keybindings-row:hover, .ms-keybindings-row.selected {
+.ms-keybindings-row.selected {
   background-color: var(--ms-list-hover-bg);
 }
 
@@ -61,11 +61,12 @@
   cursor: pointer;
 }
 
-.ms-keybindings-row:hover .kb-action-icon, .ms-keybindings-row.selected .kb-action-icon {
+.ms-keybindings-row.selected .kb-action-icon,
+.ms-keybindings-row:focus-within .kb-action-icon {
   opacity: 1;
 }
 
-.ms-keybindings-row .kb-action-icon:hover {
+.ms-keybindings-row .kb-action-icon:active {
   color: var(--ms-text-main);
 }
 
@@ -98,6 +99,6 @@
   gap: 10px;
 }
 
-.ms-kb-conflict-link:hover {
+.ms-kb-conflict-link:active {
   text-decoration: underline;
 }

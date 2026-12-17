@@ -4,7 +4,7 @@ import { msEvents } from '@/core/extensionAPI/events/EventManager';
 
 import { deleteFileBackup }             from '@/core/services/storageService';
 import { fs }                           from '@/core/fileSystem';
-import { userKeybindingStore }          from '@/core/keybindings/userKeybindingStore';
+import { getVirtualDocument }           from '@/core/services/virtualDocumentRegistry';
 import { userSnippetsService }          from '@/core/services/userSnippetsService';
 import { useTabStore }                  from '@/store/tabStore';
 import { useEditorViewStateStore }      from '@/features/editor/store/editorViewStateStore';
@@ -56,8 +56,10 @@ export function useEditorSave({
 
       const content = editorInstance.getValue();
 
-      if (filePath === 'mscode://internal/keybindings.json') {
-        await userKeybindingStore.saveRawText(content);
+      const virtualDoc = getVirtualDocument(filePath);
+      if (virtualDoc) {
+        if (virtualDoc.readOnly || !virtualDoc.write) return;
+        await virtualDoc.write(content);
       } else {
         await fs.writeFile(filePath, content);
 

@@ -113,7 +113,6 @@
   bottom: -14px;
 }
 
-.ms-grid-splitter:hover,
 .ms-grid-splitter.is-dragging {
   background: var(--ms-accent);
 }
@@ -190,7 +189,7 @@
   cursor: pointer;
 }
 
-.ms-group-empty-btn:hover {
+.ms-group-empty-btn:active {
   border-color: var(--ms-accent);
 }
 
@@ -259,7 +258,7 @@
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-.ms-group-tab:hover {
+.ms-group-tab:active {
   background: var(--ms-icon-hover-bg);
   color: var(--ms-text-main);
 }
@@ -315,7 +314,7 @@
   opacity: 0.75;
 }
 
-.ms-group-tab-close:hover {
+.ms-group-tab-close:active {
   background: var(--ms-icon-hover-bg);
   opacity: 1;
 }
@@ -349,7 +348,7 @@
   cursor: pointer;
 }
 
-.ms-group-action-btn:hover {
+.ms-group-action-btn:active {
   background: var(--ms-icon-hover-bg);
   color: var(--ms-text-main);
 }
@@ -483,7 +482,7 @@
   transition: opacity 0.15s ease;
 }
 
-.ms-zen-exit-btn:hover {
+.ms-zen-exit-btn:active {
   opacity: 1;
   border-color: var(--ms-accent);
 }

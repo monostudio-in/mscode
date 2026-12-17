@@ -37,6 +37,8 @@ import {
 } from '@/core/utils/contentFingerprint';
 
 import { extractUserSnippetLanguageId, userSnippetsService } from '@/core/services/userSnippetsService';
+import { getVirtualDocument, isReadOnlyVirtualDocument } from '@/core/services/virtualDocumentRegistry';
+import { toast } from '@/store/toastStore';
 
 async function handlePostSaveSideEffects(
   savedPath: string,
@@ -59,7 +61,14 @@ async function handlePostSaveSideEffects(
 
   const lower = savedPath.toLowerCase();
   if (lower.endsWith('/settings.json')) {
-    await useSettingsStore.getState().loadWorkspaceSettings(workspacePath);
+    await useSettingsStore.getState().loadWorkspaceSettings(workspacePath, 'editor');
+    const latestSettings = useSettingsStore.getState().settings;
+    const latestFolder = workspaceConfigService.getConfigFolderName(latestSettings);
+    await workspaceConfigService.ensureWorkspaceGitignore(workspacePath, {
+      folderName: latestFolder,
+      ignoreLocal: latestSettings['workbench.workspace.gitignoreLocal'] !== false,
+      ignoreConfigFolder: Boolean(latestSettings['workbench.workspace.gitignoreConfigFolder']),
+    });
   } else if (lower.includes('/snippets/')) {
     await workspaceConfigService.loadWorkspaceSnippets(workspacePath, folderName);
   }
@@ -118,16 +127,25 @@ export async function saveTabById(
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab?.filePath) return false;
 
+  const virtualDoc = getVirtualDocument(tab.filePath);
+  const isReadOnlyDoc = Boolean(tab.readOnly || virtualDoc?.readOnly || isReadOnlyVirtualDocument(tab.filePath));
+
   // Never auto-save read-only tabs or virtual internal buffers
   if (options.isAutoSave) {
-    if (tab.readOnly) return false;
+    if (isReadOnlyDoc) return false;
     if (isUntitledPath(tab.filePath) || isInternalPath(tab.filePath)) return false;
+  }
+
+  if (isReadOnlyDoc) {
+    toast.warning(`${tab.title || 'Document'} is read-only and cannot be saved.`);
+    return false;
   }
 
   savingTabLocks.add(tabId);
   try {
     const workspacePath = useExplorerStore.getState().workspacePath;
     const settings = useSettingsStore.getState().settings as Record<string, unknown>;
+    const folderName = workspaceConfigService.getConfigFolderName(settings);
 
     // 1. Untitled file (interactive Save As on manual save)
     if (isUntitledPath(tab.filePath)) {
@@ -285,7 +303,21 @@ export async function saveTabById(
         }
       }
 
-      await fs.writeFile(tab.filePath, latestContent);
+      if (virtualDoc) {
+        if (!virtualDoc.write) {
+          toast.warning(`${virtualDoc.title} is read-only and cannot be saved.`);
+          return false;
+        }
+        await virtualDoc.write(latestContent);
+      } else {
+        if (
+          workspacePath &&
+          workspaceConfigService.isWorkspaceConfigFile(tab.filePath, workspacePath, folderName)
+        ) {
+          await workspaceConfigService.ensureConfigDir(workspacePath, folderName);
+        }
+        await fs.writeFile(tab.filePath, latestContent);
+      }
       clearExternalConflictForTab(tabId);
       setDiskBaseline(tab.filePath, latestContent);
       useEditorViewStateStore.getState().updateViewState(tabId, {
@@ -329,7 +361,21 @@ export async function saveTabById(
         );
       }
 
-      await fs.writeFile(tab.filePath, contentToWrite);
+      if (virtualDoc) {
+        if (!virtualDoc.write) {
+          toast.warning(`${virtualDoc.title} is read-only and cannot be saved.`);
+          return false;
+        }
+        await virtualDoc.write(contentToWrite);
+      } else {
+        if (
+          workspacePath &&
+          workspaceConfigService.isWorkspaceConfigFile(tab.filePath, workspacePath, folderName)
+        ) {
+          await workspaceConfigService.ensureConfigDir(workspacePath, folderName);
+        }
+        await fs.writeFile(tab.filePath, contentToWrite);
+      }
       clearExternalConflictForTab(tabId);
       setDiskBaseline(tab.filePath, contentToWrite);
       useEditorViewStateStore.getState().updateViewState(tabId, {
@@ -353,6 +399,9 @@ export async function saveTabById(
     return true;
   } catch (err) {
     console.error(`[fileSaveService] Failed to save ${tab.filePath}:`, err);
+    if (!options.isAutoSave) {
+      toast.error(`Failed to save ${tab.title || tab.filePath}`);
+    }
     return false;
   } finally {
     savingTabLocks.delete(tabId);

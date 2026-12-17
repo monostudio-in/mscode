@@ -54,10 +54,6 @@
   border-radius: 8px;
 }
 
-.ms-settings-root .ms-theme-swatch-card:hover {
-  border-color: var(--ms-border-dark, rgba(255, 255, 255, 0.14));
-}
-
 .ms-settings-root .ms-theme-swatch-card:active {
   transform: scale(0.97);
 }

@@ -121,11 +121,11 @@ export const debugSection: IConfigurationSection = {
       title: 'Show Debug Inspector Button in Toolbar',
       subCategory: 'Workbench',
       type: 'boolean',
-      defaultValue: false,
+      defaultValue: true,
       order: 10.5,
-      tags: ['debug', 'toolbar', 'mobile'],
+      tags: ['debug', 'toolbar', 'mobile', 'panel'],
       markdownDescription:
-        'Show the button in the floating debug toolbar to toggle the bottom debugging inspector panel on compact screens.',
+        'Show the button at the right end of the debug toolbar to toggle the dockable Debug inspector panel.',
     },
     'debug.showInStatusBar': {
       title: 'Show in Status Bar',
@@ -231,6 +231,63 @@ export const debugSection: IConfigurationSection = {
       order: 20,
       tags: ['debug', 'mobile'],
       markdownDescription: 'Tap an identifier in the editor while paused to inspect its live value.',
+    },
+    'debug.panel.defaultLocation': {
+      title: 'Debug Panel Default Location',
+      subCategory: 'Panel Layout',
+      type: 'image_select_option',
+      defaultValue: 'bottom',
+      order: 21,
+      tags: ['debug', 'panel', 'layout', 'bottom', 'top', 'left', 'right', 'floating', 'dock'],
+      enum: ['bottom', 'bottom-floating', 'top', 'left', 'right'],
+      enumItemLabels: [
+        'Bottom Docked (Default)',
+        'Bottom Floating (Overlay)',
+        'Top Docked',
+        'Left Side Panel',
+        'Right Side Panel',
+      ],
+      enumDescriptions: [
+        'Dock the Debug inspector panel below the editor with dedicated resizable space. (default)',
+        'Float a resizable bottom Debug inspector panel over the editor without resizing or reflowing editor content.',
+        'Dock the Debug inspector panel at the top below the tab bar with vertical resizing.',
+        'Dock the Debug inspector panel on the left side alongside the editor with horizontal resizing.',
+        'Dock the Debug inspector panel on the right side alongside the editor with horizontal resizing.',
+      ],
+      markdownDescription:
+        'Choose where the dockable Debug inspector panel (Variables, Watch, Call Stack, Console) opens by default.',
+    },
+    'debug.panel.minimizeMode': {
+      title: 'Debug Panel Minimize Style',
+      subCategory: 'Panel Layout',
+      type: 'image_select_option',
+      defaultValue: 'bar',
+      order: 22,
+      tags: ['debug', 'panel', 'minimize', 'collapse', 'floating', 'layout'],
+      enum: ['bar', 'floating'],
+      enumItemLabels: ['Tab Bar (Default)', 'Draggable Floating Icon'],
+      enumDescriptions: [
+        'Minimize the Debug panel into a slim header bar showing its tabs. Tap the bar or any tab to restore its previous height.',
+        'Hide the Debug panel bar completely and show a draggable floating bug icon. Drag anywhere and tap to restore.',
+      ],
+      markdownDescription:
+        'Controls what appears when you minimize the Debug inspector panel using the Collapse button.',
+    },
+    'debug.panel.resizeControl': {
+      title: 'Debug Panel Resize Control',
+      subCategory: 'Panel Layout',
+      type: 'image_select_option',
+      defaultValue: 'header',
+      order: 23,
+      tags: ['debug', 'panel', 'resize', 'header', 'handle', 'layout'],
+      enum: ['header', 'handle'],
+      enumItemLabels: ['Header Drag (Default)', 'Dedicated Resize Handle'],
+      enumDescriptions: [
+        'Drag the Debug panel header bar directly to resize the panel without an extra resizer strip.',
+        'Show a dedicated narrow grip handle along the Debug panel border for resizing.',
+      ],
+      markdownDescription:
+        'Choose whether to resize the Debug inspector panel by dragging its header bar directly or using a dedicated resize grip handle.',
     },
   },
 };

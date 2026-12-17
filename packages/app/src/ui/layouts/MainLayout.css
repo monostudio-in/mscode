@@ -133,7 +133,7 @@
 .action-icon.active.ms-icon-pop {
   animation: msActivityPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.action-icon:hover {
+.action-icon:active {
   opacity: 1;
 }
 
@@ -177,7 +177,7 @@
   cursor: pointer;
   opacity: 0.7;
 }
-.more-tools:hover { 
+.more-tools:active { 
   opacity: 1; 
   background: var(--ms-icon-hover-bg); 
 }
@@ -235,7 +235,7 @@
 .activity-bar .hamburger-menu.ms-icon-pop {
   animation: msSidebarIconPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.activity-bar .hamburger-menu:hover {
+.activity-bar .hamburger-menu:active {
   background: var(--ms-activity-hover); 
 }
 
@@ -254,7 +254,7 @@
 .top-bar .hamburger-menu.ms-icon-pop {
   animation: msSidebarIconPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.top-bar .hamburger-menu:hover {
+.top-bar .hamburger-menu:active {
   background: var(--ms-icon-hover-bg);
 }
 

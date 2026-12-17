@@ -351,7 +351,7 @@
   cursor: pointer;
 }
 
-.ms-browser-device-dim-btn:hover {
+.ms-browser-device-dim-btn:active {
   background-color: var(--ms-icon-hover-bg);
 }
 
@@ -701,7 +701,7 @@
   cursor: pointer;
 }
 
-.ms-browser-menu-row:hover {
+.ms-browser-menu-row:active {
   background-color: var(--ms-icon-hover-bg);
 }
 

@@ -39,7 +39,6 @@
 .ms-sb-thumb--y { top: 0; right: 4px; }
 .ms-sb-thumb--x { left: 0; bottom: 4px; }
 
-.ms-sb-thumb--x:hover,
 .ms-sb-thumb--x:active {
   bottom: 1px;
   height: calc(var(--ms-sb-thumb-w, 4px) + 2px) !important;

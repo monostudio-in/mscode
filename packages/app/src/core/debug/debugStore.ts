@@ -3,6 +3,7 @@
 
 import { create } from 'zustand';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import type { ExceptionFilterState, ManagedBreakpoint } from './BreakpointManager';
 import type {
   DebugCompoundConfiguration,
@@ -33,6 +34,84 @@ export interface DebugSessionSnapshot {
 
 export type PhoneDebugSheetSnap = 'closed' | 'collapsed' | 'half' | 'expanded';
 export type PhoneDebugSheetTab = 'variables' | 'watch' | 'callstack' | 'console';
+export type DebugPanelLocation = 'bottom' | 'bottom-floating' | 'top' | 'left' | 'right';
+
+const VALID_DEBUG_LOCATIONS: ReadonlySet<string> = new Set([
+  'bottom',
+  'bottom-floating',
+  'top',
+  'left',
+  'right',
+]);
+
+const DEBUG_PANEL_LOC_KEY = 'mscode.debug.panelLocation';
+const DEBUG_PANEL_HEIGHT_KEY = 'mscode.debug.panelHeight';
+const DEBUG_PANEL_WIDTH_KEY = 'mscode.debug.panelWidth';
+
+function notifyLayoutResize(): void {
+  if (typeof window !== 'undefined' && typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  }
+}
+
+export function clampDebugPanelHeight(height: number): number {
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const maxH = Math.max(180, Math.floor(vh * 0.82));
+  return Math.max(110, Math.min(maxH, Math.round(height)));
+}
+
+export function clampDebugPanelWidth(width: number): number {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  const minW = Math.min(200, Math.max(140, Math.floor(vw * 0.35)));
+  const maxW = Math.max(minW + 40, Math.floor(vw * 0.85));
+  return Math.max(minW, Math.min(maxW, Math.round(width)));
+}
+
+function getDefaultDebugPanelLocationFromSettings(): DebugPanelLocation {
+  try {
+    const raw = useSettingsStore.getState().settings['debug.panel.defaultLocation'];
+    if (typeof raw === 'string' && VALID_DEBUG_LOCATIONS.has(raw)) {
+      return raw as DebugPanelLocation;
+    }
+  } catch {
+    /* ignore in isolated unit tests */
+  }
+  return 'bottom';
+}
+
+function loadSavedPanelLocation(): DebugPanelLocation {
+  try {
+    const raw = localStorage.getItem(DEBUG_PANEL_LOC_KEY);
+    if (raw && VALID_DEBUG_LOCATIONS.has(raw)) {
+      return raw as DebugPanelLocation;
+    }
+  } catch {
+    /* ignore */
+  }
+  return getDefaultDebugPanelLocationFromSettings();
+}
+
+function loadSavedPanelHeight(): number {
+  try {
+    const raw = localStorage.getItem(DEBUG_PANEL_HEIGHT_KEY);
+    const n = raw ? Number(raw) : NaN;
+    if (Number.isFinite(n) && n >= 110 && n <= 1200) return clampDebugPanelHeight(n);
+  } catch {
+    /* ignore */
+  }
+  return clampDebugPanelHeight(260);
+}
+
+function loadSavedPanelWidth(): number {
+  try {
+    const raw = localStorage.getItem(DEBUG_PANEL_WIDTH_KEY);
+    const n = raw ? Number(raw) : NaN;
+    if (Number.isFinite(n) && n >= 140 && n <= 1600) return clampDebugPanelWidth(n);
+  } catch {
+    /* ignore */
+  }
+  return clampDebugPanelWidth(340);
+}
 
 interface PendingConfirm extends DebugCommandConfirmRequest {
   resolve: (allowed: boolean) => void;
@@ -58,6 +137,10 @@ interface DebugStoreState {
   selectedConfigName: string;
   phoneSheetSnap: PhoneDebugSheetSnap;
   phoneSheetTab: PhoneDebugSheetTab;
+  panelLocation: DebugPanelLocation;
+  panelHeight: number;
+  panelWidth: number;
+  isPanelMinimized: boolean;
   pendingConfirm: PendingConfirm | null;
 
   setSelectedConfigName: (name: string) => void;
@@ -70,6 +153,12 @@ interface DebugStoreState {
   setPhoneSheetSnap: (snap: PhoneDebugSheetSnap) => void;
   setPhoneSheetTab: (tab: PhoneDebugSheetTab) => void;
   togglePhoneSheet: () => void;
+  setPanelLocation: (location: DebugPanelLocation, persist?: boolean) => void;
+  setPanelHeight: (height: number) => void;
+  setPanelWidth: (width: number) => void;
+  minimizePanel: () => void;
+  restorePanel: (tab?: PhoneDebugSheetTab) => void;
+  closePanel: () => void;
   requestCommandConfirm: (req: DebugCommandConfirmRequest) => Promise<boolean>;
   resolveCommandConfirm: (allowed: boolean) => void;
   syncFromManager: () => void;
@@ -141,6 +230,10 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
   selectedConfigName: '',
   phoneSheetSnap: 'closed',
   phoneSheetTab: 'variables',
+  panelLocation: loadSavedPanelLocation(),
+  panelHeight: loadSavedPanelHeight(),
+  panelWidth: loadSavedPanelWidth(),
+  isPanelMinimized: false,
   pendingConfirm: null,
 
   setSelectedConfigName: (name) => set({ selectedConfigName: name }),
@@ -158,12 +251,93 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
     });
   },
 
-  setPhoneSheetSnap: (snap) => set({ phoneSheetSnap: snap }),
+  setPhoneSheetSnap: (snap) => {
+    const prev = get();
+    let nextLoc = prev.panelLocation;
+    if (prev.phoneSheetSnap === 'closed' && snap !== 'closed') {
+      nextLoc = loadSavedPanelLocation();
+    }
+    set({
+      phoneSheetSnap: snap,
+      isPanelMinimized: snap === 'collapsed',
+      panelLocation: nextLoc,
+      panelHeight: clampDebugPanelHeight(prev.panelHeight),
+      panelWidth: clampDebugPanelWidth(prev.panelWidth),
+    });
+    notifyLayoutResize();
+  },
+
   setPhoneSheetTab: (tab) => set({ phoneSheetTab: tab }),
 
   togglePhoneSheet: () => {
-    const cur = get().phoneSheetSnap;
-    set({ phoneSheetSnap: cur === 'closed' || cur === 'collapsed' ? 'half' : 'collapsed' });
+    const { phoneSheetSnap, isPanelMinimized } = get();
+    if (phoneSheetSnap === 'closed' || isPanelMinimized) {
+      get().restorePanel();
+    } else {
+      get().closePanel();
+    }
+  },
+
+  setPanelLocation: (location, persist = true) => {
+    if (!VALID_DEBUG_LOCATIONS.has(location)) return;
+    if (persist) {
+      try {
+        localStorage.setItem(DEBUG_PANEL_LOC_KEY, location);
+      } catch {
+        /* ignore */
+      }
+    }
+    set((prev) => ({
+      panelLocation: location,
+      panelHeight: clampDebugPanelHeight(prev.panelHeight),
+      panelWidth: clampDebugPanelWidth(prev.panelWidth),
+    }));
+    notifyLayoutResize();
+  },
+
+  setPanelHeight: (height) => {
+    const clamped = clampDebugPanelHeight(height);
+    set({ panelHeight: clamped });
+    try {
+      localStorage.setItem(DEBUG_PANEL_HEIGHT_KEY, String(clamped));
+    } catch {
+      /* ignore */
+    }
+  },
+
+  setPanelWidth: (width) => {
+    const clamped = clampDebugPanelWidth(width);
+    set({ panelWidth: clamped });
+    try {
+      localStorage.setItem(DEBUG_PANEL_WIDTH_KEY, String(clamped));
+    } catch {
+      /* ignore */
+    }
+  },
+
+  minimizePanel: () => {
+    if (get().phoneSheetSnap === 'closed') return;
+    set({ isPanelMinimized: true, phoneSheetSnap: 'collapsed' });
+    notifyLayoutResize();
+  },
+
+  restorePanel: (tab) => {
+    const prev = get();
+    const nextLoc = prev.phoneSheetSnap === 'closed' ? loadSavedPanelLocation() : prev.panelLocation;
+    set({
+      phoneSheetSnap: 'half',
+      isPanelMinimized: false,
+      panelLocation: nextLoc,
+      phoneSheetTab: tab ?? prev.phoneSheetTab,
+      panelHeight: clampDebugPanelHeight(prev.panelHeight),
+      panelWidth: clampDebugPanelWidth(prev.panelWidth),
+    });
+    notifyLayoutResize();
+  },
+
+  closePanel: () => {
+    set({ phoneSheetSnap: 'closed', isPanelMinimized: false });
+    notifyLayoutResize();
   },
 
   requestCommandConfirm: (req) =>
@@ -182,6 +356,7 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
     set((prev) => ({
       ...snap,
       phoneSheetSnap: !snap.inDebugMode ? 'closed' : prev.phoneSheetSnap,
+      isPanelMinimized: !snap.inDebugMode ? false : prev.isPanelMinimized,
     }));
   },
 }));

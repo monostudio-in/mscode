@@ -75,7 +75,7 @@
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.ms-image-previewer__btn:hover:not(:disabled) {
+.ms-image-previewer__btn:active:not(:disabled) {
   background: var(--ms-icon-hover-bg);
   color: var(--ms-text-bright, var(--ms-text-main));
 }

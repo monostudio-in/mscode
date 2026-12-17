@@ -3,12 +3,38 @@
 //   Workspace (.mscode/settings.json) > User Global Settings > Default Schema
 import { create } from 'zustand';
 import { getDefaultSettings } from '@/features/settings/config/settingsSchema';
+import { configRegistry } from '@/core/extensionAPI/registry/configurationRegistry';
 import { saveUserSettingsText, loadUserSettingsText } from '@/core/services/storageService';
-import { generateSettingsJSONC, parseJSONC } from '@/utils/jsoncUtils';
+import {
+  EMPTY_SETTINGS_JSONC_TEMPLATE,
+  generateDefaultSettingsJSONC,
+  generateSettingsJsonSchema,
+  modifyJsoncText,
+  parseSettingsText,
+  type SettingsParseError,
+} from '@/utils/jsoncUtils';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
+import {
+  notifyVirtualDocumentChanged,
+  registerVirtualDocument,
+} from '@/core/services/virtualDocumentRegistry';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
+import { contextKeyService } from '@/core/keybindings/contextKeyService';
+import { toast } from '@/store/toastStore';
 
 export type SettingsScope = 'user' | 'workspace';
+export type SettingsChangeSource = 'ui' | 'editor' | 'disk';
+
+export const USER_SETTINGS_VIRTUAL_URI = 'mscode://internal/settings.json';
+export const LEGACY_USER_SETTINGS_VIRTUAL_URI = 'mscode://user/settings.json';
+export const DEFAULT_SETTINGS_VIRTUAL_URI = 'mscode://internal/default-settings.json';
+export const SETTINGS_SCHEMA_VIRTUAL_URI = 'mscode://internal/settings.schema.json';
+
+export interface SettingsTextChangeEvent {
+  scope: SettingsScope;
+  text: string;
+  source: SettingsChangeSource;
+}
 
 export interface ConfigurationChangeEvent {
   affectsConfiguration: (section: string, scope?: { languageId?: string; uri?: string } | string) => boolean;
@@ -139,37 +165,107 @@ function emitConfigurationChanged(prevSettings: Record<string, any>, nextSetting
   msEvents.emit('onDidChangeConfiguration', event);
 }
 
+const settingsTextListeners = new Set<(event: SettingsTextChangeEvent) => void>();
+
+export function onDidChangeSettingsText(
+  listener: (event: SettingsTextChangeEvent) => void,
+): () => void {
+  settingsTextListeners.add(listener);
+  return () => {
+    settingsTextListeners.delete(listener);
+  };
+}
+
+function emitSettingsTextChanged(
+  scope: SettingsScope,
+  text: string,
+  source: SettingsChangeSource,
+): void {
+  for (const listener of Array.from(settingsTextListeners)) {
+    try {
+      listener({ scope, text, source });
+    } catch {
+      /* ignore listener errors */
+    }
+  }
+  if (scope === 'user') {
+    notifyVirtualDocumentChanged(USER_SETTINGS_VIRTUAL_URI, text);
+  }
+}
+
+function notifySyntaxErrorBeforeUiEdit(scope: SettingsScope): void {
+  toast.warning(
+    scope === 'workspace'
+      ? 'Workspace settings.json has syntax errors — fix it first'
+      : 'User settings.json has syntax errors — fix it first',
+    {
+      action: {
+        label: 'Open',
+        onClick: () => {
+          void import('@/core/extensionAPI/registry/commandRegistry').then(({ commands }) =>
+            commands.executeCommand(
+              scope === 'workspace'
+                ? 'workbench.action.openWorkspaceSettingsFile'
+                : 'workbench.action.openSettingsJson',
+            ),
+          );
+        },
+      },
+    },
+  );
+}
+
 interface SettingsState {
   /** Merged effective settings: Workspace > User > Default. */
   settings: Record<string, any>;
-  /** User global overrides persisted in app storage. */
+  /** User global overrides parsed from User settings.json. */
   userOverrides: Record<string, any>;
   /** Workspace overrides loaded from `<ws>/.mscode/settings.json`. */
   workspaceOverrides: Record<string, any>;
+  /** Raw JSONC text for User settings (null if file does not exist yet). */
+  userRawText: string | null;
+  /** Raw JSONC text for Workspace settings (null if file does not exist yet). */
+  workspaceRawText: string | null;
+  /** Parse error status per scope — blocks destructive UI overwrites when non-null. */
+  parseError: {
+    user: SettingsParseError[] | null;
+    workspace: SettingsParseError[] | null;
+  };
   /** Currently active workspace root path (null when no folder is open). */
   workspacePath: string | null;
   /** Currently selected scope in the Settings UI. */
   activeScope: SettingsScope;
 
   setActiveScope: (scope: SettingsScope) => void;
+  getUserSettingsDocumentText: () => string;
+  getWorkspaceSettingsDocumentText: () => string;
 
   /**
    * Updates a setting in the given scope (or current activeScope if omitted — falling back to 'user'
    * when no workspace folder is open).
-   * Workspace scope writes lazily to `<ws>/.mscode/settings.json`.
+   * Preserves comments/formatting/unknown keys and refuses to overwrite when JSONC has syntax errors.
    */
   updateSetting: (id: string, value: any, scope?: SettingsScope) => void;
 
   /**
-   * Updates a language-scoped override under `[languageId]` (e.g. `"[typescript]": { "editor.defaultFormatter": "..." }`).
+   * Updates a language-scoped override under `[languageId]` (e.g. `"[markdown]": { "editor.tabSize": 2 }`).
    */
   updateLanguageSetting: (languageId: string, id: string, value: any, scope?: SettingsScope) => void;
 
-  /** Resets a single setting in the target scope (removes workspace override when in workspace scope). */
+  /** Resets a single setting in the target scope. */
   resetSetting: (id: string, scope?: SettingsScope) => void;
 
-  /** Loads `<workspacePath>/.mscode/settings.json` (silently empty if missing) and recomputes settings. */
-  loadWorkspaceSettings: (workspacePath: string | null) => Promise<void>;
+  /** Applies raw JSONC text for User settings (from editor save or disk), guarding last-good overrides on parse error. */
+  applyUserSettingsText: (
+    text: string,
+    source?: SettingsChangeSource,
+  ) => Promise<{ ok: boolean; errors?: SettingsParseError[] }>;
+
+  /** Loads `<workspacePath>/.mscode/settings.json` (distinguishing missing/empty/error) and recomputes settings. */
+  loadWorkspaceSettings: (
+    workspacePath: string | null,
+    source?: SettingsChangeSource,
+  ) => Promise<void>;
 
   mergeDefaults: (newDefaults: Record<string, unknown>) => void;
   resetToDefaults: (scope?: SettingsScope) => Promise<void>;
@@ -181,10 +277,27 @@ interface SettingsState {
 let userSaveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let workspaceSaveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+function cancelPendingSave(scope: SettingsScope): void {
+  if (scope === 'user' && userSaveDebounceTimer) {
+    clearTimeout(userSaveDebounceTimer);
+    userSaveDebounceTimer = null;
+  }
+  if (scope === 'workspace' && workspaceSaveDebounceTimer) {
+    clearTimeout(workspaceSaveDebounceTimer);
+    workspaceSaveDebounceTimer = null;
+  }
+}
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   settings: getDefaultSettings(),
   userOverrides: {},
   workspaceOverrides: {},
+  userRawText: null,
+  workspaceRawText: null,
+  parseError: {
+    user: null,
+    workspace: null,
+  },
   workspacePath: null,
   activeScope: 'user',
 
@@ -193,20 +306,39 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ activeScope: scope === 'workspace' && !ws ? 'user' : scope });
   },
 
+  getUserSettingsDocumentText: () => {
+    return get().userRawText ?? EMPTY_SETTINGS_JSONC_TEMPLATE;
+  },
+
+  getWorkspaceSettingsDocumentText: () => {
+    return get().workspaceRawText ?? EMPTY_SETTINGS_JSONC_TEMPLATE;
+  },
+
   updateSetting: (id, value, explicitScope) => {
     const state = get();
     const targetScope: SettingsScope =
       explicitScope ?? (state.activeScope === 'workspace' && state.workspacePath ? 'workspace' : 'user');
-    const defaults = getDefaultSettings();
 
     if (targetScope === 'workspace' && state.workspacePath) {
-      const nextWs = { ...state.workspaceOverrides, [id]: value };
+      if (state.parseError.workspace) {
+        notifySyntaxErrorBeforeUiEdit('workspace');
+        return;
+      }
+      const nextRaw = modifyJsoncText(state.workspaceRawText, [id], value);
+      const parsed = parseSettingsText(nextRaw);
+      const nextWs = parsed.ok ? parsed.value : { ...state.workspaceOverrides, [id]: value };
+      const defaults = getDefaultSettings();
       const nextSettings = computeEffectiveSettings(defaults, state.userOverrides, nextWs);
+
       set({
+        workspaceRawText: nextRaw,
         workspaceOverrides: nextWs,
         settings: nextSettings,
+        parseError: { ...state.parseError, workspace: null },
       });
       emitConfigurationChanged(state.settings, nextSettings);
+      emitSettingsTextChanged('workspace', nextRaw, 'ui');
+
       if (workspaceSaveDebounceTimer) clearTimeout(workspaceSaveDebounceTimer);
       workspaceSaveDebounceTimer = setTimeout(() => {
         workspaceSaveDebounceTimer = null;
@@ -215,19 +347,33 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       return;
     }
 
-    const nextUser = { ...state.userOverrides };
-    if (valuesEqual(value, defaults[id])) {
-      delete nextUser[id];
-    } else {
-      nextUser[id] = value;
+    if (state.parseError.user) {
+      notifySyntaxErrorBeforeUiEdit('user');
+      return;
     }
+
+    const defaults = getDefaultSettings();
+    const writeVal = valuesEqual(value, defaults[id]) ? undefined : value;
+    const nextRaw = modifyJsoncText(state.userRawText, [id], writeVal);
+    const parsed = parseSettingsText(nextRaw);
+    const nextUser = parsed.ok
+      ? parsed.value
+      : (() => {
+          const fallback = { ...state.userOverrides };
+          if (writeVal === undefined) delete fallback[id];
+          else fallback[id] = writeVal;
+          return fallback;
+        })();
 
     const nextSettings = computeEffectiveSettings(defaults, nextUser, state.workspaceOverrides);
     set({
+      userRawText: nextRaw,
       userOverrides: nextUser,
       settings: nextSettings,
+      parseError: { ...state.parseError, user: null },
     });
     emitConfigurationChanged(state.settings, nextSettings);
+    emitSettingsTextChanged('user', nextRaw, 'ui');
 
     if (userSaveDebounceTimer) clearTimeout(userSaveDebounceTimer);
     userSaveDebounceTimer = setTimeout(() => {
@@ -242,23 +388,71 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const targetScope: SettingsScope =
       explicitScope ?? (state.activeScope === 'workspace' && state.workspacePath ? 'workspace' : 'user');
 
-    const currentScopeObj =
-      targetScope === 'workspace' && state.workspacePath
-        ? toPlainObj(state.workspaceOverrides[langKey])
-        : toPlainObj(state.userOverrides[langKey]);
+    if (targetScope === 'workspace' && state.workspacePath) {
+      if (state.parseError.workspace) {
+        notifySyntaxErrorBeforeUiEdit('workspace');
+        return;
+      }
+      let nextRaw = modifyJsoncText(state.workspaceRawText, [langKey, id], value);
+      let parsed = parseSettingsText(nextRaw);
+      if (parsed.ok && value === undefined) {
+        const block = toPlainObj(parsed.value[langKey]);
+        if (Object.keys(block).length === 0 && langKey in parsed.value) {
+          nextRaw = modifyJsoncText(nextRaw, [langKey], undefined);
+          parsed = parseSettingsText(nextRaw);
+        }
+      }
+      const defaults = getDefaultSettings();
+      const nextWs = parsed.ok ? parsed.value : state.workspaceOverrides;
+      const nextSettings = computeEffectiveSettings(defaults, state.userOverrides, nextWs);
+      set({
+        workspaceRawText: nextRaw,
+        workspaceOverrides: nextWs,
+        settings: nextSettings,
+        parseError: { ...state.parseError, workspace: null },
+      });
+      emitConfigurationChanged(state.settings, nextSettings);
+      emitSettingsTextChanged('workspace', nextRaw, 'ui');
 
-    const nextBlock = { ...currentScopeObj };
-    if (value === undefined) {
-      delete nextBlock[id];
-    } else {
-      nextBlock[id] = value;
+      if (workspaceSaveDebounceTimer) clearTimeout(workspaceSaveDebounceTimer);
+      workspaceSaveDebounceTimer = setTimeout(() => {
+        workspaceSaveDebounceTimer = null;
+        void get().saveWorkspaceSettingsToDisk();
+      }, 250);
+      return;
     }
 
-    if (Object.keys(nextBlock).length === 0) {
-      get().resetSetting(langKey, targetScope);
-    } else {
-      get().updateSetting(langKey, nextBlock, targetScope);
+    if (state.parseError.user) {
+      notifySyntaxErrorBeforeUiEdit('user');
+      return;
     }
+
+    let nextRaw = modifyJsoncText(state.userRawText, [langKey, id], value);
+    let parsed = parseSettingsText(nextRaw);
+    if (parsed.ok && value === undefined) {
+      const block = toPlainObj(parsed.value[langKey]);
+      if (Object.keys(block).length === 0 && langKey in parsed.value) {
+        nextRaw = modifyJsoncText(nextRaw, [langKey], undefined);
+        parsed = parseSettingsText(nextRaw);
+      }
+    }
+    const defaults = getDefaultSettings();
+    const nextUser = parsed.ok ? parsed.value : state.userOverrides;
+    const nextSettings = computeEffectiveSettings(defaults, nextUser, state.workspaceOverrides);
+    set({
+      userRawText: nextRaw,
+      userOverrides: nextUser,
+      settings: nextSettings,
+      parseError: { ...state.parseError, user: null },
+    });
+    emitConfigurationChanged(state.settings, nextSettings);
+    emitSettingsTextChanged('user', nextRaw, 'ui');
+
+    if (userSaveDebounceTimer) clearTimeout(userSaveDebounceTimer);
+    userSaveDebounceTimer = setTimeout(() => {
+      userSaveDebounceTimer = null;
+      void get().saveSettingsToDisk();
+    }, 250);
   },
 
   resetSetting: (id, explicitScope) => {
@@ -268,15 +462,30 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const defaults = getDefaultSettings();
 
     if (targetScope === 'workspace' && state.workspacePath) {
+      if (state.parseError.workspace) {
+        notifySyntaxErrorBeforeUiEdit('workspace');
+        return;
+      }
       if (!(id in state.workspaceOverrides)) return;
-      const nextWs = { ...state.workspaceOverrides };
-      delete nextWs[id];
+      const nextRaw = modifyJsoncText(state.workspaceRawText, [id], undefined);
+      const parsed = parseSettingsText(nextRaw);
+      const nextWs = parsed.ok
+        ? parsed.value
+        : (() => {
+            const copy = { ...state.workspaceOverrides };
+            delete copy[id];
+            return copy;
+          })();
       const nextSettings = computeEffectiveSettings(defaults, state.userOverrides, nextWs);
       set({
+        workspaceRawText: nextRaw,
         workspaceOverrides: nextWs,
         settings: nextSettings,
+        parseError: { ...state.parseError, workspace: null },
       });
       emitConfigurationChanged(state.settings, nextSettings);
+      emitSettingsTextChanged('workspace', nextRaw, 'ui');
+
       if (workspaceSaveDebounceTimer) clearTimeout(workspaceSaveDebounceTimer);
       workspaceSaveDebounceTimer = setTimeout(() => {
         workspaceSaveDebounceTimer = null;
@@ -285,14 +494,30 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       return;
     }
 
-    const nextUser = { ...state.userOverrides };
-    delete nextUser[id];
+    if (state.parseError.user) {
+      notifySyntaxErrorBeforeUiEdit('user');
+      return;
+    }
+
+    const nextRaw = modifyJsoncText(state.userRawText, [id], undefined);
+    const parsed = parseSettingsText(nextRaw);
+    const nextUser = parsed.ok
+      ? parsed.value
+      : (() => {
+          const copy = { ...state.userOverrides };
+          delete copy[id];
+          return copy;
+        })();
     const nextSettings = computeEffectiveSettings(defaults, nextUser, state.workspaceOverrides);
     set({
+      userRawText: nextRaw,
       userOverrides: nextUser,
       settings: nextSettings,
+      parseError: { ...state.parseError, user: null },
     });
     emitConfigurationChanged(state.settings, nextSettings);
+    emitSettingsTextChanged('user', nextRaw, 'ui');
+
     if (userSaveDebounceTimer) clearTimeout(userSaveDebounceTimer);
     userSaveDebounceTimer = setTimeout(() => {
       userSaveDebounceTimer = null;
@@ -300,16 +525,54 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }, 250);
   },
 
-  loadWorkspaceSettings: async (workspacePath) => {
-    const prevSettings = get().settings;
+  applyUserSettingsText: async (text, source = 'editor') => {
+    cancelPendingSave('user');
+    const state = get();
     const defaults = getDefaultSettings();
-    const { userOverrides } = get();
+
+    if (source === 'editor') {
+      await saveUserSettingsText(text);
+    }
+
+    const parsed = parseSettingsText(text);
+    if (!parsed.ok) {
+      set({
+        userRawText: text,
+        parseError: { ...state.parseError, user: parsed.errors },
+      });
+      if (source === 'editor') {
+        toast.warning('User settings.json contains syntax errors — keeping previous valid settings');
+      }
+      return { ok: false, errors: parsed.errors };
+    }
+
+    const nextSettings = computeEffectiveSettings(defaults, parsed.value, state.workspaceOverrides);
+    set({
+      userRawText: text,
+      userOverrides: parsed.value,
+      settings: nextSettings,
+      parseError: { ...state.parseError, user: null },
+    });
+    emitConfigurationChanged(state.settings, nextSettings);
+    emitSettingsTextChanged('user', text, source);
+    return { ok: true };
+  },
+
+  loadWorkspaceSettings: async (workspacePath, source = 'disk') => {
+    cancelPendingSave('workspace');
+    contextKeyService.setContext('workspacePath', workspacePath);
+    const state = get();
+    const prevSettings = state.settings;
+    const defaults = getDefaultSettings();
+    const { userOverrides } = state;
 
     if (!workspacePath) {
       const nextSettings = computeEffectiveSettings(defaults, userOverrides, {});
       set({
         workspacePath: null,
         workspaceOverrides: {},
+        workspaceRawText: null,
+        parseError: { ...state.parseError, workspace: null },
         activeScope: 'user',
         settings: nextSettings,
       });
@@ -319,15 +582,39 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
     const effectiveUser = { ...defaults, ...userOverrides };
     const folderName = workspaceConfigService.getConfigFolderName(effectiveUser);
-    const wsOverrides = await workspaceConfigService.readWorkspaceSettings(workspacePath, folderName);
+    const result = await workspaceConfigService.readWorkspaceSettingsResult(workspacePath, folderName);
+
+    if (result.status === 'error') {
+      // Keep last good workspace overrides active when disk/editor JSON has syntax errors
+      const keptWs = state.workspacePath === workspacePath ? state.workspaceOverrides : {};
+      const nextSettings = computeEffectiveSettings(defaults, userOverrides, keptWs);
+      set({
+        workspacePath,
+        workspaceRawText: result.rawText,
+        workspaceOverrides: keptWs,
+        parseError: { ...state.parseError, workspace: result.errors },
+        settings: nextSettings,
+      });
+      if (source === 'editor') {
+        toast.warning('Workspace settings.json contains syntax errors — keeping previous valid settings');
+      }
+      return;
+    }
+
+    const wsOverrides = result.overrides ?? {};
     const nextSettings = computeEffectiveSettings(defaults, userOverrides, wsOverrides);
 
     set({
       workspacePath,
+      workspaceRawText: result.rawText,
       workspaceOverrides: wsOverrides,
+      parseError: { ...state.parseError, workspace: null },
       settings: nextSettings,
     });
     emitConfigurationChanged(prevSettings, nextSettings);
+    if (result.rawText !== null) {
+      emitSettingsTextChanged('workspace', result.rawText, source);
+    }
   },
 
   mergeDefaults: (newDefaults) => {
@@ -349,6 +636,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     if (changed) {
       emitConfigurationChanged(prevSettings, nextSettings);
     }
+    notifyDefaultSettingsDocsChanged();
   },
 
   resetToDefaults: async (explicitScope) => {
@@ -357,54 +645,71 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const defaults = getDefaultSettings();
 
     if (targetScope === 'workspace' && state.workspacePath) {
+      cancelPendingSave('workspace');
       const nextSettings = computeEffectiveSettings(defaults, state.userOverrides, {});
       set({
+        workspaceRawText: EMPTY_SETTINGS_JSONC_TEMPLATE,
         workspaceOverrides: {},
+        parseError: { ...state.parseError, workspace: null },
         settings: nextSettings,
       });
       emitConfigurationChanged(state.settings, nextSettings);
+      emitSettingsTextChanged('workspace', EMPTY_SETTINGS_JSONC_TEMPLATE, 'ui');
       await get().saveWorkspaceSettingsToDisk();
       return;
     }
 
+    cancelPendingSave('user');
     const nextSettings = computeEffectiveSettings(defaults, {}, state.workspaceOverrides);
     set({
+      userRawText: EMPTY_SETTINGS_JSONC_TEMPLATE,
       userOverrides: {},
+      parseError: { ...state.parseError, user: null },
       settings: nextSettings,
     });
     emitConfigurationChanged(state.settings, nextSettings);
+    emitSettingsTextChanged('user', EMPTY_SETTINGS_JSONC_TEMPLATE, 'ui');
     await get().saveSettingsToDisk();
   },
 
   initSettings: async () => {
-    const prevSettings = get().settings;
+    const state = get();
+    const prevSettings = state.settings;
     const defaults = getDefaultSettings();
-    const { workspaceOverrides } = get();
+    const { workspaceOverrides } = state;
     try {
       const jsoncText = await loadUserSettingsText();
 
       if (jsoncText !== null) {
-        const userConfig = parseJSONC(jsoncText) || {};
-        const cleanedUser: Record<string, any> = {};
-        for (const [k, v] of Object.entries(userConfig)) {
-          if (!valuesEqual(v, defaults[k])) {
-            cleanedUser[k] = v;
-          }
+        const parsed = parseSettingsText(jsoncText);
+        if (!parsed.ok) {
+          // Preserve in-memory overrides and raw disk text without overwriting
+          set({
+            userRawText: jsoncText,
+            parseError: { ...get().parseError, user: parsed.errors },
+            settings: computeEffectiveSettings(defaults, get().userOverrides, workspaceOverrides),
+          });
+          return;
         }
-        const nextSettings = computeEffectiveSettings(defaults, cleanedUser, workspaceOverrides);
+
+        const nextSettings = computeEffectiveSettings(defaults, parsed.value, workspaceOverrides);
         set({
-          userOverrides: cleanedUser,
+          userRawText: jsoncText,
+          userOverrides: parsed.value,
+          parseError: { ...get().parseError, user: null },
           settings: nextSettings,
         });
         emitConfigurationChanged(prevSettings, nextSettings);
       } else {
+        // Missing user settings file: do not write defaults/files eagerly
         const nextSettings = computeEffectiveSettings(defaults, {}, workspaceOverrides);
         set({
+          userRawText: null,
           userOverrides: {},
+          parseError: { ...get().parseError, user: null },
           settings: nextSettings,
         });
         emitConfigurationChanged(prevSettings, nextSettings);
-        void get().saveSettingsToDisk();
       }
     } catch (e) {
       console.error('[settingsStore] initSettings failed safely without wiping user settings:', e);
@@ -415,31 +720,68 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   saveSettingsToDisk: async () => {
-    const { userOverrides } = get();
-    const defaults = getDefaultSettings();
-    const overridesOnly: Record<string, any> = {};
-
-    Object.keys(userOverrides).forEach((key) => {
-      if (!valuesEqual(userOverrides[key], defaults[key])) {
-        overridesOnly[key] = userOverrides[key];
-      }
-    });
-
-    const jsoncString = generateSettingsJSONC(overridesOnly);
-    await saveUserSettingsText(jsoncString);
+    const { userRawText, parseError } = get();
+    if (parseError.user) return;
+    const textToWrite = userRawText ?? EMPTY_SETTINGS_JSONC_TEMPLATE;
+    await saveUserSettingsText(textToWrite);
   },
 
   saveWorkspaceSettingsToDisk: async () => {
-    const { workspacePath, workspaceOverrides, settings } = get();
-    if (!workspacePath) return;
+    const { workspacePath, workspaceRawText, settings, parseError } = get();
+    if (!workspacePath || parseError.workspace) return;
     const folderName = workspaceConfigService.getConfigFolderName(settings);
     const ignoreLocal = settings['workbench.workspace.gitignoreLocal'] !== false;
     const ignoreConfigFolder = Boolean(settings['workbench.workspace.gitignoreConfigFolder']);
 
-    await workspaceConfigService.writeWorkspaceSettings(workspacePath, workspaceOverrides, {
-      folderName,
-      ignoreLocal,
-      ignoreConfigFolder,
-    });
+    await workspaceConfigService.writeWorkspaceSettingsText(
+      workspacePath,
+      workspaceRawText ?? EMPTY_SETTINGS_JSONC_TEMPLATE,
+      {
+        folderName,
+        ignoreLocal,
+        ignoreConfigFolder,
+      },
+    );
   },
 }));
+
+function buildDefaultSettingsText(): string {
+  return generateDefaultSettingsJSONC(configRegistry.getAllSettings());
+}
+
+function buildSettingsSchemaText(): string {
+  return `${JSON.stringify(generateSettingsJsonSchema(configRegistry.getAllSettings()), null, 2)}\n`;
+}
+
+function notifyDefaultSettingsDocsChanged(): void {
+  notifyVirtualDocumentChanged(DEFAULT_SETTINGS_VIRTUAL_URI, buildDefaultSettingsText());
+  notifyVirtualDocumentChanged(SETTINGS_SCHEMA_VIRTUAL_URI, buildSettingsSchemaText());
+}
+
+configRegistry.subscribe(() => {
+  notifyDefaultSettingsDocsChanged();
+});
+
+registerVirtualDocument(USER_SETTINGS_VIRTUAL_URI, {
+  title: 'settings.json',
+  language: 'jsonc',
+  readOnly: false,
+  read: () => useSettingsStore.getState().getUserSettingsDocumentText(),
+  write: async (text: string) => {
+    await useSettingsStore.getState().applyUserSettingsText(text, 'editor');
+  },
+});
+
+registerVirtualDocument(DEFAULT_SETTINGS_VIRTUAL_URI, {
+  title: 'Default Settings',
+  language: 'jsonc',
+  readOnly: true,
+  read: () => buildDefaultSettingsText(),
+});
+
+registerVirtualDocument(SETTINGS_SCHEMA_VIRTUAL_URI, {
+  title: 'settings.schema.json',
+  language: 'json',
+  readOnly: true,
+  read: () => buildSettingsSchemaText(),
+});

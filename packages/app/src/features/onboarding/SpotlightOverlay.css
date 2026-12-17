@@ -102,7 +102,7 @@
   padding: 0;
 }
 
-.ms-spotlight-close-btn:hover {
+.ms-spotlight-close-btn:active {
   background-color: var(--ms-icon-hover-bg, rgba(255, 255, 255, 0.08));
   color: var(--ms-text-bright, #ffffff);
 }
@@ -194,7 +194,7 @@
   cursor: pointer;
 }
 
-.ms-spotlight-btn-ghost:hover {
+.ms-spotlight-btn-ghost:active {
   background-color: var(--ms-icon-hover-bg, rgba(255, 255, 255, 0.08));
 }
 
@@ -209,7 +209,7 @@
   cursor: pointer;
 }
 
-.ms-spotlight-btn-primary:hover {
+.ms-spotlight-btn-primary:active {
   filter: brightness(1.08);
 }
 

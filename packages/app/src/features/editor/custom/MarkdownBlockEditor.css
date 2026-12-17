@@ -43,7 +43,7 @@
   white-space: nowrap;
 }
 
-.ms-md-tool-btn:hover:not(:disabled) {
+.ms-md-tool-btn:active:not(:disabled) {
   background: var(--ms-icon-hover-bg, rgba(128, 128, 128, 0.18));
   color: var(--ms-text-bright, #ffffff);
 }

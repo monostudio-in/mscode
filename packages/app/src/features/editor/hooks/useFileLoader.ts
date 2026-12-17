@@ -7,7 +7,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { fs } from '@/core/fileSystem';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
-import { userKeybindingStore } from '@/core/keybindings/userKeybindingStore';
+import { getVirtualDocument, isVirtualDocument } from '@/core/services/virtualDocumentRegistry';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { recordFileEdited, recordFileOpened } from '@/core/services/fileMetadataService';
 import {
@@ -68,7 +68,8 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
     const isUntitled =
       !filePath ||
       filePath.startsWith('untitled');
-    const isRealDiskFile = isTrackableDiskFile(filePath) && filePath !== 'mscode://internal/keybindings.json';
+    const virtualDoc = getVirtualDocument(filePath);
+    const isRealDiskFile = isTrackableDiskFile(filePath) && !virtualDoc && !isVirtualDocument(filePath);
 
     if (!isUntitled) {
       recordFileOpened(filePath, useExplorerStore.getState().workspacePath);
@@ -101,8 +102,8 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
         let diskReadSucceeded = false;
         try {
           // Virtual File Interception
-          if (filePath === 'mscode://internal/keybindings.json') {
-            content = userKeybindingStore.getRawText();
+          if (virtualDoc) {
+            content = await virtualDoc.read();
           } else if (isUntitled) {
             // Brand-new buffer — no disk path yet
             content = '';

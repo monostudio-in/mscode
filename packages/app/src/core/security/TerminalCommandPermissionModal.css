@@ -84,7 +84,7 @@
   cursor: pointer;
 }
 
-.ms-cmd-perm-raw-toggle:hover {
+.ms-cmd-perm-raw-toggle:active {
   background: var(--ms-list-hoverBackground, rgba(128, 128, 128, 0.14));
 }
 

@@ -28,7 +28,7 @@
   cursor: pointer;
 }
 
-.ms-richtext-link:hover {
+.ms-richtext-link:active {
   text-decoration: underline;
 }
 
@@ -115,16 +115,16 @@
   flex-shrink: 0;
 }
 
-.ms-rt-pre-wrap:hover > .ms-rt-copy-btn,
+.ms-rt-pre-wrap.ms-touch-active > .ms-rt-copy-btn,
 .ms-rt-pre-wrap:focus-within > .ms-rt-copy-btn,
-.ms-rt-code-wrap:hover > .ms-rt-copy-btn,
+.ms-rt-code-wrap.ms-touch-active > .ms-rt-copy-btn,
 .ms-rt-code-wrap:focus-within > .ms-rt-copy-btn,
 .ms-rt-copy-btn.is-copied {
   opacity: 1;
   pointer-events: auto;
 }
 
-.ms-rt-copy-btn:hover {
+.ms-rt-copy-btn:active {
   color: var(--ms-text-main);
   border-color: var(--ms-accent, #007acc);
 }

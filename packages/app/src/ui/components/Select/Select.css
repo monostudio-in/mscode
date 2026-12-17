@@ -22,7 +22,7 @@
   min-width: 120px;
 }
 
-.ms-select-trigger:hover {
+.ms-select-trigger:active {
   background-color: var(--ms-hover-bg);
 }
 
@@ -102,7 +102,7 @@
   gap: 8px;
 }
 
-.ms-select-option:hover, .ms-select-option.selected {
+.ms-select-option.selected {
   background-color: var(--ms-bg-surface, var(--ms-icon-hover-bg));
   color: var(--ms-text-bright);
 }

@@ -68,7 +68,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.ms-explorer-input-paste-btn:hover:not(:disabled) {
+.ms-explorer-input-paste-btn:active:not(:disabled) {
   background: var(--ms-icon-hover-bg);
   color: var(--ms-text-main);
 }
@@ -168,7 +168,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.ms-explorer-suggest-row:hover {
+.ms-explorer-suggest-row:active {
   background: var(--ms-icon-hover-bg);
 }
 

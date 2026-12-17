@@ -235,7 +235,7 @@
   line-height: 1;
 }
 
-.ms-statusbar-item:hover {
+.ms-statusbar-item:active {
   background-color: var(
     --ms-statusbar-item-hover-bg,
     color-mix(in srgb, currentColor 14%, transparent)
@@ -277,10 +277,6 @@
   height: auto;
   padding: 8px 0;
   margin: 4px 0;
-}
-
-.ms-statusbar-more-btn:hover {
-  background: color-mix(in srgb, currentColor 20%, transparent);
 }
 
 .ms-statusbar-more-btn:active {

@@ -61,7 +61,7 @@
   border-radius: 2px;
 }
 
-.ms-ext-search-clear:hover {
+.ms-ext-search-clear:active {
   color: var(--ms-text-bright);
 }
 
@@ -80,7 +80,7 @@
   border-radius: 2px;
 }
 
-.ms-ext-filter-icon:hover,
+.ms-ext-filter-icon:active,
 .ms-ext-filter-icon.active {
   color: var(--ms-accent);
   background: var(--ms-icon-hover-bg);
@@ -132,7 +132,7 @@
   opacity: 0.7;
 }
 
-.ms-ext-active-chip .ms-icon:hover {
+.ms-ext-active-chip .ms-icon:active {
   opacity: 1;
 }
 
@@ -401,7 +401,7 @@
   transition: color 0.15s ease, transform 0.15s ease, background-color 0.15s ease;
 }
 
-.ms-ext-card__progress-cancel:hover {
+.ms-ext-card__progress-cancel:active {
   color: #f48771;
   background: rgba(244, 135, 113, 0.18);
   transform: scale(1.08);
@@ -422,12 +422,12 @@
   border-radius: 3px;
 }
 
-.ms-ext-action-icon:hover {
+.ms-ext-action-icon:active {
   color: var(--ms-text-bright);
   background: var(--ms-icon-hover-bg);
 }
 
-.ms-ext-action-icon--danger:hover {
+.ms-ext-action-icon--danger:active {
   color: #f48771;
   background: rgba(244, 135, 113, 0.12);
 }

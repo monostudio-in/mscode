@@ -48,10 +48,12 @@
   cursor: pointer;
   flex-shrink: 0;
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
-.ms-debug-start-btn:hover {
-  filter: brightness(1.08);
+.ms-debug-start-btn:active:not(:disabled) {
+  transform: scale(1.06);
 }
 
 .ms-debug-start-btn--full {
@@ -76,10 +78,12 @@
   color: var(--ms-text-main);
   cursor: pointer;
   flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
-.ms-debug-icon-btn:hover:not(:disabled) {
-  background: var(--ms-icon-hover-bg);
+.ms-debug-icon-btn:active:not(:disabled) {
+  transform: scale(1.16);
 }
 
 .ms-debug-icon-btn:disabled {
@@ -96,6 +100,12 @@
   padding: 2px 0;
   text-align: left;
   text-decoration: underline;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.ms-debug-link-btn:active {
+  transform: scale(1.04);
 }
 
 /* ── Tree rows (Variables, Watch, Call Stack, Breakpoints) ────────────────── */
@@ -109,10 +119,7 @@
   cursor: pointer;
   user-select: none;
   border-radius: 3px;
-}
-
-.ms-debug-row:hover {
-  background: var(--ms-icon-hover-bg);
+  -webkit-tap-highlight-color: transparent;
 }
 
 .ms-debug-row.is-active {
@@ -176,16 +183,17 @@
 }
 
 .ms-debug-row-actions {
-  display: none;
+  display: inline-flex;
   align-items: center;
   gap: 2px;
   margin-left: auto;
   flex-shrink: 0;
+  opacity: 0.72;
 }
 
-.ms-debug-row:hover .ms-debug-row-actions,
+.ms-debug-row.is-active .ms-debug-row-actions,
 .ms-debug-row:focus-within .ms-debug-row-actions {
-  display: inline-flex;
+  opacity: 1;
 }
 
 .ms-debug-inline-input {
@@ -273,7 +281,7 @@
 .ms-debug-toolbar {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 10px;
   padding: 0;
   width: fit-content;
   height: 30px;
@@ -327,7 +335,7 @@
 .ms-debug-toolbar-group {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 10px;
   height: 28px;
 }
 
@@ -345,10 +353,12 @@
   background: transparent;
   color: var(--ms-text-main);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
-.ms-debug-toolbar-btn:hover:not(:disabled) {
-  background: var(--ms-icon-hover-bg);
+.ms-debug-toolbar-btn:active:not(:disabled) {
+  transform: scale(1.16);
 }
 
 .ms-debug-toolbar-btn:disabled {
@@ -366,6 +376,11 @@
 
 .ms-debug-toolbar-btn.is-step {
   color: #75beff;
+}
+
+.ms-debug-toolbar-btn.is-inspector-toggle.is-active {
+  color: var(--ms-accent);
+  background: color-mix(in srgb, var(--ms-accent) 16%, transparent);
 }
 
 /* ── Debug Console (REPL) ─────────────────────────────────────────────────── */
@@ -462,73 +477,417 @@
   outline: none;
 }
 
-/* ── Phone Bottom Sheet Inspector ─────────────────────────────────────────── */
+/* ── Dockable / Resizable Debug Inspector Panel (Termis-parity) ───────────── */
 
-.ms-phone-debug-sheet {
-  position: fixed;
+.ms-debug-sheet {
+  display: flex;
+  flex-direction: column;
+  background-color: var(--ms-bg-main);
+  overflow: hidden;
+  width: 100%;
+  flex-shrink: 0;
+  position: relative;
+  border-top: 1px solid var(--ms-border-dark);
+}
+
+.ms-debug-sheet.dock-bottom-floating {
+  position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 100040;
-  display: flex;
-  flex-direction: column;
-  background: var(--ms-bg-side);
+  z-index: 32;
   border-top: 1px solid var(--ms-border-light);
-  border-top-left-radius: 12px;
-  border-top-right-radius: 12px;
-  box-shadow: 0 -6px 24px var(--ms-shadow);
-  overflow: hidden;
-  transition: height 0.2s ease;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.36);
 }
 
-.ms-phone-debug-sheet-handle {
+.ms-debug-sheet.dock-bottom {
+  position: relative;
+  border-top: 1px solid var(--ms-border-dark);
+}
+
+.ms-debug-sheet.dock-top {
+  position: relative;
+  border-top: none;
+  border-bottom: 1px solid var(--ms-border-dark);
+}
+
+.ms-debug-sheet.dock-right,
+.ms-debug-sheet.dock-left {
+  position: relative;
+  flex-direction: row;
+  width: auto;
+  min-width: 140px;
+  height: 100%;
+  border-top: none;
+  z-index: 2;
+}
+
+.ms-debug-sheet.dock-right {
+  border-left: 1px solid var(--ms-border-dark);
+}
+
+.ms-debug-sheet.dock-left {
+  border-right: 1px solid var(--ms-border-dark);
+}
+
+.ms-debug-sheet.is-minimized-bar {
+  height: auto;
+}
+
+.ms-debug-sheet.dock-right.is-minimized-bar,
+.ms-debug-sheet.dock-left.is-minimized-bar {
+  width: 34px;
+  min-width: 34px;
+  height: 100%;
+}
+
+.ms-debug-sheet.is-minimized-floating {
+  height: 0 !important;
+  min-height: 0;
+  border: none;
+  box-shadow: none;
+}
+
+.ms-debug-sheet.dock-right.is-minimized-floating,
+.ms-debug-sheet.dock-left.is-minimized-floating {
+  width: 0 !important;
+  min-width: 0;
+  height: 100% !important;
+  border: none;
+}
+
+.ms-debug-sheet.is-minimized-floating .ms-debug-sheet-content,
+.ms-debug-sheet.is-minimized-floating .ms-debug-sheet-header {
+  display: none;
+}
+
+.ms-debug-sheet.is-resizing {
+  user-select: none;
+}
+
+.ms-debug-sheet-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+}
+
+/* Resizers */
+.ms-debug-sheet-resizer {
+  position: relative;
+  z-index: 25;
+  height: 12px;
+  width: 100%;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  display: flex;
   align-items: center;
-  padding: 6px 12px 4px;
-  cursor: pointer;
+  justify-content: center;
+  background: var(--ms-bg-side);
+  flex-shrink: 0;
+  transition: background-color 120ms ease;
+}
+
+.ms-debug-sheet-resizer::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
   touch-action: none;
 }
 
-.ms-phone-debug-sheet-pill {
-  width: 36px;
-  height: 4px;
-  border-radius: 99px;
-  background: var(--ms-border-dark);
-  margin-bottom: 6px;
+.ms-debug-sheet-resizer.is-vertical {
+  width: 12px;
+  height: 100%;
+  cursor: ew-resize;
+  border-right: 1px solid var(--ms-border-dark);
 }
 
-.ms-phone-debug-sheet-tabs {
+.ms-debug-sheet-resizer.is-vertical.is-right-edge {
+  border-right: none;
+  border-left: 1px solid var(--ms-border-dark);
+}
+
+.ms-debug-sheet-resizer.is-vertical::after {
+  inset: 0 -4px;
+}
+
+.ms-debug-sheet-resizer.is-bottom {
+  border-top: 1px solid var(--ms-border-dark);
+}
+
+.ms-debug-sheet.is-resizing .ms-debug-sheet-resizer {
+  background: color-mix(in srgb, var(--ms-accent) 18%, var(--ms-bg-side));
+}
+
+.ms-debug-sheet-resizer-grip {
+  width: 36px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--ms-border-light);
+  opacity: 0.85;
+  transition: background-color 120ms ease, width 120ms ease, height 120ms ease;
+}
+
+.ms-debug-sheet-resizer.is-vertical .ms-debug-sheet-resizer-grip {
+  width: 3px;
+  height: 36px;
+}
+
+.ms-debug-sheet.is-resizing .ms-debug-sheet-resizer-grip {
+  background: var(--ms-accent);
+  width: 48px;
+}
+
+.ms-debug-sheet.is-resizing .ms-debug-sheet-resizer.is-vertical .ms-debug-sheet-resizer-grip {
+  width: 3px;
+  height: 48px;
+}
+
+/* Minimized side rail */
+.ms-debug-sheet-rail {
+  width: 100%;
+  height: 100%;
+  background: var(--ms-bg-side);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ms-debug-sheet-rail-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--ms-text-main);
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  font-weight: 600;
+}
+
+.ms-debug-sheet-rail-label span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.ms-debug-sheet-rail-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-debug-sheet-rail-btn {
+  background: none;
+  border: none;
+  color: var(--ms-text-faded);
+  width: 26px;
+  height: 26px;
+  padding: 0;
   display: flex;
   align-items: center;
-  width: 100%;
-  border-bottom: 1px solid var(--ms-border-light);
-}
-
-.ms-phone-debug-sheet-tab {
-  flex: 1;
-  min-height: 40px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--ms-text-faded);
-  font-size: 11.5px;
-  font-weight: 600;
+  justify-content: center;
+  border-radius: 4px;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
-.ms-phone-debug-sheet-tab.is-active {
-  color: var(--ms-text-bright);
-  border-bottom-color: var(--ms-accent);
+.ms-debug-sheet-rail-btn:active {
+  transform: scale(1.16);
 }
 
-.ms-phone-debug-sheet-body {
+/* Header & Tabs */
+.ms-debug-sheet-header {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  height: 35px;
+  background-color: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-dark);
+  padding: 0 10px 0 0;
+  flex-shrink: 0;
+  min-width: 0;
+  overflow: visible;
+}
+
+.ms-debug-sheet-header.is-header-resizable {
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ms-debug-sheet.dock-right .ms-debug-sheet-header.is-header-resizable,
+.ms-debug-sheet.dock-left .ms-debug-sheet-header.is-header-resizable {
+  cursor: ew-resize;
+}
+
+.ms-debug-sheet-header.is-minimized {
+  cursor: pointer;
+  border-bottom: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ms-debug-sheet-header-select {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  min-width: 102px;
+  max-width: 140px;
+  flex-shrink: 1;
+}
+
+.ms-debug-sheet-header-select .ms-select-container {
+  width: 100%;
+  min-width: 0;
+}
+
+.ms-debug-sheet-header-select .ms-select-trigger {
+  height: 25px;
+  min-height: 25px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.ms-debug-sheet-tabs {
+  display: flex;
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ms-debug-sheet-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ms-debug-sheet-tab {
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--ms-text-faded);
+  cursor: pointer;
+  border: none;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  user-select: none;
+  letter-spacing: 0.5px;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.ms-debug-sheet.dock-right .ms-debug-sheet-tab,
+.ms-debug-sheet.dock-left .ms-debug-sheet-tab {
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.ms-debug-sheet-tab.active {
+  color: var(--ms-text-main);
+  border-bottom: 1px solid var(--ms-accent);
+}
+
+.ms-debug-sheet-tab:active {
+  transform: scale(1.08);
+}
+
+/* Header Actions */
+.ms-debug-sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ms-debug-sheet-actions button {
+  background: none;
+  border: none;
+  color: var(--ms-text-faded);
+  cursor: pointer;
+  min-width: 24px;
+  height: 24px;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.ms-debug-sheet-actions button:active:not(:disabled) {
+  transform: scale(1.16);
+}
+
+.ms-debug-sheet-actions button.ms-debug-sheet-collapse-btn {
+  min-width: 30px;
+  padding: 0 6px;
+  color: var(--ms-text-main);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--ms-accent) 55%, var(--ms-border-light));
+  border-radius: 4px 4px 2px 2px;
+}
+
+/* Draggable Floating Bubble */
+.ms-debug-floating-btn {
+  position: fixed;
+  z-index: 952;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--ms-accent) 60%, var(--ms-border-light));
+  background: var(--ms-bg-side);
+  color: var(--ms-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+  transition: transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.ms-debug-floating-btn:active,
+.ms-debug-floating-btn.is-dragging {
+  transform: scale(1.14);
+}
+
+.ms-debug-floating-btn.is-dragging {
+  cursor: grabbing;
+}
+
+.ms-debug-sheet-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
 
-/* ── Editor Hover & Exception Banner ──────────────────────────────────────── */
+/* ── Editor Exception Banner & Variable Card ──────────────────────────────── */
 
 .ms-debug-exception-banner {
   display: flex;
@@ -558,7 +917,7 @@
   pointer-events: auto;
 }
 
-/* ── Compact / Touch targets (>= 44dp) ────────────────────────────────────── */
+/* ── Compact / Touch targets ──────────────────────────────────────────────── */
 
 @media (max-width: 720px), (pointer: coarse) {
   .ms-debug-toolbar-btn {

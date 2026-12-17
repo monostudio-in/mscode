@@ -5,6 +5,7 @@ import { userSnippetsService } from '@/core/services/userSnippetsService';
 import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useQuickKeyboardStore } from '@/store/quickKeyboardStore';
+import { getVirtualDocument } from '@/core/services/virtualDocumentRegistry';
 
 interface UseEditorLifecycleParams {
   monaco: any;
@@ -80,8 +81,9 @@ export function useEditorLifecycle({
         insertSpaces: viewState?.insertSpaces ?? settings['editor.insertSpaces'] ?? true 
       });
 
-      if (filePath === 'mscode://internal/keybindings.json') {
-        monaco.editor.setModelLanguage(model, 'json');
+      const virtualDoc = getVirtualDocument(filePath);
+      if (virtualDoc?.language) {
+        monaco.editor.setModelLanguage(model, virtualDoc.language);
       } else if (viewState?.languageId) {
         monaco.editor.setModelLanguage(model, viewState.languageId);
       } else {

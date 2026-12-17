@@ -51,7 +51,7 @@
   transition: all 0.1s;
 }
 
-.ms-mi-action-icon:hover {
+.ms-mi-action-icon:active {
   opacity: 1;
   background: rgba(255,255,255,0.1);
 }
@@ -79,7 +79,7 @@
   transition: background-color 0.1s;
 }
 
-.ms-mi-sidebar-item:hover { background-color: rgba(255,255,255,0.05); }
+.ms-mi-sidebar-item:active { background-color: rgba(255,255,255,0.05); }
 .ms-mi-sidebar-item.active {
   background-color: var(--ms-list-active-bg, #04395e);
   color: #fff;
@@ -97,7 +97,7 @@
   opacity: 0.8;
 }
 
-.ms-mi-folder-toggle:hover {
+.ms-mi-folder-toggle:active {
   background: rgba(255,255,255,0.1);
   opacity: 1;
 }
@@ -135,7 +135,7 @@
   border-radius: 4px;
 }
 
-.ms-mi-mobile-toggle:hover {
+.ms-mi-mobile-toggle:active {
   background: rgba(255,255,255,0.05);
   color: #fff;
 }
@@ -242,7 +242,7 @@
   border: 1px solid transparent;
   transition: background-color 0.1s;
 }
-.ms-menu-node:hover {
+.ms-menu-node:active {
   background-color: rgba(255,255,255,0.05);
   border-color: var(--ms-border-color, #444);
 }
@@ -341,8 +341,8 @@
 
 /* ── Nodes ── */
 .gn { transition: opacity 0.15s; }
-.gn:hover { opacity: 0.9; }
-.gn:hover .gn-shadow { opacity: 0.7; }
+.gn:active { opacity: 0.9; }
+.gn:active .gn-shadow { opacity: 0.7; }
 
 .gn-shadow { fill: rgba(0,0,0,0.45); }
 

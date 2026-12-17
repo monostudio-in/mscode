@@ -51,7 +51,7 @@
   border-radius: 4px;
 }
 
-.ms-output-actions button:hover {
+.ms-output-actions button:active {
   color: var(--ms-text-main);
   background: var(--ms-icon-hover-bg);
 }
@@ -65,7 +65,7 @@
   font-weight: 600;
 }
 
-.ms-output-actions .ms-output-stop-btn:hover {
+.ms-output-actions .ms-output-stop-btn:active {
   color: #ffffff;
   background: rgba(244, 135, 113, 0.28);
 }

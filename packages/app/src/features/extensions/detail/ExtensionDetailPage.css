@@ -89,7 +89,7 @@
   flex-shrink: 0; /* Guard item boundaries against layout compression in high element count sets */
 }
 
-.ms-ext-detail-tab-btn:hover {
+.ms-ext-detail-tab-btn:active {
   color: var(--ms-text-main);
 }
 
@@ -219,7 +219,7 @@
   cursor: pointer;
 }
 
-.ms-ext-detail-metadata__copy:hover {
+.ms-ext-detail-metadata__copy:active {
   color: var(--ms-text-bright);
   border-color: var(--ms-accent);
 }

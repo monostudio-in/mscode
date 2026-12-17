@@ -419,7 +419,7 @@
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.ms-untitled-hint-action:hover,
+.ms-untitled-hint-action:active,
 .ms-untitled-hint-action:focus-visible {
   background: var(--ms-bg-surface, rgba(255, 255, 255, 0.06));
   color: var(--ms-text-main, #e0e0e0);

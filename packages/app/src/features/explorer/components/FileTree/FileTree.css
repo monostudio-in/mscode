@@ -25,12 +25,7 @@
   box-sizing: border-box;
 }
 
-/* Ensure zero sticky hover highlight on Explorer rows and folders; active feedback comes from touchEffects.css (.ms-touch-item) */
-.ms-file-tree-root .ms-collapsible-header:not(.ms-sidebar-section-header):hover,
-.ms-collapsible-header.ms-git-folder-header:hover {
-  background-color: var(--ms-bg-side);
-  color: var(--ms-text-main);
-}
+/* Active feedback comes from touchEffects.css (.ms-touch-item) */
 
 /* Inline Input Style */
 .ms-file-input {
@@ -59,7 +54,7 @@
   transition: opacity 0.2s ease;
 }
 
-.ms-empty-btn:hover {
+.ms-empty-btn:active {
   opacity: 0.9;
 }
 
@@ -74,7 +69,7 @@
   border-radius: 4px;
 }
 
-.ms-file-tree-container::-webkit-scrollbar-thumb:hover {
+.ms-file-tree-container::-webkit-scrollbar-thumb:active {
   background-color: var(--ms-text-faded);
 }
 
@@ -245,7 +240,7 @@
   flex-shrink: 0;
 }
 
-.ms-tree-filter-clear:hover {
+.ms-tree-filter-clear:active {
   background: var(--ms-icon-hover-bg);
   color: var(--ms-text-bright, var(--ms-text-main));
 }

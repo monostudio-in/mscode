@@ -1,5 +1,6 @@
 // src/features/debug/components/DebugToolbar.tsx
 import React, { useEffect, useRef, useState } from 'react';
+import { haptic } from '@mono/editor';
 import { debugSessionManager, useDebugStore } from '@/core/debug';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
@@ -16,6 +17,8 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
   const inDebugMode = useDebugStore((s) => s.inDebugMode);
   const sessions = useDebugStore((s) => s.sessions);
   const activeSessionId = useDebugStore((s) => s.activeSessionId);
+  const phoneSheetSnap = useDebugStore((s) => s.phoneSheetSnap);
+  const isPanelMinimized = useDebugStore((s) => s.isPanelMinimized);
   const togglePhoneSheet = useDebugStore((s) => s.togglePhoneSheet);
   const viewportSizeClass = useDeviceStore((s) => s.viewportSizeClass);
   const formFactor = useDeviceStore((s) => s.formFactor);
@@ -23,9 +26,10 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
   const locationSetting = String(
     useSettingsStore((s) => s.settings['debug.toolBarLocation']) || 'floating',
   );
-  const showInspectorInToolbar = Boolean(
-    useSettingsStore((s) => s.settings['debug.toolbar.showInspectorButton']),
+  const showInspectorSetting = useSettingsStore(
+    (s) => s.settings['debug.toolbar.showInspectorButton'],
   );
+  const showInspectorInToolbar = showInspectorSetting !== false;
 
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number }>(() => ({
@@ -42,7 +46,6 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
   } | null>(null);
   const suppressClickRef = useRef(false);
 
-  const isCompact = viewportSizeClass === 'compact';
   const effectiveDocked = locationSetting === 'docked';
   // Show grip only on large desktop/laptop screens (never on phones, even in horizontal orientation)
   const showDesktopDragGrip =
@@ -79,6 +82,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
   const isStopped = active.state === 'stopped';
   const isAttach = active.request === 'attach';
   const supportsStepBack = Boolean(active.capabilities.supportsStepBack);
+  const isSheetOpen = phoneSheetSnap !== 'closed' && !isPanelMinimized;
 
   const onDragStart = (e: React.PointerEvent) => {
     if (effectiveDocked) return;
@@ -138,6 +142,11 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
     }
   };
 
+  const runToolbarAction = (action: () => void) => {
+    haptic('soft');
+    action();
+  };
+
   return (
     <div
       ref={toolbarRef}
@@ -154,96 +163,106 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
       <div className="ms-debug-toolbar-group">
         {showDesktopDragGrip && (
           <div className="ms-debug-toolbar-drag" title={t('Drag toolbar')}>
-            <Icon name="gripper" size={14} />
+            <Icon name="gripper" size={16} />
           </div>
         )}
 
         {isStopped ? (
           <button
             type="button"
+            data-ms-haptic="handled"
             className="ms-debug-toolbar-btn is-continue"
             title={t('Continue (F5)')}
-            onClick={() => void commands.executeCommand('workbench.action.debug.continue')}
+            onClick={() => runToolbarAction(() => void commands.executeCommand('workbench.action.debug.continue'))}
           >
-            <Icon name="debug-continue" size={15} />
+            <Icon name="debug-continue" size={17} />
           </button>
         ) : (
           <button
             type="button"
+            data-ms-haptic="handled"
             className="ms-debug-toolbar-btn is-step"
             title={t('Pause (F6)')}
-            onClick={() => void commands.executeCommand('workbench.action.debug.pause')}
+            onClick={() => runToolbarAction(() => void commands.executeCommand('workbench.action.debug.pause'))}
           >
-            <Icon name="debug-pause" size={15} />
+            <Icon name="debug-pause" size={17} />
           </button>
         )}
 
         <button
           type="button"
+          data-ms-haptic="handled"
           className="ms-debug-toolbar-btn is-step"
           title={t('Step Over (F10)')}
           disabled={!isStopped}
-          onClick={() => void commands.executeCommand('workbench.action.debug.stepOver')}
+          onClick={() => runToolbarAction(() => void commands.executeCommand('workbench.action.debug.stepOver'))}
         >
-          <Icon name="debug-step-over" size={15} />
+          <Icon name="debug-step-over" size={17} />
         </button>
 
         <button
           type="button"
+          data-ms-haptic="handled"
           className="ms-debug-toolbar-btn is-step"
           title={t('Step Into (F11)')}
           disabled={!isStopped}
-          onClick={() => void commands.executeCommand('workbench.action.debug.stepInto')}
+          onClick={() => runToolbarAction(() => void commands.executeCommand('workbench.action.debug.stepInto'))}
         >
-          <Icon name="debug-step-into" size={15} />
+          <Icon name="debug-step-into" size={17} />
         </button>
 
         <button
           type="button"
+          data-ms-haptic="handled"
           className="ms-debug-toolbar-btn is-step"
           title={t('Step Out (Shift+F11)')}
           disabled={!isStopped}
-          onClick={() => void commands.executeCommand('workbench.action.debug.stepOut')}
+          onClick={() => runToolbarAction(() => void commands.executeCommand('workbench.action.debug.stepOut'))}
         >
-          <Icon name="debug-step-out" size={15} />
+          <Icon name="debug-step-out" size={17} />
         </button>
 
         {supportsStepBack && (
           <button
             type="button"
+            data-ms-haptic="handled"
             className="ms-debug-toolbar-btn is-step"
             title={t('Step Back')}
             disabled={!isStopped}
-            onClick={() => void commands.executeCommand('workbench.action.debug.stepBack')}
+            onClick={() => runToolbarAction(() => void commands.executeCommand('workbench.action.debug.stepBack'))}
           >
-            <Icon name="debug-step-back" size={15} />
+            <Icon name="debug-step-back" size={17} />
           </button>
         )}
 
         <button
           type="button"
+          data-ms-haptic="handled"
           className="ms-debug-toolbar-btn is-continue"
           title={t('Restart (Ctrl+Shift+F5)')}
-          onClick={() => void commands.executeCommand('workbench.action.debug.restart')}
+          onClick={() => runToolbarAction(() => void commands.executeCommand('workbench.action.debug.restart'))}
         >
-          <Icon name="debug-restart" size={15} />
+          <Icon name="debug-restart" size={17} />
         </button>
 
         <button
           type="button"
+          data-ms-haptic="handled"
           className="ms-debug-toolbar-btn is-stop"
           title={isAttach ? t('Disconnect') : t('Stop (Shift+F5)')}
           onClick={() =>
-            void commands.executeCommand(
-              isAttach ? 'workbench.action.debug.disconnect' : 'workbench.action.debug.stop',
+            runToolbarAction(() =>
+              void commands.executeCommand(
+                isAttach ? 'workbench.action.debug.disconnect' : 'workbench.action.debug.stop',
+              ),
             )
           }
         >
-          <Icon name={isAttach ? 'debug-disconnect' : 'debug-stop'} size={15} />
+          <Icon name={isAttach ? 'debug-disconnect' : 'debug-stop'} size={17} />
         </button>
       </div>
 
-      {(sessions.length > 1 || (isCompact && showInspectorInToolbar)) && (
+      {(sessions.length > 1 || showInspectorInToolbar) && (
         <div className="ms-debug-toolbar-group">
           {sessions.length > 1 && (
             <select
@@ -269,14 +288,17 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
             </select>
           )}
 
-          {isCompact && showInspectorInToolbar && (
+          {showInspectorInToolbar && (
             <button
               type="button"
-              className="ms-debug-toolbar-btn"
-              title={t('Toggle Debug Inspector')}
-              onClick={() => togglePhoneSheet()}
+              data-ms-haptic="handled"
+              className={`ms-debug-toolbar-btn is-inspector-toggle${isSheetOpen ? ' is-active' : ''}`}
+              title={isSheetOpen ? t('Hide Debug Panel') : t('Show Debug Panel')}
+              aria-label={isSheetOpen ? t('Hide Debug Panel') : t('Show Debug Panel')}
+              aria-pressed={isSheetOpen}
+              onClick={() => runToolbarAction(() => togglePhoneSheet())}
             >
-              <Icon name="list-tree" size={15} />
+              <Icon name="list-tree" size={17} />
             </button>
           )}
         </div>

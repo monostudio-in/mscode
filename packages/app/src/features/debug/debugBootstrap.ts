@@ -99,6 +99,7 @@ function syncDebugStatusBar(): void {
         useDebugStore.getState().togglePhoneSheet();
       } else {
         void commands.executeCommand('workbench.view.debug');
+        useDebugStore.getState().togglePhoneSheet();
       }
     },
   };
@@ -380,6 +381,24 @@ export function bootstrapDebug(): void {
     if (s.workspacePath !== lastWs) {
       lastWs = s.workspacePath;
       void reloadWorkspaceLaunchConfigs();
+    }
+  });
+
+  // Keep Debug panel dock location synced when changed from Settings
+  let lastDebugPanelDefaultLoc = useSettingsStore.getState().settings['debug.panel.defaultLocation'];
+  useSettingsStore.subscribe((s) => {
+    const nextLoc = s.settings['debug.panel.defaultLocation'];
+    if (nextLoc !== lastDebugPanelDefaultLoc) {
+      lastDebugPanelDefaultLoc = nextLoc;
+      if (
+        nextLoc === 'bottom' ||
+        nextLoc === 'bottom-floating' ||
+        nextLoc === 'top' ||
+        nextLoc === 'left' ||
+        nextLoc === 'right'
+      ) {
+        useDebugStore.getState().setPanelLocation(nextLoc);
+      }
     }
   });
 }

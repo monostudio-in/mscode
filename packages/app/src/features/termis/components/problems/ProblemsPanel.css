@@ -61,7 +61,7 @@
   transition: opacity 0.12s, background 0.12s;
 }
 
-.ms-problems-summary-btn:hover {
+.ms-problems-summary-btn:active {
   background: var(--ms-menu-hover-bg, rgba(255,255,255,0.06));
 }
 
@@ -98,7 +98,7 @@
   transition: background 0.12s, color 0.12s, border-color 0.12s, opacity 0.12s;
 }
 
-.ms-problems-copy-btn:hover:not(:disabled) {
+.ms-problems-copy-btn:active:not(:disabled) {
   background: var(--ms-menu-hover-bg, rgba(255,255,255,0.08));
   color: var(--ms-text-bright);
 }
@@ -221,7 +221,6 @@
   transition: background 0.1s;
 }
 
-.ms-problems-marker-row:hover,
 .ms-problems-marker-row:active {
   background: var(--ms-menu-hover-bg, rgba(255,255,255,0.06));
 }
@@ -255,7 +254,7 @@
   transition: background 0.1s;
 }
 
-.ms-problems-related-row:hover {
+.ms-problems-related-row:active {
   background: var(--ms-menu-hover-bg, rgba(255,255,255,0.05));
 }
 

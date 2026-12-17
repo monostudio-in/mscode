@@ -387,7 +387,7 @@ async function buildRecentFilesItems(filter: string, maxItems = 50): Promise<Qui
   >();
 
   for (const rec of getAllFileMetadata()) {
-    if (!rec.path) continue;
+    if (!rec.path || rec.path.startsWith('mscode://') || rec.path.startsWith('untitled')) continue;
     const ts = Math.max(rec.lastOpened ?? 0, rec.lastEdited ?? 0, rec.createdAt ?? 0);
     byPath.set(rec.path, {
       path: rec.path,

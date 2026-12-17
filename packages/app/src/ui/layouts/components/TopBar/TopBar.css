@@ -63,7 +63,7 @@
   color: var(--ms-text-main);
   }
 .top-bar .hamburger-menu { width: var(--ms-activity-width, 44px); flex-shrink: 0; background: transparent; overflow: hidden; }
-.top-bar .hamburger-menu:hover { background: var(--ms-icon-hover-bg); }
+.top-bar .hamburger-menu:active { background: var(--ms-icon-hover-bg); }
 
 /* --- Tabs --- */
 .tab-container {
@@ -284,7 +284,7 @@
   background: var(--ms-bg-side);
 }
 
-.top-bar.top-bar--mobile-autohide .hamburger-menu:hover {
+.top-bar.top-bar--mobile-autohide .hamburger-menu:active {
   background-color: var(--ms-bg-side);
   background-image: linear-gradient(var(--ms-icon-hover-bg), var(--ms-icon-hover-bg));
 }
@@ -347,7 +347,7 @@
   color: var(--ms-text-main);
   opacity: 0.8;
 }
-.toptitle-icon-btn:hover {
+.toptitle-icon-btn:active {
   background-color: var(--ms-icon-hover-bg);
   opacity: 1;
 }
@@ -360,7 +360,7 @@
   cursor: pointer;
   opacity: 0.7;
 }
-.more-tools:hover { 
+.more-tools:active { 
   opacity: 1; 
   background: var(--ms-icon-hover-bg); 
 }
@@ -407,7 +407,7 @@
   padding: 4px;
   border-radius: 4px;
 }
-.tab-bar-overview-close-btn:hover { opacity: 1; background: var(--ms-icon-hover-bg); }
+.tab-bar-overview-close-btn:active { opacity: 1; background: var(--ms-icon-hover-bg); }
 
 /* PEEK MODE HEADER (Replaces OPEN EDITORS header when long-pressing a tab in overview) */
 .tab-bar-peek-header {
@@ -454,7 +454,6 @@
   margin-inline-start: 2px;
 }
 
-.tab-bar-peek-close-btn:hover,
 .tab-bar-peek-close-btn:active {
   opacity: 1;
   background: var(--ms-icon-hover-bg);

@@ -222,7 +222,7 @@
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.ms-theme-swatch-card:hover {
+.ms-theme-swatch-card:active {
   border-color: var(--ms-text-faded);
 }
 
@@ -475,7 +475,7 @@
   touch-action: pan-y;
 }
 
-.ms-suggest-demo-row:hover {
+.ms-suggest-demo-row:active {
   background: var(--ms-menu-hover-bg, rgba(255, 255, 255, 0.06));
 }
 

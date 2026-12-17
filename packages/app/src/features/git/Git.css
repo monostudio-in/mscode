@@ -8,7 +8,7 @@
   background-color: var(--ms-separator);
   border-radius: 3px;
 }
-.git-panel-body::-webkit-scrollbar-thumb:hover {
+.git-panel-body::-webkit-scrollbar-thumb:active {
   background-color: var(--ms-text-faded);
 }
 

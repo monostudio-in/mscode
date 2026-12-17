@@ -277,6 +277,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
         )}
 
         {!hideTabsChrome && termisIsOpen && termisLocation === 'left' && <TermisPanel mode="panel" />}
+        {!hideTabsChrome && <PhoneDebugSheet dockSlot="left" />}
 
         <div className="content-area" style={{ position: 'relative', zIndex: 1 }} onClick={handleEditorClick}>
           {!hideTabsChrome && topBarPosition === 'top' && (
@@ -383,13 +384,16 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
             </div>
           )}
           {termisIsOpen && termisLocation === 'top' && <TermisPanel mode="panel" />}
+          {!hideTabsChrome && <PhoneDebugSheet dockSlot="top" />}
           <div className="ms-editor-stage">
             <article className="editor-view">
               <EditorWorkbenchStage>{children}</EditorWorkbenchStage>
             </article>
             {!hideTabsChrome && termisIsOpen && termisLocation === 'bottom-floating' && <TermisPanel mode="panel" />}
+            {!hideTabsChrome && <PhoneDebugSheet dockSlot="bottom-floating" />}
           </div>
           {!hideTabsChrome && termisIsOpen && termisLocation === 'bottom' && <TermisPanel mode="panel" />}
+          {!hideTabsChrome && <PhoneDebugSheet dockSlot="bottom" />}
           {!hideTabsChrome && <QuickKeyboardBar />}
           {!hideTabsChrome && topBarPosition === 'bottom' && (
             <TopBar
@@ -401,6 +405,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
           )}
         </div>
         {!hideTabsChrome && termisIsOpen && termisLocation === 'right' && <TermisPanel mode="panel" />}
+        {!hideTabsChrome && <PhoneDebugSheet dockSlot="right" />}
       </div>
 
         {/* Right edge Status Bars (primary and/or split) */}
@@ -429,7 +434,6 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
 
       <ContextMenuHost />
       <DebugToolbar />
-      <PhoneDebugSheet />
       <DebugOverlays />
       <BrowserOverlay />
       <ExtensionModalHost />

@@ -94,7 +94,7 @@
   padding: 0;
 }
 
-.ms-search-editor-icon-btn:hover:not(:disabled) {
+.ms-search-editor-icon-btn:active:not(:disabled) {
   background: var(--ms-icon-hover-bg, rgba(128, 128, 128, 0.18));
   color: var(--ms-text-bright, #ffffff);
 }
@@ -174,7 +174,7 @@
   cursor: pointer;
 }
 
-.ms-search-editor-mode-item:hover {
+.ms-search-editor-mode-item:active {
   background: var(--ms-icon-hover-bg, rgba(128, 128, 128, 0.18));
   color: var(--ms-text-bright, #ffffff);
 }
@@ -215,7 +215,7 @@
   flex-shrink: 0;
 }
 
-.ms-search-editor-plain-icon-btn:hover:not(:disabled) {
+.ms-search-editor-plain-icon-btn:active:not(:disabled) {
   color: var(--ms-text-bright, #ffffff);
 }
 
@@ -303,7 +303,7 @@
   white-space: nowrap;
 }
 
-.ms-search-editor-action-btn:hover:not(:disabled) {
+.ms-search-editor-action-btn:active:not(:disabled) {
   background: var(--ms-icon-hover-bg, rgba(128, 128, 128, 0.24));
   color: var(--ms-text-bright, #ffffff);
 }
@@ -469,7 +469,7 @@
   padding: 0 4px;
 }
 
-.ms-search-editor-hunk-jump:hover {
+.ms-search-editor-hunk-jump:active {
   text-decoration: underline;
 }
 

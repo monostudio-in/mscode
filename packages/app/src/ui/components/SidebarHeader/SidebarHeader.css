@@ -20,6 +20,6 @@
   transition: opacity 0.2s;
 }
 
-.ms-sidebar-action-icon:hover {
+.ms-sidebar-action-icon:active {
   opacity: 1;
 }

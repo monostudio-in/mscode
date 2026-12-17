@@ -165,10 +165,6 @@
   transition: transform 120ms ease, background-color 140ms ease;
 }
 
-.ms-status-hub-icon-btn:hover {
-  background: var(--ms-icon-hover-bg);
-}
-
 .ms-status-hub-icon-btn:active {
   transform: scale(0.93);
 }
@@ -237,10 +233,6 @@
 .ms-status-hub-git-card--primary {
   background: color-mix(in srgb, var(--ms-accent) 13%, var(--ms-bg-side));
   border-color: color-mix(in srgb, var(--ms-accent) 34%, var(--ms-border-light));
-}
-
-.ms-status-hub-git-card:hover {
-  background: var(--ms-icon-hover-bg);
 }
 
 .ms-status-hub-git-card:active {
@@ -373,11 +365,6 @@
   text-overflow: ellipsis;
 }
 
-.ms-status-hub-diag-card:hover,
-.ms-status-hub-terminal-card:hover {
-  background: var(--ms-icon-hover-bg);
-}
-
 .ms-status-hub-diag-card:active,
 .ms-status-hub-terminal-card:active {
   transform: scale(0.96);
@@ -417,7 +404,7 @@
   grid-column: span 2;
 }
 
-.ms-status-hub-metro-tile:hover {
+.ms-status-hub-metro-tile:active {
   background: var(--ms-icon-hover-bg);
   border-color: color-mix(in srgb, var(--ms-accent) 45%, var(--ms-border-light));
 }

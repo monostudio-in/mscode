@@ -181,11 +181,11 @@
   background-color: rgba(245, 158, 11, 0.1);
 }
 
-.ms-splash-corner-btn:hover {
+.ms-splash-corner-btn:active {
   background-color: var(--ms-splash-track, rgba(255, 255, 255, 0.1));
 }
 
-.ms-splash-corner-btn--safe-mode:hover {
+.ms-splash-corner-btn--safe-mode:active {
   border-color: rgba(245, 158, 11, 0.72);
   background-color: rgba(245, 158, 11, 0.18);
 }

@@ -33,7 +33,7 @@
   transition: background 0.1s;
 }
 
-.ms-bookmark-tab:hover {
+.ms-bookmark-tab:active {
   background-color: var(--ms-bg-active);
 }
 
@@ -45,7 +45,7 @@
   opacity: 0.6;
 }
 
-.ms-bookmark-close:hover {
+.ms-bookmark-close:active {
   opacity: 1;
   background-color: rgba(255, 0, 0, 0.1);
   color: #ff5555;

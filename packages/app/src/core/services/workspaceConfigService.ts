@@ -12,7 +12,12 @@
 // Folder and files are created LAZILY on first write — missing folders never throw errors.
 
 import { fs } from '@/core/fileSystem';
-import { parseJSONC } from '@/utils/jsoncUtils';
+import {
+  EMPTY_SETTINGS_JSONC_TEMPLATE,
+  parseJSONC,
+  parseSettingsText,
+  type SettingsParseError,
+} from '@/utils/jsoncUtils';
 import { snippets as snippetRegistry } from '@/core/extensionAPI/registry/snippetRegistry';
 
 export interface WorkspaceExtensionsConfig {
@@ -199,21 +204,69 @@ export const workspaceConfigService = {
 
   // ── settings.json ──────────────────────────────────────────────────────────
 
+  async readWorkspaceSettingsResult(
+    workspacePath: string | null | undefined,
+    folderName = '.mscode',
+  ): Promise<{
+    status: 'missing' | 'empty' | 'ok' | 'error';
+    rawText: string | null;
+    overrides: Record<string, any> | null;
+    errors: SettingsParseError[];
+    filePath: string | null;
+  }> {
+    if (!workspacePath) {
+      return { status: 'missing', rawText: null, overrides: {}, errors: [], filePath: null };
+    }
+    const path = this.getFilePath(workspacePath, 'settings.json', folderName);
+    let raw: string;
+    try {
+      raw = await fs.readFile(path);
+    } catch {
+      return { status: 'missing', rawText: null, overrides: {}, errors: [], filePath: path };
+    }
+
+    const parsed = parseSettingsText(raw);
+    if (!parsed.ok) {
+      return { status: 'error', rawText: raw, overrides: null, errors: parsed.errors, filePath: path };
+    }
+    return {
+      status: parsed.isEmpty ? 'empty' : 'ok',
+      rawText: raw,
+      overrides: parsed.value,
+      errors: [],
+      filePath: path,
+    };
+  },
+
   async readWorkspaceSettings(
     workspacePath: string | null | undefined,
     folderName = '.mscode',
   ): Promise<Record<string, any>> {
-    if (!workspacePath) return {};
-    const path = this.getFilePath(workspacePath, 'settings.json', folderName);
-    try {
-      const raw = await fs.readFile(path);
-      if (!raw || !raw.trim()) return {};
-      const parsed = parseJSONC(raw);
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-    } catch {
-      // Missing .mscode/ or settings.json is completely normal
-      return {};
-    }
+    const res = await this.readWorkspaceSettingsResult(workspacePath, folderName);
+    return res.overrides ?? {};
+  },
+
+  async writeWorkspaceSettingsText(
+    workspacePath: string,
+    rawText: string,
+    options?: {
+      folderName?: string;
+      ignoreLocal?: boolean;
+      ignoreConfigFolder?: boolean;
+    },
+  ): Promise<string> {
+    const folder = sanitizeConfigFolderName(options?.folderName);
+    await this.ensureConfigDir(workspacePath, folder);
+    const path = this.getFilePath(workspacePath, 'settings.json', folder);
+    const textToWrite =
+      typeof rawText === 'string' && rawText.length > 0 ? rawText : EMPTY_SETTINGS_JSONC_TEMPLATE;
+    await fs.writeFile(path, textToWrite);
+    await this.ensureWorkspaceGitignore(workspacePath, {
+      folderName: folder,
+      ignoreLocal: options?.ignoreLocal,
+      ignoreConfigFolder: options?.ignoreConfigFolder,
+    });
+    return path;
   },
 
   async writeWorkspaceSettings(
@@ -225,20 +278,11 @@ export const workspaceConfigService = {
       ignoreConfigFolder?: boolean;
     },
   ): Promise<string> {
-    const folder = sanitizeConfigFolderName(options?.folderName);
-    await this.ensureConfigDir(workspacePath, folder);
-    const path = this.getFilePath(workspacePath, 'settings.json', folder);
-    const sorted: Record<string, any> = {};
-    for (const key of Object.keys(overrides).sort()) {
-      sorted[key] = overrides[key];
-    }
-    await fs.writeFile(path, `${JSON.stringify(sorted, null, 2)}\n`);
-    await this.ensureWorkspaceGitignore(workspacePath, {
-      folderName: folder,
-      ignoreLocal: options?.ignoreLocal,
-      ignoreConfigFolder: options?.ignoreConfigFolder,
-    });
-    return path;
+    return this.writeWorkspaceSettingsText(
+      workspacePath,
+      `${JSON.stringify(overrides, null, 2)}\n`,
+      options,
+    );
   },
 
   // ── extensions.json ────────────────────────────────────────────────────────

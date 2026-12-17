@@ -82,7 +82,7 @@
   cursor: pointer;
 }
 
-.ms-git-peek-btn:hover:not(:disabled) {
+.ms-git-peek-btn:active:not(:disabled) {
   background: var(--ms-bg-hover, rgba(255, 255, 255, 0.1));
 }
 

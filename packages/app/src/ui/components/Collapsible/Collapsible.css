@@ -116,7 +116,7 @@
   transition: background-color 0.2s ease;
 }
 
-.ms-collapsible-content.with-guide-line:hover::before {
+.ms-collapsible-content.with-guide-line:focus-within::before {
   background-color: var(--ms-border-light, rgba(255, 255, 255, 0.3));
 }
 

@@ -202,32 +202,6 @@ export function registerTaskActions(): void {
   );
 
   commands.registerCommand(
-    'workbench.action.openWorkspaceSettingsFile',
-    async () => {
-      const ws = useExplorerStore.getState().workspacePath;
-      if (!ws) {
-        toast('Open a workspace folder first.', { icon: 'warning' });
-        return;
-      }
-      const { settings, workspaceOverrides } = useSettingsStore.getState();
-      const folderName = workspaceConfigService.getConfigFolderName(settings);
-      const filePath = await workspaceConfigService.writeWorkspaceSettings(ws, workspaceOverrides, {
-        folderName,
-        ignoreLocal: settings['workbench.workspace.gitignoreLocal'] !== false,
-        ignoreConfigFolder: Boolean(settings['workbench.workspace.gitignoreConfigFolder']),
-      });
-      useExplorerStore.getState().triggerRefresh();
-      useTabStore.getState().addTab({
-        id: filePath,
-        type: 'code',
-        title: 'settings.json',
-        filePath,
-      });
-    },
-    { title: 'Preferences: Open Workspace Settings (JSON)', category: 'Preferences', icon: 'json' },
-  );
-
-  commands.registerCommand(
     'workbench.extensions.showRecommendedExtensions',
     async () => {
       const ws = useExplorerStore.getState().workspacePath;

@@ -1,5 +1,8 @@
 // src/core/theme/touchEffects.ts
-// Single centralized Android touch-feedback controller shared across all workbench lists.
+// Single centralized Android touch-feedback & button tactile feedback controller
+// shared across the entire Mono Studio workbench. Zero sticky `:hover` effects.
+
+import { haptic } from '@mono/editor';
 
 export type TouchEffectVariant = 'android' | 'ripple' | 'highlight' | 'bounce';
 
@@ -39,6 +42,60 @@ export const TOUCH_EFFECT_OPTIONS: ReadonlyArray<{
   },
 ];
 
+const TOUCH_ROW_SELECTOR = [
+  '.ms-touch-item',
+  '.ms-debug-row',
+  '.ms-select-option',
+  '.ms-select-trigger',
+  '.ms-keybindings-row',
+  '.ms-problems-marker-row',
+  '.ms-problems-related-row',
+  '.ms-statusbar-item',
+  '.ms-bookmark-tab',
+  '.ms-group-tab',
+  '.ms-panel-tab',
+  '.ms-debug-sheet-tab',
+  '.ms-terminal-sidebar-item',
+  '.ms-pm-tab',
+  '.ms-pm-card',
+  '.ms-pm-cache-row',
+  '.ms-status-hub-git-card',
+  '.ms-status-hub-diag-card',
+  '.ms-status-hub-terminal-card',
+  '.ms-status-hub-metro-tile',
+  '.ms-browser-menu-row',
+  '.ms-outline-row',
+  '.ms-explorer-suggest-row',
+  '.ms-search-editor-mode-item',
+  '.ms-theme-swatch-card',
+  '.ms-suggest-demo-row',
+  '.ms-mi-sidebar-item',
+  '.ms-menu-node',
+  '.ms-ext-detail-tab-btn',
+].join(', ');
+
+const BUTTON_TARGET_SELECTOR = [
+  'button',
+  '[role="button"]',
+  '.action-icon',
+  '.more-tools',
+  '.toptitle-icon-btn',
+  '.ms-sidebar-action-icon',
+  '.hamburger-menu',
+  '.ms-group-tab-close',
+  '.ms-bookmark-close',
+  '.ms-debug-sheet-tab',
+  '.ms-panel-tab',
+  '.ms-ext-filter-icon',
+  '.ms-ext-action-icon',
+  '.ms-mi-action-icon',
+  '.ms-mi-folder-toggle',
+  '.ms-mi-mobile-toggle',
+  '.ms-bc-twisty.is-clickable',
+  '.ms-outline-twisty.is-clickable',
+  '.ms-statusbar-more-btn',
+].join(', ');
+
 export function normalizeTouchEffect(raw: unknown): TouchEffectVariant {
   if (typeof raw === 'string') {
     const lower = raw.trim().toLowerCase();
@@ -65,9 +122,10 @@ export function applyTouchEffectSetting(raw: unknown): TouchEffectVariant {
 let delegateInstalled = false;
 
 /**
- * Installs a single lightweight document-level pointer delegate for `.ms-touch-item`
- * so all list surfaces get consistent Android active-press & ripple coordinates
- * with zero per-row event listener overhead.
+ * Installs a single lightweight document-level pointer delegate for:
+ *  1. `.ms-touch-item` & all interactive list/card/tab surfaces (driven by `workbench.list.touchEffect`)
+ *  2. All clickable buttons/triggers across MS Code (light haptic + tactile scale-up feedback)
+ * with zero sticky `:hover` reliance and zero per-row listener overhead.
  */
 export function initTouchEffectDelegate(): () => void {
   if (typeof document === 'undefined') return () => {};
@@ -78,6 +136,7 @@ export function initTouchEffectDelegate(): () => void {
   delegateInstalled = true;
 
   let activeEl: HTMLElement | null = null;
+  let activeBtnEl: HTMLElement | null = null;
   let pendingEl: HTMLElement | null = null;
   let pendingTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingRx = '50%';
@@ -116,17 +175,43 @@ export function initTouchEffectDelegate(): () => void {
       activeEl.classList.remove('ms-touch-active');
       activeEl = null;
     }
+    if (activeBtnEl) {
+      activeBtnEl.classList.remove('ms-btn-press-active');
+      activeBtnEl = null;
+    }
   };
 
-  const activateElement = (item: HTMLElement) => {
+  const activateElement = (item: HTMLElement, isButton: boolean) => {
+    if (isButton) {
+      activeBtnEl = item;
+      item.classList.add('ms-touch-btn', 'ms-btn-press-active');
+      try {
+        if (typeof getComputedStyle === 'function' && getComputedStyle(item).position === 'static') {
+          item.classList.add('ms-touch-item');
+        }
+      } catch {
+        /* ignore */
+      }
+    } else {
+      item.classList.add('ms-touch-item');
+    }
+
     activeEl = item;
     item.style.setProperty('--ms-touch-x', pendingRx);
     item.style.setProperty('--ms-touch-y', pendingRy);
     item.classList.add('ms-touch-active');
-    if (pendingIsRipple) {
+    if (pendingIsRipple && item.classList.contains('ms-touch-item')) {
       triggerRipple(item);
     }
   };
+
+  const isDisabledEl = (el: HTMLElement): boolean =>
+    Boolean(
+      (el as HTMLButtonElement).disabled ||
+        el.classList.contains('disabled') ||
+        el.classList.contains('not-collapsible') ||
+        el.getAttribute('aria-disabled') === 'true',
+    );
 
   const isInsideScrollable = (el: HTMLElement): boolean => {
     return Boolean(
@@ -135,22 +220,39 @@ export function initTouchEffectDelegate(): () => void {
   };
 
   const onPointerDown = (e: PointerEvent) => {
-    // Only primary button / touch contact
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const target = e.target as Element | null;
     if (!target) return;
 
-    const item = target.closest('.ms-touch-item') as HTMLElement | null;
-    if (!item) return;
-    if (
-      item.classList.contains('disabled') ||
-      item.classList.contains('not-collapsible') ||
-      item.getAttribute('aria-disabled') === 'true'
-    ) {
+    // 1. Check button tactile feedback first (works immediately on press for crisp haptic + scale-up)
+    const btn = target.closest(BUTTON_TARGET_SELECTOR) as HTMLElement | null;
+    if (btn && !isDisabledEl(btn) && btn.dataset.msNoFeedback !== 'true') {
+      clearActive();
+      startX = e.clientX;
+      startY = e.clientY;
+      if (btn.dataset.msHaptic !== 'handled' && btn.dataset.msHaptic !== 'none') {
+        haptic('soft');
+      }
+      const rect = btn.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const rx = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+        const ry = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+        pendingRx = `${rx.toFixed(1)}%`;
+        pendingRy = `${ry.toFixed(1)}%`;
+      } else {
+        pendingRx = '50%';
+        pendingRy = '50%';
+      }
+      pendingIsRipple = document.documentElement.getAttribute('data-touch-effect') === 'ripple';
+      activateElement(btn, true);
       return;
     }
 
-    // Avoid firing row press when interacting with nested buttons/inputs/selects inside Settings or Extension cards
+    // 2. Otherwise check list / card / row / tree touch-effect target
+    const item = target.closest(TOUCH_ROW_SELECTOR) as HTMLElement | null;
+    if (!item || isDisabledEl(item)) return;
+
+    // Avoid firing row press when interacting with nested inputs/selects/buttons inside Settings or Cards
     const interactiveChild = target.closest(
       'button, input, textarea, select, a, label, .ms-select-trigger, .ms-select-dropdown, .ms-select-option, [role="option"], .ms-ext-card__actions, .ms-collapsible-actions, .ms-notif-close, .ms-notif-actions, .ms-checkbox-wrapper',
     );
@@ -183,18 +285,18 @@ export function initTouchEffectDelegate(): () => void {
         const el = pendingEl;
         pendingEl = null;
         if (el && el.isConnected) {
-          activateElement(el);
+          activateElement(el, false);
         }
       }, 120);
       return;
     }
 
-    activateElement(item);
+    activateElement(item, false);
   };
 
   const onPointerMove = (e: PointerEvent) => {
-    if (!activeEl && !pendingEl) return;
-    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 5) {
+    if (!activeEl && !activeBtnEl && !pendingEl) return;
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6) {
       clearActive();
     }
   };
@@ -204,7 +306,7 @@ export function initTouchEffectDelegate(): () => void {
   };
 
   const onScroll = () => {
-    if (activeEl || pendingEl) {
+    if (activeEl || activeBtnEl || pendingEl) {
       clearActive();
     }
   };

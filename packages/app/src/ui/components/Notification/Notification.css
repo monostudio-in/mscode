@@ -238,7 +238,7 @@
   border-radius: 3px;
 }
 
-.ms-notif-expand-toggle:hover {
+.ms-notif-expand-toggle:active {
   color: var(--ms-text-bright, #fff);
   background: rgba(255, 255, 255, 0.06);
 }
@@ -249,7 +249,7 @@
   line-height: 1;
 }
 
-.ms-notif-close:hover, .ms-notif-expand-icon:hover {
+.ms-notif-close:active, .ms-notif-expand-icon:active {
   color: var(--ms-text-bright, #fff);
 }
 
@@ -295,7 +295,7 @@
   cursor: pointer;
   font-size: 11px;
 }
-.ms-notif-btn:hover {
+.ms-notif-btn:active {
   background-color: #1177bb;
 }
 

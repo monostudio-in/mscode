@@ -101,6 +101,7 @@ export const Button: React.FC<ButtonProps> = ({
             <button
               key={idx}
               type={split.type ?? 'button'}
+              data-ms-haptic={disableFeedback ? 'none' : 'handled'}
               className={[
                 'ms-btn-split-segment',
                 !disableFeedback ? 'ms-btn--feedback' : '',
@@ -160,6 +161,7 @@ export const Button: React.FC<ButtonProps> = ({
   return (
     <button
       type={type}
+      data-ms-haptic={disableFeedback ? 'none' : 'handled'}
       className={classes}
       style={finalStyle}
       onPointerDown={(e) => {

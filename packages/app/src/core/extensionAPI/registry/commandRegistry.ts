@@ -17,6 +17,8 @@ export interface CommandMeta {
   icon?: string;
 
   shortcut?: string;
+
+  when?: string | boolean;
 }
 
 
@@ -100,6 +102,7 @@ class CommandRegistry {
         category: rest.category,
         icon:     rest.icon,
         shortcut: rest.shortcut,
+        when:     rest.when,
       };
     }
 
@@ -178,12 +181,20 @@ class CommandRegistry {
     const list: CommandMeta[] = [];
     this.commands.forEach(cmd => {
       if (cmd.title) {
+        if (cmd.when !== undefined) {
+          const visible =
+            typeof cmd.when === 'boolean'
+              ? cmd.when
+              : contextKeyService.evaluate(cmd.when);
+          if (!visible) return;
+        }
         list.push({
           id:       cmd.id,
           title:    cmd.title,
           category: cmd.category,
           icon:     cmd.icon,
           shortcut: cmd.shortcut,
+          when:     cmd.when,
         });
       }
     });

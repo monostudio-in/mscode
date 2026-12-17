@@ -1,8 +1,14 @@
 // src/core/keybindings/userKeybindingStore.ts
 
 import { loadUserKeybindingsText, saveUserKeybindingsText } from '../services/storageService';
+import {
+  notifyVirtualDocumentChanged,
+  registerVirtualDocument,
+} from '../services/virtualDocumentRegistry';
 import { keybindingManager, type Keybinding } from './keybindingManager';
 import { defaultKeybindings } from './defaultKeybindings';
+
+export const KEYBINDINGS_VIRTUAL_URI = 'mscode://internal/keybindings.json';
 
 /**
  * Strips both single-line (//) and multi-line (/* *\/) comment markers out of raw text streams.
@@ -30,6 +36,17 @@ class UserKeybindingStore {
   private userKeybindings: Keybinding[] = [];
   /** Unparsed string payload mirroring the exact status of files on disk slots */
   private rawText: string = '[]';
+
+  constructor() {
+    registerVirtualDocument(KEYBINDINGS_VIRTUAL_URI, {
+      title: 'keybindings.json',
+      language: 'jsonc',
+      read: () => this.getRawText(),
+      write: async (text: string) => {
+        await this.saveRawText(text);
+      },
+    });
+  }
 
   /**
    * Initializes state by fetching stored shortcut profiles from peripheral storage.
@@ -71,6 +88,7 @@ class UserKeybindingStore {
     
     await saveUserKeybindingsText(text);
     this.syncToManager();
+    notifyVirtualDocumentChanged(KEYBINDINGS_VIRTUAL_URI, text);
   }
 
   /**

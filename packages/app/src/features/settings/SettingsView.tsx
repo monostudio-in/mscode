@@ -968,20 +968,44 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
               </button>
             </div>
 
-            {workspacePath && (
-              <button
-                type="button"
-                className="ms-settings-scope-json-btn"
-                onClick={() => {
-                  haptic('light');
+            <button
+              type="button"
+              className="ms-settings-scope-json-btn"
+              onClick={() => {
+                haptic('light');
+                if (activeScope === 'workspace' && workspacePath) {
                   void commands.executeCommand('workbench.action.openWorkspaceSettingsFile');
-                }}
-                title={t('Open .mscode/settings.json')}
-              >
-                <Icon name="json" size={13} />
-                <span>.mscode/settings.json</span>
-              </button>
-            )}
+                } else {
+                  void commands.executeCommand('workbench.action.openSettingsJson');
+                }
+              }}
+              title={
+                activeScope === 'workspace' && workspacePath
+                  ? t('Open Workspace Settings (JSON)')
+                  : t('Open User Settings (JSON)')
+              }
+            >
+              <Icon name="json" size={13} />
+              <span>
+                {activeScope === 'workspace' && workspacePath
+                  ? '.mscode/settings.json'
+                  : 'settings.json'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="ms-settings-scope-json-btn"
+              onClick={() => {
+                haptic('light');
+                void commands.executeCommand('workbench.action.openRawDefaultSettings');
+              }}
+              title={t('Open Default Settings (JSON)')}
+              aria-label={t('Open Default Settings (JSON)')}
+            >
+              <Icon name="lock" size={12} />
+              <span>{t('Defaults')}</span>
+            </button>
           </div>
         </div>
 

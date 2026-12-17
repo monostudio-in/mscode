@@ -39,12 +39,17 @@ const channelListeners = new Map<string, Set<() => void>>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getMaxOutputLines(): number {
-  const raw = Number(useSettingsStore.getState().settings['output.maxLogLines']);
-  if (!Number.isFinite(raw)) return DEFAULT_MAX_LOG_LINES;
-  return Math.max(MIN_LOG_LINES, Math.min(MAX_LOG_LINES, Math.floor(raw)));
+  try {
+    const raw = Number(useSettingsStore?.getState?.().settings['output.maxLogLines']);
+    if (!Number.isFinite(raw)) return DEFAULT_MAX_LOG_LINES;
+    return Math.max(MIN_LOG_LINES, Math.min(MAX_LOG_LINES, Math.floor(raw)));
+  } catch {
+    return DEFAULT_MAX_LOG_LINES;
+  }
 }
 
 function getOrCreateBuffer(channel: string): ChannelBuffer {
+  ensureOutputSettingsSubscribed();
   let buf = channelBuffers.get(channel);
   if (!buf) {
     buf = { lines: [], totalChars: 0, modelDirty: false };
@@ -253,27 +258,38 @@ function flushAllPending(): void {
 }
 
 let lastConfiguredMaxLines = DEFAULT_MAX_LOG_LINES;
-useSettingsStore.subscribe((state) => {
-  const raw = Number(state.settings['output.maxLogLines']);
-  const next = Number.isFinite(raw)
-    ? Math.max(MIN_LOG_LINES, Math.min(MAX_LOG_LINES, Math.floor(raw)))
-    : DEFAULT_MAX_LOG_LINES;
-  if (next === lastConfiguredMaxLines) return;
-  const decreased = next < lastConfiguredMaxLines;
-  lastConfiguredMaxLines = next;
-  if (!decreased) return;
-  flushAllPending();
-  for (const [ch, buf] of channelBuffers.entries()) {
-    const trimmed = trimBuffer(buf, next);
-    if (trimmed) {
-      const model = channelModels.get(ch);
-      if (model && (activeViewers.get(ch) ?? 0) > 0) {
-        syncModelFromBuffer(ch, model, buf);
-      } else {
-        buf.modelDirty = true;
+let settingsSubscribed = false;
+
+function ensureOutputSettingsSubscribed(): void {
+  if (settingsSubscribed) return;
+  if (typeof useSettingsStore?.subscribe !== 'function') return;
+  settingsSubscribed = true;
+  useSettingsStore.subscribe((state) => {
+    const raw = Number(state.settings['output.maxLogLines']);
+    const next = Number.isFinite(raw)
+      ? Math.max(MIN_LOG_LINES, Math.min(MAX_LOG_LINES, Math.floor(raw)))
+      : DEFAULT_MAX_LOG_LINES;
+    if (next === lastConfiguredMaxLines) return;
+    const decreased = next < lastConfiguredMaxLines;
+    lastConfiguredMaxLines = next;
+    if (!decreased) return;
+    flushAllPending();
+    for (const [ch, buf] of channelBuffers.entries()) {
+      const trimmed = trimBuffer(buf, next);
+      if (trimmed) {
+        const model = channelModels.get(ch);
+        if (model && (activeViewers.get(ch) ?? 0) > 0) {
+          syncModelFromBuffer(ch, model, buf);
+        } else {
+          buf.modelDirty = true;
+        }
       }
     }
-  }
+  });
+}
+
+queueMicrotask(() => {
+  ensureOutputSettingsSubscribed();
 });
 
 export const getOrCreateModel = (channel: string): IStandaloneTextModel => {

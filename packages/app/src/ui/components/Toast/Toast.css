@@ -145,7 +145,7 @@
   white-space:    nowrap;
   transition:     background 0.12s, color 0.12s;
 }
-.ms-toast__action:hover {
+.ms-toast__action:active {
   background:     var(--toast-accent, var(--ms-accent));
   color:          #fff;
 }
@@ -169,7 +169,7 @@
   padding:        0;
   transition:     opacity 0.12s, background 0.12s;
 }
-.ms-toast__close:hover {
+.ms-toast__close:active {
   opacity:        1;
   background:     var(--ms-icon-hover-bg, #333);
 }
@@ -242,9 +242,8 @@
    HOVER FEEDBACK  (dim × button unless hovered)
 ═══════════════════════════════════════════════════════════════ */
 
-.ms-toast .ms-toast__close { opacity: 0; }
-.ms-toast:hover .ms-toast__close { opacity: 0.45; }
-.ms-toast:hover .ms-toast__close:hover { opacity: 1; }
+.ms-toast .ms-toast__close { opacity: 0.6; }
+.ms-toast .ms-toast__close:active { opacity: 1; }
 
 /* ═══════════════════════════════════════════════════════════════
    LIGHT THEME OVERRIDES  ([data-theme='vs'] or [data-theme='light'])

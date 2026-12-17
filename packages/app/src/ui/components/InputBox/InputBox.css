@@ -79,7 +79,7 @@
   margin-left: 2px;
 }
 
-.ms-inputbox-action-icon:hover {
+.ms-inputbox-action-icon:active {
   background-color: var(--ms-hover-bg);
   color: var(--ms-text-main);
 }

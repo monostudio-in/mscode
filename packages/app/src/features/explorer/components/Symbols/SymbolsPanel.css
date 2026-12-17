@@ -61,7 +61,7 @@
   background-color: var(--outline-bg, var(--ms-bg-sidebar, #1e1e1e));
 }
 
-.ms-outline-row:hover:not(.is-active) {
+.ms-outline-row:active:not(.is-active) {
   background-color: var(--outline-hover-bg, rgba(255, 255, 255, 0.06));
 }
 
@@ -104,7 +104,7 @@
   cursor: pointer;
 }
 
-.ms-outline-twisty.is-clickable:hover {
+.ms-outline-twisty.is-clickable:active {
   color: var(--outline-fg, #ffffff);
 }
 

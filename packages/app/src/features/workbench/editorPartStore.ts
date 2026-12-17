@@ -138,11 +138,22 @@ function processTabDefaults(tab: Tab): Tab {
   };
 }
 
+function migrateLegacyTabId(id: string): string {
+  return id === 'mscode://user/settings.json' ? 'mscode://internal/settings.json' : id;
+}
+
 function sanitizeTab(raw: any): Tab | null {
   if (!raw || typeof raw !== 'object') return null;
   if (typeof raw.id !== 'string' || typeof raw.type !== 'string') return null;
   if (raw.type === 'extension') return null;
-  return processTabDefaults(raw as Tab);
+  const migratedId = migrateLegacyTabId(raw.id);
+  const migratedFilePath =
+    typeof raw.filePath === 'string' ? migrateLegacyTabId(raw.filePath) : raw.filePath;
+  return processTabDefaults({
+    ...(raw as Tab),
+    id: migratedId,
+    ...(migratedFilePath ? { filePath: migratedFilePath } : {}),
+  });
 }
 
 /**
@@ -1872,18 +1883,30 @@ export const useEditorPartStore = create<EditorPartState>((set, get) => {
                 : [];
               const validIds = new Set(safeEditors.map((t) => t.id));
               const safeMru = Array.isArray(rawGroup.mru)
-                ? rawGroup.mru.filter((id: any): id is string => typeof id === 'string' && validIds.has(id))
+                ? rawGroup.mru
+                    .map((id: any) => (typeof id === 'string' ? migrateLegacyTabId(id) : id))
+                    .filter((id: any): id is string => typeof id === 'string' && validIds.has(id))
                 : [];
               const safePinned = Array.isArray(rawGroup.pinnedIds)
-                ? rawGroup.pinnedIds.filter((id: any): id is string => typeof id === 'string' && validIds.has(id))
+                ? rawGroup.pinnedIds
+                    .map((id: any) => (typeof id === 'string' ? migrateLegacyTabId(id) : id))
+                    .filter((id: any): id is string => typeof id === 'string' && validIds.has(id))
                 : [];
+              const rawActiveId =
+                typeof rawGroup.activeEditorId === 'string'
+                  ? migrateLegacyTabId(rawGroup.activeEditorId)
+                  : null;
               const safeActive =
-                typeof rawGroup.activeEditorId === 'string' && validIds.has(rawGroup.activeEditorId)
-                  ? rawGroup.activeEditorId
+                rawActiveId && validIds.has(rawActiveId)
+                  ? rawActiveId
                   : (safeMru[0] ?? safeEditors[0]?.id ?? null);
+              const rawPreviewId =
+                typeof rawGroup.previewEditorId === 'string'
+                  ? migrateLegacyTabId(rawGroup.previewEditorId)
+                  : null;
               const safePreview =
-                typeof rawGroup.previewEditorId === 'string' && validIds.has(rawGroup.previewEditorId)
-                  ? rawGroup.previewEditorId
+                rawPreviewId && validIds.has(rawPreviewId)
+                  ? rawPreviewId
                   : null;
 
               restoredGroups[gid] = {
@@ -1941,11 +1964,15 @@ export const useEditorPartStore = create<EditorPartState>((set, get) => {
             : [];
           const validIds = new Set(safeTabs.map((t) => t.id));
           const safeRecent = Array.isArray(data.recentTabIds)
-            ? data.recentTabIds.filter((id: any): id is string => typeof id === 'string' && validIds.has(id))
+            ? data.recentTabIds
+                .map((id: any) => (typeof id === 'string' ? migrateLegacyTabId(id) : id))
+                .filter((id: any): id is string => typeof id === 'string' && validIds.has(id))
             : [];
+          const v1ActiveId =
+            typeof data.activeTabId === 'string' ? migrateLegacyTabId(data.activeTabId) : null;
           const safeActive =
-            typeof data.activeTabId === 'string' && validIds.has(data.activeTabId)
-              ? data.activeTabId
+            v1ActiveId && validIds.has(v1ActiveId)
+              ? v1ActiveId
               : (safeRecent[0] ?? safeTabs[0]?.id ?? null);
 
           const migratedGroup: EditorGroup = {

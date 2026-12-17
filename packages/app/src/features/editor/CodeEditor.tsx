@@ -11,14 +11,16 @@ import {
 import { useProblemsStore } from '@/features/termis/components/problems/store/problemsStore';
 import {
   getEffectiveSettingsForLanguage,
+  onDidChangeSettingsText,
   useSettingsStore,
+  USER_SETTINGS_VIRTUAL_URI,
 } from '@/features/settings/store/settingsStore';
 import { useFileLoader } from './hooks/useFileLoader';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
 import { useTerminalBoot } from '@/features/termis/components/terminal/hooks/useTerminalBoot';
 import { useMonoPaletteProviders } from './hooks/useMonoPaletteProviders';
-import { useMonoEditorBridge } from './hooks/useMonoEditorBridge';
+import { useMonoEditorBridge, markMonoEditorSaved } from './hooks/useMonoEditorBridge';
 import { useEditorGitDecorations } from './hooks/useEditorGitDecorations';
 import { useEditorGitBlame } from './hooks/useEditorGitBlame';
 import { useEditorDebugDecorations } from '@/features/debug/editor/useEditorDebugDecorations';
@@ -45,6 +47,11 @@ import { useEditorPartStore } from '@/features/workbench/editorPartStore';
 import { DEFAULT_GROUP_ID } from '@/features/workbench/types';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { getTextEditorSnapshotForView } from '@/core/extensionAPI/modules/window/editorAPI';
+import {
+  getVirtualDocument,
+  subscribeVirtualDocument,
+} from '@/core/services/virtualDocumentRegistry';
+import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { t } from '@/core/l10n';
 import './CodeEditor.css';
 
@@ -110,13 +117,15 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const activeTabId = useTabStore((s) => s.activeTabId);
   const activeGroupId = useEditorPartStore((s) => s.activeGroupId);
   const isFocusedView = activeGroupId === groupId && activeTabId === tabId;
-  const tabReadOnly = useTabStore(
-    (s) => Boolean(s.tabs.find((t) => t.id === tabId)?.readOnly),
-  );
+  const virtualDoc = getVirtualDocument(filePath);
+  const tabReadOnly =
+    useTabStore((s) => Boolean(s.tabs.find((t) => t.id === tabId)?.readOnly)) ||
+    Boolean(virtualDoc?.readOnly);
   const updateViewState = useEditorViewStateStore((s) => s.updateViewState);
   const { initialContent, isLoading, handleEditorChange } = useFileLoader({ tabId, filePath });
   const externalConflict = useExternalConflictStore((s) => s.conflicts[tabId]);
   const [bannerDismissedAt, setBannerDismissedAt] = useState<number>(0);
+  const [settingsSyncConflict, setSettingsSyncConflict] = useState<{ text: string; detectedAt: number } | null>(null);
   const isUntitled = isUntitledPath(filePath);
   const [hasTypedInUntitled, setHasTypedInUntitled] = useState<boolean>(false);
 
@@ -136,7 +145,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const debugOverlay = useEditorDebugDecorations(paletteHost, filePath);
   useMergeConflictCodeLens(paletteHost, filePath, tabReadOnly);
 
-  const language = useMemo(() => guessLanguage(filePath), [filePath]);
+  const language = useMemo(
+    () => virtualDoc?.language ?? guessLanguage(filePath),
+    [filePath, virtualDoc?.language],
+  );
 
   // Keep active editor store synced when this group+tab becomes active
   useEffect(() => {
@@ -363,6 +375,72 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     }
   }, [initialContent, isLoading, isUntitled]);
 
+  // Bidirectional sync for virtual docs & UI -> settings.json editor tabs
+  useEffect(() => {
+    if (isLoading || !filePath) return;
+
+    const applyIncomingText = (nextText: string, notifyConflictIfDirty: boolean) => {
+      const ed = editorRef.current;
+      if (!ed) return;
+      if (ed.getValue() === nextText) {
+        setSettingsSyncConflict(null);
+        return;
+      }
+      const dirty = Boolean(useEditorViewStateStore.getState().viewStates[tabId]?.isDirty);
+      if (dirty && notifyConflictIfDirty) {
+        setSettingsSyncConflict({ text: nextText, detectedAt: Date.now() });
+        return;
+      }
+      const savedPos = ed.getPosition?.();
+      const savedTop = ed.getScrollTop?.();
+      isSyncingSiblingRef.current = true;
+      try {
+        ed.setValue(nextText);
+        if (savedPos) ed.setPosition?.(savedPos);
+        if (typeof savedTop === 'number') ed.setScrollTop?.(savedTop);
+      } finally {
+        isSyncingSiblingRef.current = false;
+      }
+      updateViewState(tabId, { content: nextText, isDirty: false });
+      markMonoEditorSaved(ed, tabId, nextText);
+      setSettingsSyncConflict(null);
+    };
+
+    const isUserSettingsTab = filePath === USER_SETTINGS_VIRTUAL_URI;
+    const unsubSettings = onDidChangeSettingsText((ev) => {
+      if (ev.source === 'editor') return;
+      if (ev.scope === 'user' && isUserSettingsTab) {
+        applyIncomingText(ev.text, true);
+        return;
+      }
+      if (ev.scope === 'workspace' && !isUserSettingsTab) {
+        const ws = useSettingsStore.getState().workspacePath;
+        const folderName = workspaceConfigService.getConfigFolderName(
+          useSettingsStore.getState().settings,
+        );
+        if (
+          ws &&
+          filePath.replace(/\\/g, '/') ===
+            workspaceConfigService.getFilePath(ws, 'settings.json', folderName).replace(/\\/g, '/')
+        ) {
+          applyIncomingText(ev.text, true);
+        }
+      }
+    });
+
+    const unsubVirtual =
+      virtualDoc && !isUserSettingsTab
+        ? subscribeVirtualDocument(filePath, (nextText) => {
+            applyIncomingText(nextText, !virtualDoc.readOnly);
+          })
+        : undefined;
+
+    return () => {
+      unsubSettings();
+      unsubVirtual?.();
+    };
+  }, [filePath, tabId, isLoading, virtualDoc, updateViewState]);
+
   // Language
   useEffect(() => {
     editorRef.current?.setLanguageId(language);
@@ -407,6 +485,43 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         filePath={filePath}
         showBreadcrumb={tab?.showBreadcrumb !== false}
       />
+      {settingsSyncConflict && (
+        <div className="ms-external-conflict-banner" role="alert">
+          <div className="ms-external-conflict-info">
+            <Icon name="warning" size={14} color="#e5b822" />
+            <span>{t('Settings changed from UI. Keep your edits or load the latest?')}</span>
+          </div>
+          <div className="ms-external-conflict-actions">
+            <button
+              type="button"
+              className="ms-external-conflict-btn ms-external-conflict-btn--primary"
+              onClick={() => {
+                const ed = editorRef.current;
+                if (ed) {
+                  isSyncingSiblingRef.current = true;
+                  try {
+                    ed.setValue(settingsSyncConflict.text);
+                  } finally {
+                    isSyncingSiblingRef.current = false;
+                  }
+                  markMonoEditorSaved(ed, tabId, settingsSyncConflict.text);
+                }
+                updateViewState(tabId, { content: settingsSyncConflict.text, isDirty: false });
+                setSettingsSyncConflict(null);
+              }}
+            >
+              {t('Load latest')}
+            </button>
+            <button
+              type="button"
+              className="ms-external-conflict-btn"
+              onClick={() => setSettingsSyncConflict(null)}
+            >
+              {t('Keep mine')}
+            </button>
+          </div>
+        </div>
+      )}
       {externalConflict && externalConflict.detectedAt !== bannerDismissedAt && (
         <div className="ms-external-conflict-banner" role="alert">
           <div className="ms-external-conflict-info">

@@ -264,8 +264,8 @@
   flex-shrink: 0;
 }
 
-.ms-bc-back-btn:hover,
-.ms-bc-clear-btn:hover {
+.ms-bc-back-btn:active,
+.ms-bc-clear-btn:active {
   background: var(--bc-hover-bg, rgba(255, 255, 255, 0.1));
   color: var(--bc-fg, #fff);
 }
@@ -393,7 +393,7 @@
   cursor: pointer;
 }
 
-.ms-bc-twisty.is-clickable:hover {
+.ms-bc-twisty.is-clickable:active {
   color: var(--bc-fg, #ffffff);
 }
 

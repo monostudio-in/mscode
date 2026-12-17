@@ -1,14 +1,9 @@
 /* src/core/theme/touchEffects.css
- * Single centralized Android touch-feedback system shared across:
- *   - Settings list items (.ms-settings-item)
- *   - Context menu items (.ms-context-menu-item)
- *   - Explorer files & folders (.ms-file-item, explorer .ms-collapsible-header)
- *   - Extensions list cards (.ms-ext-card)
- *   - File Picker rows (.ms-filepicker-item)
- *   - Notification list items (.ms-notif-header)
+ * Single centralized Android touch-feedback & button tactile feedback system
+ * shared across all Mono Studio workbench surfaces.
  *
  * Controlled globally by `:root[data-touch-effect="android" | "ripple" | "highlight" | "bounce"]`
- * via the `workbench.list.touchEffect` setting. Zero sticky `:hover` effects.
+ * via the `workbench.list.touchEffect` setting. Zero sticky hover states.
  */
 
 .ms-touch-item {
@@ -26,14 +21,29 @@
   pointer-events: auto;
 }
 
+/* Global tactile button scale-up transition */
+.ms-touch-btn {
+  -webkit-tap-highlight-color: transparent;
+  transform-origin: center;
+  transition:
+    transform 115ms cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    background-color 140ms ease,
+    opacity 140ms ease;
+}
+
 /* ============================================================================
  * 1. Android Native (Default) — Tactile Material press scale + neutral wash
  * ============================================================================ */
-:root:not([data-touch-effect]) .ms-touch-item.ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible),
-:root[data-touch-effect='android'] .ms-touch-item.ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible) {
+:root:not([data-touch-effect]) .ms-touch-item:not(.ms-touch-btn).ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible),
+:root[data-touch-effect='android'] .ms-touch-item:not(.ms-touch-btn).ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible) {
   transform: scale(var(--ms-touch-scale, 0.985));
   background-color: color-mix(in srgb, var(--ms-text-main, #ffffff) 8%, transparent) !important;
   box-shadow: none;
+}
+
+:root:not([data-touch-effect]) .ms-touch-btn.ms-touch-active:not(:disabled):not([aria-disabled='true']),
+:root[data-touch-effect='android'] .ms-touch-btn.ms-touch-active:not(:disabled):not([aria-disabled='true']) {
+  background-color: color-mix(in srgb, var(--ms-text-main, #ffffff) 9%, transparent);
 }
 
 /* ============================================================================
@@ -60,7 +70,8 @@
   transition: opacity 220ms ease-out;
 }
 
-:root[data-touch-effect='ripple'] .ms-touch-item.ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible) {
+:root[data-touch-effect='ripple'] .ms-touch-item.ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible),
+:root[data-touch-effect='ripple'] .ms-touch-btn.ms-touch-active:not(:disabled):not([aria-disabled='true']) {
   background-color: color-mix(in srgb, var(--ms-text-main, #ffffff) 6%, transparent) !important;
 }
 
@@ -85,40 +96,57 @@
 }
 
 /* ============================================================================
- * 3. Clean Surface Highlight — Flat Android / One UI press flash (no scale)
+ * 3. Clean Surface Highlight — Flat Android / One UI press flash (no row scale)
  * ============================================================================ */
-:root[data-touch-effect='highlight'] .ms-touch-item {
+:root[data-touch-effect='highlight'] .ms-touch-item:not(.ms-touch-btn) {
   transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-:root[data-touch-effect='highlight'] .ms-touch-item.ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible) {
-  transform: none;
+:root[data-touch-effect='highlight'] .ms-touch-item:not(.ms-touch-btn).ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible),
+:root[data-touch-effect='highlight'] .ms-touch-btn.ms-touch-active:not(:disabled):not([aria-disabled='true']) {
   background-color: color-mix(in srgb, var(--ms-text-main, #ffffff) 12%, transparent) !important;
   box-shadow: none;
+}
+
+:root[data-touch-effect='highlight'] .ms-touch-item:not(.ms-touch-btn).ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible) {
+  transform: none;
 }
 
 /* ============================================================================
  * 4. Spring Accent Bounce — Tactile spring press-in with subtle accent glow
  * ============================================================================ */
-:root[data-touch-effect='bounce'] .ms-touch-item {
+:root[data-touch-effect='bounce'] .ms-touch-item:not(.ms-touch-btn) {
   transition:
     background-color 160ms ease,
     box-shadow 180ms ease,
     transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-:root[data-touch-effect='bounce'] .ms-touch-item.ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible) {
+:root[data-touch-effect='bounce'] .ms-touch-item:not(.ms-touch-btn).ms-touch-active:not(.disabled):not([aria-disabled='true']):not(.not-collapsible) {
   transform: scale(var(--ms-touch-bounce-scale, 0.968));
   background-color: color-mix(in srgb, var(--ms-accent, #007acc) 14%, transparent) !important;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ms-accent, #007acc) 36%, transparent);
 }
 
+:root[data-touch-effect='bounce'] .ms-touch-btn.ms-touch-active:not(:disabled):not([aria-disabled='true']) {
+  background-color: color-mix(in srgb, var(--ms-accent, #007acc) 14%, transparent);
+}
+
+/* ============================================================================
+ * Global Button Tactile Scale-Up Feedback (all clickable buttons in MS Code)
+ * ============================================================================ */
+.ms-touch-btn.ms-btn-press-active:not(:disabled):not([aria-disabled='true']):not([data-ms-no-feedback='true']) {
+  transform: scale(var(--ms-btn-press-scale, 1.08));
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ms-touch-item {
+  .ms-touch-item,
+  .ms-touch-btn {
     transition: background-color 100ms ease !important;
   }
   .ms-touch-item:active,
-  .ms-touch-item.ms-touch-active {
+  .ms-touch-item.ms-touch-active,
+  .ms-touch-btn.ms-btn-press-active {
     transform: none !important;
   }
   :root[data-touch-effect='ripple'] .ms-touch-item::after {
