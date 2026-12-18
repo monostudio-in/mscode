@@ -20,6 +20,7 @@ import {
   pruneRedundantDescendants,
 } from './explorerTreeCopy';
 import { isVirtualGitEntryPath } from '@/features/git/core/modules/virtualGitBridge';
+import { isWorkspaceLaunchFilePath, reloadWorkspaceLaunchConfigs } from '@/features/debug/launchConfigSync';
 import { t, tn } from '@/core/l10n';
 
 function showQuickToast(
@@ -111,6 +112,8 @@ export async function moveOrCopyPaths(
 
   let succeeded = 0;
   let failed = 0;
+  let touchedLaunchConfig = false;
+  const wsPath = useExplorerStore.getState().workspacePath;
 
   for (const src of validSources) {
     const name = normalizePath(src).split('/').filter(Boolean).pop();
@@ -129,7 +132,13 @@ export async function moveOrCopyPaths(
           const content = await fs.readFile(src);
           await fs.writeFile(destPath, content);
         }
-        recordFileEdited(destPath, useExplorerStore.getState().workspacePath);
+        recordFileEdited(destPath, wsPath);
+      }
+      if (
+        isWorkspaceLaunchFilePath(src, wsPath) ||
+        isWorkspaceLaunchFilePath(destPath, wsPath)
+      ) {
+        touchedLaunchConfig = true;
       }
       succeeded++;
     } catch (err) {
@@ -152,6 +161,9 @@ export async function moveOrCopyPaths(
   }
 
   store.triggerRefresh();
+  if (touchedLaunchConfig) {
+    void reloadWorkspaceLaunchConfigs();
+  }
 
   if (failed > 0 && succeeded === 0) {
     showQuickToast(
@@ -309,11 +321,17 @@ export function deletePathsWithConfirmation(paths: string[]): void {
           let failed = 0;
           const { tabs, closeTab } = useTabStore.getState();
 
+          const explorerStore = useExplorerStore.getState();
+          let touchedLaunchConfig = false;
+
           for (const target of pruned) {
             try {
               await fs.delete(target);
               removeFileMetadata(target);
-              useExplorerStore.getState().clearBinaryWarningPath(target);
+              explorerStore.clearBinaryWarningPath(target);
+              if (isWorkspaceLaunchFilePath(target, explorerStore.workspacePath)) {
+                touchedLaunchConfig = true;
+              }
               tabs.forEach((tabItem) => {
                 if (tabItem.id === target || tabItem.id.startsWith(`${target}/`)) {
                   closeTab(tabItem.id);
@@ -325,11 +343,13 @@ export function deletePathsWithConfirmation(paths: string[]): void {
             }
           }
 
-          const explorerStore = useExplorerStore.getState();
           if (explorerStore.selectionMode) {
             explorerStore.exitSelectionMode();
           }
           explorerStore.triggerRefresh();
+          if (touchedLaunchConfig) {
+            void reloadWorkspaceLaunchConfigs();
+          }
 
           if (failed > 0) {
             useNotificationStore.getState().addNotification({

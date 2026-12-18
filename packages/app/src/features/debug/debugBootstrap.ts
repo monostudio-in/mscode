@@ -8,7 +8,6 @@ import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useTabStore } from '@/store/tabStore';
-import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useSidebarStore } from '@/store/sidebarStore';
 import { useTermisStore } from '@/features/termis/store/termisStore';
@@ -20,18 +19,18 @@ import { resolveExtensionStoragePath } from '@/features/extensions/services/exte
 import { usePaletteStore } from '@/store/paletteStore';
 import { isWorkspaceTrusted } from '@/core/security/workspaceTrustStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
-import { fs } from '@/core/fileSystem';
 import { getLocale, t } from '@/core/l10n';
 import { Capacitor } from '@capacitor/core';
 import {
   bindDebugStore,
-  debugPathsEqual,
   debugSessionManager,
   useDebugStore,
   type ConfirmAdapterLaunchPolicy,
-  type LaunchFileSourceMode,
 } from '@/core/debug';
 import { ensureDebugAdapterRuntime } from './debugRuntimeInstaller';
+import { reloadWorkspaceLaunchConfigs } from './launchConfigSync';
+import { revealDebugLocation } from './revealDebugLocation';
+export { revealDebugLocation };
 import { DebugLauncherHeader } from './components/DebugLauncherHeader';
 import { VariablesSection } from './components/VariablesSection';
 import { WatchSection } from './components/WatchSection';
@@ -58,29 +57,6 @@ async function getAndroidNativeDataDir(): Promise<string | undefined> {
 }
 
 let debugBootstrapped = false;
-
-async function reloadWorkspaceLaunchConfigs(): Promise<void> {
-  const workspacePath = useExplorerStore.getState().workspacePath;
-  if (workspacePath) {
-    debugSessionManager.breakpoints.setWorkspace(workspacePath);
-  }
-  const modeRaw = useSettingsStore.getState().settings['debug.launchFileSources'];
-  const mode: LaunchFileSourceMode =
-    modeRaw === 'mscode' || modeRaw === 'vscode' ? modeRaw : 'both';
-
-  const data = await debugSessionManager.configurations.loadWorkspaceLaunchFiles(
-    workspacePath || undefined,
-    async (p) => {
-      try {
-        return await fs.readFile(p);
-      } catch {
-        return null;
-      }
-    },
-    mode,
-  );
-  useDebugStore.getState().setLaunchData(data);
-}
 
 function handleDebugStatusBarClick(): void {
   if (useDeviceStore.getState().viewportSizeClass === 'compact') {
@@ -339,44 +315,8 @@ export function bootstrapDebug(): void {
 
     getLocale: () => getLocale() || 'en',
 
-    revealLocation: async (source, line, column, session) => {
-      if (source.path) {
-        const title = source.name || source.path.split('/').pop() || source.path;
-        const tabStore = useTabStore.getState();
-        const existingTab = tabStore.tabs.find(
-          (tab) => tab.id === source.path || debugPathsEqual(tab.filePath, source.path),
-        );
-        tabStore.addTab({
-          id: existingTab?.id ?? source.path,
-          type: 'code',
-          title: existingTab?.title ?? title,
-          filePath: existingTab?.filePath ?? source.path,
-        });
-      } else if (source.sourceReference && source.sourceReference > 0 && session) {
-        const fetched = await session.fetchSource(source).catch(() => null);
-        if (fetched?.content !== undefined) {
-          const virtualPath = `debug-source://${session.id}/${source.sourceReference}/${source.name || 'source.txt'}`;
-          useEditorViewStateStore.getState().updateViewState(virtualPath, {
-            content: fetched.content,
-            isDirty: false,
-          });
-          useTabStore.getState().addTab({
-            id: virtualPath,
-            type: 'code',
-            title: source.name || 'Debug Source',
-            filePath: virtualPath,
-            readOnly: true,
-          });
-        }
-      }
-      if (line > 0) {
-        setTimeout(() => {
-          const ed = (window as any).__monoEditor;
-          ed?.revealLineInCenter?.(line);
-          ed?.setPosition?.({ lineNumber: line, column: column ?? 1 });
-        }, 60);
-      }
-    },
+    revealLocation: (source, line, column, session) =>
+      revealDebugLocation(source, line, column, session),
 
     runInTerminal: async (args) => {
       useTermisStore.getState().openTermis('terminal', 'auto');
@@ -458,6 +398,12 @@ export function bootstrapDebug(): void {
         (isCompact && mobileSheetMode === 'auto' && openDebugMode === 'openOnDebugBreak');
       if (shouldOpenOnBreak) {
         useDebugStore.getState().setPhoneSheetSnap('half');
+      } else if (!isCompact && openDebugMode === 'openOnDebugBreak') {
+        const sb = useSidebarStore.getState();
+        if (sb.activePanel !== 'debug' || sb.state === 'collapsed') {
+          sb.clickActivityIcon('debug');
+          if (useSidebarStore.getState().state === 'collapsed') sb.setState('expanded');
+        }
       }
     }
     prevDebugState = state.debugState;
@@ -473,8 +419,9 @@ export function bootstrapDebug(): void {
     }
   });
 
-  // Keep Debug panel dock location synced when changed from Settings
+  // Keep Debug panel dock location & launch file sources synced when changed from Settings
   let lastDebugPanelDefaultLoc = useSettingsStore.getState().settings['debug.panel.defaultLocation'];
+  let lastLaunchFileSources = useSettingsStore.getState().settings['debug.launchFileSources'];
   useSettingsStore.subscribe((s) => {
     const nextLoc = s.settings['debug.panel.defaultLocation'];
     if (nextLoc !== lastDebugPanelDefaultLoc) {
@@ -488,6 +435,11 @@ export function bootstrapDebug(): void {
       ) {
         useDebugStore.getState().setPanelLocation(nextLoc);
       }
+    }
+    const nextLaunchSources = s.settings['debug.launchFileSources'];
+    if (nextLaunchSources !== lastLaunchFileSources) {
+      lastLaunchFileSources = nextLaunchSources;
+      void reloadWorkspaceLaunchConfigs();
     }
   });
 }

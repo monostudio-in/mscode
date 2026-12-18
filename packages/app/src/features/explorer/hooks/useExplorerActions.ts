@@ -35,6 +35,7 @@ import {
   isVirtualGitEntryPath,
   normalizeFsPath,
 } from '@/features/git/core/modules/virtualGitBridge';
+import { isWorkspaceLaunchFilePath, reloadWorkspaceLaunchConfigs } from '@/features/debug/launchConfigSync';
 import type { ExplorerInputSubmitOptions } from '../components/FileTree/components/ExplorerInputModal';
 
 export function useExplorerActions() {
@@ -104,6 +105,9 @@ export function useExplorerActions() {
       if (inlineAction.type === 'newFile') {
         await fs.writeFile(targetPath, options?.initialContent ?? '');
         recordFileEdited(targetPath, workspacePath);
+        if (isWorkspaceLaunchFilePath(targetPath, workspacePath)) {
+          void reloadWorkspaceLaunchConfigs();
+        }
         if (options?.openAfterCreate) {
           const createdName = targetPath.split('/').filter(Boolean).pop() || trimmed;
           handleFileClick({
@@ -119,6 +123,12 @@ export function useExplorerActions() {
         useTabStore.getState().updateTabPaths(inlineAction.targetPath, targetPath);
         useExplorerStore.getState().migrateBinaryWarningPath(inlineAction.targetPath, targetPath);
         migrateFileMetadata(inlineAction.targetPath, targetPath);
+        if (
+          isWorkspaceLaunchFilePath(inlineAction.targetPath, workspacePath) ||
+          isWorkspaceLaunchFilePath(targetPath, workspacePath)
+        ) {
+          void reloadWorkspaceLaunchConfigs();
+        }
         if (!inlineAction.isDirectory && options?.openAfterRename) {
           const renamedName = targetPath.split('/').filter(Boolean).pop() || trimmed;
           handleFileClick({

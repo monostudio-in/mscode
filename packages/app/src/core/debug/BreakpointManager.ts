@@ -135,10 +135,10 @@ export function debugPathsEqual(a?: string | null, b?: string | null): boolean {
   const cb = toCanonicalDebugPath(b);
   if (!ca || !cb) return false;
   if (ca === cb) return true;
-  if (ca.startsWith('ms-storage://') || cb.startsWith('ms-storage://')) {
-    const relA = extractMsStorageRelative(ca);
-    const relB = extractMsStorageRelative(cb);
-    return relA !== null && relB !== null && relA === relB;
+  const relA = extractMsStorageRelative(ca);
+  const relB = extractMsStorageRelative(cb);
+  if (relA !== null && relB !== null && relA === relB) {
+    return true;
   }
   return false;
 }

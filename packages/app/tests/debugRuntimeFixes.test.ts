@@ -9,6 +9,10 @@ import {
   type DapRequest,
   type InlineDebugAdapter,
 } from '@/core/debug';
+import { isWorkspaceLaunchFilePath } from '@/features/debug/launchConfigSync';
+import { revealDebugLocation } from '@/features/debug/revealDebugLocation';
+import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { useTabStore } from '@/store/tabStore';
 import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
 
 function createStepRaceAdapter(): InlineDebugAdapter {
@@ -126,6 +130,12 @@ describe('Runtime DAP & Debugger UI regression fixes', () => {
         '/data/user/0/com.editor.mscode/files/projects/demo/index.js',
       ),
     ).toBe(true);
+    expect(
+      debugPathsEqual(
+        '/root/projects/demo/index.js',
+        '/data/user/0/com.editor.mscode/files/projects/demo/index.js',
+      ),
+    ).toBe(true);
     expect(debugPathsEqual('/sdcard/proj/a.js', '/sdcard/proj/b.js')).toBe(false);
 
     const mgr = new BreakpointManager();
@@ -136,6 +146,40 @@ describe('Runtime DAP & Debugger UI regression fixes', () => {
     const afterWs = mgr.getSourceBreakpoints('/sdcard/proj/app.js');
     expect(afterWs).toHaveLength(1);
     expect(afterWs[0]?.line).toBe(12);
+  });
+
+  test('isWorkspaceLaunchFilePath matches .mscode and .vscode launch files across Android path aliases', () => {
+    expect(isWorkspaceLaunchFilePath('/sdcard/proj/.mscode/launch.json', '/storage/emulated/0/proj')).toBe(true);
+    expect(isWorkspaceLaunchFilePath('/storage/emulated/0/proj/.vscode/launch.json', '/sdcard/proj')).toBe(true);
+    expect(isWorkspaceLaunchFilePath('/sdcard/proj/.mscode', '/sdcard/proj')).toBe(true);
+    expect(isWorkspaceLaunchFilePath('/sdcard/proj/.vscode', '/sdcard/proj')).toBe(true);
+    expect(isWorkspaceLaunchFilePath('/sdcard/proj/src/launch.json', '/sdcard/proj')).toBe(false);
+    expect(isWorkspaceLaunchFilePath('/sdcard/proj/package.json', '/sdcard/proj')).toBe(false);
+    expect(isWorkspaceLaunchFilePath('', '/sdcard/proj')).toBe(false);
+    expect(isWorkspaceLaunchFilePath(null, '/sdcard/proj')).toBe(false);
+  });
+
+  test('revealDebugLocation waits for newly opened tab editor mount and reveals execution position', async () => {
+    useTabStore.getState().clearTabs();
+    const targetPath = '/sdcard/proj/reveal-test.ts';
+    const calls: string[] = [];
+    const fakeEditor = {
+      revealLineInCenter: (line: number) => calls.push(`reveal:${line}`),
+      setPosition: (pos: { lineNumber: number; column: number }) =>
+        calls.push(`pos:${pos.lineNumber}:${pos.column}`),
+      focus: () => calls.push('focus'),
+    } as unknown as Parameters<ReturnType<typeof useActiveEditorStore.getState>['registerEditor']>[1];
+
+    const revealPromise = revealDebugLocation({ path: targetPath, name: 'reveal-test.ts' }, 14, 3);
+    setTimeout(() => {
+      useActiveEditorStore.getState().registerEditor(targetPath, fakeEditor);
+    }, 25);
+
+    await revealPromise;
+    expect(calls).toEqual(['reveal:14', 'pos:14:3', 'focus']);
+
+    useActiveEditorStore.getState().unregisterEditor(targetPath, fakeEditor);
+    useTabStore.getState().clearTabs();
   });
 
   test('stepOver does not overwrite stopped state back to running when stopped event arrives before response, and updates threads/stack/scopes', async () => {

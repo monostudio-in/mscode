@@ -38,6 +38,7 @@ import {
 
 import { extractUserSnippetLanguageId, userSnippetsService } from '@/core/services/userSnippetsService';
 import { getVirtualDocument, isReadOnlyVirtualDocument } from '@/core/services/virtualDocumentRegistry';
+import { isWorkspaceLaunchFilePath, reloadWorkspaceLaunchConfigs } from '@/features/debug/launchConfigSync';
 import { toast } from '@/store/toastStore';
 
 async function handlePostSaveSideEffects(
@@ -53,6 +54,10 @@ async function handlePostSaveSideEffects(
   }
 
   if (!workspacePath) return;
+  if (isWorkspaceLaunchFilePath(savedPath, workspacePath)) {
+    await reloadWorkspaceLaunchConfigs();
+    return;
+  }
   const settings = useSettingsStore.getState().settings;
   const folderName = workspaceConfigService.getConfigFolderName(settings);
   if (!workspaceConfigService.isWorkspaceConfigFile(savedPath, workspacePath, folderName)) {

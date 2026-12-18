@@ -25,6 +25,7 @@ import { canToggleSourceBreakpoint } from '@/features/debug/editor/breakpointPol
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { fs } from '@/core/fileSystem';
 import { t } from '@/core/l10n';
+import { reloadWorkspaceLaunchConfigs } from '@/features/debug/launchConfigSync';
 import { getActiveMonoEditor } from './getActiveMonoEditor';
 
 function pickFromPalette(placeholder: string, items: QuickPickItem[]): Promise<QuickPickItem | undefined> {
@@ -330,7 +331,10 @@ async function openOrCreateLaunchJson(): Promise<void> {
     );
     await workspaceConfigService.ensureConfigDir(root, '.mscode');
     await fs.writeFile(mscodeLaunch, createdContent);
+    useExplorerStore.getState().triggerRefresh?.();
   }
+
+  await reloadWorkspaceLaunchConfigs();
 
   const tabStore = useTabStore.getState();
   const existing = tabStore.tabs.find(
