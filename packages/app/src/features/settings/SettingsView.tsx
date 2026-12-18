@@ -470,6 +470,19 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
           }
         })();
       }
+      const builtinButtonActions = new Set([
+        'terminal.clearData.proot',
+        'terminal.clearData.native',
+        'terminal.alpine.checkForUpdates',
+        'terminal.security.clearSessionPermissions',
+        'git.virtualGit.storageCleanup',
+        'git.virtualGit.migrateWorkspace',
+        'terminal.resetFallbacks',
+        'terminal.runDoctor',
+      ]);
+      if (action && !builtinButtonActions.has(action) && commands.hasCommand(action)) {
+        void commands.executeCommand(action);
+      }
     };
     document.addEventListener('ms-settings-button', handleSettingsButton);
     return () => {
