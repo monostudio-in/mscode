@@ -5,7 +5,7 @@ import {
   type IModelDeltaDecoration,
   type IMonoEditor,
 } from '@mono/editor';
-import { debugSessionManager, normalizeDebugPath, useDebugStore } from '@/core/debug';
+import { debugPathsEqual, debugSessionManager, useDebugStore } from '@/core/debug';
 import type { DapExceptionInfoResponse } from '@/core/debug';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { canToggleSourceBreakpoint } from './breakpointPolicy';
@@ -79,7 +79,6 @@ export function useEditorDebugDecorations(
   );
 
   const [hoverCard, setHoverCard] = useState<DebugHoverPopupState | null>(null);
-  const normFile = filePath ? normalizeDebugPath(filePath) : '';
 
   // Sync breakpoint & execution line decorations (+ ensure glyphMargin stays visible when debugging/breakpoints exist)
   useEffect(() => {
@@ -87,7 +86,7 @@ export function useEditorDebugDecorations(
 
     const decos: IModelDeltaDecoration[] = [];
     const fileBps = breakpoints.filter(
-      (bp) => bp.kind === 'source' && normalizeDebugPath(bp.filePath) === normFile,
+      (bp) => bp.kind === 'source' && debugPathsEqual(bp.filePath, filePath),
     );
 
     for (const bp of fileBps) {
@@ -125,7 +124,7 @@ export function useEditorDebugDecorations(
     const frame = activeStackItem?.frame;
     const isFrameInFile =
       Boolean(frame?.source?.path) &&
-      normalizeDebugPath(frame!.source!.path!) === normFile &&
+      debugPathsEqual(frame!.source!.path, filePath) &&
       frame!.line > 0;
 
     if (isFrameInFile && frame) {
@@ -190,7 +189,6 @@ export function useEditorDebugDecorations(
   }, [
     editor,
     filePath,
-    normFile,
     breakpoints,
     allMuted,
     activeStackItem,
@@ -305,7 +303,7 @@ export function useEditorDebugDecorations(
   const exceptionBanner: EditorDebugOverlayState['exceptionBanner'] =
     activeExceptionInfo &&
     activeStackItem?.frame?.source?.path &&
-    normalizeDebugPath(activeStackItem.frame.source.path) === normFile &&
+    debugPathsEqual(activeStackItem.frame.source.path, filePath) &&
     activeStackItem.frame.line > 0
       ? {
           exceptionId: (activeExceptionInfo as DapExceptionInfoResponse).exceptionId || 'Exception',

@@ -7,8 +7,10 @@ function normalizeWorkspaceKey(workspaceFolder?: string): string {
   return (workspaceFolder || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
 }
 
+const memoryTrustMap: Record<string, boolean> = {};
+
 function readTrustMap(): Record<string, boolean> {
-  if (typeof localStorage === 'undefined') return {};
+  if (typeof localStorage === 'undefined') return { ...memoryTrustMap };
   try {
     const raw = localStorage.getItem(WORKSPACE_TRUST_STORAGE_KEY);
     if (!raw) return {};
@@ -23,7 +25,11 @@ function readTrustMap(): Record<string, boolean> {
 }
 
 function writeTrustMap(map: Record<string, boolean>): void {
-  if (typeof localStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined') {
+    for (const key of Object.keys(memoryTrustMap)) delete memoryTrustMap[key];
+    Object.assign(memoryTrustMap, map);
+    return;
+  }
   try {
     localStorage.setItem(WORKSPACE_TRUST_STORAGE_KEY, JSON.stringify(map));
   } catch {
@@ -56,6 +62,7 @@ export function setWorkspaceTrusted(workspaceFolder: string, trusted: boolean): 
 
 export function clearWorkspaceTrust(workspaceFolder?: string): void {
   if (!workspaceFolder) {
+    for (const key of Object.keys(memoryTrustMap)) delete memoryTrustMap[key];
     if (typeof localStorage !== 'undefined') {
       try {
         localStorage.removeItem(WORKSPACE_TRUST_STORAGE_KEY);

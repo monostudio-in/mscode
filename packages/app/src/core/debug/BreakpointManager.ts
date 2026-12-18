@@ -95,7 +95,52 @@ export function normalizeDebugPath(rawPath: string): string {
     }
   }
   p = p.replace(/\\/g, '/');
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(.*)$/.exec(p);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1]!.toLowerCase();
+    const rest = schemeMatch[2]!.replace(/^\/+/, '').replace(/\/{2,}/g, '/');
+    p = `${scheme}${rest}`;
+  } else {
+    p = p.replace(/\/{2,}/g, '/');
+  }
+  if (p.length > 1 && !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/$/.test(p)) {
+    p = p.replace(/\/+$/, '');
+  }
   return p;
+}
+
+export function toCanonicalDebugPath(rawPath: string): string {
+  const norm = normalizeDebugPath(rawPath);
+  if (!norm) return '';
+  return norm.replace(/^\/storage\/(?:emulated\/\d+|self\/primary)(?=\/|$)/i, '/sdcard');
+}
+
+function extractMsStorageRelative(path: string): string | null {
+  if (path.startsWith('ms-storage://')) {
+    return path.slice('ms-storage://'.length).replace(/^\/+/, '');
+  }
+  if (path.startsWith('/root/')) {
+    return path.slice('/root/'.length);
+  }
+  const androidDataMatch = /^\/data\/(?:user\/\d+|data)\/[^/]+\/files\/(.*)$/.exec(path);
+  if (androidDataMatch) {
+    return androidDataMatch[1] ?? '';
+  }
+  return null;
+}
+
+export function debugPathsEqual(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const ca = toCanonicalDebugPath(a);
+  const cb = toCanonicalDebugPath(b);
+  if (!ca || !cb) return false;
+  if (ca === cb) return true;
+  if (ca.startsWith('ms-storage://') || cb.startsWith('ms-storage://')) {
+    const relA = extractMsStorageRelative(ca);
+    const relB = extractMsStorageRelative(cb);
+    return relA !== null && relB !== null && relA === relB;
+  }
+  return false;
 }
 
 export class BreakpointManager {
@@ -124,8 +169,30 @@ export class BreakpointManager {
   setWorkspace(workspacePath: string | null | undefined): void {
     const key = workspacePath ? normalizeDebugPath(workspacePath) : '__global__';
     if (key === this.workspaceKey) return;
+    const prevKey = this.workspaceKey;
+    const pendingInMemory = prevKey === '__global__' ? this.getAllBreakpoints() : [];
     this.workspaceKey = key;
     this.loadFromStorage();
+    if (pendingInMemory.length > 0) {
+      let mergedAny = false;
+      for (const bp of pendingInMemory) {
+        const duplicate =
+          bp.kind === 'source'
+            ? this.getSourceBreakpoints(bp.filePath).some(
+                (existing) => existing.line === bp.line && existing.column === bp.column,
+              )
+            : bp.kind === 'function'
+              ? this.getFunctionBreakpoints().some((existing) => existing.functionName === bp.functionName)
+              : this.getDataBreakpoints().some((existing) => existing.dataId === bp.dataId);
+        if (!duplicate) {
+          this.breakpoints.set(bp.id, bp);
+          mergedAny = true;
+        }
+      }
+      if (mergedAny) {
+        this.emit({ added: [], removed: [], changed: this.getAllBreakpoints() });
+      }
+    }
   }
 
   getAllBreakpoints(): ManagedBreakpoint[] {
@@ -141,7 +208,7 @@ export class BreakpointManager {
     const list: ManagedSourceBreakpoint[] = [];
     for (const bp of this.breakpoints.values()) {
       if (bp.kind !== 'source') continue;
-      if (target && bp.filePath !== target) continue;
+      if (target && !debugPathsEqual(bp.filePath, target)) continue;
       list.push(bp);
     }
     return list.sort((a, b) => a.filePath.localeCompare(b.filePath) || a.line - b.line);

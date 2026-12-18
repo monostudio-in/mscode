@@ -15,6 +15,7 @@ import { Select } from '@/ui/components/Select/Select';
 import { VariablesSection } from './VariablesSection';
 import { WatchSection } from './WatchSection';
 import { CallStackSection } from './CallStackSection';
+import { BreakpointsSection } from './BreakpointsSection';
 import { DebugConsoleView } from './DebugConsoleView';
 import { t, useLocale } from '@/core/l10n';
 
@@ -57,7 +58,7 @@ interface PhoneDebugSheetProps {
 
 const DEBUG_FORCE_SELECT_HEADER_WIDTH = 260;
 const DEBUG_FORCE_SELECT_MIN_TABS_WIDTH = 120;
-const DEBUG_DEFAULT_REQUIRED_TABS_WIDTH = 275;
+const DEBUG_DEFAULT_REQUIRED_TABS_WIDTH = 365;
 
 export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) => {
   const locale = useLocale();
@@ -496,6 +497,7 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
     { id: 'variables', label: t('Variables') },
     { id: 'watch', label: t('Watch') },
     { id: 'callstack', label: t('Call Stack') },
+    { id: 'breakpoints', label: t('Breakpoints') },
     { id: 'console', label: t('Console') },
   ];
 
@@ -604,6 +606,7 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
                   value={tab}
                   onChange={(val) => switchTab(val as PhoneDebugSheetTab)}
                   placement="bottom"
+                  portal
                   options={tabs.map((item) => ({
                     value: item.id,
                     label: item.label.toUpperCase(),
@@ -685,6 +688,7 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
             {tab === 'variables' && <VariablesSection />}
             {tab === 'watch' && <WatchSection />}
             {tab === 'callstack' && <CallStackSection />}
+            {tab === 'breakpoints' && <BreakpointsSection />}
             {tab === 'console' && <DebugConsoleView />}
           </div>
         </div>

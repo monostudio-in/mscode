@@ -24,9 +24,11 @@ import { DebugSession } from './DebugSession';
 import { DapClient, type DebugAdapterTracker } from './dap/DapClient';
 import {
   createTransportFromDescriptor,
+  resolveDebugStoragePath,
   resolveDescriptorPaths,
   WebSocketStdioDapTransport,
   type DebugAdapterDescriptor,
+  type DebugAdapterExecEnv,
   type NativeBridgeSpawner,
 } from './dap/DapTransport';
 import {
@@ -131,6 +133,39 @@ function normalizeConfirmResult(
   };
 }
 
+function resolveValueStoragePaths(
+  value: unknown,
+  execEnv: DebugAdapterExecEnv,
+  nativeDataDir?: string,
+  depth = 0,
+): unknown {
+  if (depth > 6 || value == null) return value;
+  if (typeof value === 'string') {
+    return value.includes('ms-storage://')
+      ? resolveDebugStoragePath(value, execEnv, nativeDataDir)
+      : value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => resolveValueStoragePaths(item, execEnv, nativeDataDir, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = resolveValueStoragePaths(v, execEnv, nativeDataDir, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+function resolveConfigStoragePaths(
+  config: DebugConfiguration,
+  execEnv: DebugAdapterExecEnv,
+  nativeDataDir?: string,
+): DebugConfiguration {
+  return resolveValueStoragePaths(config, execEnv, nativeDataDir) as DebugConfiguration;
+}
+
 export class DebugSessionManager {
   readonly breakpoints = new BreakpointManager();
   readonly configurations = new ConfigurationManager();
@@ -143,6 +178,9 @@ export class DebugSessionManager {
   private activeStackItem: ActiveStackItem | null = null;
   private activeScopes: DapScope[] = [];
   private activeExceptionInfo: DapExceptionInfoResponse | null = null;
+  private scopesVersion = 0;
+  private sessionStopSeq = new Map<string, number>();
+  private selectFrameSeq = 0;
   private stackCache = new Map<string, { frames: DapStackFrame[]; totalFrames?: number }>();
   private descriptorFactories = new Map<
     string,
@@ -275,6 +313,10 @@ export class DebugSessionManager {
     return this.activeExceptionInfo;
   }
 
+  getScopesVersion(): number {
+    return this.scopesVersion;
+  }
+
   getCachedStackTrace(sessionId: string, threadId: number): { frames: DapStackFrame[]; totalFrames?: number } {
     return this.stackCache.get(`${sessionId}:${threadId}`) ?? { frames: [] };
   }
@@ -287,16 +329,38 @@ export class DebugSessionManager {
     this.notifyChange();
   }
 
-  async selectStackFrame(sessionId: string, threadId: number, frame: DapStackFrame): Promise<void> {
+  async selectStackFrame(
+    sessionId: string,
+    threadId: number,
+    frame: DapStackFrame,
+    expectedStopSeq?: number,
+  ): Promise<void> {
     const session = this.sessions.get(sessionId);
-    if (!session) return;
+    if (!session || session.state !== 'stopped') return;
+    const stopSeqAtStart = expectedStopSeq ?? (this.sessionStopSeq.get(sessionId) ?? 0);
+    const mySelectSeq = ++this.selectFrameSeq;
+
     this.setActiveSession(sessionId);
     this.activeStackItem = { sessionId, threadId, frameId: frame.id, frame };
     for (const l of this.activeStackListeners) l(this.activeStackItem);
-    this.activeScopes = await session.fetchScopes(frame.id).catch(() => []);
-    if (frame.source && frame.line > 0) {
-      await this.hostHooks.revealLocation?.(frame.source, frame.line, frame.column, session);
+    this.notifyChange();
+
+    if (frame.source && (frame.line > 0 || frame.source.sourceReference)) {
+      void this.hostHooks.revealLocation?.(frame.source, frame.line, frame.column, session)?.catch(() => {});
     }
+
+    const scopes = await session.fetchScopes(frame.id).catch(() => []);
+    const currentStopSeq = this.sessionStopSeq.get(sessionId) ?? 0;
+    if (
+      this.selectFrameSeq !== mySelectSeq ||
+      currentStopSeq !== stopSeqAtStart ||
+      session.state !== 'stopped' ||
+      this.sessions.get(sessionId) !== session
+    ) {
+      return;
+    }
+    this.activeScopes = scopes;
+    this.scopesVersion++;
     this.notifyChange();
     void this.evaluateAllWatches();
   }
@@ -434,10 +498,12 @@ export class DebugSessionManager {
     const confirmPolicy = this.hostHooks.getConfirmAdapterLaunchPolicy?.() ?? 'untrustedOnly';
     const workspaceTrusted = (await this.hostHooks.isWorkspaceTrusted?.(workspaceFolder)) ?? true;
 
-    const nativeDataDir =
-      rawDescriptor.type === 'executable' && rawDescriptor.options?.execType === 'native'
-        ? await this.hostHooks.getNativeDataDir?.().catch(() => undefined)
-        : undefined;
+    const isNativeAdapter =
+      (rawDescriptor.type === 'executable' && rawDescriptor.options?.execType === 'native') ||
+      (rawDescriptor.type === 'server' && rawDescriptor.execType === 'native');
+    const nativeDataDir = isNativeAdapter
+      ? await this.hostHooks.getNativeDataDir?.().catch(() => undefined)
+      : undefined;
     let descriptor = resolveDescriptorPaths(rawDescriptor, nativeDataDir);
 
     let sessionAdapterTrusted = false;
@@ -526,21 +592,39 @@ export class DebugSessionManager {
         : undefined,
     });
 
+    const execEnv: DebugAdapterExecEnv | undefined =
+      descriptor.type === 'executable'
+        ? (descriptor.options?.execType ?? 'proot')
+        : descriptor.type === 'server'
+          ? descriptor.execType
+          : undefined;
+    const sessionConfig = execEnv
+      ? resolveConfigStoragePaths(finalConfig, execEnv, nativeDataDir)
+      : finalConfig;
+
     const session = new DebugSession({
       id: sessionId,
-      configuration: finalConfig,
+      configuration: sessionConfig,
       workspaceFolder,
       parentSession: options?.parentSession,
       client,
       breakpoints: this.breakpoints,
+      execEnv,
+      nativeDataDir,
       events: {
         onStateChange: () => this.notifyChange(),
-        onStopped: (s, body) => void this.handleSessionStopped(s, body),
+        onStopped: (s, body) => {
+          const nextStopSeq = (this.sessionStopSeq.get(s.id) ?? 0) + 1;
+          this.sessionStopSeq.set(s.id, nextStopSeq);
+          void this.handleSessionStopped(s, body, nextStopSeq);
+        },
         onContinued: (s) => {
+          this.sessionStopSeq.set(s.id, (this.sessionStopSeq.get(s.id) ?? 0) + 1);
           if (this.activeSessionId === s.id) {
             this.activeStackItem = null;
             this.activeScopes = [];
             this.activeExceptionInfo = null;
+            this.scopesVersion++;
             for (const l of this.activeStackListeners) l(undefined);
           }
           this.notifyChange();
@@ -676,36 +760,66 @@ export class DebugSessionManager {
     return true;
   }
 
-  private async handleSessionStopped(session: DebugSession, body: { reason?: string; threadId?: number }): Promise<void> {
+  private async handleSessionStopped(
+    session: DebugSession,
+    body: { reason?: string; threadId?: number },
+    stopSeq = this.sessionStopSeq.get(session.id) ?? 0,
+  ): Promise<void> {
+    const isStillValid = () =>
+      (this.sessionStopSeq.get(session.id) ?? 0) === stopSeq &&
+      session.state === 'stopped' &&
+      this.sessions.get(session.id) === session;
+
     this.setActiveSession(session.id);
+    if (body.threadId !== undefined) {
+      session.ensureThread({ id: body.threadId, name: `Thread ${body.threadId}` });
+    }
+    this.notifyChange();
+
     const threads = await session.refreshThreads().catch(() => []);
+    if (!isStillValid()) return;
+
     const threadId = body.threadId ?? threads[0]?.id ?? 1;
+    if (session.threads.length === 0) {
+      session.ensureThread({ id: threadId, name: `Thread ${threadId}` });
+    }
+    this.notifyChange();
+
     const stack = await session
       .fetchStackTrace(threadId, 0, 20)
       .catch((): { stackFrames: DapStackFrame[]; totalFrames?: number } => ({ stackFrames: [] }));
+    if (!isStillValid()) return;
+
     this.stackCache.set(`${session.id}:${threadId}`, {
       frames: stack.stackFrames,
       totalFrames: stack.totalFrames,
     });
 
+    const topFrame = stack.stackFrames[0];
+    this.activeStackItem = topFrame
+      ? { sessionId: session.id, threadId, frameId: topFrame.id, frame: topFrame }
+      : { sessionId: session.id, threadId };
+    for (const l of this.activeStackListeners) l(this.activeStackItem);
+    this.notifyChange();
+
     if (body.reason === 'exception') {
-      this.activeExceptionInfo = await session.fetchExceptionInfo(threadId);
+      const exInfo = await session.fetchExceptionInfo(threadId).catch(() => null);
+      if (!isStillValid()) return;
+      this.activeExceptionInfo = exInfo;
     } else {
       this.activeExceptionInfo = null;
     }
 
-    const topFrame = stack.stackFrames[0];
     if (topFrame) {
-      await this.selectStackFrame(session.id, threadId, topFrame);
+      await this.selectStackFrame(session.id, threadId, topFrame, stopSeq);
     } else {
-      this.activeStackItem = { sessionId: session.id, threadId };
-      for (const l of this.activeStackListeners) l(this.activeStackItem);
       this.notifyChange();
     }
   }
 
   private async handleSessionTerminated(session: DebugSession): Promise<void> {
     if (!this.sessions.has(session.id)) return;
+    this.sessionStopSeq.delete(session.id);
     this.sessions.delete(session.id);
     for (const key of Array.from(this.stackCache.keys())) {
       if (key.startsWith(`${session.id}:`)) this.stackCache.delete(key);

@@ -177,11 +177,18 @@ const VariableNode: React.FC<VariableNodeProps> = ({
 interface ScopeNodeProps {
   sessionId: string;
   scope: DapScope;
+  scopesVersion: number;
   defaultOpen: boolean;
   canSetVariable: boolean;
 }
 
-const ScopeNode: React.FC<ScopeNodeProps> = ({ sessionId, scope, defaultOpen, canSetVariable }) => {
+const ScopeNode: React.FC<ScopeNodeProps> = ({
+  sessionId,
+  scope,
+  scopesVersion,
+  defaultOpen,
+  canSetVariable,
+}) => {
   const [expanded, setExpanded] = useState(defaultOpen && !scope.expensive);
   const [vars, setVars] = useState<DapVariable[]>([]);
   const [loading, setLoading] = useState(false);
@@ -206,7 +213,7 @@ const ScopeNode: React.FC<ScopeNodeProps> = ({ sessionId, scope, defaultOpen, ca
     return () => {
       alive = false;
     };
-  }, [sessionId, scope.variablesReference, expanded]);
+  }, [sessionId, scope.variablesReference, scopesVersion, expanded]);
 
   return (
     <div>
@@ -247,6 +254,7 @@ export const VariablesSection: React.FC = () => {
   useLocale();
   const activeSessionId = useDebugStore((s) => s.activeSessionId);
   const activeScopes = useDebugStore((s) => s.activeScopes);
+  const scopesVersion = useDebugStore((s) => s.scopesVersion);
   const sessions = useDebugStore((s) => s.sessions);
 
   const activeSession = sessions.find((s) => s.id === activeSessionId);
@@ -269,6 +277,7 @@ export const VariablesSection: React.FC = () => {
           key={`${scope.name}-${scope.variablesReference}`}
           sessionId={activeSessionId}
           scope={scope}
+          scopesVersion={scopesVersion}
           defaultOpen={idx === 0}
           canSetVariable={canSetVariable}
         />

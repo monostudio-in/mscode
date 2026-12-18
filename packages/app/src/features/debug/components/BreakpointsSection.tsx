@@ -1,6 +1,6 @@
 // src/features/debug/components/BreakpointsSection.tsx
 import React, { useState } from 'react';
-import { debugSessionManager, useDebugStore } from '@/core/debug';
+import { debugPathsEqual, debugSessionManager, useDebugStore } from '@/core/debug';
 import type { ManagedSourceBreakpoint } from '@/core/debug';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
@@ -19,13 +19,16 @@ export const BreakpointsSection: React.FC = () => {
     const fileName = bp.filePath.split('/').pop() || bp.filePath;
     const tabStore = useTabStore.getState();
     const existing = tabStore.tabs.find(
-      (tab) => tab.id === bp.filePath || tab.filePath === bp.filePath || tab.id === `code-${bp.filePath}`,
+      (tab) =>
+        tab.id === bp.filePath ||
+        tab.id === `code-${bp.filePath}` ||
+        debugPathsEqual(tab.filePath, bp.filePath),
     );
     tabStore.addTab({
       id: existing?.id ?? bp.filePath,
       type: 'code',
-      title: fileName,
-      filePath: bp.filePath,
+      title: existing?.title ?? fileName,
+      filePath: existing?.filePath ?? bp.filePath,
     });
     setTimeout(() => {
       const editor = (window as any).__monoEditor;

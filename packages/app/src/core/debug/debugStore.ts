@@ -39,7 +39,7 @@ export interface DebugSessionSnapshot {
 }
 
 export type PhoneDebugSheetSnap = 'closed' | 'collapsed' | 'half' | 'expanded';
-export type PhoneDebugSheetTab = 'variables' | 'watch' | 'callstack' | 'console';
+export type PhoneDebugSheetTab = 'variables' | 'watch' | 'callstack' | 'breakpoints' | 'console';
 export type DebugPanelLocation = 'bottom' | 'bottom-floating' | 'top' | 'left' | 'right';
 
 const VALID_DEBUG_LOCATIONS: ReadonlySet<string> = new Set([
@@ -134,6 +134,7 @@ interface DebugStoreState {
   activeSessionId: string | null;
   activeStackItem: ActiveStackItem | null;
   activeScopes: DapScope[];
+  scopesVersion: number;
   activeExceptionInfo: DapExceptionInfoResponse | null;
   breakpoints: ManagedBreakpoint[];
   exceptionFilters: ExceptionFilterState[];
@@ -226,6 +227,7 @@ function buildSnapshot() {
     activeSessionId: active?.id ?? null,
     activeStackItem: debugSessionManager.getActiveStackItem(),
     activeScopes: debugSessionManager.getActiveScopes(),
+    scopesVersion: debugSessionManager.getScopesVersion(),
     activeExceptionInfo: debugSessionManager.getActiveExceptionInfo(),
     breakpoints,
     exceptionFilters,
@@ -305,9 +307,10 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
   setPhoneSheetTab: (tab) => {
     const prev = get();
     const oldTab = prev.phoneSheetTab;
+    if (oldTab === tab) return;
     const isCurrentlyOpen = prev.inDebugMode && prev.phoneSheetSnap !== 'closed' && !prev.isPanelMinimized;
     set({ phoneSheetTab: tab });
-    if (isCurrentlyOpen && oldTab !== tab) {
+    if (isCurrentlyOpen) {
       if (tab === 'console') {
         notifyDebugPanelConsoleActivated();
       } else if (oldTab === 'console') {

@@ -25,6 +25,7 @@ import { getLocale, t } from '@/core/l10n';
 import { Capacitor } from '@capacitor/core';
 import {
   bindDebugStore,
+  debugPathsEqual,
   debugSessionManager,
   useDebugStore,
   type ConfirmAdapterLaunchPolicy,
@@ -60,6 +61,9 @@ let debugBootstrapped = false;
 
 async function reloadWorkspaceLaunchConfigs(): Promise<void> {
   const workspacePath = useExplorerStore.getState().workspacePath;
+  if (workspacePath) {
+    debugSessionManager.breakpoints.setWorkspace(workspacePath);
+  }
   const modeRaw = useSettingsStore.getState().settings['debug.launchFileSources'];
   const mode: LaunchFileSourceMode =
     modeRaw === 'mscode' || modeRaw === 'vscode' ? modeRaw : 'both';
@@ -76,9 +80,14 @@ async function reloadWorkspaceLaunchConfigs(): Promise<void> {
     mode,
   );
   useDebugStore.getState().setLaunchData(data);
+}
 
-  if (workspacePath) {
-    debugSessionManager.breakpoints.setWorkspace(workspacePath);
+function handleDebugStatusBarClick(): void {
+  if (useDeviceStore.getState().viewportSizeClass === 'compact') {
+    useDebugStore.getState().togglePhoneSheet();
+  } else {
+    void commands.executeCommand('workbench.view.debug');
+    useDebugStore.getState().togglePhoneSheet();
   }
 }
 
@@ -103,14 +112,7 @@ function syncDebugStatusBar(): void {
     icon: debugState === 'stopped' ? 'debug-pause' : 'debug-alt',
     label,
     tooltip: t('Focus Run and Debug view'),
-    onClick: () => {
-      if (useDeviceStore.getState().viewportSizeClass === 'compact') {
-        useDebugStore.getState().togglePhoneSheet();
-      } else {
-        void commands.executeCommand('workbench.view.debug');
-        useDebugStore.getState().togglePhoneSheet();
-      }
-    },
+    onClick: handleDebugStatusBarClick,
   };
 
   if (!statusBar.items['debug.status']) {
@@ -171,7 +173,7 @@ export function bootstrapDebug(): void {
         id: 'debug-variables',
         title: t('Variables'),
         content: VariablesSection,
-        defaultExpanded: false,
+        defaultExpanded: true,
         fillHeight: true,
         defaultHeight: 200,
         showGuideLine: false,
@@ -189,7 +191,7 @@ export function bootstrapDebug(): void {
         id: 'debug-callstack',
         title: t('Call Stack'),
         content: CallStackSection,
-        defaultExpanded: false,
+        defaultExpanded: true,
         fillHeight: true,
         defaultHeight: 180,
         showGuideLine: false,
@@ -198,7 +200,7 @@ export function bootstrapDebug(): void {
         id: 'debug-breakpoints',
         title: t('Breakpoints'),
         content: BreakpointsSection,
-        defaultExpanded: false,
+        defaultExpanded: true,
         fillHeight: false,
         defaultHeight: 180,
         showGuideLine: false,
@@ -338,18 +340,16 @@ export function bootstrapDebug(): void {
     getLocale: () => getLocale() || 'en',
 
     revealLocation: async (source, line, column, session) => {
-      const norm = (p?: string) => (p || '').replace(/\\/g, '/').replace(/^file:\/\//i, '').replace(/\/+$/, '');
       if (source.path) {
         const title = source.name || source.path.split('/').pop() || source.path;
         const tabStore = useTabStore.getState();
-        const targetNorm = norm(source.path);
         const existingTab = tabStore.tabs.find(
-          (tab) => tab.id === source.path || norm(tab.filePath) === targetNorm,
+          (tab) => tab.id === source.path || debugPathsEqual(tab.filePath, source.path),
         );
         tabStore.addTab({
           id: existingTab?.id ?? source.path,
           type: 'code',
-          title,
+          title: existingTab?.title ?? title,
           filePath: existingTab?.filePath ?? source.path,
         });
       } else if (source.sourceReference && source.sourceReference > 0 && session) {
@@ -435,10 +435,19 @@ export function bootstrapDebug(): void {
     }
   });
 
-  // Sync status bar + auto-open on break
-  let prevDebugState = useDebugStore.getState().debugState;
+  // Sync status bar + auto-open on break (guard against unrelated tab/sheet changes)
+  const initialState = useDebugStore.getState();
+  let prevDebugState = initialState.debugState;
+  const getActiveName = (s: ReturnType<typeof useDebugStore.getState>) =>
+    (s.sessions.find((sess) => sess.id === s.activeSessionId) ?? s.sessions[0])?.name ?? '';
+  let prevSbKey = `${initialState.inDebugMode}|${initialState.debugState}|${initialState.activeSessionId ?? ''}|${getActiveName(initialState)}`;
+
   useDebugStore.subscribe((state) => {
-    syncDebugStatusBar();
+    const nextSbKey = `${state.inDebugMode}|${state.debugState}|${state.activeSessionId ?? ''}|${getActiveName(state)}`;
+    if (nextSbKey !== prevSbKey) {
+      prevSbKey = nextSbKey;
+      syncDebugStatusBar();
+    }
     if (prevDebugState !== 'stopped' && state.debugState === 'stopped') {
       const settings = useSettingsStore.getState().settings;
       const openDebugMode = settings['debug.openDebug'] ?? 'openOnDebugBreak';

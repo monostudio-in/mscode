@@ -1,0 +1,231 @@
+// packages/app/tests/debugRuntimeFixes.test.ts
+import { describe, expect, test } from 'bun:test';
+import {
+  BreakpointManager,
+  debugPathsEqual,
+  DebugSessionManager,
+  useDebugStore,
+  type DapMessage,
+  type DapRequest,
+  type InlineDebugAdapter,
+} from '@/core/debug';
+import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
+
+function createStepRaceAdapter(): InlineDebugAdapter {
+  const listeners = new Set<(msg: DapMessage) => void>();
+  let seq = 1;
+  let stepCount = 0;
+
+  const send = (msg: DapMessage) => {
+    for (const l of listeners) l(msg);
+  };
+
+  const respond = (req: DapRequest, body?: Record<string, unknown>) => {
+    send({
+      seq: seq++,
+      type: 'response',
+      request_seq: req.seq,
+      command: req.command,
+      success: true,
+      body,
+    });
+  };
+
+  const emit = (event: string, body?: Record<string, unknown>) => {
+    send({
+      seq: seq++,
+      type: 'event',
+      event,
+      body,
+    });
+  };
+
+  return {
+    onDidSendMessage(listener) {
+      listeners.add(listener);
+      return { dispose: () => listeners.delete(listener) };
+    },
+    handleMessage(message) {
+      if (message.type !== 'request') return;
+      const req = message as DapRequest;
+
+      switch (req.command) {
+        case 'initialize':
+          respond(req, { supportsConfigurationDoneRequest: true });
+          setTimeout(() => emit('initialized'), 0);
+          break;
+        case 'setBreakpoints':
+          respond(req, { breakpoints: [{ id: 1, verified: true, line: 5 }] });
+          break;
+        case 'setExceptionBreakpoints':
+        case 'configurationDone':
+          respond(req, {});
+          break;
+        case 'launch':
+          respond(req, {});
+          setTimeout(() => emit('stopped', { reason: 'breakpoint', threadId: 7 }), 5);
+          break;
+        case 'threads':
+          // Return empty threads to verify fallback thread guarantee
+          respond(req, { threads: [] });
+          break;
+        case 'stackTrace':
+          respond(req, {
+            stackFrames: [
+              {
+                id: 100 + stepCount,
+                name: 'runStep',
+                source: { name: 'app.js', path: '/sdcard/proj/app.js' },
+                line: 5 + stepCount,
+                column: 1,
+              },
+            ],
+            totalFrames: 1,
+          });
+          break;
+        case 'scopes':
+          // Intentionally reuse constant variablesReference (500) across steps
+          respond(req, {
+            scopes: [{ name: 'Locals', variablesReference: 500, expensive: false }],
+          });
+          break;
+        case 'variables':
+          respond(req, {
+            variables: [{ name: 'step', value: String(stepCount), variablesReference: 0 }],
+          });
+          break;
+        case 'next':
+          stepCount++;
+          // Emit stopped synchronously BEFORE responding to `next` (common Node/DAP race)
+          emit('stopped', { reason: 'step', threadId: 7 });
+          setTimeout(() => respond(req, {}), 5);
+          break;
+        case 'disconnect':
+        case 'terminate':
+          respond(req, {});
+          emit('terminated', {});
+          break;
+        default:
+          respond(req, {});
+          break;
+      }
+    },
+    dispose() {},
+  };
+}
+
+describe('Runtime DAP & Debugger UI regression fixes', () => {
+  test('debugPathsEqual equates Android/proot/URI path aliases and preserves __global__ breakpoints on workspace set', () => {
+    expect(debugPathsEqual('/storage/emulated/0/proj/app.js', '/sdcard/proj/app.js')).toBe(true);
+    expect(debugPathsEqual('file:///storage/emulated/0/proj/app.js', '/sdcard/proj/app.js')).toBe(true);
+    expect(debugPathsEqual('/storage/self/primary/proj/app.js', '/sdcard/proj/app.js')).toBe(true);
+    expect(debugPathsEqual('ms-storage://projects/demo/index.js', '/root/projects/demo/index.js')).toBe(true);
+    expect(
+      debugPathsEqual(
+        'ms-storage://projects/demo/index.js',
+        '/data/user/0/com.editor.mscode/files/projects/demo/index.js',
+      ),
+    ).toBe(true);
+    expect(debugPathsEqual('/sdcard/proj/a.js', '/sdcard/proj/b.js')).toBe(false);
+
+    const mgr = new BreakpointManager();
+    mgr.toggleSourceBreakpoint('/storage/emulated/0/proj/app.js', 12);
+    expect(mgr.getSourceBreakpoints('/sdcard/proj/app.js')).toHaveLength(1);
+
+    mgr.setWorkspace('/sdcard/proj');
+    const afterWs = mgr.getSourceBreakpoints('/sdcard/proj/app.js');
+    expect(afterWs).toHaveLength(1);
+    expect(afterWs[0]?.line).toBe(12);
+  });
+
+  test('stepOver does not overwrite stopped state back to running when stopped event arrives before response, and updates threads/stack/scopes', async () => {
+    const manager = new DebugSessionManager();
+    manager.setHostHooks({
+      revealLocation: async () => {
+        throw new Error('simulated revealLocation delay/failure');
+      },
+    });
+
+    const adapter = createStepRaceAdapter();
+    manager.registerDebugAdapterDescriptorFactory('node-race-test', {
+      createDebugAdapterDescriptor: () => ({
+        type: 'inline',
+        implementation: adapter,
+      }),
+    });
+
+    const started = await manager.startDebugging('/sdcard/proj', {
+      name: 'Race Test',
+      type: 'node-race-test',
+      request: 'launch',
+      program: '/sdcard/proj/app.js',
+    });
+    expect(started).toBe(true);
+
+    // Wait for initial stop
+    await new Promise((r) => setTimeout(r, 40));
+    const session = manager.getActiveSession()!;
+    expect(session).toBeTruthy();
+    expect(session.state).toBe('stopped');
+    // Fallback thread ensured even when `threads` returned []
+    expect(session.threads.length).toBe(1);
+    expect(session.threads[0]?.id).toBe(7);
+    expect(manager.getCachedStackTrace(session.id, 7).frames).toHaveLength(1);
+    expect(manager.getActiveScopes()).toHaveLength(1);
+    const initialScopesVer = manager.getScopesVersion();
+
+    // Perform stepOver where adapter emits `stopped` before `next` response resolves
+    await session.stepOver(7);
+    await new Promise((r) => setTimeout(r, 40));
+
+    expect(session.state).toBe('stopped');
+    expect(manager.getActiveStackItem()?.frame?.line).toBe(6);
+    expect(manager.getActiveScopes()).toHaveLength(1);
+    expect(manager.getScopesVersion()).toBeGreaterThan(initialScopesVer);
+
+    await manager.stopAll();
+  });
+
+  test('statusBarStore.updateItem is a referential no-op on identical patches and PhoneDebugSheet supports breakpoints tab safely', () => {
+    const fn = () => {};
+    useStatusBarStore.getState().registerItem({
+      id: 'test.debug.item',
+      alignment: 'left',
+      priority: 1,
+      label: 'Test',
+      onClick: fn,
+    });
+    const refBefore = useStatusBarStore.getState().items;
+    useStatusBarStore.getState().updateItem('test.debug.item', {
+      label: 'Test',
+      onClick: fn,
+    });
+    expect(useStatusBarStore.getState().items).toBe(refBefore);
+    useStatusBarStore.getState().removeItem('test.debug.item');
+
+    let listenerCalls = 0;
+    const unsub = useDebugStore.subscribe(() => {
+      listenerCalls++;
+    });
+
+    useDebugStore.setState({
+      inDebugMode: true,
+      phoneSheetSnap: 'half',
+      isPanelMinimized: false,
+      phoneSheetTab: 'variables',
+    });
+    listenerCalls = 0;
+
+    useDebugStore.getState().setPhoneSheetTab('breakpoints');
+    expect(useDebugStore.getState().phoneSheetTab).toBe('breakpoints');
+    expect(listenerCalls).toBe(1);
+
+    // Repeating same tab should be a strict no-op
+    useDebugStore.getState().setPhoneSheetTab('breakpoints');
+    expect(listenerCalls).toBe(1);
+
+    useDebugStore.getState().setPhoneSheetTab('callstack');
+    expect(useDebugStore.getState().phoneSheetTab).toBe('callstack');
+    unsub();
+  });
+});

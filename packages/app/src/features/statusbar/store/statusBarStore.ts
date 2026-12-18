@@ -137,20 +137,45 @@ export const useStatusBarStore = create<StatusBarState>((set) => ({
   // Initialize baseline empty indexing table tracking records safely
   items: {},
 
-  registerItem: (item) => 
-    set((state) => ({ items: { ...state.items, [item.id]: item } })),
+  registerItem: (item) =>
+    set((state) => {
+      const existing = state.items[item.id];
+      if (existing === item) return state;
+      if (existing) {
+        const keys = new Set([...Object.keys(existing), ...Object.keys(item)]) as Set<keyof StatusBarItem>;
+        let changed = false;
+        for (const k of keys) {
+          if (!Object.is(existing[k], item[k])) {
+            changed = true;
+            break;
+          }
+        }
+        if (!changed) return state;
+      }
+      return { items: { ...state.items, [item.id]: item } };
+    }),
 
   updateItem: (id, updates) =>
     set((state) => {
+      const existing = state.items[id];
       // Direct guard clause protection tracking unregistered targets to intercept memory faults
-      if (!state.items[id]) return state;
+      if (!existing) return state;
+      let changed = false;
+      for (const k of Object.keys(updates) as Array<keyof StatusBarItem>) {
+        if (!Object.is(existing[k], updates[k])) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return state;
       return {
-        items: { ...state.items, [id]: { ...state.items[id], ...updates } }
+        items: { ...state.items, [id]: { ...existing, ...updates } }
       };
     }),
 
   removeItem: (id) =>
     set((state) => {
+      if (!(id in state.items)) return state;
       const newItems = { ...state.items };
       delete newItems[id];
       return { items: newItems };

@@ -5,6 +5,7 @@
 import type { BreakpointManager } from './BreakpointManager';
 import type { DebugConfiguration } from './ConfigurationManager';
 import { DapClient } from './dap/DapClient';
+import { resolveDebugStoragePath, type DebugAdapterExecEnv } from './dap/DapTransport';
 import type {
   DapCapabilities,
   DapCompletionItem,
@@ -43,11 +44,14 @@ export class DebugSession {
 
   private readonly breakpoints: BreakpointManager;
   private readonly events: DebugSessionEvents;
+  private readonly execEnv?: DebugAdapterExecEnv;
+  private readonly nativeDataDir?: string;
   private _state: DebugSessionState = 'initializing';
   private _threads: DapThread[] = [];
   private _stoppedThreadId?: number;
   private _stoppedReason?: string;
   private _disposed = false;
+  private stateSeq = 0;
   private initializedResolver: (() => void) | null = null;
   private initializedPromise: Promise<void>;
 
@@ -59,6 +63,8 @@ export class DebugSession {
     client: DapClient;
     breakpoints: BreakpointManager;
     events: DebugSessionEvents;
+    execEnv?: DebugAdapterExecEnv;
+    nativeDataDir?: string;
   }) {
     this.id = params.id;
     this.type = params.configuration.type;
@@ -69,6 +75,8 @@ export class DebugSession {
     this.client = params.client;
     this.breakpoints = params.breakpoints;
     this.events = params.events;
+    this.execEnv = params.execEnv;
+    this.nativeDataDir = params.nativeDataDir;
 
     this.initializedPromise = new Promise<void>((resolve) => {
       this.initializedResolver = resolve;
@@ -102,9 +110,21 @@ export class DebugSession {
   }
 
   private setState(next: DebugSessionState): void {
+    this.stateSeq++;
     if (this._state === next) return;
     this._state = next;
     this.events.onStateChange?.(this);
+  }
+
+  private toAdapterPath(filePath: string): string {
+    if (!this.execEnv || !filePath.includes('ms-storage://')) return filePath;
+    return resolveDebugStoragePath(filePath, this.execEnv, this.nativeDataDir);
+  }
+
+  ensureThread(thread: DapThread): void {
+    if (!this._threads.some((t) => t.id === thread.id)) {
+      this._threads = [...this._threads, thread];
+    }
   }
 
   private bindClientEvents(): void {
@@ -283,9 +303,10 @@ export class DebugSession {
   async syncSourceBreakpointsForFile(filePath: string): Promise<void> {
     if (!this.client.isConnected) return;
     const bps = this.breakpoints.toDapSourceBreakpoints(filePath);
+    const adapterPath = this.toAdapterPath(filePath);
     try {
       const res = await this.client.sendRequest<{ breakpoints?: any[] }>('setBreakpoints', {
-        source: { path: filePath, name: filePath.split('/').pop() },
+        source: { path: adapterPath, name: adapterPath.split('/').pop() },
         breakpoints: bps,
         lines: bps.map((b) => b.line),
       });
@@ -301,8 +322,11 @@ export class DebugSession {
 
   async continue(threadId?: number): Promise<void> {
     const tid = threadId ?? this._stoppedThreadId ?? this._threads[0]?.id ?? 1;
+    const seqBefore = this.stateSeq;
     await this.client.sendRequest('continue', { threadId: tid });
-    this.setState('running');
+    if (this.stateSeq === seqBefore && this._state !== 'terminated') {
+      this.setState('running');
+    }
   }
 
   async pause(threadId?: number): Promise<void> {
@@ -312,47 +336,66 @@ export class DebugSession {
 
   async stepOver(threadId?: number): Promise<void> {
     const tid = threadId ?? this._stoppedThreadId ?? this._threads[0]?.id ?? 1;
+    const seqBefore = this.stateSeq;
     await this.client.sendRequest('next', { threadId: tid });
-    this.setState('running');
+    if (this.stateSeq === seqBefore && this._state !== 'terminated') {
+      this.setState('running');
+    }
   }
 
   async stepInto(threadId?: number): Promise<void> {
     const tid = threadId ?? this._stoppedThreadId ?? this._threads[0]?.id ?? 1;
+    const seqBefore = this.stateSeq;
     await this.client.sendRequest('stepIn', { threadId: tid });
-    this.setState('running');
+    if (this.stateSeq === seqBefore && this._state !== 'terminated') {
+      this.setState('running');
+    }
   }
 
   async stepOut(threadId?: number): Promise<void> {
     const tid = threadId ?? this._stoppedThreadId ?? this._threads[0]?.id ?? 1;
+    const seqBefore = this.stateSeq;
     await this.client.sendRequest('stepOut', { threadId: tid });
-    this.setState('running');
+    if (this.stateSeq === seqBefore && this._state !== 'terminated') {
+      this.setState('running');
+    }
   }
 
   async stepBack(threadId?: number): Promise<void> {
     if (!this.capabilities.supportsStepBack) return;
     const tid = threadId ?? this._stoppedThreadId ?? this._threads[0]?.id ?? 1;
+    const seqBefore = this.stateSeq;
     await this.client.sendRequest('stepBack', { threadId: tid });
-    this.setState('running');
+    if (this.stateSeq === seqBefore && this._state !== 'terminated') {
+      this.setState('running');
+    }
   }
 
   async reverseContinue(threadId?: number): Promise<void> {
     if (!this.capabilities.supportsStepBack) return;
     const tid = threadId ?? this._stoppedThreadId ?? this._threads[0]?.id ?? 1;
+    const seqBefore = this.stateSeq;
     await this.client.sendRequest('reverseContinue', { threadId: tid });
-    this.setState('running');
+    if (this.stateSeq === seqBefore && this._state !== 'terminated') {
+      this.setState('running');
+    }
   }
 
   async restartFrame(frameId: number): Promise<void> {
     if (!this.capabilities.supportsRestartFrame) return;
+    const seqBefore = this.stateSeq;
     await this.client.sendRequest('restartFrame', { frameId });
-    this.setState('running');
+    if (this.stateSeq === seqBefore && this._state !== 'terminated') {
+      this.setState('running');
+    }
   }
 
   async runToCursor(filePath: string, line: number): Promise<void> {
+    const adapterPath = this.toAdapterPath(filePath);
     if (this.capabilities.supportsGotoTargetsRequest) {
       try {
         const targetsRes = await this.client.sendRequest<{ targets?: DapGotoTarget[] }>('gotoTargets', {
-          source: { path: filePath },
+          source: { path: adapterPath },
           line,
         });
         const target = targetsRes?.targets?.[0];
@@ -367,7 +410,7 @@ export class DebugSession {
     }
     const existing = this.breakpoints.toDapSourceBreakpoints(filePath);
     await this.client.sendRequest('setBreakpoints', {
-      source: { path: filePath },
+      source: { path: adapterPath },
       breakpoints: [...existing, { line }],
     });
     await this.continue();

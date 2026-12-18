@@ -1,6 +1,6 @@
 // src/features/debug/components/DebugConsoleView.tsx
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { debugSessionManager, useDebugStore } from '@/core/debug';
+import { debugPathsEqual, debugSessionManager, useDebugStore } from '@/core/debug';
 import type { DapVariable, ReplEntry } from '@/core/debug';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useTabStore } from '@/store/tabStore';
@@ -81,13 +81,16 @@ export const DebugConsoleView: React.FC = () => {
     const title = entry.source?.name || filePath.split('/').pop() || filePath;
     const tabStore = useTabStore.getState();
     const existing = tabStore.tabs.find(
-      (tab) => tab.id === filePath || tab.filePath === filePath || tab.id === `code-${filePath}`,
+      (tab) =>
+        tab.id === filePath ||
+        tab.id === `code-${filePath}` ||
+        debugPathsEqual(tab.filePath, filePath),
     );
     tabStore.addTab({
       id: existing?.id ?? filePath,
       type: 'code',
-      title,
-      filePath,
+      title: existing?.title ?? title,
+      filePath: existing?.filePath ?? filePath,
     });
     if (entry.line && entry.line > 0) {
       setTimeout(() => {
