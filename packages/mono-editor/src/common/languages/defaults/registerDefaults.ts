@@ -4,6 +4,7 @@ import { createJavaScriptTokensProvider, createTypeScriptTokensProvider } from '
 import { createJsonTokensProvider } from './json';
 import { createCssTokensProvider } from './css';
 import { createHtmlTokensProvider } from './html';
+import { createVueTokensProvider } from './vue';
 import { createPythonTokensProvider } from './python';
 import { createPlaintextTokensProvider } from './plaintext';
 import { createJavaTokensProvider } from './java';
@@ -45,6 +46,7 @@ export function registerDefaultLanguages(): void {
   languages.registerTokensProvider(createJsonTokensProvider('jsonc'));
   languages.registerTokensProvider(createCssTokensProvider());
   languages.registerTokensProvider(createHtmlTokensProvider());
+  languages.registerTokensProvider(createVueTokensProvider());
   languages.registerTokensProvider(createPythonTokensProvider());
   languages.registerTokensProvider(createPythonTokensProvider('py'));
   languages.registerTokensProvider(createJavaTokensProvider('java'));

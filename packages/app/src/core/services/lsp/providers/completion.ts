@@ -13,6 +13,7 @@ import {
   cssEmmetSuggestions,
   htmlEmmetSuggestions,
   htmlLocationAt,
+  vueTemplateLocationAt,
 } from './htmlEmmet';
 
 const VOID_TAGS = new Set([
@@ -68,7 +69,7 @@ function offsetAt(model: any, text: string, line: number, column: number): numbe
 
 /** Emmet in HTML — independent of the language server, so it works even before/without it. */
 export function ensureHtmlEmmetRegistered(langId = 'html'): void {
-  const langs = isHtmlLang(langId) ? [langId] : ['html', 'handlebars', 'razor'];
+  const langs = langId === 'vue' ? ['vue'] : isHtmlLang(langId) ? [langId] : ['html', 'handlebars', 'razor'];
   for (const id of langs) {
     if (registeredEmmetLangs.has(id)) continue;
     registeredEmmetLangs.add(id);
@@ -79,7 +80,7 @@ export function ensureHtmlEmmetRegistered(langId = 'html'): void {
         try {
           const text = model.getValue() as string;
           const offset = offsetAt(model, text, position.lineNumber, position.column);
-          const loc = htmlLocationAt(text, offset);
+          const loc = id === 'vue' ? vueTemplateLocationAt(text, offset) : htmlLocationAt(text, offset);
           const line = model.getLineContent(position.lineNumber);
           const items = htmlEmmetSuggestions(line, position.column, loc);
           return {
@@ -113,7 +114,7 @@ export function registerCompletion(state: LspState): void {
   const langId = state.languageId;
   const html = isHtmlLang(langId);
   const css = isCssLang(langId);
-  if (html) ensureHtmlEmmetRegistered(langId);
+  if (html || langId === 'vue') ensureHtmlEmmetRegistered(langId);
 
   state.disposables.push(
     monaco.languages.registerCompletionItemProvider(langId, {

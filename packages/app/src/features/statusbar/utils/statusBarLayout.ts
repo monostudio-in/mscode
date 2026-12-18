@@ -56,6 +56,8 @@ export const STATUS_BAR_ITEM_TOGGLE_MAP: Record<string, string> = {
   'ts-lsp-status': 'workbench.statusBar.items.lsp',
   'php-lsp-status': 'workbench.statusBar.items.lsp',
   'language-support.php.php-lsp-status': 'workbench.statusBar.items.lsp',
+  'vue-lsp-status': 'workbench.statusBar.items.lsp',
+  'language-support.vue.vue-lsp-status': 'workbench.statusBar.items.lsp',
   'notif-bell': 'workbench.statusBar.items.notifications',
 };
 

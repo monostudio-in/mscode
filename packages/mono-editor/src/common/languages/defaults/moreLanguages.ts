@@ -836,7 +836,6 @@ export function registerMoreLanguages(): void {
     ['scss', () => createScssTokensProvider('scss')],
     ['sass', () => createScssTokensProvider('sass')],
     ['less', () => createLessTokensProvider('less')],
-    ['vue', () => createSfcMarkupTokensProvider('vue')],
     ['svelte', () => createSfcMarkupTokensProvider('svelte')],
     ['astro', () => createSfcMarkupTokensProvider('astro')],
     ['makefile', () => createMakefileTokensProvider('makefile')],

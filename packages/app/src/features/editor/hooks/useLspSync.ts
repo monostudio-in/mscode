@@ -193,6 +193,7 @@ function refractorLangId(langId: string): string {
     dart: 'Dart', sql: 'SQL', json: 'JSON', jsonc: 'JSONC',
     shellscript: 'Bash', shell: 'Bash', bash: 'Bash', zsh: 'Bash',
     rust: 'Rust', php: 'PHP', kotlin: 'Kt', java: 'Java',
+    vue: 'Vue',
   };
   return map[langId] ?? (langId.charAt(0).toUpperCase() + langId.slice(1));
 }
@@ -1022,6 +1023,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
           key.startsWith('rust-analyzer.') ||
           key.startsWith('php.') ||
           key.startsWith('intelephense.') ||
+          key.startsWith('vue.') ||
           key.startsWith('lsp.') ||
           key.startsWith('editor.inlayHints') ||
           key === 'editor.tabSize' ||

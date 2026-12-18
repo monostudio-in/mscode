@@ -444,7 +444,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   // Language
   useEffect(() => {
     editorRef.current?.setLanguageId(language);
-    if (language === 'html' || language === 'handlebars' || language === 'razor') {
+    if (language === 'html' || language === 'handlebars' || language === 'razor' || language === 'vue') {
       ensureHtmlEmmetRegistered(language);
     }
     updateViewState(filePath, { languageId: language });

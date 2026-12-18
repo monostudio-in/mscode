@@ -75,6 +75,87 @@ export function htmlLocationAt(text: string, offset: number): HtmlLocation {
   return 'text';
 }
 
+/**
+ * Classify `offset` inside a Vue SFC: only returns `'text'` when the caret sits
+ * inside an HTML `<template>...</template>` body (excluding `<script>`, `<style>`,
+ * `<template lang="pug">`, comments, open tags, and attribute values).
+ */
+export function vueTemplateLocationAt(text: string, offset: number): HtmlLocation {
+  const end = Math.min(Math.max(0, offset), text.length);
+  let i = 0;
+  let templateDepth = 0;
+  let templateLang = 'html';
+
+  while (i < end) {
+    if (text.startsWith('<!--', i)) {
+      const close = text.indexOf('-->', i + 4);
+      if (close < 0 || close + 3 > end) return 'comment';
+      i = close + 3;
+      continue;
+    }
+    if (text[i] !== '<' || !/[A-Za-z/!?]/.test(text[i + 1] ?? '')) {
+      i++;
+      continue;
+    }
+
+    const isClose = text[i + 1] === '/';
+    const nameMatch = isClose
+      ? /^<\/([A-Za-z][\w:-]*)/.exec(text.slice(i, i + 64))
+      : /^<([A-Za-z][\w:-]*)/.exec(text.slice(i, i + 64));
+    const name = nameMatch ? nameMatch[1]!.toLowerCase() : '';
+
+    let j = i + 1;
+    let quote = '';
+    let closed = false;
+    while (j < end) {
+      const c = text[j]!;
+      if (quote) {
+        if (c === quote) quote = '';
+      } else if (c === '"' || c === "'") {
+        quote = c;
+      } else if (c === '>') {
+        closed = true;
+        break;
+      }
+      j++;
+    }
+    if (!closed) return quote ? 'attr-value' : 'tag';
+    const tagSrc = text.slice(i, j + 1);
+    const selfClosed = text[j - 1] === '/';
+    i = j + 1;
+
+    if (!isClose && !selfClosed) {
+      if (name === 'script' || name === 'style') {
+        const re = new RegExp(`</${name}\\s*>`, 'i');
+        const m = re.exec(text.slice(i));
+        if (!m || i + m.index >= end) return name as HtmlLocation;
+        i += m.index + m[0].length;
+        continue;
+      }
+      if (name === 'template') {
+        if (templateDepth === 0) {
+          const langMatch = /\blang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+))/i.exec(tagSrc);
+          templateLang = (langMatch?.[1] || langMatch?.[2] || langMatch?.[3] || 'html').trim().toLowerCase();
+          if (templateLang === 'pug' || templateLang === 'jade') {
+            const re = /<\/template\s*>/i;
+            const m = re.exec(text.slice(i));
+            if (!m || i + m.index >= end) return 'tag';
+            i += m.index + m[0].length;
+            templateLang = 'html';
+            continue;
+          }
+        }
+        templateDepth++;
+      }
+    } else if (isClose && name === 'template' && templateDepth > 0) {
+      templateDepth--;
+      if (templateDepth === 0) templateLang = 'html';
+    }
+  }
+
+  return templateDepth > 0 && templateLang !== 'pug' && templateLang !== 'jade' ? 'text' : 'tag';
+}
+
 export interface EmmetSuggestion {
   label: string;
   detail: string;

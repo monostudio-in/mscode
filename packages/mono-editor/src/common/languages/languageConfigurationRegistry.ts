@@ -3,6 +3,7 @@ import { JS_TS_CONFIG } from './configurations/javascript';
 import { JSON_CONFIG } from './configurations/json';
 import { CSS_CONFIG } from './configurations/css';
 import { HTML_CONFIG } from './configurations/html';
+import { VUE_CONFIG } from './configurations/vue';
 import { JAVA_CONFIG } from './configurations/java';
 import { PYTHON_CONFIG } from './configurations/python';
 import { MARKDOWN_CONFIG } from './configurations/markdown';
@@ -258,7 +259,7 @@ export function registerDefaultLanguageConfigurations(): void {
   setLanguageConfiguration('hcl', { ...C_CPP_CONFIG, comments: { lineComment: '#', blockComment: ['/*', '*/'] } });
 
   registerLanguage({ id: 'vue', extensions: ['.vue'], aliases: ['Vue'] });
-  setLanguageConfiguration('vue', HTML_CONFIG);
+  setLanguageConfiguration('vue', VUE_CONFIG);
 
   registerLanguage({ id: 'svelte', extensions: ['.svelte'], aliases: ['Svelte'] });
   setLanguageConfiguration('svelte', HTML_CONFIG);
