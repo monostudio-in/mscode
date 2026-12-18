@@ -1,8 +1,10 @@
 // packages/app/tests/debugRuntimeFixes.test.ts
 import { describe, expect, test } from 'bun:test';
 import {
+  bindDebugStore,
   BreakpointManager,
   debugPathsEqual,
+  debugSessionManager,
   DebugSessionManager,
   useDebugStore,
   type DapMessage,
@@ -11,7 +13,9 @@ import {
 } from '@/core/debug';
 import { isWorkspaceLaunchFilePath } from '@/features/debug/launchConfigSync';
 import { revealDebugLocation } from '@/features/debug/revealDebugLocation';
+import { bindDebugLifecycleSync } from '@/features/debug/debugLifecycleSync';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useTabStore } from '@/store/tabStore';
 import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
 
@@ -180,6 +184,70 @@ describe('Runtime DAP & Debugger UI regression fixes', () => {
 
     useActiveEditorStore.getState().unregisterEditor(targetPath, fakeEditor);
     useTabStore.getState().clearTabs();
+  });
+
+  test('bindDebugLifecycleSync does not recurse on setPhoneSheetSnap when stopping with debug.mobile.sheet=always and keeps stack/scopes/reveal working', async () => {
+    bindDebugStore();
+    const prevSettings = useSettingsStore.getState().settings;
+    useSettingsStore.setState({
+      settings: {
+        ...prevSettings,
+        'debug.mobile.sheet': 'always',
+        'debug.openDebug': 'openOnDebugBreak',
+      },
+    });
+    useDebugStore.setState({ phoneSheetSnap: 'closed', isPanelMinimized: false });
+
+    const unbind = bindDebugLifecycleSync(debugSessionManager, { loadInitialLaunchConfigs: false });
+    const revealed: number[] = [];
+    debugSessionManager.setHostHooks({
+      revealLocation: async (_source, line) => {
+        revealed.push(line);
+      },
+    });
+
+    const adapter = createStepRaceAdapter();
+    const unregFactory = debugSessionManager.registerDebugAdapterDescriptorFactory('node-sheet-loop-test', {
+      createDebugAdapterDescriptor: () => ({
+        type: 'inline',
+        implementation: adapter,
+      }),
+    });
+
+    try {
+      const started = await debugSessionManager.startDebugging('/sdcard/proj', {
+        name: 'Sheet Loop Test',
+        type: 'node-sheet-loop-test',
+        request: 'launch',
+        program: '/sdcard/proj/app.js',
+      });
+      expect(started).toBe(true);
+
+      await new Promise((r) => setTimeout(r, 50));
+
+      // Pause must open the sheet without RangeError AND populate stack, scopes, and revealLocation
+      const state = useDebugStore.getState();
+      expect(state.debugState).toBe('stopped');
+      expect(state.phoneSheetSnap).toBe('half');
+      expect(state.activeStackItem?.frame?.line).toBe(5);
+      expect(state.activeScopes).toHaveLength(1);
+      expect(revealed).toEqual([5]);
+
+      // Subsequent sheet tab switches, close, and breakpoint toggles while stopped must not trigger RangeError
+      useDebugStore.getState().setPhoneSheetTab('callstack');
+      expect(useDebugStore.getState().phoneSheetTab).toBe('callstack');
+      useDebugStore.getState().closePanel();
+      expect(useDebugStore.getState().phoneSheetSnap).toBe('closed');
+      debugSessionManager.breakpoints.toggleSourceBreakpoint('/sdcard/proj/app.js', 9);
+      debugSessionManager.breakpoints.toggleSourceBreakpoint('/sdcard/proj/app.js', 9);
+      expect(useDebugStore.getState().phoneSheetSnap).toBe('closed');
+    } finally {
+      await debugSessionManager.stopAll();
+      unregFactory();
+      unbind();
+      useSettingsStore.setState({ settings: prevSettings });
+      useStatusBarStore.getState().removeItem('debug.status');
+    }
   });
 
   test('stepOver does not overwrite stopped state back to running when stopped event arrives before response, and updates threads/stack/scopes', async () => {

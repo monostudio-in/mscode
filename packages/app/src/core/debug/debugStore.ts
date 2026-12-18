@@ -275,6 +275,14 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
 
   setPhoneSheetSnap: (snap) => {
     const prev = get();
+    const nextMinimized = snap === 'collapsed';
+    if (
+      prev.phoneSheetSnap === snap &&
+      prev.isPanelMinimized === nextMinimized &&
+      (!prev.autoMinimizedByTermisConsole || nextMinimized)
+    ) {
+      return;
+    }
     const wasAutoMinimized = prev.autoMinimizedByTermisConsole;
     const wasConsoleOpen =
       prev.inDebugMode &&
@@ -289,8 +297,8 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
     }
     set({
       phoneSheetSnap: snap,
-      isPanelMinimized: snap === 'collapsed',
-      autoMinimizedByTermisConsole: snap === 'collapsed' ? prev.autoMinimizedByTermisConsole : false,
+      isPanelMinimized: nextMinimized,
+      autoMinimizedByTermisConsole: nextMinimized ? prev.autoMinimizedByTermisConsole : false,
       panelLocation: nextLoc,
       panelHeight: clampDebugPanelHeight(prev.panelHeight),
       panelWidth: clampDebugPanelWidth(prev.panelWidth),
