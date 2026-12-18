@@ -8,8 +8,17 @@ import {
   ConfigurationManager,
   type DebugCompoundConfiguration,
   type DebugConfiguration,
+  type UnresolvedVariableErrorInfo,
   type VariableSubstitutionContext,
 } from './ConfigurationManager';
+import {
+  AdapterTrustManager,
+  computeAdapterCommandHash,
+  isAdapterInsideExtensionDir,
+  isBuiltinLanguageSupportExtension,
+  type ConfirmAdapterLaunchPolicy,
+  type ExtensionTrustMetadata,
+} from './AdapterTrustManager';
 import { ReplModel, WatchModel } from './DebugModels';
 import { DebugSession } from './DebugSession';
 import { DapClient, type DebugAdapterTracker } from './dap/DapClient';
@@ -68,10 +77,25 @@ export interface DebugCommandConfirmRequest {
   command: string;
   cwd?: string;
   reason: 'adapter' | 'runInTerminal';
+  configName?: string;
+  debugType?: string;
+  resolvedProgram?: string;
+  extensionId?: string;
+  extensionVersion?: string;
+  canAlwaysAllow?: boolean;
+}
+
+export interface DebugCommandConfirmResult {
+  allowed: boolean;
+  alwaysAllowForExtension?: boolean;
 }
 
 export interface DebugHostHooks {
-  confirmCommand?: (req: DebugCommandConfirmRequest) => Promise<boolean>;
+  confirmCommand?: (req: DebugCommandConfirmRequest) => Promise<boolean | DebugCommandConfirmResult>;
+  getConfirmAdapterLaunchPolicy?: () => ConfirmAdapterLaunchPolicy;
+  getExtensionTrustMetadata?: (extensionId: string) => ExtensionTrustMetadata | undefined;
+  isWorkspaceTrusted?: (workspaceFolder?: string) => boolean | Promise<boolean>;
+  formatUnresolvedVariable?: (info: UnresolvedVariableErrorInfo) => string;
   runInTerminal?: (args: DapRunInTerminalRequestArguments) => Promise<{ processId?: number; shellProcessId?: number }>;
   saveBeforeStart?: () => Promise<void>;
   activateDebugExtension?: (debugType: string, phase: 'debug' | 'resolve' | 'initial') => Promise<void>;
@@ -95,9 +119,22 @@ export interface StartDebuggingOptions {
 
 let sessionSeq = 1;
 
+function normalizeConfirmResult(
+  raw: boolean | DebugCommandConfirmResult,
+): DebugCommandConfirmResult {
+  if (typeof raw === 'boolean') {
+    return { allowed: raw };
+  }
+  return {
+    allowed: Boolean(raw?.allowed),
+    alwaysAllowForExtension: Boolean(raw?.alwaysAllowForExtension),
+  };
+}
+
 export class DebugSessionManager {
   readonly breakpoints = new BreakpointManager();
   readonly configurations = new ConfigurationManager();
+  readonly adapterTrust = new AdapterTrustManager(false);
   readonly watches = new WatchModel();
   readonly repl = new ReplModel();
 
@@ -107,7 +144,10 @@ export class DebugSessionManager {
   private activeScopes: DapScope[] = [];
   private activeExceptionInfo: DapExceptionInfoResponse | null = null;
   private stackCache = new Map<string, { frames: DapStackFrame[]; totalFrames?: number }>();
-  private descriptorFactories = new Map<string, DebugAdapterDescriptorFactory>();
+  private descriptorFactories = new Map<
+    string,
+    { factory: DebugAdapterDescriptorFactory; extensionId?: string }
+  >();
   private trackerFactories = new Map<string, Set<DebugAdapterTrackerFactory>>();
   private hostHooks: DebugHostHooks = {};
 
@@ -181,11 +221,13 @@ export class DebugSessionManager {
   registerDebugAdapterDescriptorFactory(
     debugType: string,
     factory: DebugAdapterDescriptorFactory,
+    extensionId?: string,
   ): () => void {
-    this.descriptorFactories.set(debugType, factory);
+    const entry = { factory, extensionId };
+    this.descriptorFactories.set(debugType, entry);
     this.notifyChange();
     return () => {
-      if (this.descriptorFactories.get(debugType) === factory) {
+      if (this.descriptorFactories.get(debugType) === entry) {
         this.descriptorFactories.delete(debugType);
         this.notifyChange();
       }
@@ -332,7 +374,31 @@ export class DebugSessionManager {
     }
 
     const varCtx = this.hostHooks.getVariableContext?.(workspaceFolder) ?? { workspaceFolder };
-    const substituted = await this.configurations.substituteVariables(resolved, varCtx);
+    const subRes = await this.configurations.substituteVariablesWithResult(resolved, varCtx);
+    if (subRes.cancelled) {
+      return false;
+    }
+    if (subRes.unresolved.length > 0) {
+      const first = subRes.unresolved[0]!;
+      const errMsg = this.hostHooks.formatUnresolvedVariable
+        ? this.hostHooks.formatUnresolvedVariable(first)
+        : first.message;
+      const reasonLabel =
+        first.reason === 'no-active-editor'
+          ? 'no active editor'
+          : first.reason === 'no-workspace-folder'
+            ? 'no workspace folder'
+            : first.reason;
+      this.repl.append({
+        kind: 'error',
+        text: `Cannot start: ${first.variable} unresolved (${reasonLabel})`,
+      });
+      this.hostHooks.notify?.('error', 'Cannot Start Debugging', errMsg);
+      this.notifyChange();
+      return false;
+    }
+
+    const substituted = subRes.config;
     const finalConfig = await this.configurations.resolveConfigurationWithSubstitutedVariables(
       workspaceFolder,
       substituted,
@@ -350,7 +416,8 @@ export class DebugSessionManager {
       configuration: finalConfig,
     };
 
-    const rawDescriptor = await this.resolveAdapterDescriptor(descriptorInput);
+    const resolvedAdapter = await this.resolveAdapterDescriptorWithOwner(descriptorInput);
+    const rawDescriptor = resolvedAdapter?.descriptor ?? null;
     if (!rawDescriptor) {
       this.hostHooks.notify?.(
         'error',
@@ -360,22 +427,75 @@ export class DebugSessionManager {
       return false;
     }
 
+    const ownerExtensionId = resolvedAdapter?.extensionId;
+    const extMeta = ownerExtensionId
+      ? this.hostHooks.getExtensionTrustMetadata?.(ownerExtensionId)
+      : undefined;
+    const confirmPolicy = this.hostHooks.getConfirmAdapterLaunchPolicy?.() ?? 'untrustedOnly';
+    const workspaceTrusted = (await this.hostHooks.isWorkspaceTrusted?.(workspaceFolder)) ?? true;
+
     const nativeDataDir =
       rawDescriptor.type === 'executable' && rawDescriptor.options?.execType === 'native'
         ? await this.hostHooks.getNativeDataDir?.().catch(() => undefined)
         : undefined;
     let descriptor = resolveDescriptorPaths(rawDescriptor, nativeDataDir);
 
-    // Security confirmation before launching an external executable adapter if hook provided
-    if (descriptor.type === 'executable' && this.hostHooks.confirmCommand) {
-      const cmdPreview = [descriptor.command, ...(descriptor.args ?? [])].join(' ');
-      const allowed = await this.hostHooks.confirmCommand({
-        title: `Start ${finalConfig.name || finalConfig.type} Debugger`,
-        command: cmdPreview,
-        cwd: descriptor.options?.cwd ?? workspaceFolder,
-        reason: 'adapter',
+    let sessionAdapterTrusted = false;
+
+    if (descriptor.type === 'executable') {
+      const builtinExt = isBuiltinLanguageSupportExtension(ownerExtensionId, extMeta);
+      const insideExtDir = isAdapterInsideExtensionDir(
+        descriptor,
+        ownerExtensionId,
+        extMeta,
+        workspaceFolder,
+      );
+      const cmdHash = computeAdapterCommandHash(descriptor, {
+        extensionId: ownerExtensionId,
+        extensionVersion: extMeta?.version,
+        extensionDir: extMeta?.extensionDir,
+        workspaceFolder,
       });
-      if (!allowed) return false;
+      const persistedTrusted = this.adapterTrust.isExtensionTrusted(ownerExtensionId, cmdHash);
+      const adapterTrusted = workspaceTrusted && ((builtinExt && insideExtDir) || persistedTrusted);
+      sessionAdapterTrusted = adapterTrusted;
+
+      const needsConfirm =
+        confirmPolicy === 'always' ||
+        (confirmPolicy !== 'never' && !adapterTrusted) ||
+        !workspaceTrusted;
+
+      if (needsConfirm && this.hostHooks.confirmCommand) {
+        const cmdPreview = [descriptor.command, ...(descriptor.args ?? [])].join(' ');
+        const configLabel = finalConfig.name || finalConfig.type;
+        const resolvedProgram =
+          typeof finalConfig.program === 'string' && finalConfig.program.trim()
+            ? finalConfig.program
+            : undefined;
+        const rawConfirm = await this.hostHooks.confirmCommand({
+          title: `Start "${configLabel}" (${finalConfig.type}) debugger`,
+          command: cmdPreview,
+          cwd: descriptor.options?.cwd ?? workspaceFolder,
+          reason: 'adapter',
+          configName: configLabel,
+          debugType: finalConfig.type,
+          resolvedProgram,
+          extensionId: ownerExtensionId,
+          extensionVersion: extMeta?.version,
+          canAlwaysAllow: Boolean(ownerExtensionId) && workspaceTrusted && confirmPolicy !== 'always',
+        });
+        const confirmResult = normalizeConfirmResult(rawConfirm);
+        if (!confirmResult.allowed) return false;
+        if (confirmResult.alwaysAllowForExtension && ownerExtensionId) {
+          this.adapterTrust.trustExtension(ownerExtensionId, cmdHash);
+          sessionAdapterTrusted = true;
+        }
+      }
+    } else {
+      const builtinExt = isBuiltinLanguageSupportExtension(ownerExtensionId, extMeta);
+      sessionAdapterTrusted =
+        workspaceTrusted &&
+        (builtinExt || confirmPolicy === 'never');
     }
 
     if (descriptor.type === 'executable' && this.hostHooks.ensureAdapterRuntime) {
@@ -454,14 +574,25 @@ export class DebugSessionManager {
     client.onReverseRequest('runInTerminal', async (args) => {
       const reqArgs = args as unknown as DapRunInTerminalRequestArguments;
       const cmdPreview = (reqArgs?.args ?? []).join(' ');
-      if (this.hostHooks.confirmCommand) {
-        const ok = await this.hostHooks.confirmCommand({
+      const shouldConfirmTerminal =
+        confirmPolicy === 'always' ||
+        (confirmPolicy !== 'never' && !sessionAdapterTrusted) ||
+        !workspaceTrusted;
+
+      if (shouldConfirmTerminal && this.hostHooks.confirmCommand) {
+        const rawConfirm = await this.hostHooks.confirmCommand({
           title: reqArgs?.title || 'Allow Debug Terminal Command',
           command: cmdPreview,
           cwd: reqArgs?.cwd,
           reason: 'runInTerminal',
+          configName: finalConfig.name || finalConfig.type,
+          debugType: finalConfig.type,
+          extensionId: ownerExtensionId,
+          extensionVersion: extMeta?.version,
+          canAlwaysAllow: false,
         });
-        if (!ok) {
+        const confirmResult = normalizeConfirmResult(rawConfirm);
+        if (!confirmResult.allowed) {
           throw new Error('User cancelled runInTerminal request.');
         }
       }
@@ -688,9 +819,9 @@ export class DebugSessionManager {
     }
   }
 
-  private async resolveAdapterDescriptor(
+  private async resolveAdapterDescriptorWithOwner(
     input: DebugSessionDescriptorInput,
-  ): Promise<DebugAdapterDescriptor | null> {
+  ): Promise<{ descriptor: DebugAdapterDescriptor; extensionId?: string } | null> {
     const contributed = this.configurations.getContributedDebugger(input.type);
     const rawExec: Extract<DebugAdapterDescriptor, { type: 'executable' }> | undefined =
       contributed?.program
@@ -703,12 +834,21 @@ export class DebugSessionManager {
         : undefined;
     const defaultExec = rawExec ? resolveDescriptorPaths(rawExec) : undefined;
 
-    const factory = this.descriptorFactories.get(input.type);
-    if (factory) {
-      const created = await factory.createDebugAdapterDescriptor(input, defaultExec);
-      if (created) return created;
+    const factoryEntry = this.descriptorFactories.get(input.type);
+    if (factoryEntry) {
+      const created = await factoryEntry.factory.createDebugAdapterDescriptor(input, defaultExec);
+      if (created) {
+        return {
+          descriptor: created,
+          extensionId: factoryEntry.extensionId ?? contributed?.extensionId,
+        };
+      }
     }
-    return defaultExec ?? null;
+    if (!defaultExec) return null;
+    return {
+      descriptor: defaultExec,
+      extensionId: contributed?.extensionId,
+    };
   }
 
   private async createTrackersForSession(

@@ -348,12 +348,16 @@ export function createDebugModule(extId: string) {
       factory: DebugAdapterDescriptorFactory,
     ): Disposable {
       requireDebugPerm('debug.registerDebugAdapterDescriptorFactory');
-      const unsub = debugSessionManager.registerDebugAdapterDescriptorFactory(debugType, {
-        createDebugAdapterDescriptor: async (session, executable) => {
-          const desc = await factory.createDebugAdapterDescriptor(session, executable);
-          return desc as DebugAdapterDescriptor | null | undefined;
+      const unsub = debugSessionManager.registerDebugAdapterDescriptorFactory(
+        debugType,
+        {
+          createDebugAdapterDescriptor: async (session, executable) => {
+            const desc = await factory.createDebugAdapterDescriptor(session, executable);
+            return desc as DebugAdapterDescriptor | null | undefined;
+          },
         },
-      });
+        extId,
+      );
       return { dispose: unsub };
     },
 

@@ -69,6 +69,102 @@ export interface DebugConfigurationProvider {
   ): DebugConfiguration | null | undefined | Promise<DebugConfiguration | null | undefined>;
 }
 
+export interface UnresolvedVariableErrorInfo {
+  variable: string;
+  reason:
+    | 'no-active-editor'
+    | 'no-workspace-folder'
+    | 'command-failed'
+    | 'input-cancelled';
+  message: string;
+}
+
+export interface VariableSubstitutionResult {
+  config: DebugConfiguration;
+  unresolved: UnresolvedVariableErrorInfo[];
+  cancelled?: boolean;
+}
+
+export class UnresolvedVariableError extends Error {
+  readonly unresolved: UnresolvedVariableErrorInfo[];
+  readonly cancelled: boolean;
+
+  constructor(unresolved: UnresolvedVariableErrorInfo[], cancelled = false) {
+    super(unresolved[0]?.message || 'Unresolved launch configuration variable.');
+    this.name = 'UnresolvedVariableError';
+    this.unresolved = unresolved;
+    this.cancelled = cancelled;
+  }
+}
+
+const FILE_DEPENDENT_TOKENS = new Set([
+  'file',
+  'relativeFile',
+  'relativeFileDirname',
+  'fileBasename',
+  'fileBasenameNoExtension',
+  'fileDirname',
+  'fileExtname',
+  'lineNumber',
+  'selectedText',
+]);
+
+const WORKSPACE_DEPENDENT_TOKENS = new Set([
+  'workspaceFolder',
+  'workspaceFolderBasename',
+  'fileWorkspaceFolder',
+]);
+
+/**
+ * Checks whether a configuration relies on active-editor file variables
+ * (`${file}`, `${relativeFile}`, `${fileDirname}`, `${lineNumber}`, etc.).
+ */
+export function configurationUsesFileVariables(config: DebugConfiguration): boolean {
+  const tokenRegex = /\$\{([^}]+)\}/g;
+  const inspect = (val: unknown): boolean => {
+    if (typeof val === 'string') {
+      for (const match of val.matchAll(tokenRegex)) {
+        if (FILE_DEPENDENT_TOKENS.has(match[1]!)) return true;
+      }
+      return false;
+    }
+    if (Array.isArray(val)) return val.some(inspect);
+    if (val && typeof val === 'object') return Object.values(val).some(inspect);
+    return false;
+  };
+  return inspect(config);
+}
+
+/**
+ * Selects the default launch configuration when starting from F5 / Run & Debug:
+ * - Honors an explicitly selected config name if present.
+ * - Otherwise when no active code editor is open, prefers the first concrete
+ *   configuration that does not depend on `${file}`-style variables; falls back
+ *   to `configs[0]` only if every config requires an active file (which will
+ *   then fail fast with a clear "open an editor" message).
+ */
+export function selectBestDefaultLaunchConfig(
+  configs: DebugConfiguration[],
+  selectedName: string | undefined,
+  hasActiveFile: boolean,
+  explicitSelection = Boolean(selectedName),
+): DebugConfiguration | undefined {
+  if (configs.length === 0) return undefined;
+  if (selectedName && explicitSelection) {
+    const matched = configs.find((c) => c.name === selectedName);
+    if (matched) return matched;
+  }
+  if (!hasActiveFile) {
+    const firstConcrete = configs.find((c) => !configurationUsesFileVariables(c));
+    if (firstConcrete) return firstConcrete;
+  }
+  if (selectedName) {
+    const matched = configs.find((c) => c.name === selectedName);
+    if (matched) return matched;
+  }
+  return configs[0];
+}
+
 export interface VariableSubstitutionContext {
   workspaceFolder?: string;
   activeFile?: string;
@@ -396,12 +492,14 @@ export class ConfigurationManager {
   }
 
   /**
-   * Applies platform overrides (`linux`, `osx`, `windows`) and expands VS Code `${...}` variables.
+   * Strict variable substitution: expands VS Code `${...}` tokens and collects
+   * unresolved file/workspace variables or command/input cancellations instead of
+   * silently substituting empty strings for required paths.
    */
-  async substituteVariables(
+  async substituteVariablesWithResult(
     config: DebugConfiguration,
     ctx: VariableSubstitutionContext,
-  ): Promise<DebugConfiguration> {
+  ): Promise<VariableSubstitutionResult> {
     const platform = ctx.platform ?? 'linux';
     const platformOverride = config[platform];
     const merged: Record<string, unknown> = {
@@ -412,8 +510,8 @@ export class ConfigurationManager {
     delete merged.osx;
     delete merged.windows;
 
-    const ws = (ctx.workspaceFolder ?? '').replace(/\/+$/, '');
-    const activeFile = ctx.activeFile ?? '';
+    const ws = (ctx.workspaceFolder ?? '').trim().replace(/\/+$/, '');
+    const activeFile = (ctx.activeFile ?? '').trim();
     const relFile = ws && activeFile ? relativePath(ws, activeFile) : activeFile;
     const base = activeFile ? basename(activeFile) : '';
     const ext = activeFile ? extname(activeFile) : '';
@@ -421,36 +519,66 @@ export class ConfigurationManager {
 
     const inputCache = new Map<string, string>();
     const inputMap = new Map((ctx.inputs ?? []).map((i) => [i.id, i]));
+    const unresolvedMap = new Map<string, UnresolvedVariableErrorInfo>();
+    let cancelled = false;
+
+    const recordUnresolved = (info: UnresolvedVariableErrorInfo) => {
+      if (!unresolvedMap.has(info.variable)) {
+        unresolvedMap.set(info.variable, info);
+      }
+    };
 
     const resolveToken = async (token: string): Promise<string> => {
-      switch (token) {
-        case 'workspaceFolder':
-        case 'fileWorkspaceFolder':
-          return ws;
-        case 'workspaceFolderBasename':
-          return ws ? basename(ws) : '';
-        case 'file':
-          return activeFile;
-        case 'relativeFile':
-          return relFile;
-        case 'relativeFileDirname':
-          return dirname(relFile);
-        case 'fileBasename':
-          return base;
-        case 'fileBasenameNoExtension':
-          return baseNoExt;
-        case 'fileDirname':
-          return dirname(activeFile);
-        case 'fileExtname':
-          return ext;
-        case 'lineNumber':
-          return String(ctx.lineNumber ?? 1);
-        case 'selectedText':
-          return ctx.selectedText ?? '';
-        case 'pathSeparator':
-          return '/';
-        default:
-          break;
+      if (WORKSPACE_DEPENDENT_TOKENS.has(token)) {
+        if (!ws) {
+          const variable = `\${${token}}`;
+          recordUnresolved({
+            variable,
+            reason: 'no-workspace-folder',
+            message: `Variable ${variable} can not be resolved. Please open a folder.`,
+          });
+          return variable;
+        }
+        if (token === 'workspaceFolderBasename') return basename(ws);
+        return ws;
+      }
+
+      if (FILE_DEPENDENT_TOKENS.has(token)) {
+        if (!activeFile) {
+          const variable = `\${${token}}`;
+          recordUnresolved({
+            variable,
+            reason: 'no-active-editor',
+            message: `Variable ${variable} can not be resolved. Please open an editor.`,
+          });
+          return variable;
+        }
+        switch (token) {
+          case 'file':
+            return activeFile;
+          case 'relativeFile':
+            return relFile;
+          case 'relativeFileDirname':
+            return dirname(relFile);
+          case 'fileBasename':
+            return base;
+          case 'fileBasenameNoExtension':
+            return baseNoExt;
+          case 'fileDirname':
+            return dirname(activeFile);
+          case 'fileExtname':
+            return ext;
+          case 'lineNumber':
+            return String(ctx.lineNumber ?? 1);
+          case 'selectedText':
+            return ctx.selectedText ?? '';
+          default:
+            return activeFile;
+        }
+      }
+
+      if (token === 'pathSeparator') {
+        return '/';
       }
 
       if (token.startsWith('env:')) {
@@ -467,8 +595,20 @@ export class ConfigurationManager {
 
       if (token.startsWith('command:')) {
         const cmdId = token.slice(8);
-        const val = await ctx.executeCommand?.(cmdId);
-        return val !== undefined && val !== null ? String(val) : '';
+        if (!ctx.executeCommand) {
+          return '';
+        }
+        try {
+          const val = await ctx.executeCommand(cmdId);
+          if (val === undefined) {
+            cancelled = true;
+            return `\${${token}}`;
+          }
+          return val !== null ? String(val) : '';
+        } catch {
+          cancelled = true;
+          return `\${${token}}`;
+        }
       }
 
       if (token.startsWith('input:')) {
@@ -478,11 +618,26 @@ export class ConfigurationManager {
         let resolved = def?.default ?? '';
         if (def) {
           if (def.type === 'command' && def.command) {
-            const cmdRes = await ctx.executeCommand?.(def.command, def.args);
-            if (cmdRes !== undefined && cmdRes !== null) resolved = String(cmdRes);
+            if (ctx.executeCommand) {
+              try {
+                const cmdRes = await ctx.executeCommand(def.command, def.args);
+                if (cmdRes === undefined) {
+                  cancelled = true;
+                  return `\${${token}}`;
+                }
+                if (cmdRes !== null) resolved = String(cmdRes);
+              } catch {
+                cancelled = true;
+                return `\${${token}}`;
+              }
+            }
           } else if (ctx.promptInput) {
             const userRes = await ctx.promptInput(def);
-            if (userRes !== undefined) resolved = userRes;
+            if (userRes === undefined) {
+              cancelled = true;
+              return `\${${token}}`;
+            }
+            resolved = userRes;
           }
         }
         inputCache.set(id, resolved);
@@ -519,23 +674,70 @@ export class ConfigurationManager {
       return val;
     };
 
-    return (await substituteValue(merged)) as DebugConfiguration;
+    const substituted = (await substituteValue(merged)) as DebugConfiguration;
+    return {
+      config: substituted,
+      unresolved: Array.from(unresolvedMap.values()),
+      cancelled: cancelled || undefined,
+    };
   }
 
-  buildStarterLaunchJson(configurations: DebugConfiguration[]): string {
+  /**
+   * Applies platform overrides (`linux`, `osx`, `windows`) and expands VS Code `${...}` variables.
+   * Throws `UnresolvedVariableError` if any required file/workspace variable cannot be resolved
+   * or an interactive `${input:...}` / `${command:...}` is cancelled.
+   */
+  async substituteVariables(
+    config: DebugConfiguration,
+    ctx: VariableSubstitutionContext,
+  ): Promise<DebugConfiguration> {
+    const result = await this.substituteVariablesWithResult(config, ctx);
+    if (result.cancelled || result.unresolved.length > 0) {
+      throw new UnresolvedVariableError(result.unresolved, Boolean(result.cancelled));
+    }
+    return result.config;
+  }
+
+  buildStarterLaunchJson(
+    configurations: DebugConfiguration[],
+    detectedEntry?: string,
+  ): string {
+    const normalizedEntry = detectedEntry?.replace(/^\.\//, '').replace(/^\/+/, '');
+    let finalConfigs: DebugConfiguration[];
+
+    if (configurations.length > 0) {
+      finalConfigs = configurations.map((cfg) => ({ ...cfg }));
+      const primaryType = finalConfigs[0]?.type || 'node';
+      if (normalizedEntry && !finalConfigs.some((c) => typeof c.program === 'string' && c.program.includes(normalizedEntry))) {
+        finalConfigs.push({
+          type: primaryType,
+          request: 'launch',
+          name: 'Launch Program',
+          program: `\${workspaceFolder}/${normalizedEntry}`,
+        });
+      }
+    } else {
+      finalConfigs = [
+        {
+          type: 'node',
+          request: 'launch',
+          name: 'Launch Current File',
+          program: '${file}',
+        },
+      ];
+      if (normalizedEntry) {
+        finalConfigs.push({
+          type: 'node',
+          request: 'launch',
+          name: 'Launch Program',
+          program: `\${workspaceFolder}/${normalizedEntry}`,
+        });
+      }
+    }
+
     const payload: LaunchFileData = {
       version: '0.2.0',
-      configurations:
-        configurations.length > 0
-          ? configurations
-          : [
-              {
-                type: 'node',
-                request: 'launch',
-                name: 'Launch Program',
-                program: '${file}',
-              },
-            ],
+      configurations: finalConfigs,
     };
     return `${JSON.stringify(payload, null, 2)}\n`;
   }

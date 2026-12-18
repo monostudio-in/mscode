@@ -2,8 +2,16 @@
 // Registers all workbench & editor commands for the Debug Adapter Protocol (DAP) system.
 
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
-import { debugSessionManager, useDebugStore } from '@/core/debug';
+import {
+  debugSessionManager,
+  selectBestDefaultLaunchConfig,
+  useDebugStore,
+} from '@/core/debug';
 import type { DebugConfiguration } from '@/core/debug';
+import {
+  isWorkspaceTrusted,
+  setWorkspaceTrusted,
+} from '@/core/security/workspaceTrustStore';
 import { useTabStore } from '@/store/tabStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useSidebarStore } from '@/store/sidebarStore';
@@ -82,39 +90,112 @@ function openDebugSidebar(): void {
   }
 }
 
+function warnIfDebuggerLanguageMismatch(debugType: string, filePath?: string): void {
+  if (!filePath) return;
+  const langId = detectLanguageIdFromFilePath(filePath);
+  if (!langId) return;
+  const dbg = debugSessionManager.configurations.getContributedDebugger(debugType);
+  if (!dbg?.languages || dbg.languages.length === 0) return;
+  if (dbg.languages.includes(langId)) return;
+
+  const base = filePath.split('/').pop() || filePath;
+  const dotIdx = base.lastIndexOf('.');
+  const extOrLang = dotIdx >= 0 ? base.slice(dotIdx) : langId;
+  useNotificationStore.getState().addNotification({
+    type: 'warning',
+    title: t('Debugger Language Mismatch'),
+    message: t('{0} debugger does not support {1} files.', dbg.label || dbg.type, extOrLang),
+    source: t('Debug'),
+  });
+}
+
+async function detectWorkspaceEntryPoint(root: string): Promise<string | undefined> {
+  try {
+    const pkgRaw = await fs.readFile(`${root}/package.json`);
+    if (pkgRaw) {
+      const parsed = JSON.parse(pkgRaw) as { main?: unknown };
+      if (typeof parsed.main === 'string' && parsed.main.trim()) {
+        return parsed.main.trim().replace(/^\.\//, '').replace(/^\/+/, '');
+      }
+    }
+  } catch {
+    /* ignore missing or invalid package.json */
+  }
+
+  const candidates = [
+    'index.js',
+    'src/main.ts',
+    'src/index.ts',
+    'main.js',
+    'app.js',
+    'main.py',
+    'app.py',
+  ];
+  for (const candidate of candidates) {
+    try {
+      await fs.readFile(`${root}/${candidate}`);
+      return candidate;
+    } catch {
+      /* try next candidate */
+    }
+  }
+  return undefined;
+}
+
 async function resolveDefaultStartConfig(noDebug: boolean): Promise<{
   workspaceFolder?: string;
   target: string | DebugConfiguration;
 } | null> {
   const workspaceFolder = useExplorerStore.getState().workspacePath || undefined;
   const store = useDebugStore.getState();
+  const { filePath } = getActiveFileContext();
+  const hasActiveCodeFile = Boolean(filePath);
 
-  if (store.selectedConfigName) {
+  if (
+    store.selectedConfigName &&
+    store.launchCompounds.some((c) => c.name === store.selectedConfigName)
+  ) {
     return { workspaceFolder, target: store.selectedConfigName };
   }
 
   if (store.launchConfigurations.length > 0) {
-    return { workspaceFolder, target: store.launchConfigurations[0]!.name };
+    const chosen = selectBestDefaultLaunchConfig(
+      store.launchConfigurations,
+      store.selectedConfigName,
+      hasActiveCodeFile,
+      store.selectedConfigIsExplicit,
+    );
+    if (chosen) {
+      warnIfDebuggerLanguageMismatch(chosen.type, filePath);
+      return { workspaceFolder, target: chosen.name };
+    }
   }
 
-  // Zero-config fallback: infer debugger from active editor file language
-  const { filePath } = getActiveFileContext();
-  if (filePath) {
-    const langId = detectLanguageIdFromFilePath(filePath);
-    if (langId) {
-      const dbg = debugSessionManager.configurations.getDebuggerForLanguage(langId);
-      if (dbg) {
-        return {
-          workspaceFolder,
-          target: {
-            type: dbg.type,
-            request: 'launch',
-            name: `Debug ${filePath.split('/').pop() || 'Active File'}`,
-            program: filePath,
-            noDebug: noDebug || undefined,
-          },
-        };
-      }
+  // Zero-config fallback: require an active code editor file
+  if (!filePath) {
+    useNotificationStore.getState().addNotification({
+      type: 'info',
+      title: t('No Active File'),
+      message: t('Open a file to debug, or create a launch.json.'),
+      source: t('Debug'),
+    });
+    return null;
+  }
+
+  const langId = detectLanguageIdFromFilePath(filePath);
+  if (langId) {
+    const dbg = debugSessionManager.configurations.getDebuggerForLanguage(langId);
+    if (dbg) {
+      return {
+        workspaceFolder,
+        target: {
+          type: dbg.type,
+          request: 'launch',
+          name: `Debug ${filePath.split('/').pop() || 'Active File'}`,
+          program: filePath,
+          noDebug: noDebug || undefined,
+        },
+      };
     }
   }
 
@@ -122,6 +203,7 @@ async function resolveDefaultStartConfig(noDebug: boolean): Promise<{
   const contributed = debugSessionManager.configurations.getContributedDebuggers();
   if (contributed.length === 1) {
     const only = contributed[0]!;
+    warnIfDebuggerLanguageMismatch(only.type, filePath);
     const initials = await debugSessionManager.configurations.provideInitialConfigurations(
       only.type,
       workspaceFolder,
@@ -146,6 +228,7 @@ async function resolveDefaultStartConfig(noDebug: boolean): Promise<{
       })),
     );
     if (!picked) return null;
+    warnIfDebuggerLanguageMismatch(picked.id, filePath);
     const initials = await debugSessionManager.configurations.provideInitialConfigurations(
       picked.id,
       workspaceFolder,
@@ -240,7 +323,11 @@ async function openOrCreateLaunchJson(): Promise<void> {
         );
       }
     }
-    createdContent = debugSessionManager.configurations.buildStarterLaunchJson(initialConfigs);
+    const detectedEntry = await detectWorkspaceEntryPoint(root);
+    createdContent = debugSessionManager.configurations.buildStarterLaunchJson(
+      initialConfigs,
+      detectedEntry,
+    );
     await workspaceConfigService.ensureConfigDir(root, '.mscode');
     await fs.writeFile(mscodeLaunch, createdContent);
   }
@@ -565,5 +652,112 @@ export function registerDebugActions(): void {
       bm.setAllMuted(!bm.isAllMuted());
     },
     { title: t('Toggle Activate Breakpoints'), category: t('Debug'), icon: 'activate-breakpoints' },
+  );
+
+  commands.registerCommand(
+    'workbench.action.debug.openResolvedConfig',
+    async () => {
+      const store = useDebugStore.getState();
+      const workspaceFolder = useExplorerStore.getState().workspacePath || undefined;
+      const { filePath, line } = getActiveFileContext();
+      const activeSession = debugSessionManager.getActiveSession();
+
+      let rawConfig: DebugConfiguration | undefined = selectBestDefaultLaunchConfig(
+        store.launchConfigurations,
+        store.selectedConfigName,
+        Boolean(filePath),
+        store.selectedConfigIsExplicit,
+      );
+
+      if (!rawConfig && activeSession) {
+        rawConfig = activeSession.configuration;
+      }
+
+      if (!rawConfig) {
+        useNotificationStore.getState().addNotification({
+          type: 'info',
+          title: t('No Launch Configuration'),
+          message: t('Open a launch.json or start debugging to inspect a resolved configuration.'),
+          source: t('Debug'),
+        });
+        return;
+      }
+
+      const subResult = await debugSessionManager.configurations.substituteVariablesWithResult(
+        rawConfig,
+        {
+          workspaceFolder,
+          activeFile: filePath,
+          lineNumber: line,
+          getSetting: (k) => useSettingsStore.getState().settings[k],
+          inputs: store.launchInputs,
+        },
+      );
+
+      const payload = JSON.stringify(
+        {
+          configuration: subResult.config,
+          unresolved: subResult.unresolved,
+          cancelled: Boolean(subResult.cancelled),
+        },
+        null,
+        2,
+      );
+      const virtualPath = 'debug-resolved://launch.resolved.json';
+      useEditorViewStateStore.getState().updateViewState(virtualPath, {
+        content: `${payload}\n`,
+        isDirty: false,
+      });
+      useTabStore.getState().addTab({
+        id: virtualPath,
+        type: 'code',
+        title: 'launch.resolved.json',
+        filePath: virtualPath,
+        readOnly: true,
+      });
+    },
+    { title: t('Debug: Open Resolved Configuration'), category: t('Debug'), icon: 'debug-alt' },
+  );
+
+  commands.registerCommand(
+    'workbench.action.manageWorkspaceTrust',
+    async () => {
+      const workspaceFolder = useExplorerStore.getState().workspacePath || undefined;
+      const currentlyTrusted = isWorkspaceTrusted(workspaceFolder);
+      const items: QuickPickItem[] = [
+        {
+          id: 'trust',
+          label: t('Trust Folder'),
+          description: currentlyTrusted ? t('Current') : undefined,
+          inlineDetail: workspaceFolder || t('Workspace'),
+          leftIcon: 'shield',
+        },
+        {
+          id: 'restrict',
+          label: t('Restrict Folder (Restricted Mode)'),
+          description: !currentlyTrusted ? t('Current') : undefined,
+          inlineDetail: t('Require confirmation before running debuggers or terminal commands.'),
+          leftIcon: 'lock',
+        },
+      ];
+      const picked = await pickFromPalette(
+        workspaceFolder
+          ? t('Manage Workspace Trust ({0})', workspaceFolder.split('/').pop() || workspaceFolder)
+          : t('Manage Workspace Trust'),
+        items,
+      );
+      if (!picked) return;
+      const trusted = picked.id === 'trust';
+      setWorkspaceTrusted(workspaceFolder, trusted);
+      useNotificationStore.getState().addNotification({
+        type: 'info',
+        title: t('Workspace Trust Updated'),
+        message: trusted
+          ? t('Workspace is now trusted.')
+          : t('Workspace is now in Restricted Mode.'),
+        source: t('Security'),
+      });
+    },
+    { title: t('Manage Workspace Trust'), category: t('Workspaces'), icon: 'shield' },
   );
 }

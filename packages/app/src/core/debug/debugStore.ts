@@ -16,6 +16,7 @@ import {
   debugSessionManager,
   type ActiveStackItem,
   type DebugCommandConfirmRequest,
+  type DebugCommandConfirmResult,
 } from './DebugSessionManager';
 import type { DapCapabilities, DapExceptionInfoResponse, DapScope, DapThread } from './dap/protocol';
 import {
@@ -123,7 +124,7 @@ function loadSavedPanelWidth(): number {
 }
 
 interface PendingConfirm extends DebugCommandConfirmRequest {
-  resolve: (allowed: boolean) => void;
+  resolve: (result: DebugCommandConfirmResult) => void;
 }
 
 interface DebugStoreState {
@@ -144,6 +145,7 @@ interface DebugStoreState {
   launchCompounds: DebugCompoundConfiguration[];
   launchInputs: LaunchInputDefinition[];
   selectedConfigName: string;
+  selectedConfigIsExplicit: boolean;
   phoneSheetSnap: PhoneDebugSheetSnap;
   phoneSheetTab: PhoneDebugSheetTab;
   panelLocation: DebugPanelLocation;
@@ -171,8 +173,8 @@ interface DebugStoreState {
   minimizePanelWithRestoreHeight: (restoreHeight: number) => void;
   restorePanel: (tab?: PhoneDebugSheetTab) => void;
   closePanel: () => void;
-  requestCommandConfirm: (req: DebugCommandConfirmRequest) => Promise<boolean>;
-  resolveCommandConfirm: (allowed: boolean) => void;
+  requestCommandConfirm: (req: DebugCommandConfirmRequest) => Promise<DebugCommandConfirmResult>;
+  resolveCommandConfirm: (result: boolean | DebugCommandConfirmResult) => void;
   syncFromManager: () => void;
 }
 
@@ -240,6 +242,7 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
   launchCompounds: [],
   launchInputs: [],
   selectedConfigName: '',
+  selectedConfigIsExplicit: false,
   phoneSheetSnap: 'closed',
   phoneSheetTab: 'variables',
   panelLocation: loadSavedPanelLocation(),
@@ -250,18 +253,21 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
   preAutoMinimizeSnap: 'half',
   pendingConfirm: null,
 
-  setSelectedConfigName: (name) => set({ selectedConfigName: name }),
+  setSelectedConfigName: (name) => set({ selectedConfigName: name, selectedConfigIsExplicit: true }),
   setReplFilter: (filter) => set({ replFilter: filter }),
 
   setLaunchData: ({ configurations, compounds, inputs }) => {
     const prevSelected = get().selectedConfigName;
+    const prevExplicit = get().selectedConfigIsExplicit;
     const allNames = [...configurations.map((c) => c.name), ...compounds.map((c) => c.name)];
-    const nextSelected = allNames.includes(prevSelected) ? prevSelected : allNames[0] ?? '';
+    const keepPrev = prevExplicit && allNames.includes(prevSelected);
+    const nextSelected = keepPrev ? prevSelected : allNames[0] ?? '';
     set({
       launchConfigurations: configurations,
       launchCompounds: compounds,
       launchInputs: inputs,
       selectedConfigName: nextSelected,
+      selectedConfigIsExplicit: keepPrev,
     });
   },
 
@@ -444,14 +450,22 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
   },
 
   requestCommandConfirm: (req) =>
-    new Promise<boolean>((resolve) => {
+    new Promise<DebugCommandConfirmResult>((resolve) => {
       set({ pendingConfirm: { ...req, resolve } });
     }),
 
-  resolveCommandConfirm: (allowed) => {
+  resolveCommandConfirm: (result) => {
     const pending = get().pendingConfirm;
     set({ pendingConfirm: null });
-    pending?.resolve(allowed);
+    if (!pending) return;
+    const normalized: DebugCommandConfirmResult =
+      typeof result === 'boolean'
+        ? { allowed: result }
+        : {
+            allowed: Boolean(result?.allowed),
+            alwaysAllowForExtension: Boolean(result?.alwaysAllowForExtension),
+          };
+    pending.resolve(normalized);
   },
 
   syncFromManager: () => {

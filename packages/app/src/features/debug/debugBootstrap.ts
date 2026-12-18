@@ -15,12 +15,21 @@ import { useTermisStore } from '@/features/termis/store/termisStore';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { useDeviceStore } from '@/features/workbench/deviceStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
+import { BUILTIN_EXTENSIONS, isBuiltinStoreDir } from '@/features/extensions/builtin/builtinExtensions';
+import { resolveExtensionStoragePath } from '@/features/extensions/services/extensionLoader';
+import { usePaletteStore } from '@/store/paletteStore';
+import { isWorkspaceTrusted } from '@/core/security/workspaceTrustStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { fs } from '@/core/fileSystem';
 import { getLocale, t } from '@/core/l10n';
 import { Capacitor } from '@capacitor/core';
-import { bindDebugStore, debugSessionManager, useDebugStore } from '@/core/debug';
-import type { LaunchFileSourceMode } from '@/core/debug';
+import {
+  bindDebugStore,
+  debugSessionManager,
+  useDebugStore,
+  type ConfirmAdapterLaunchPolicy,
+  type LaunchFileSourceMode,
+} from '@/core/debug';
 import { ensureDebugAdapterRuntime } from './debugRuntimeInstaller';
 import { DebugLauncherHeader } from './components/DebugLauncherHeader';
 import { VariablesSection } from './components/VariablesSection';
@@ -115,6 +124,7 @@ export function bootstrapDebug(): void {
   if (debugBootstrapped) return;
   debugBootstrapped = true;
 
+  debugSessionManager.adapterTrust.enableStoragePersistence(true);
   bindDebugStore();
 
   // Register Activity Bar icon & Sidebar Panel
@@ -198,10 +208,48 @@ export function bootstrapDebug(): void {
 
   // Wire host hooks into DebugSessionManager
   debugSessionManager.setHostHooks({
-    confirmCommand: async (req) => {
-      const autoAllow = useSettingsStore.getState().settings['debug.allowBreakpointsEverywhere'];
-      void autoAllow;
-      return useDebugStore.getState().requestCommandConfirm(req);
+    confirmCommand: async (req) => useDebugStore.getState().requestCommandConfirm(req),
+
+    getConfirmAdapterLaunchPolicy: (): ConfirmAdapterLaunchPolicy => {
+      const raw = useSettingsStore.getState().settings['debug.confirmAdapterLaunch'];
+      if (raw === 'never' || raw === 'always' || raw === 'untrustedOnly') {
+        return raw;
+      }
+      return 'untrustedOnly';
+    },
+
+    getExtensionTrustMetadata: (extensionId) => {
+      const extState = useExtensionStore.getState();
+      const record = extState.records[extensionId];
+      const extModel = extState.allExtensions.find((e) => e.id === extensionId);
+      const builtinEntry = BUILTIN_EXTENSIONS.find((b) => b.id === extensionId);
+      const rawDir = record?.installedFrom || extModel?.storeDir || builtinEntry?.storeDir;
+      const isBuiltIn =
+        Boolean(extModel?.isBuiltIn) ||
+        Boolean(builtinEntry) ||
+        Boolean(rawDir && isBuiltinStoreDir(rawDir)) ||
+        extensionId.startsWith('language-support.');
+      const extensionDir =
+        rawDir && !isBuiltinStoreDir(rawDir)
+          ? resolveExtensionStoragePath(rawDir)
+          : undefined;
+      return {
+        isBuiltIn,
+        extensionDir,
+        version: record?.version || extModel?.version || builtinEntry?.manifest.version,
+      };
+    },
+
+    isWorkspaceTrusted: (ws) => isWorkspaceTrusted(ws),
+
+    formatUnresolvedVariable: (info) => {
+      if (info.reason === 'no-active-editor') {
+        return t('Variable {0} can not be resolved. Please open an editor.', info.variable);
+      }
+      if (info.reason === 'no-workspace-folder') {
+        return t('Variable {0} can not be resolved. Please open a folder.', info.variable);
+      }
+      return info.message;
     },
 
     saveBeforeStart: async () => {
@@ -242,6 +290,38 @@ export function bootstrapDebug(): void {
         selectedText,
         getSetting: (key) => useSettingsStore.getState().settings[key],
         executeCommand: (cmdId, args) => commands.executeCommand(cmdId, args),
+        promptInput: (inputDef) =>
+          new Promise<string | undefined>((resolve) => {
+            let settled = false;
+            const finish = (val: string | undefined) => {
+              if (settled) return;
+              settled = true;
+              unsub();
+              resolve(val);
+            };
+            const unsub = usePaletteStore.subscribe((state, prev) => {
+              if (prev.isOpen && !state.isOpen && !settled) {
+                finish(undefined);
+              }
+            });
+            if (inputDef.type === 'pickString' && Array.isArray(inputDef.options)) {
+              const items = inputDef.options.map((opt) =>
+                typeof opt === 'string'
+                  ? { id: opt, label: opt }
+                  : { id: opt.value, label: opt.label },
+              );
+              usePaletteStore.getState().openQuickPick(
+                inputDef.description || inputDef.id,
+                items,
+                (selected) => finish(selected?.id),
+              );
+            } else {
+              usePaletteStore.getState().openInputBox(
+                inputDef.description || inputDef.default || inputDef.id,
+                (val) => finish(val),
+              );
+            }
+          }),
         inputs: useDebugStore.getState().launchInputs,
       };
     },

@@ -5,6 +5,7 @@ export * from './dap/DapTransport';
 export * from './dap/DapClient';
 export * from './BreakpointManager';
 export * from './ConfigurationManager';
+export * from './AdapterTrustManager';
 export * from './DebugModels';
 export * from './DebugSession';
 export * from './DebugSessionManager';

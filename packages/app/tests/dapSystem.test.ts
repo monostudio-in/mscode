@@ -470,6 +470,7 @@ describe('DebugSessionManager E2E Lifecycle & Permissions', () => {
     });
 
     mgr.setHostHooks({
+      getConfirmAdapterLaunchPolicy: () => 'always',
       confirmCommand: async (req) => {
         events.push(`confirm:${req.command}`);
         return true;

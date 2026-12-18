@@ -180,6 +180,18 @@ export const debugSection: IConfigurationSection = {
       enumItemLabels: ['Never', 'Always'],
       markdownDescription: 'Prompt before closing Mono Studio while a debug session is active.',
     },
+    'debug.confirmAdapterLaunch': {
+      title: 'Confirm Adapter Launch',
+      subCategory: 'Session',
+      type: 'select',
+      defaultValue: 'untrustedOnly',
+      order: 15.5,
+      tags: ['debug', 'session', 'security', 'trust'],
+      enum: ['never', 'untrustedOnly', 'always'],
+      enumItemLabels: ['Never', 'Untrusted Only (Default)', 'Always'],
+      markdownDescription:
+        'Controls when Mono Studio asks for permission before starting a debug adapter command or `runInTerminal` request.',
+    },
     'debug.launchFileSources': {
       title: 'Launch Configuration Sources',
       subCategory: 'Session',
