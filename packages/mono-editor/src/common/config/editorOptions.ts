@@ -329,6 +329,7 @@ export interface MonoSuggestOptions {
   showSnippets?: boolean;
   showUsers?: boolean;
   showIssues?: boolean;
+  trace?: 'off' | 'verbose' | boolean;
 }
 
 export interface MonoEditorOptions {

@@ -84,6 +84,7 @@ export interface CodeActionCommand {
 
 export interface CancellationToken {
   isCancellationRequested: boolean;
+  onCancellationRequested?: (listener: () => void) => { dispose(): void };
 }
 
 export type ModelLike = {

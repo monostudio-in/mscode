@@ -1,47 +1,48 @@
-import type { WidgetBoxRect } from '../../browser/editor/editorTypes';
 import type { ViewController } from '../../browser/view/ViewController';
-import type {
-  AcceptSuggestionOnEnterMode,
-  SnippetSuggestionsMode,
-  SuggestInsertMode,
-  SuggestPreviewMode,
-  SuggestSelectionMode,
-  TabCompletionMode,
-  WordBasedSuggestionsMode,
-} from '../../common/config/editorOptions';
 import type { SelectionState } from '../../common/core/SelectionState';
 import type { SnippetSession } from '../../common/editOperations/SnippetSession';
 import { isPositionInComment } from '../../common/languages/callContext';
-import { completionOptions, languageFeatures } from '../../common/languages/languageFeaturesService';
 import {
   CompletionItemKind,
-  type CompletionContext,
   type CompletionItem,
   type CompletionProvider,
   type ModelLike,
 } from '../../common/languages/providers/types';
-import type { TextModel } from '../../common/model/TextModel';
+import type { ModelChange, TextModel } from '../../common/model/TextModel';
 import { applyCompletionToModel, getWordPrefixAtCaret, shouldSmartAcceptCompletionOnEnter } from './suggestApply';
+import { SuggestCache } from './suggestCache';
 import {
+  collectProviderTriggerCharacters,
   ensureDefaultCompletionProviders,
   filterAndSortSuggestions,
-  isBuiltinCompletionProvider,
-  isMemberAccessContext,
-  dedupeCompletionItems,
   isSuppressedSuggestOpenBracket,
   isSuppressedSuggestOperator,
-  orderCompletionProviders,
   quickSuggestAllowed,
-  collectProviderTriggerCharacters,
   scoreCompletionMatch,
 } from './suggestFilter';
 import { SuggestGhostManager, SuggestMruTracker, SUGGEST_GHOST_OWNER } from './suggestGhost';
-import type { QuickSuggestionsOption, SuggestControllerOptions } from './suggestTypes';
+import {
+  startCompletionSession,
+  SuggestCancellationTokenSource,
+  type CompletionSession,
+  type SessionSnapshot,
+} from './suggestSession';
+import { SuggestTraceRecorder, type SuggestTraceReport } from './suggestTrace';
+import {
+  applySuggestOptionPatch,
+  createDefaultSuggestState,
+  createModelLikeAdapter,
+  type QuickSuggestionsOption,
+  type SuggestControllerOptions,
+} from './suggestTypes';
 import { SuggestWidget, type SuggestAnchor, type SuggestWidgetOptions } from './SuggestWidget';
-import { collectWordCompletionsForModel, computeWordLocalityScores } from './suggestWordCollector';
+import { computeWordLocalityScores } from './suggestWordCollector';
 
 export { filterAndSortSuggestions, scoreCompletionMatch, SUGGEST_GHOST_OWNER };
-export type { QuickSuggestionsOption, SuggestControllerOptions };
+export type { QuickSuggestionsOption, SuggestControllerOptions, SuggestTraceReport };
+
+const nowMs = (): number =>
+  typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
 
 export class SuggestController {
   private model: TextModel;
@@ -50,38 +51,20 @@ export class SuggestController {
   private widget: SuggestWidget;
   private ghost = new SuggestGhostManager();
   private mru = new SuggestMruTracker();
+  private cache = new SuggestCache();
+  private traceRecorder = new SuggestTraceRecorder();
+  private cfg = createDefaultSuggestState();
   private open = false;
   private seq = 0;
+  private activeSession: CompletionSession | null = null;
+  private resolveCts: SuggestCancellationTokenSource | null = null;
   private onEdit: () => void;
   private disposed = false;
   private quickTimer: ReturnType<typeof setTimeout> | null = null;
-  private quickSuggestions: QuickSuggestionsOption = true;
-  private quickSuggestionsDelay = 10;
-  private suggestOnTriggerCharacters = true;
-  private suggestMode: 'palette' | 'ghost' = 'palette';
-  private acceptSuggestionOnCommitCharacter = true;
-  private acceptSuggestionOnEnter: AcceptSuggestionOnEnterMode = 'on';
-  private suggestSelection: SuggestSelectionMode = 'first';
-  private insertMode: SuggestInsertMode = 'insert';
-  private filterGraceful = true;
-  private matchOnWordStartOnly = true;
-  private localityBonus = false;
-  private preview = false;
-  private previewMode: SuggestPreviewMode = 'subwordSmart';
-  private wordBasedSuggestions: WordBasedSuggestionsMode = 'matchingDocuments';
-  private snippetSuggestions: SnippetSuggestionsMode = 'inline';
-  private tabCompletion: TabCompletionMode = 'off';
-  private kindVisibility: Partial<Record<number, boolean>> = {};
-  private getTokenTypeAt?: (lineNumber: number, column: number) => string | null;
-  private getLanguageIdAtPosition?: (lineNumber: number, column: number) => string;
-  private getModelLike?: (effectiveLang?: string) => ModelLike;
-  private onVisibilityChange?: (visible: boolean, rect: WidgetBoxRect | null) => void;
-  private onTabFallback?: () => void;
-  private beforeApply?: () => void;
-  private runCommand?: (id: string, args?: readonly unknown[]) => void;
   private anchorPos: { lineNumber: number; column: number } | null = null;
   private wordStartCol = 1;
   private itemProviders = new WeakMap<CompletionItem, CompletionProvider>();
+  private itemProviderIds = new WeakMap<CompletionItem, string>();
   private snippetSession: SnippetSession | null = null;
   private resolveSeq = 0;
   private currentPrefixText = '';
@@ -109,6 +92,7 @@ export class SuggestController {
       host,
       {
         onAccept: (item) => {
+          this.cancelActiveSession(false);
           this.open = false;
           this.seq++;
           this.anchorPos = null;
@@ -121,16 +105,14 @@ export class SuggestController {
           void this.resolveItem(item);
           this.ghost.updatePalettePreview(
             this.open,
-            this.preview,
+            this.cfg.preview,
             item,
             this.anchorPos,
             this.currentPrefixText,
-            this.previewMode,
+            this.cfg.previewMode,
           );
         },
-        onBoundsChange: (rect) => {
-          this.onVisibilityChange?.(rect !== null, rect);
-        },
+        onBoundsChange: (rect) => this.cfg.onVisibilityChange?.(rect !== null, rect),
       },
       mergedWidgetOpts,
     );
@@ -138,43 +120,32 @@ export class SuggestController {
     ensureDefaultCompletionProviders();
   }
 
-  setModel(model: TextModel): void { this.cancel(); this.model = model; }
+  setModel(model: TextModel): void {
+    this.cancel();
+    this.cache.clear(this.model);
+    this.model = model;
+  }
+
   setSnippetSession(session: SnippetSession | null): void { this.snippetSession = session; }
+  getWidget(): SuggestWidget { return this.widget; }
+  getTraceRecorder(): SuggestTraceRecorder { return this.traceRecorder; }
+
+  onModelContentChange(_versionId: number, change?: ModelChange): void {
+    const isUndoRedo = Boolean(change?.isUndoing || change?.isRedoing);
+    this.cache.invalidateIfUndoOrOutOfWord(this.model, isUndoRedo, this.selection.active);
+    if (isUndoRedo) this.cancel();
+  }
 
   setOptions(opts: SuggestControllerOptions): void {
-    if (opts.quickSuggestions !== undefined) this.quickSuggestions = opts.quickSuggestions;
-    if (opts.quickSuggestionsDelay !== undefined) this.quickSuggestionsDelay = Math.max(0, opts.quickSuggestionsDelay);
-    if (opts.suggestOnTriggerCharacters !== undefined) this.suggestOnTriggerCharacters = opts.suggestOnTriggerCharacters;
-    if (opts.suggestMode !== undefined && this.suggestMode !== opts.suggestMode) {
-      this.suggestMode = opts.suggestMode;
-      this.cancel();
-    }
-    if (opts.acceptSuggestionOnCommitCharacter !== undefined) this.acceptSuggestionOnCommitCharacter = opts.acceptSuggestionOnCommitCharacter;
-    if (opts.acceptSuggestionOnEnter !== undefined) this.acceptSuggestionOnEnter = opts.acceptSuggestionOnEnter;
-    if (opts.suggestSelection !== undefined) this.suggestSelection = opts.suggestSelection;
-    if (opts.insertMode !== undefined) this.insertMode = opts.insertMode;
-    if (opts.filterGraceful !== undefined) this.filterGraceful = opts.filterGraceful;
-    if (opts.matchOnWordStartOnly !== undefined) this.matchOnWordStartOnly = opts.matchOnWordStartOnly;
-    if (opts.localityBonus !== undefined) this.localityBonus = opts.localityBonus;
-    if (opts.preview !== undefined) { this.preview = opts.preview; if (!this.preview) this.ghost.clear(); }
-    if (opts.previewMode !== undefined) this.previewMode = opts.previewMode;
-    if (opts.wordBasedSuggestions !== undefined) this.wordBasedSuggestions = opts.wordBasedSuggestions;
-    if (opts.snippetSuggestions !== undefined) this.snippetSuggestions = opts.snippetSuggestions;
-    if (opts.tabCompletion !== undefined) this.tabCompletion = opts.tabCompletion;
-    if (opts.kindVisibility !== undefined) this.kindVisibility = { ...this.kindVisibility, ...opts.kindVisibility };
-    const widgetPatch: SuggestWidgetOptions = {};
-    if (opts.suggestDocs !== undefined) widgetPatch.docsMode = opts.suggestDocs;
-    if (opts.showIcons !== undefined) widgetPatch.showIcons = opts.showIcons;
-    if (opts.showStatusBar !== undefined) widgetPatch.showStatusBar = opts.showStatusBar;
-    if (Object.keys(widgetPatch).length > 0) this.widget.setOptions(widgetPatch);
-    if (opts.getTokenTypeAt !== undefined) this.getTokenTypeAt = opts.getTokenTypeAt;
-    if (opts.getLanguageIdAtPosition !== undefined) this.getLanguageIdAtPosition = opts.getLanguageIdAtPosition;
-    if (opts.getModelLike !== undefined) this.getModelLike = opts.getModelLike;
-    if (opts.onVisibilityChange !== undefined) this.onVisibilityChange = opts.onVisibilityChange;
-    if (opts.onTabFallback !== undefined) this.onTabFallback = opts.onTabFallback;
-    if (opts.beforeApply !== undefined) this.beforeApply = opts.beforeApply;
-    if (opts.runCommand !== undefined) this.runCommand = opts.runCommand;
-    this.ghost.setCallbacks({ setGhostTexts: opts.setGhostTexts, clearGhostTexts: opts.clearGhostTexts, getGhostTexts: opts.getGhostTexts });
+    const { modeChanged, previewDisabled, widgetPatch } = applySuggestOptionPatch(this.cfg, opts);
+    if (modeChanged) this.cancel();
+    if (previewDisabled) this.ghost.clear();
+    if (widgetPatch) this.widget.setOptions(widgetPatch);
+    this.ghost.setCallbacks({
+      setGhostTexts: opts.setGhostTexts,
+      clearGhostTexts: opts.clearGhostTexts,
+      getGhostTexts: opts.getGhostTexts,
+    });
   }
 
   setWidgetOptions(opts: SuggestWidgetOptions): void { this.widget.setOptions(opts); }
@@ -184,7 +155,7 @@ export class SuggestController {
   toggleDocs(): boolean { return this.widget.toggleDocs(); }
 
   handleCommitCharacter(ch: string): boolean {
-    if (!this.acceptSuggestionOnCommitCharacter) return false;
+    if (!this.cfg.acceptSuggestionOnCommitCharacter) return false;
     if (!this.open || this.widget.isSuspended() || !ch || ch.length !== 1) return false;
     const item = this.widget.getSelectedItem();
     if (!item?.commitCharacters?.length || !item.commitCharacters.includes(ch)) return false;
@@ -198,56 +169,83 @@ export class SuggestController {
       return;
     }
     this.clearQuickTimer();
+    this.cancelActiveSession(true);
     const my = ++this.seq;
+    const sessionStart = nowMs();
     const pos = { lineNumber: this.selection.active.lineNumber, column: this.selection.active.column };
-    if (isPositionInComment(this.model, pos, this.getTokenTypeAt)) {
+    if (isPositionInComment(this.model, pos, this.cfg.getTokenTypeAt)) {
       this.cancel();
       return;
     }
-    const lang = this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId();
+    const lang = this.cfg.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId();
     const prefix = this.currentPrefix();
+    const wordStartPos = { lineNumber: pos.lineNumber, column: Math.max(1, pos.column - prefix.length) };
+    const ctxLabel = triggerCharacter ? `trigger '${triggerCharacter}'` : manual ? 'manual' : 'quick';
 
-    const unique = await this.collectCompletions(lang, pos, prefix, triggerCharacter, my);
-    if (!unique || my !== this.seq || this.disposed) return;
+    // P2: Reuse bounded per-doc cache for `isIncomplete: false` when typing/backspacing within the same word
+    const cached = this.cache.tryLookup({ model: this.model, languageId: lang, pos, prefix, triggerCharacter, manual });
+    if (cached) {
+      for (const [it, p] of cached.providers.entries()) this.itemProviders.set(it, p);
+      for (const [it, id] of cached.providerIds.entries()) this.itemProviderIds.set(it, id);
+      const filtered = this.filterCandidates(cached.items, prefix, pos.lineNumber);
+      this.presentResults(filtered, prefix, pos, wordStartPos.column, manual, 0);
+      this.publishTrace(my, lang, ctxLabel, [], 0, nowMs() - sessionStart, true);
+      return;
+    }
 
+    let firstPaintMs = -1;
+    let lastSnap: SessionSnapshot | null = null;
+    const session = startCompletionSession({
+      model: this.model,
+      modelLike: this.modelAsLike(lang),
+      lang,
+      pos,
+      prefix,
+      triggerCharacter,
+      getTokenTypeAt: this.cfg.getTokenTypeAt,
+      wordBasedSuggestions: this.cfg.wordBasedSuggestions,
+      kindVisibility: this.cfg.kindVisibility,
+      itemProviders: this.itemProviders,
+      itemProviderIds: this.itemProviderIds,
+    });
+    this.activeSession = session;
+
+    session.onUpdate((snap) => {
+      lastSnap = snap;
+      if (my !== this.seq || this.disposed) return;
+      const now = this.selection.active;
+      if (now.lineNumber !== pos.lineNumber || now.column !== pos.column) return;
+      if (!manual && !triggerCharacter && !prefix) {
+        if (snap.pending === 0) this.cancel();
+        return;
+      }
+      const filtered = this.filterCandidates(snap.items, prefix, pos.lineNumber);
+      if (filtered.length > 0 && firstPaintMs < 0) firstPaintMs = nowMs() - sessionStart;
+      this.presentResults(filtered, prefix, pos, wordStartPos.column, manual, snap.pending);
+    });
+
+    await session.done;
+    if (this.activeSession === session) this.activeSession = null;
+    if (my !== this.seq || this.disposed) return;
     const now = this.selection.active;
     if (now.lineNumber !== pos.lineNumber || now.column !== pos.column) return;
 
-    if (!manual && !triggerCharacter && !prefix) {
-      this.cancel();
-      return;
+    if (lastSnap && !lastSnap.isIncomplete && lastSnap.items.length > 0) {
+      this.cache.set(this.model, {
+        languageId: lang,
+        wordStartPos,
+        providerId: lastSnap.providers.map((p) => p.providerId).join('+') || 'merged',
+        items: lastSnap.items,
+        itemProviders: this.itemProviders,
+        itemProviderIds: this.itemProviderIds,
+        isIncomplete: false,
+      });
+    } else if (lastSnap?.isIncomplete) {
+      this.cache.clear(this.model);
     }
 
-    const localityScores = this.localityBonus ? computeWordLocalityScores(this.model, pos.lineNumber) : undefined;
-    const filtered = filterAndSortSuggestions(unique, prefix, {
-      filterGraceful: this.filterGraceful,
-      matchOnWordStartOnly: this.matchOnWordStartOnly,
-      localityBonus: this.localityBonus,
-      localityScores,
-      snippetSuggestions: this.snippetSuggestions,
-      kindVisibility: this.kindVisibility,
-    });
-    if (!filtered.length) {
-      this.cancel();
-      return;
-    }
-
-    this.anchorPos = pos;
-    this.wordStartCol = pos.column - prefix.length;
-    this.currentPrefixText = prefix;
-
-    if (!manual && this.suggestMode === 'ghost') {
-      this.open = false;
-      this.widget.hide();
-      this.ghost.showCandidates(filtered, prefix, pos, this.previewMode);
-      return;
-    }
-
-    this.ghost.clear();
-    this.open = true;
-    const initialIndex = this.mru.resolveInitialIndex(filtered, prefix, this.suggestSelection);
-    this.widget.show(filtered, this.anchor(), prefix, initialIndex);
-    this.widget.setSuspended(!this.view.isLineInView(pos.lineNumber));
+    const fullMs = nowMs() - sessionStart;
+    this.publishTrace(my, lang, ctxLabel, session.traceEntries, firstPaintMs >= 0 ? firstPaintMs : fullMs, fullMs, false);
   }
 
   async onType(typedText: string): Promise<void> {
@@ -255,36 +253,30 @@ export class SuggestController {
     const ch = typedText[typedText.length - 1]!;
     if (ch === ';' || isSuppressedSuggestOpenBracket(typedText) || isSuppressedSuggestOpenBracket(ch)) { this.cancel(); return; }
     const pos = this.selection.active;
-    const lang = (this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId()).toLowerCase();
-    // Never show completion popups inside comments
-    if (isPositionInComment(this.model, pos, this.getTokenTypeAt)) {
-      this.cancel();
+    const lang = (this.cfg.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId()).toLowerCase();
+    if (isPositionInComment(this.model, pos, this.cfg.getTokenTypeAt)) { this.cancel(); return; }
+    const isMarkupOrStyle = lang === 'html' || lang === 'handlebars' || lang === 'razor' || lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'xml' || lang === 'svg';
+    const isTrigger = this.cfg.suggestOnTriggerCharacters && this.collectTriggerCharacters().has(ch);
+    if (isSuppressedSuggestOperator(ch) && !(isTrigger && isMarkupOrStyle)) { this.cancel(); return; }
+    if (isTrigger) {
+      this.cache.clear(this.model);
+      await this.trigger(ch, false);
       return;
     }
-    const isMarkupOrStyle = lang === 'html' || lang === 'handlebars' || lang === 'razor' || lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'xml' || lang === 'svg';
-    const triggers = this.collectTriggerCharacters();
-    const isTrigger = this.suggestOnTriggerCharacters && triggers.has(ch);
-    if (isSuppressedSuggestOperator(ch) && !(isTrigger && isMarkupOrStyle)) { this.cancel(); return; }
-    if (isTrigger) { await this.trigger(ch, false); return; }
 
     if (/[A-Za-z0-9_$]/.test(ch) || (isMarkupOrStyle && ch === '-')) {
       const prefix = this.currentPrefix();
       const validWord = isMarkupOrStyle ? /^[A-Za-z_$#!-]/.test(prefix) : /^[A-Za-z_$]/.test(prefix);
-      if (!this.open && !this.ghost.hasCandidates() && (!validWord || !this.shouldQuickSuggestAtCaret())) {
-        return;
-      }
-      if (this.open || this.ghost.hasCandidates()) {
-        this.anchorPos = { lineNumber: pos.lineNumber, column: pos.column };
-      }
-      if (this.open || this.ghost.hasCandidates() || this.quickSuggestionsDelay <= 0) {
+      if (!this.open && !this.ghost.hasCandidates() && (!validWord || !this.shouldQuickSuggestAtCaret())) return;
+      if (this.open || this.ghost.hasCandidates()) this.anchorPos = { lineNumber: pos.lineNumber, column: pos.column };
+      if (this.open || this.ghost.hasCandidates() || this.cfg.quickSuggestionsDelay <= 0) {
         await this.trigger(undefined, false);
       } else {
         this.clearQuickTimer();
-        const delay = this.quickSuggestionsDelay;
         this.quickTimer = setTimeout(() => {
           this.quickTimer = null;
           if (!this.disposed) void this.trigger(undefined, false);
-        }, delay);
+        }, this.cfg.quickSuggestionsDelay);
       }
       return;
     }
@@ -294,6 +286,7 @@ export class SuggestController {
 
   async onBackspace(): Promise<void> {
     if (this.disposed) return;
+    this.cache.invalidateIfUndoOrOutOfWord(this.model, false, this.selection.active);
     if (!this.open && !this.ghost.hasCandidates()) { this.clearQuickTimer(); return; }
     const prefix = this.currentPrefix();
     if (prefix.length > 0) {
@@ -302,9 +295,8 @@ export class SuggestController {
       return;
     }
     const pos = this.selection.active;
-    const line = this.model.getLineContent(pos.lineNumber);
-    const prevCh = pos.column > 1 ? line[pos.column - 2] : '';
-    if (prevCh && !isSuppressedSuggestOpenBracket(prevCh) && this.suggestOnTriggerCharacters && this.collectTriggerCharacters().has(prevCh)) {
+    const prevCh = pos.column > 1 ? this.model.getLineContent(pos.lineNumber)[pos.column - 2] : '';
+    if (prevCh && !isSuppressedSuggestOpenBracket(prevCh) && this.cfg.suggestOnTriggerCharacters && this.collectTriggerCharacters().has(prevCh)) {
       this.anchorPos = { lineNumber: pos.lineNumber, column: pos.column };
       await this.trigger(prevCh, false);
       return;
@@ -314,31 +306,20 @@ export class SuggestController {
 
   handleKey(e: KeyboardEvent): boolean {
     const noMods = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
-    if (this.open && !this.widget.isSuspended()) {
-      // Only intercept unmodified navigation/accept keys so Alt+Up/Down, Shift+Alt+Up/Down,
-      // Ctrl+Alt+Up/Down, Ctrl+Enter, etc. pass through to editor line/cursor commands.
-      if (noMods) {
-        if (e.key === 'ArrowDown') { e.preventDefault(); this.widget.selectNext(); return true; }
-        if (e.key === 'ArrowUp') { e.preventDefault(); this.widget.selectPrev(); return true; }
-        if (e.key === 'Tab') { e.preventDefault(); return this.widget.acceptSelected(); }
-        if (e.key === 'Enter') {
-          if (this.acceptSuggestionOnEnter === 'off') {
-            this.cancel();
-            return false;
-          }
-          if (this.acceptSuggestionOnEnter === 'smart') {
-            const sel = this.widget.getSelectedItem();
-            if (!shouldSmartAcceptCompletionOnEnter(sel, this.currentPrefix())) {
-              this.cancel();
-              return false;
-            }
-          }
-          e.preventDefault();
-          return this.widget.acceptSelected();
+    if (this.open && !this.widget.isSuspended() && noMods) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); this.widget.selectNext(); return true; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); this.widget.selectPrev(); return true; }
+      if (e.key === 'Tab') { e.preventDefault(); return this.widget.acceptSelected(); }
+      if (e.key === 'Enter') {
+        if (this.cfg.acceptSuggestionOnEnter === 'off') { this.cancel(); return false; }
+        if (this.cfg.acceptSuggestionOnEnter === 'smart' && !shouldSmartAcceptCompletionOnEnter(this.widget.getSelectedItem(), this.currentPrefix())) {
+          this.cancel();
+          return false;
         }
-        if (e.key === 'Escape') { e.preventDefault(); this.cancel(); return true; }
+        e.preventDefault();
+        return this.widget.acceptSelected();
       }
-      return false;
+      if (e.key === 'Escape') { e.preventDefault(); this.cancel(); return true; }
     }
     if (this.ghost.hasCandidates() && !this.ghost.hasHigherPriorityGhost() && noMods) {
       if (e.key === 'Tab') {
@@ -350,28 +331,11 @@ export class SuggestController {
         this.apply(item);
         return true;
       }
-      if (e.key === 'ArrowDown' && this.ghost.candidateCount() > 1) {
-        e.preventDefault();
-        return this.ghost.cycle(1, this.anchorPos);
-      }
-      if (e.key === 'ArrowUp' && this.ghost.candidateCount() > 1) {
-        e.preventDefault();
-        return this.ghost.cycle(-1, this.anchorPos);
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        this.ghost.clear();
-        return true;
-      }
+      if (e.key === 'ArrowDown' && this.ghost.candidateCount() > 1) { e.preventDefault(); return this.ghost.cycle(1, this.anchorPos); }
+      if (e.key === 'ArrowUp' && this.ghost.candidateCount() > 1) { e.preventDefault(); return this.ghost.cycle(-1, this.anchorPos); }
+      if (e.key === 'Escape') { e.preventDefault(); this.ghost.clear(); return true; }
     }
-    if (
-      this.tabCompletion !== 'off' &&
-      e.key === 'Tab' &&
-      noMods &&
-      this.selection.isEmpty &&
-      !this.snippetSession?.isActive() &&
-      !this.ghost.hasHigherPriorityGhost()
-    ) {
+    if (this.cfg.tabCompletion !== 'off' && e.key === 'Tab' && noMods && this.selection.isEmpty && !this.snippetSession?.isActive() && !this.ghost.hasHigherPriorityGhost()) {
       const prefix = this.currentPrefix();
       if (prefix.length > 0) {
         e.preventDefault();
@@ -390,6 +354,7 @@ export class SuggestController {
   }
 
   syncCursor(): void {
+    this.cache.invalidateIfUndoOrOutOfWord(this.model, false, this.selection.active);
     if (!this.open && !this.ghost.hasCandidates()) {
       if (this.quickTimer) this.cancel();
       return;
@@ -401,6 +366,9 @@ export class SuggestController {
 
   cancel(): void {
     this.clearQuickTimer();
+    this.cancelActiveSession(true);
+    this.resolveCts?.cancel();
+    this.resolveCts = null;
     this.open = false;
     this.anchorPos = null;
     this.seq++;
@@ -411,101 +379,143 @@ export class SuggestController {
   dispose(): void {
     this.disposed = true;
     this.cancel();
+    this.cache.clear();
     this.widget.dispose();
+  }
+
+  private cancelActiveSession(countCancel: boolean): void {
+    if (!this.activeSession) return;
+    if (countCancel) this.traceRecorder.recordCancellation();
+    this.activeSession.cancel();
+    this.activeSession = null;
+  }
+
+  private filterCandidates(items: CompletionItem[], prefix: string, lineNumber: number): CompletionItem[] {
+    const localityScores = this.cfg.localityBonus ? computeWordLocalityScores(this.model, lineNumber) : undefined;
+    return filterAndSortSuggestions(items, prefix, {
+      filterGraceful: this.cfg.filterGraceful,
+      matchOnWordStartOnly: this.cfg.matchOnWordStartOnly,
+      localityBonus: this.cfg.localityBonus,
+      localityScores,
+      snippetSuggestions: this.cfg.snippetSuggestions,
+      kindVisibility: this.cfg.kindVisibility,
+    });
+  }
+
+  private presentResults(
+    filtered: CompletionItem[],
+    prefix: string,
+    pos: { lineNumber: number; column: number },
+    wordStartCol: number,
+    manual: boolean,
+    pending: number,
+  ): void {
+    if (!filtered.length) {
+      if (pending === 0) {
+        this.open = false;
+        this.anchorPos = null;
+        this.widget.hide();
+        this.ghost.clear();
+      } else if (this.widget.isVisible()) {
+        this.widget.update([], { pending, filter: prefix });
+      }
+      return;
+    }
+
+    this.anchorPos = pos;
+    this.wordStartCol = wordStartCol;
+    this.currentPrefixText = prefix;
+    if (!manual && this.cfg.suggestMode === 'ghost') {
+      this.open = false;
+      this.widget.hide();
+      this.ghost.showCandidates(filtered, prefix, pos, this.cfg.previewMode);
+      return;
+    }
+
+    this.ghost.clear();
+    const wasOpen = this.open;
+    this.open = true;
+    const initialIndex = !wasOpen ? this.mru.resolveInitialIndex(filtered, prefix, this.cfg.suggestSelection) : undefined;
+    this.widget.update(filtered, {
+      keepSelection: wasOpen,
+      pending,
+      filter: prefix,
+      anchor: this.anchor(),
+      initialIndex,
+      getProviderId: (it) => this.itemProviderIds.get(it) ?? '',
+    });
+    this.widget.setSuspended(!this.view.isLineInView(pos.lineNumber));
+  }
+
+  private publishTrace(
+    seq: number,
+    languageId: string,
+    contextLabel: string,
+    providers: SuggestTraceReport['providers'],
+    firstPaintMs: number,
+    fullMs: number,
+    cacheHit: boolean,
+  ): void {
+    const report = this.traceRecorder.finalize({
+      seq,
+      languageId,
+      contextLabel,
+      providers,
+      firstPaintMs,
+      fullMs,
+      cacheHit,
+    });
+    if (this.cfg.traceMode === 'verbose') console.info(report.formatted);
+    this.cfg.onTrace?.(report);
   }
 
   private async tryTabComplete(prefix: string): Promise<void> {
     if (this.disposed) return;
+    this.cancelActiveSession(true);
     const my = ++this.seq;
     const pos = { lineNumber: this.selection.active.lineNumber, column: this.selection.active.column };
-    if (isPositionInComment(this.model, pos, this.getTokenTypeAt)) {
-      this.cancel();
-      return;
-    }
-    const lang = this.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId();
-    const unique = await this.collectCompletions(lang, pos, prefix, undefined, my);
-    if (!unique || my !== this.seq || this.disposed) return;
-
+    if (isPositionInComment(this.model, pos, this.cfg.getTokenTypeAt)) { this.cancel(); return; }
+    const lang = this.cfg.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId();
+    const session = startCompletionSession({
+      model: this.model,
+      modelLike: this.modelAsLike(lang),
+      lang,
+      pos,
+      prefix,
+      getTokenTypeAt: this.cfg.getTokenTypeAt,
+      wordBasedSuggestions: this.cfg.wordBasedSuggestions,
+      kindVisibility: this.cfg.kindVisibility,
+      itemProviders: this.itemProviders,
+      itemProviderIds: this.itemProviderIds,
+    });
+    this.activeSession = session;
+    let lastItems: CompletionItem[] = [];
+    session.onUpdate((s) => { lastItems = s.items; });
+    await session.done;
+    if (this.activeSession === session) this.activeSession = null;
+    if (my !== this.seq || this.disposed) return;
     const now = this.selection.active;
     if (now.lineNumber !== pos.lineNumber || now.column !== pos.column) return;
 
-    const candidates =
-      this.tabCompletion === 'onlySnippets'
-        ? unique.filter((it) => it.kind === CompletionItemKind.Snippet)
-        : unique;
-
-    const localityScores = this.localityBonus ? computeWordLocalityScores(this.model, pos.lineNumber) : undefined;
+    const candidates = this.cfg.tabCompletion === 'onlySnippets'
+      ? lastItems.filter((it) => it.kind === CompletionItemKind.Snippet)
+      : lastItems;
+    const localityScores = this.cfg.localityBonus ? computeWordLocalityScores(this.model, pos.lineNumber) : undefined;
     const filtered = filterAndSortSuggestions(candidates, prefix, {
-      filterGraceful: this.filterGraceful,
-      matchOnWordStartOnly: this.matchOnWordStartOnly,
-      localityBonus: this.localityBonus,
+      filterGraceful: this.cfg.filterGraceful,
+      matchOnWordStartOnly: this.cfg.matchOnWordStartOnly,
+      localityBonus: this.cfg.localityBonus,
       localityScores,
-      snippetSuggestions: this.tabCompletion === 'onlySnippets' ? 'inline' : this.snippetSuggestions,
-      kindVisibility: this.tabCompletion === 'onlySnippets' ? undefined : this.kindVisibility,
+      snippetSuggestions: this.cfg.tabCompletion === 'onlySnippets' ? 'inline' : this.cfg.snippetSuggestions,
+      kindVisibility: this.cfg.tabCompletion === 'onlySnippets' ? undefined : this.cfg.kindVisibility,
     });
-
     if (filtered.length > 0) {
-      const idx = this.mru.resolveInitialIndex(filtered, prefix, this.suggestSelection);
-      const best = filtered[idx] ?? filtered[0]!;
+      const idx = this.mru.resolveInitialIndex(filtered, prefix, this.cfg.suggestSelection);
       this.currentPrefixText = prefix;
-      this.apply(best);
+      this.apply(filtered[idx] ?? filtered[0]!);
       return;
     }
-
-    this.onTabFallback?.();
-  }
-
-  private async collectCompletions(
-    lang: string,
-    pos: { lineNumber: number; column: number },
-    prefix: string,
-    triggerCharacter: string | undefined,
-    mySeq: number,
-  ): Promise<CompletionItem[] | null> {
-    const providers = orderCompletionProviders(languageFeatures.getCompletionProviders(lang));
-    const context: CompletionContext = { triggerKind: triggerCharacter ? 1 : 0, triggerCharacter };
-    const token = { isCancellationRequested: false };
-    const modelLike = this.modelAsLike(lang);
-    const langLower = lang.toLowerCase();
-    const isMarkupOrStyle = ['html', 'handlebars', 'razor', 'css', 'scss', 'less', 'xml', 'svg'].includes(langLower);
-    const memberAccess = !isMarkupOrStyle && isMemberAccessContext(this.model.getLineContent(pos.lineNumber), pos.column, triggerCharacter);
-
-    const all: CompletionItem[] = [];
-    let gotExternalItems = false;
-    for (const p of providers) {
-      if (gotExternalItems && isBuiltinCompletionProvider(p)) continue;
-      try {
-        const list = await Promise.resolve(p.provideCompletionItems(modelLike, pos, context, token));
-        if (mySeq !== this.seq || this.disposed) return null;
-        const items = Array.isArray(list) ? list : list?.suggestions;
-        if (items?.length) {
-          if (!isBuiltinCompletionProvider(p)) gotExternalItems = true;
-          for (const it of items) {
-            this.itemProviders.set(it, p);
-            all.push(it);
-          }
-        }
-      } catch (e) {
-        console.warn('[mono suggest]', e);
-      }
-    }
-
-    // Word-based items are a fallback (as in VS Code): not beside provider results, not after a trigger char.
-    if (
-      !memberAccess &&
-      !gotExternalItems &&
-      triggerCharacter === undefined &&
-      this.wordBasedSuggestions !== 'off' &&
-      completionOptions.wordBasedSuggestions !== false &&
-      this.kindVisibility[CompletionItemKind.Text] !== false
-    ) {
-      const wordItems = collectWordCompletionsForModel(this.model, lang, prefix, this.wordBasedSuggestions);
-      for (const wi of wordItems) all.push(wi);
-    }
-
-    const inString =
-      (this.getTokenTypeAt?.(pos.lineNumber, Math.max(1, pos.column - 1)) ?? null) === 'string';
-    return dedupeCompletionItems(all, { inString, memberAccess });
+    this.cfg.onTabFallback?.();
   }
 
   private clearQuickTimer(): void {
@@ -514,47 +524,52 @@ export class SuggestController {
 
   private collectTriggerCharacters(): Set<string> {
     const p = this.selection.active;
-    return collectProviderTriggerCharacters(this.getLanguageIdAtPosition?.(p.lineNumber, p.column) ?? this.model.getLanguageId());
+    return collectProviderTriggerCharacters(this.cfg.getLanguageIdAtPosition?.(p.lineNumber, p.column) ?? this.model.getLanguageId());
   }
 
   private shouldQuickSuggestAtCaret(): boolean {
     const p = this.selection.active;
-    return quickSuggestAllowed(this.quickSuggestions, this.getTokenTypeAt?.(p.lineNumber, Math.max(1, p.column - 1)) ?? null);
+    return quickSuggestAllowed(this.cfg.quickSuggestions, this.cfg.getTokenTypeAt?.(p.lineNumber, Math.max(1, p.column - 1)) ?? null);
   }
 
   private async resolveItem(item: CompletionItem | null): Promise<void> {
+    this.resolveCts?.cancel();
+    this.resolveCts = null;
     if (!item || !this.open) return;
     const provider = this.itemProviders.get(item);
     if (!provider?.resolveCompletionItem) return;
     const my = ++this.resolveSeq;
+    const cts = new SuggestCancellationTokenSource();
+    this.resolveCts = cts;
     try {
-      const resolved = await Promise.resolve(provider.resolveCompletionItem(item, { isCancellationRequested: false }));
-      if (my !== this.resolveSeq || !this.open || this.disposed) return;
+      const resolved = await Promise.resolve(provider.resolveCompletionItem(item, cts.token));
+      if (my !== this.resolveSeq || !this.open || this.disposed || cts.isCancellationRequested) return;
       if (resolved) {
         Object.assign(item, resolved);
         if (this.widget.getSelectedItem() === item) this.widget.showDocumentation(item);
       }
     } catch (e) {
-      console.warn('[mono suggest resolve]', e);
+      if ((e as { name?: string })?.name !== 'AbortError') console.warn('[mono suggest resolve]', e);
     }
   }
 
   private apply(item: CompletionItem): void {
-    this.beforeApply?.();
+    this.cache.clear(this.model);
+    this.cfg.beforeApply?.();
     const prefix = this.currentPrefix();
     this.mru.record(item, prefix || this.currentPrefixText);
     applyCompletionToModel(this.model, this.selection, this.snippetSession, item, {
       prefix,
-      insertMode: this.insertMode,
-      getLanguageIdAtPosition: this.getLanguageIdAtPosition,
+      insertMode: this.cfg.insertMode,
+      getLanguageIdAtPosition: this.cfg.getLanguageIdAtPosition,
     });
     this.onEdit();
     const cmd = item.command;
-    if (cmd?.id) setTimeout(() => { if (!this.disposed) this.runCommand?.(cmd.id, cmd.arguments); }, 0);
+    if (cmd?.id) setTimeout(() => { if (!this.disposed) this.cfg.runCommand?.(cmd.id, cmd.arguments); }, 0);
   }
 
   private currentPrefix(): string {
-    return getWordPrefixAtCaret(this.model, this.selection, this.getLanguageIdAtPosition);
+    return getWordPrefixAtCaret(this.model, this.selection, this.cfg.getLanguageIdAtPosition);
   }
 
   private anchor(): SuggestAnchor {
@@ -565,17 +580,6 @@ export class SuggestController {
 
   private modelAsLike(effectiveLang?: string): ModelLike {
     const lang = effectiveLang ?? this.model.getLanguageId();
-    if (this.getModelLike) return this.getModelLike(lang);
-    return {
-      getValue: () => this.model.getValue(),
-      getLineContent: (n: number) => this.model.getLineContent(n),
-      getLineCount: () => this.model.getLineCount(),
-      getOffsetAt: (l: number, c: number) => this.model.getOffsetAt(l, c),
-      getPositionAt: (o: number) => this.model.getPositionAt(o),
-      getLanguageId: () => lang,
-      getVersionId: () => this.model.getVersionId(),
-      getWordAtPosition: (p) => this.model.getWordAtPosition(p),
-      getWordUntilPosition: (p) => this.model.getWordUntilPosition(p),
-    };
+    return this.cfg.getModelLike ? this.cfg.getModelLike(lang) : createModelLikeAdapter(this.model, lang);
   }
 }

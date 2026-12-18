@@ -8,7 +8,7 @@ import { isTsJsFamily, isWebFamily } from './providers';
 import { noteLspActivity } from '@/core/processes/processRegistryStore';
 
 /** Delay before pushing a full-text didChange after the user stops typing. */
-const DID_CHANGE_DEBOUNCE_MS = 220;
+export const DID_CHANGE_DEBOUNCE_MS = 30;
 
 /**
  * Associates an in-memory Mono/Monaco TextModel instance with a concrete filesystem URI address.
@@ -70,10 +70,10 @@ export function sendFullDocumentChange(
 export function flushDocumentSync(
   state: LspState,
   model: monaco.editor.ITextModel,
-): void {
-  if (isNonLspModel(model)) return;
-  if (!state.initialized || !isTransportOpen(state)) return;
-  if (!isCompatibleLanguage(state, model.getLanguageId())) return;
+): { flushed: boolean } {
+  if (isNonLspModel(model)) return { flushed: false };
+  if (!state.initialized || !isTransportOpen(state)) return { flushed: false };
+  if (!isCompatibleLanguage(state, model.getLanguageId())) return { flushed: false };
 
   const key = getModelKey(model);
   const timer = state.changeDebounceTimers.get(key);
@@ -85,10 +85,11 @@ export function flushDocumentSync(
   const uri = getDocUri(model, state);
   if (!state.openedUris.has(uri)) {
     notifyDocumentOpen(state, model);
-    return;
+    return { flushed: true };
   }
 
   sendFullDocumentChange(state, model);
+  return { flushed: true };
 }
 
 /**

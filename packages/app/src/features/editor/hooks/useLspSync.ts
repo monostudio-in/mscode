@@ -25,6 +25,8 @@ import { lspMockProcessManager } from '@/features/lsp/LspMockProcessManager';
 import { LspService } from '@/core/services/lsp/LspService';
 import { LspMockService } from '@/core/services/lsp/LspMockService';
 import { toLspUri, fileUriToPath, isNonLspModel } from '@/core/services/lsp/utils/uriHelpers';
+import { setTerminalWorkspaceWebFiles } from '@/core/services/lsp/providers/terminalCssSelectors';
+import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
 
 const NativeTerminal = registerPlugin<any>('NativeTerminal');
 
@@ -1122,6 +1124,21 @@ export function useLspSync(editorInstance: any, tabId: string) {
             lastWorkspaceSyncByFamily.set(familyKey, { signature: sig, at: now });
             void syncWorkspaceForLang(rootDir);
           }
+        } else if (desiredMode === 'terminal' && (WEB_FAMILY.has(langId) || langId === 'vue')) {
+          const familyKey = `terminal:${workspaceFamilyKey()}`;
+          const liveTabs = useTabStore.getState().tabs;
+          const tabSig = liveTabs.map((t) => t.filePath || t.id).join('|');
+          const sig = `${rootDir}::${tabSig}`;
+          const cached = lastWorkspaceSyncByFamily.get(familyKey);
+          const now = Date.now();
+          if (!cached || cached.signature !== sig || now - cached.at > WORKSPACE_SYNC_TTL_MS) {
+            lastWorkspaceSyncByFamily.set(familyKey, { signature: sig, at: now });
+            void collectWorkspaceWebFiles(rootDir, liveTabs as any, settings)
+              .then(({ files }) => {
+                if (!cancelled) setTerminalWorkspaceWebFiles(files);
+              })
+              .catch(() => {});
+          }
         }
       };
 
@@ -1470,6 +1487,91 @@ export function useLspSync(editorInstance: any, tabId: string) {
           lspOptions.initializationOptions = nextRa;
         }
 
+        // Resolve `initializationOptions.typescript.tsdk` for Vue (@vue/language-server@2.2.0 crashes
+        // during `initialize` if `typescript` or `typescript.tsdk` is omitted).
+        if (langId === 'vue') {
+          const normalizeTsdk = (raw: unknown): string => {
+            let p = String(raw ?? '').trim().replace(/\\/g, '/');
+            if (!p) return '';
+            if (p.length > 1) p = p.replace(/\/+$/, '');
+            p = p.replace(/\/(?:tsserver|typescript)\.js$/i, '');
+            if (/(?:^|\/)typescript$/i.test(p)) p = `${p}/lib`;
+            return p;
+          };
+
+          const effectiveVueMode = realProcessManager.getEffectiveExecMode?.(startKey) ?? execMode;
+          let resolvedTsdk = normalizeTsdk(settings['vue.server.tsdk'] || settings['typescript.tsdk']);
+          let nativePrefix: string | undefined;
+
+          if (!resolvedTsdk && Capacitor.isNativePlatform()) {
+            if (effectiveVueMode === 'native') {
+              try {
+                const setup = await NativeTerminal.checkSetup();
+                nativePrefix = typeof setup?.prefix === 'string' ? setup.prefix : undefined;
+              } catch { /* ignore */ }
+            }
+
+            try {
+              const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+              const safeRoot = normalizeFsPathFromUri(rootDir) || normalizeFsPathFromUri(fileUri);
+              const rootParent = safeRoot.includes('/') ? safeRoot.slice(0, safeRoot.lastIndexOf('/')) : '';
+              const probeParts: string[] = [];
+              if (safeRoot) probeParts.push(`${shellQuote(`${safeRoot}/node_modules/typescript/lib`)}`);
+              if (rootParent) probeParts.push(`${shellQuote(`${rootParent}/node_modules/typescript/lib`)}`);
+              if (nativePrefix) {
+                probeParts.push(shellQuote(`${nativePrefix}/lib/node_modules/typescript/lib`));
+                probeParts.push(shellQuote(`${nativePrefix}/lib/node_modules/@vue/language-server/node_modules/typescript/lib`));
+              }
+              probeParts.push(
+                '"${PREFIX:-/usr}/lib/node_modules/typescript/lib"',
+                '"${PREFIX:-/usr}/lib/node_modules/@vue/language-server/node_modules/typescript/lib"',
+                '"/usr/local/lib/node_modules/typescript/lib"',
+                '"/usr/lib/node_modules/typescript/lib"',
+              );
+              const probeCmd =
+                `for d in ${probeParts.join(' ')} "$(npm root -g 2>/dev/null)/typescript/lib"; do ` +
+                `if [ -n "$d" ] && ( [ -f "$d/typescript.js" ] || [ -f "$d/tsserver.js" ] ); then printf '%s' "$d"; break; fi; done`;
+
+              let out = '';
+              const handle = taskManager.execute(
+                probeCmd,
+                safeRoot || '/',
+                (chunk) => { out += chunk; },
+                false,
+                effectiveVueMode,
+              );
+              await Promise.race([
+                handle.result,
+                new Promise<void>((resolve) => setTimeout(() => { handle.kill(); resolve(); }, 2000)),
+              ]);
+              const candidate = normalizeTsdk(out.trim().split(/\r?\n/).pop() ?? '');
+              if (candidate && candidate.startsWith('/')) {
+                resolvedTsdk = candidate;
+              }
+            } catch { /* fallback below */ }
+          }
+
+          if (!resolvedTsdk) {
+            resolvedTsdk =
+              effectiveVueMode === 'native' && nativePrefix
+                ? `${nativePrefix}/lib/node_modules/typescript/lib`
+                : effectiveVueMode === 'native'
+                  ? '/data/user/0/com.editor.mscode/files/usr/lib/node_modules/typescript/lib'
+                  : '/usr/lib/node_modules/typescript/lib';
+          }
+
+          const prevInit = (lspOptions.initializationOptions as Record<string, any>) || {};
+          const prevTs = prevInit.typescript && typeof prevInit.typescript === 'object' ? prevInit.typescript : {};
+          lspOptions.initializationOptions = {
+            ...prevInit,
+            typescript: {
+              ...prevTs,
+              tsdk: resolvedTsdk,
+            },
+          };
+          outputChannel.appendLine(`[DEBUG] vue initializationOptions.typescript.tsdk → ${resolvedTsdk}`);
+        }
+
         if (isStale()) return;
 
         activeLspService.connect(langId, `ws://127.0.0.1:${port}`, lspOptions);
@@ -1498,6 +1600,14 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
         activeLspService.registerModelUri(model, fileUri);
         activeLspService.notifyDocumentOpen(model);
+        if (WEB_FAMILY.has(langId) || langId === 'vue') {
+          const liveTabs = useTabStore.getState().tabs;
+          void collectWorkspaceWebFiles(rootDir, liveTabs as any, settings)
+            .then(({ files }) => {
+              if (!cancelled) setTerminalWorkspaceWebFiles(files);
+            })
+            .catch(() => {});
+        }
 
         outputChannel.appendLine(`[INFO] ${refractorLangId(langId)} Terminal LSP ready.`);
         outputChannel.show();

@@ -507,8 +507,9 @@ export class ViewController {
     const lastModelLine = this.projection.getVisualLine(Math.max(firstRow, lastRow)).modelLine;
 
     const ver = this.model.getVersionId();
-    const langConfig = getLanguageConfiguration(this.model.getLanguageId());
-    const bracketMatch = this.featuresCache.getBracketMatch(this.model, ver, this.selection.active, this.matchBrackets, langConfig, this.providers.getTokenTypeAt ?? undefined);
+    const langId = this.model.getLanguageId();
+    const langConfig = getLanguageConfiguration(langId);
+    const bracketMatch = this.featuresCache.getBracketMatch(this.model, ver, this.selection.active, this.matchBrackets, langConfig, this.providers.getTokenTypeAt ?? undefined, langId);
     const occurrences = this.featuresCache.getOccurrences(this.model, ver, this.selection, firstModelLine, lastModelLine, this.occurrencesHighlight);
     const indentGuides = this.featuresCache.getIndentGuides(this.model, ver, firstModelLine, lastModelLine, this.selection.active.lineNumber, this.tabSize, this.showIndentGuides, this.highlightActiveIndentGuide);
 

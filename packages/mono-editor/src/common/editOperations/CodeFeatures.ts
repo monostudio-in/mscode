@@ -2,6 +2,7 @@ import type { TextModel } from '../model/TextModel';
 import type { SelectionState } from '../core/SelectionState';
 import type { IPosition } from '../core/types';
 import type { CharacterPair, LanguageConfiguration } from '../languages/languageConfigurationTypes';
+import { findMatchingTag, isTagMatchingLanguage } from './tagMatch';
 
 export interface BracketMatchPair {
   open: { lineNumber: number; column: number; length: number };
@@ -51,11 +52,15 @@ export function findMatchingBracket(
   config: LanguageConfiguration | undefined,
   getTokenTypeAt?: (lineNumber: number, column: number) => string | null,
   maxScanLines = 600,
+  languageId?: string,
 ): BracketMatchPair | null {
-  const pairs = (config?.brackets?.length ? config.brackets : DEFAULT_BRACKETS).filter(
+  const tagCapable = isTagMatchingLanguage(languageId, config);
+  const rawPairs = (config?.brackets?.length ? config.brackets : DEFAULT_BRACKETS).filter(
     ([o, c]) => o.length === 1 && c.length === 1 && o !== c,
   );
-  if (!pairs.length) return null;
+  const pairs = tagCapable
+    ? rawPairs.filter(([o, c]) => o !== '<' && c !== '>')
+    : rawPairs;
 
   const openToClose = new Map<string, string>();
   const closeToOpen = new Map<string, string>();
@@ -81,19 +86,42 @@ export function findMatchingBracket(
     break;
   }
 
-  if (foundCol < 0) return null;
+  if (foundCol >= 0) {
+    const totalLines = model.getLineCount();
 
-  const totalLines = model.getLineCount();
+    // Forward search for matching closing bracket
+    if (openToClose.has(foundChar)) {
+      const target = openToClose.get(foundChar)!;
+      let depth = 1;
+      const endLine = Math.min(totalLines, position.lineNumber + maxScanLines);
+      for (let ln = position.lineNumber; ln <= endLine; ln++) {
+        const text = model.getLineContent(ln);
+        const startIdx = ln === position.lineNumber ? foundCol : 0;
+        for (let i = startIdx; i < text.length; i++) {
+          const ch = text[i]!;
+          if (ch !== foundChar && ch !== target) continue;
+          if (getTokenTypeAt && isIgnoredToken(getTokenTypeAt(ln, i + 1))) continue;
+          if (ch === foundChar) depth++;
+          else depth--;
+          if (depth === 0) {
+            return {
+              open: { lineNumber: position.lineNumber, column: foundCol, length: 1 },
+              close: { lineNumber: ln, column: i + 1, length: 1 },
+            };
+          }
+        }
+      }
+      return null;
+    }
 
-  // Forward search for matching closing bracket
-  if (openToClose.has(foundChar)) {
-    const target = openToClose.get(foundChar)!;
+    // Backward search for matching opening bracket
+    const target = closeToOpen.get(foundChar)!;
     let depth = 1;
-    const endLine = Math.min(totalLines, position.lineNumber + maxScanLines);
-    for (let ln = position.lineNumber; ln <= endLine; ln++) {
+    const startLine = Math.max(1, position.lineNumber - maxScanLines);
+    for (let ln = position.lineNumber; ln >= startLine; ln--) {
       const text = model.getLineContent(ln);
-      const startIdx = ln === position.lineNumber ? foundCol : 0;
-      for (let i = startIdx; i < text.length; i++) {
+      const startIdx = ln === position.lineNumber ? foundCol - 2 : text.length - 1;
+      for (let i = startIdx; i >= 0; i--) {
         const ch = text[i]!;
         if (ch !== foundChar && ch !== target) continue;
         if (getTokenTypeAt && isIgnoredToken(getTokenTypeAt(ln, i + 1))) continue;
@@ -101,8 +129,8 @@ export function findMatchingBracket(
         else depth--;
         if (depth === 0) {
           return {
-            open: { lineNumber: position.lineNumber, column: foundCol, length: 1 },
-            close: { lineNumber: ln, column: i + 1, length: 1 },
+            open: { lineNumber: ln, column: i + 1, length: 1 },
+            close: { lineNumber: position.lineNumber, column: foundCol, length: 1 },
           };
         }
       }
@@ -110,26 +138,8 @@ export function findMatchingBracket(
     return null;
   }
 
-  // Backward search for matching opening bracket
-  const target = closeToOpen.get(foundChar)!;
-  let depth = 1;
-  const startLine = Math.max(1, position.lineNumber - maxScanLines);
-  for (let ln = position.lineNumber; ln >= startLine; ln--) {
-    const text = model.getLineContent(ln);
-    const startIdx = ln === position.lineNumber ? foundCol - 2 : text.length - 1;
-    for (let i = startIdx; i >= 0; i--) {
-      const ch = text[i]!;
-      if (ch !== foundChar && ch !== target) continue;
-      if (getTokenTypeAt && isIgnoredToken(getTokenTypeAt(ln, i + 1))) continue;
-      if (ch === foundChar) depth++;
-      else depth--;
-      if (depth === 0) {
-        return {
-          open: { lineNumber: ln, column: i + 1, length: 1 },
-          close: { lineNumber: position.lineNumber, column: foundCol, length: 1 },
-        };
-      }
-    }
+  if (tagCapable) {
+    return findMatchingTag(model, position, getTokenTypeAt, maxScanLines, languageId);
   }
   return null;
 }
@@ -334,12 +344,13 @@ export class ViewCodeFeaturesCache {
     mode: 'always' | 'near' | 'never',
     config: LanguageConfiguration | undefined,
     getTokenTypeAt?: (lineNumber: number, column: number) => string | null,
+    languageId?: string,
   ): BracketMatchPair | null {
     if (mode === 'never') return null;
-    const key = `${version}|${active.lineNumber}|${active.column}|${mode}`;
+    const key = `${version}|${active.lineNumber}|${active.column}|${mode}|${languageId ?? ''}`;
     if (key === this.bracketKey) return this.bracketVal;
     this.bracketKey = key;
-    this.bracketVal = findMatchingBracket(model, active, config, getTokenTypeAt);
+    this.bracketVal = findMatchingBracket(model, active, config, getTokenTypeAt, 600, languageId);
     return this.bracketVal;
   }
 

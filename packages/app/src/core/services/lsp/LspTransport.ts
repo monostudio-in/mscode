@@ -91,33 +91,110 @@ export function sendNotify(state: LspState, method: string, params: unknown): vo
   sendRaw(state, { jsonrpc: '2.0', method, params } as JsonRpcNotification);
 }
 
+export interface SendRequestOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+/**
+ * Cancels an in-flight JSON-RPC request via LSP `$/cancelRequest`, clears its timer,
+ * and rejects the caller promise with an `AbortError`.
+ */
+export function cancelRequest(state: LspState, id: number): void {
+  const pending = state.pendingRequests.get(id);
+  if (!pending) return;
+  if (pending.timer != null) {
+    clearTimeout(pending.timer);
+  }
+  state.pendingRequests.delete(id);
+  if (isTransportOpen(state)) {
+    sendRaw(state, {
+      jsonrpc: '2.0',
+      method: '$/cancelRequest',
+      params: { id },
+    } as JsonRpcNotification);
+  }
+  const err = Object.assign(new Error(`Cancelled LSP request ${pending.method ?? id}`), {
+    name: 'AbortError',
+  });
+  pending.reject(err);
+}
+
 /**
  * Executes an asynchronous request-response RPC interaction cycle.
  */
-export function sendRequest(state: LspState, method: string, params: unknown): Promise<unknown> {
+export function sendRequest(
+  state: LspState,
+  method: string,
+  params: unknown,
+  options?: SendRequestOptions,
+): Promise<unknown> {
   return new Promise((resolve, reject) => {
+    if (options?.signal?.aborted) {
+      return reject(
+        Object.assign(new Error(`Cancelled LSP request ${method}`), { name: 'AbortError' }),
+      );
+    }
     if (!isTransportOpen(state)) {
       return reject(new Error('LSP transport is closed or not currently open'));
     }
 
     const id = state.msgId++;
-    state.pendingRequests.set(id, { resolve, reject });
+    const timeoutMs =
+      typeof options?.timeoutMs === 'number' && options.timeoutMs > 0
+        ? options.timeoutMs
+        : method === 'initialize'
+          ? 45_000
+          : method === 'textDocument/completion'
+            ? 5_000
+            : 15_000;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => cancelRequest(state, id);
+
+    const cleanup = () => {
+      if (timer != null) clearTimeout(timer);
+      options?.signal?.removeEventListener('abort', onAbort);
+    };
+
+    state.pendingRequests.set(id, {
+      resolve: (val) => {
+        cleanup();
+        resolve(val);
+      },
+      reject: (err) => {
+        cleanup();
+        reject(err);
+      },
+      timer,
+      method,
+    });
+
+    if (options?.signal) {
+      options.signal.addEventListener('abort', onAbort, { once: true });
+    }
+
     console.log(`[LSP] [REQUEST →] ${method} (id: ${id})`);
 
     sendRaw(state, { jsonrpc: '2.0', id, method, params } as JsonRpcRequest);
 
-    // Cold start on Android (pyright + node via linker) can exceed 10s
-    const timeoutMs = method === 'initialize' ? 45_000 : 15_000;
-    setTimeout(() => {
+    timer = setTimeout(() => {
       if (state.pendingRequests.has(id)) {
+        const entry = state.pendingRequests.get(id);
         state.pendingRequests.delete(id);
-        reject(new Error(
-          method === 'initialize'
-            ? 'LSP initialize timeout'
-            : `Language server interaction timed out on command: ${method}`,
-        ));
+        options?.signal?.removeEventListener('abort', onAbort);
+        entry?.reject(
+          new Error(
+            method === 'initialize'
+              ? 'LSP initialize timeout'
+              : `Language server interaction timed out on command: ${method}`,
+          ),
+        );
       }
     }, timeoutMs);
+
+    const entry = state.pendingRequests.get(id);
+    if (entry) entry.timer = timer;
   });
 }
 
@@ -336,6 +413,7 @@ export function dispatchMessage(
     // ── OUTGOING REQUEST RESPONSE RESOLUTION LAYER ──
     const pending = state.pendingRequests.get(msg.id);
     if (pending) {
+      if (pending.timer != null) clearTimeout(pending.timer);
       state.pendingRequests.delete(msg.id);
       if (msg.error) {
         const errObj = msg.error;

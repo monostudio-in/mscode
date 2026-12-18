@@ -613,6 +613,7 @@ export function buildMonoEditorOptions(
       previewMode: suggestPreviewMode,
       showIcons: bool(settings['editor.suggest.showIcons'], true),
       showStatusBar: bool(settings['editor.suggest.showStatusBar'], false),
+      trace: settings['editor.suggest.trace'] === 'verbose' ? 'verbose' : 'off',
       matchOnWordStartOnly: bool(settings['editor.suggestMatchOnWordStartOnly'], true),
       showMethods: bool(settings['editor.suggest.showMethods'], true),
       showFunctions: bool(settings['editor.suggest.showFunctions'], true),

@@ -16,12 +16,27 @@ import {
 
 export type { SuggestAnchor, SuggestDocsMode, SuggestWidgetOptions };
 
+export interface SuggestWidgetUpdateOptions {
+  keepSelection?: boolean;
+  pending?: number;
+  filter?: string;
+  anchor?: SuggestAnchor;
+  initialIndex?: number;
+  getProviderId?: (item: CompletionItem) => string;
+}
+
+export function itemIdentity(item: CompletionItem, providerId = ''): string {
+  const lab = typeof item.label === 'string' ? item.label : item.label?.label || '';
+  return `${providerId}\0${lab}\0${item.sortText ?? ''}`;
+}
+
 /**
  * VS Code-style suggest widget: content-sized floating list next to the caret.
  */
 export class SuggestWidget {
   private host: HTMLElement;
   private el: HTMLDivElement | null = null;
+  private pendingEl: HTMLDivElement | null = null;
   private listEl: HTMLDivElement | null = null;
   private statusBarEl: HTMLDivElement | null = null;
   private details: SuggestDetailsPane;
@@ -30,6 +45,8 @@ export class SuggestWidget {
   private filter = '';
   private index = 0;
   private hoverIndex = -1;
+  private pendingCount = 0;
+  private userNavigated = false;
   private suspended = false;
   private anchor: SuggestAnchor = { x: 0, y: 0 };
   private opts: SuggestWidgetOptions;
@@ -83,6 +100,7 @@ export class SuggestWidget {
     if (this.el) {
       this.applyChrome();
       this.renderList();
+      this.updatePendingBar();
       this.updateStatusBar();
       this.position();
       this.showDocumentation(this.getSelectedItem());
@@ -92,6 +110,10 @@ export class SuggestWidget {
   isVisible(): boolean { return !!this.el; }
   isSuspended(): boolean { return this.suspended; }
   isDocsOpen(): boolean { return this.details.isVisible(); }
+  isPending(): boolean { return this.pendingCount > 0; }
+  hasUserNavigated(): boolean { return this.userNavigated; }
+  getItems(): readonly CompletionItem[] { return this.items; }
+  getSelectedIndex(): number { return this.index; }
 
   toggleDocs(): boolean {
     if (!this.el) return false;
@@ -103,29 +125,119 @@ export class SuggestWidget {
   }
 
   show(items: CompletionItem[], anchor: SuggestAnchor, filter?: string, initialIndex?: number): void {
-    const wasVisible = !!this.el;
-    this.items = items;
-    this.filter = filter || '';
-    if (initialIndex !== undefined && initialIndex >= 0 && initialIndex < items.length) {
-      this.index = initialIndex;
-    } else {
-      this.index = Math.max(0, items.findIndex((i) => i.preselect));
+    this.userNavigated = false;
+    this.update(items, {
+      keepSelection: false,
+      pending: 0,
+      filter,
+      anchor,
+      initialIndex,
+    });
+  }
+
+  update(items: CompletionItem[], opts: SuggestWidgetUpdateOptions = {}): void {
+    const pending = Math.max(0, opts.pending ?? 0);
+    this.pendingCount = pending;
+    if (opts.anchor) this.anchor = opts.anchor;
+    if (opts.filter !== undefined) this.filter = opts.filter;
+
+    if (items.length === 0) {
+      if (!this.el) {
+        // Defer opening when local providers yielded 0 items and external providers are pending.
+        return;
+      }
+      if (pending === 0) {
+        this.hide();
+        return;
+      }
+      this.items = [];
+      this.index = 0;
+      this.renderList();
+      this.updatePendingBar();
+      this.updateStatusBar();
+      this.position();
+      return;
     }
+
+    const wasVisible = !!this.el;
+    const getPid = opts.getProviderId;
+    const prevSelected = this.items[this.index] ?? null;
+    const prevIdentity = prevSelected ? itemIdentity(prevSelected, getPid?.(prevSelected) ?? '') : null;
+    const prevIdx = this.index;
+    const prevScrollTop = this.listEl?.scrollTop ?? 0;
+
+    let nextItems = items;
+    if (this.userNavigated && this.items.length > 0 && opts.keepSelection !== false) {
+      // Never auto-reorder existing items after user navigation; append brand-new late items at end.
+      const incomingById = new Map<string, CompletionItem>();
+      for (const it of items) {
+        incomingById.set(itemIdentity(it, getPid?.(it) ?? ''), it);
+      }
+      const preserved: CompletionItem[] = [];
+      const used = new Set<string>();
+      for (const oldItem of this.items) {
+        const id = itemIdentity(oldItem, getPid?.(oldItem) ?? '');
+        const match = incomingById.get(id);
+        if (match && !used.has(id)) {
+          preserved.push(match);
+          used.add(id);
+        }
+      }
+      for (const it of items) {
+        const id = itemIdentity(it, getPid?.(it) ?? '');
+        if (!used.has(id)) {
+          preserved.push(it);
+          used.add(id);
+        }
+      }
+      nextItems = preserved;
+    }
+
+    this.items = nextItems;
+    let nextIndex = 0;
+    if (opts.keepSelection !== false && prevIdentity !== null) {
+      const matched = nextItems.findIndex((it) => itemIdentity(it, getPid?.(it) ?? '') === prevIdentity);
+      if (matched >= 0) {
+        nextIndex = matched;
+      } else if (opts.initialIndex !== undefined && opts.initialIndex >= 0 && opts.initialIndex < nextItems.length) {
+        nextIndex = opts.initialIndex;
+      } else {
+        nextIndex = Math.max(0, Math.min(prevIdx, nextItems.length - 1));
+      }
+    } else if (opts.initialIndex !== undefined && opts.initialIndex >= 0 && opts.initialIndex < nextItems.length) {
+      nextIndex = opts.initialIndex;
+    } else {
+      nextIndex = Math.max(0, nextItems.findIndex((i) => i.preselect));
+    }
+    this.index = nextIndex;
     this.hoverIndex = -1;
     this.suspended = false;
-    this.anchor = anchor;
+
     if (!wasVisible) {
       this.docsToggledManually = false;
       this.docsExpanded = (this.opts.docsMode ?? 'off') !== 'off';
     }
+
     ensureSuggestStyle();
     if (!this.el) this.build();
     this.el!.style.display = 'flex';
     this.renderList();
+    this.updatePendingBar();
     this.updateStatusBar();
     this.position();
+
+    if (wasVisible && this.listEl) {
+      this.listEl.scrollTop = Math.max(0, prevScrollTop + (this.index - prevIdx) * this.rowHeight());
+    }
     this.scrollToSelected();
-    this.notifySelectionChange();
+
+    const nextSelected = this.items[this.index] ?? null;
+    const nextIdentity = nextSelected ? itemIdentity(nextSelected, getPid?.(nextSelected) ?? '') : null;
+    if (!wasVisible || prevIdentity !== nextIdentity) {
+      this.notifySelectionChange();
+    } else if (this.docsExpanded) {
+      this.showDocumentation(nextSelected);
+    }
   }
 
   hide(): void {
@@ -133,12 +245,15 @@ export class SuggestWidget {
     if (this.el) {
       this.el.remove();
       this.el = null;
+      this.pendingEl = null;
       this.listEl = null;
       this.statusBarEl = null;
     }
     this.details.hide();
     this.rows = [];
     this.items = [];
+    this.pendingCount = 0;
+    this.userNavigated = false;
     this.suspended = false;
     this.docsExpanded = false;
     this.docsToggledManually = false;
@@ -175,12 +290,14 @@ export class SuggestWidget {
 
   selectNext(): void {
     if (!this.items.length) return;
+    this.userNavigated = true;
     this.setIndex((this.index + 1) % this.items.length);
     haptic('light');
   }
 
   selectPrev(): void {
     if (!this.items.length) return;
+    this.userNavigated = true;
     this.setIndex((this.index - 1 + this.items.length) % this.items.length);
     haptic('light');
   }
@@ -238,6 +355,19 @@ export class SuggestWidget {
       top: '0px',
     } as CSSStyleDeclaration);
 
+    const pendingEl = document.createElement('div');
+    pendingEl.className = 'mono-suggest-pending';
+    pendingEl.setAttribute('aria-live', 'polite');
+    const bar = document.createElement('div');
+    bar.className = 'mono-suggest-pending-bar';
+    const dot = document.createElement('span');
+    dot.className = 'mono-suggest-pending-dot';
+    dot.setAttribute('aria-label', 'Loading completions');
+    pendingEl.appendChild(bar);
+    pendingEl.appendChild(dot);
+    this.pendingEl = pendingEl;
+    el.appendChild(pendingEl);
+
     const list = document.createElement('div');
     list.className = 'mono-suggest-list';
     Object.assign(list.style, {
@@ -288,10 +418,24 @@ export class SuggestWidget {
     el.style.fontSize = `${this.opts.fontSize}px`;
     el.style.minWidth = `${this.opts.minWidth}px`;
     el.style.boxShadow = `0 2px 8px ${p.shadow}`;
+    if (this.pendingEl) {
+      this.pendingEl.style.color = p.highlight;
+    }
     if (this.statusBarEl) {
       this.statusBarEl.style.borderTop = p.border;
       this.statusBarEl.style.color = p.detailForeground;
       this.statusBarEl.style.background = p.background;
+    }
+  }
+
+  private updatePendingBar(): void {
+    if (!this.pendingEl) return;
+    if (this.pendingCount > 0) {
+      this.pendingEl.setAttribute('data-active', '1');
+      this.pendingEl.style.display = 'flex';
+    } else {
+      this.pendingEl.setAttribute('data-active', '0');
+      this.pendingEl.style.display = 'none';
     }
   }
 
@@ -401,11 +545,13 @@ export class SuggestWidget {
         pal: this.pal,
         onToggleDocs: () => this.toggleDocs(),
         onTouchAccept: (idx) => {
+          this.userNavigated = true;
           this.lastTouchAcceptAt = Date.now();
           this.index = idx;
           this.acceptSelected();
         },
         onPointerAccept: (idx) => {
+          this.userNavigated = true;
           const now = Date.now();
           if (now - this.lastTouchAcceptAt < 350) return;
           this.lastTouchAcceptAt = now;

@@ -220,6 +220,19 @@ export const suggestionProperties: IConfigurationSection['properties'] = {
     markdownDescription: 'Controls the visibility of the status bar at the bottom of the suggest widget.',
   },
 
+  'editor.suggest.trace': {
+    title: 'Suggest Latency Trace',
+    type: 'select',
+    subCategory: 'Suggestions',
+    defaultValue: 'off',
+    order: 20.5,
+    tags: ['suggestions', 'mono', 'performance', 'trace'],
+    markdownDescription:
+      'Controls structured latency tracing for IntelliSense completion requests (`send->resp`, `map`, `merge`, `firstPaint`, `full`, and rolling p50/p95).',
+    enum: ['off', 'verbose'],
+    enumItemLabels: ['Off', 'Verbose'],
+  },
+
   'editor.suggestMatchOnWordStartOnly': {
     title: 'Suggest Match On Word Start Only',
     type: 'boolean',

@@ -68,6 +68,7 @@ export class SuggestContribution implements IEditorContribution {
         suggestOnTriggerCharacters: opts.suggestOnTriggerCharacters,
         suggestMode: opts.suggest?.mode ?? 'palette',
         suggestDocs: opts.suggest?.docs ?? 'off',
+        trace: opts.suggest?.trace ?? 'off',
         acceptSuggestionOnCommitCharacter: opts.acceptSuggestionOnCommitCharacter ?? true,
         acceptSuggestionOnEnter: opts.acceptSuggestionOnEnter ?? 'on',
         suggestSelection: opts.suggestSelection ?? 'first',
@@ -148,9 +149,9 @@ export class SuggestContribution implements IEditorContribution {
     }
   }
 
-  onModelContentChange(_versionId: number, change?: ModelChange): void {
+  onModelContentChange(versionId: number, change?: ModelChange): void {
+    this.suggest.onModelContentChange(versionId, change);
     if (change?.isUndoing || change?.isRedoing) {
-      this.suggest.cancel();
       this.snippetSession.cancel();
     }
   }
@@ -216,6 +217,7 @@ export class SuggestContribution implements IEditorContribution {
       suggestOnTriggerCharacters: patch.suggestOnTriggerCharacters,
       suggestMode: patch.suggest?.mode,
       suggestDocs: patch.suggest?.docs,
+      trace: patch.suggest?.trace,
       acceptSuggestionOnCommitCharacter: patch.acceptSuggestionOnCommitCharacter,
       acceptSuggestionOnEnter: patch.acceptSuggestionOnEnter,
       suggestSelection: patch.suggestSelection,

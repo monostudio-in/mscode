@@ -121,6 +121,16 @@ export function ensureSuggestStyle(): void {
 .mono-suggest-widget .mono-suggest-list::-webkit-scrollbar-thumb:hover,.mono-suggest-docs::-webkit-scrollbar-thumb:hover{background:rgba(100,100,100,.7)}
 .mono-suggest-widget .codicon{line-height:16px}
 .mono-suggest-widget .mono-sg-info-btn:hover{background:rgba(255,255,255,0.14)!important;opacity:1!important}
+.mono-suggest-widget .mono-suggest-pending{display:none;align-items:center;gap:6px;height:3px;position:relative;overflow:hidden;flex-shrink:0}
+.mono-suggest-widget .mono-suggest-pending[data-active="1"]{display:flex}
+.mono-suggest-widget .mono-suggest-pending-bar{position:absolute;left:0;top:0;height:100%;width:38%;background:currentColor;opacity:.65;animation:monoSuggestLoad 1s infinite ease-in-out}
+.mono-suggest-widget .mono-suggest-pending-dot{display:none;width:5px;height:5px;border-radius:9999px;background:currentColor;opacity:.75;margin-left:6px}
+@keyframes monoSuggestLoad{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
+@media (prefers-reduced-motion:reduce){
+.mono-suggest-widget .mono-suggest-pending{height:8px}
+.mono-suggest-widget .mono-suggest-pending-bar{display:none}
+.mono-suggest-widget .mono-suggest-pending-dot{display:inline-block}
+}
 `;
   document.head.appendChild(s);
 }

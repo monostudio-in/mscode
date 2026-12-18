@@ -103,6 +103,7 @@ export type CompletionItemKind = (typeof CompletionItemKind)[keyof typeof Comple
 export interface CompletionList {
   suggestions: CompletionItem[];
   incomplete?: boolean;
+  isIncomplete?: boolean;
 }
 
 export interface CompletionContext {

@@ -88,8 +88,16 @@ export interface LspState {
   changeDebounceTimers: Map<string, ReturnType<typeof setTimeout>>;
   /** Monotonic JSON-RPC request id. */
   msgId: number;
-  /** Pending request id → { resolve, reject }. */
-  pendingRequests: Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>;
+  /** Pending request id → { resolve, reject, timer, method }. */
+  pendingRequests: Map<
+    number,
+    {
+      resolve: (v: unknown) => void;
+      reject: (e: unknown) => void;
+      timer?: ReturnType<typeof setTimeout>;
+      method?: string;
+    }
+  >;
   /** Incoming frame buffer (text). */
   buffer: string;
   /** TextDecoder for binary frames. */
