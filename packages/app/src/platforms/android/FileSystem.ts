@@ -112,7 +112,7 @@ export class AndroidFileSystem implements IFileSystem {
     }
   }
 
-  /** List previously granted SAF trees (persistable URI permissions). */
+  /** List previously granted SAF trees (persistable directory tree URI permissions only). */
   async listSafTrees(): Promise<Array<{ uri: string; name: string; path?: string; useSaf?: boolean }>> {
     try {
       const { registerPlugin } = await import('@capacitor/core');
@@ -120,9 +120,25 @@ export class AndroidFileSystem implements IFileSystem {
         listPersistedTrees: () => Promise<{ trees: Array<{ uri: string; name: string; path?: string; useSaf?: boolean }> }>;
       }>('SafStorage');
       const res = await SafStorage.listPersistedTrees();
-      return res?.trees || [];
+      return (res?.trees || []).filter(
+        (t) => typeof t?.uri === 'string' && t.uri.includes('/tree/'),
+      );
     } catch {
       return [];
+    }
+  }
+
+  /** Release a previously persisted SAF directory tree permission. */
+  async releaseSafTree(uri: string): Promise<void> {
+    if (!uri || !uri.startsWith('content://')) return;
+    try {
+      const { registerPlugin } = await import('@capacitor/core');
+      const SafStorage = registerPlugin<{
+        releaseTree: (opts: { uri: string }) => Promise<void>;
+      }>('SafStorage');
+      await SafStorage.releaseTree({ uri });
+    } catch {
+      // Ignore if permission was already revoked or not a persisted grant.
     }
   }
 

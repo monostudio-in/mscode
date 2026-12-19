@@ -42,7 +42,7 @@ public final class SafUriResolver {
         for (UriPermission p : perms) {
             if (!p.isReadPermission()) continue;
             Uri tree = p.getUri();
-            if (tree == null) continue;
+            if (tree == null || !DocumentsContract.isTreeUri(tree)) continue;
             if (tree.getAuthority() != null && tree.getAuthority().equals(input.getAuthority())) {
                 return tree;
             }

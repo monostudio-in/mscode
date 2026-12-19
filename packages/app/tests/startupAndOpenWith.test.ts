@@ -94,6 +94,22 @@ describe('startup assets and security hygiene', () => {
     expect(html).toContain('mscode.bootPendingCount');
     expect(html).toContain('__MS_SAFE_MODE__');
     expect(html).toContain('id="ms-boot-splash"');
+    expect(html).toContain('<circle');
+    expect(html).not.toMatch(/id="ms-boot-splash"[\s\S]*?<rect/i);
+  });
+
+  test('SAF storage roots exclude single-file Open With URIs and release grants on remove', () => {
+    const plugin = readAppFile('android/app/src/main/java/com/editor/mscode/SafStoragePlugin.java');
+    const resolver = readAppFile('android/app/src/main/java/com/editor/mscode/storage/SafUriResolver.java');
+    const androidFs = readAppFile('src/platforms/android/FileSystem.ts');
+    const picker = readAppFile('src/ui/components/FilePicker/FilePickerModal.tsx');
+
+    expect(plugin).toContain('DocumentsContract.isTreeUri(u)');
+    expect(resolver).toContain('DocumentsContract.isTreeUri(tree)');
+    expect(androidFs).toContain(".includes('/tree/')");
+    expect(androidFs).toContain('releaseSafTree(');
+    expect(picker).toContain('releaseSafTree');
+    expect(picker).toContain("uri.includes('/tree/')");
   });
 
   test('Mono Browser on-demand devtool remains intact', () => {

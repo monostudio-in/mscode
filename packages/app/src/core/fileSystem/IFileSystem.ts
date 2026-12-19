@@ -113,6 +113,7 @@ export interface IFileSystem {
    */
   openFolder?(): Promise<{ success: boolean; name?: string; path?: string; uri?: string; useSaf?: boolean }>;
   listSafTrees?(): Promise<Array<{ uri: string; name: string; path?: string }>>;
+  releaseSafTree?(uri: string): Promise<void>;
 
   /**
    * Optional metadata probe returning `null` if the path does not exist.

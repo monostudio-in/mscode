@@ -118,6 +118,7 @@ export const FilePickerModal: React.FC = () => {
   // Scroll & back-navigation memory + metadata refresh state
   const listRef = useRef<FilePickerListHandle>(null);
   const scrollPositionsRef = useRef<Map<string, number>>(new Map());
+  const safUriByPathRef = useRef<Map<string, string>>(new Map());
   const scrollNonceRef = useRef(0);
   const navSeqRef = useRef(0);
   const readGenRef = useRef(0);
@@ -263,23 +264,29 @@ export const FilePickerModal: React.FC = () => {
       });
     }
 
-    // User-added SAF trees (persistable). Prefer real path when Android resolves one.
+    // User-added SAF trees (persistable directory trees only — never single-file Open With URIs).
+    const nextSafUriMap = new Map<string, string>();
+    const isValidSafTreeUri = (uri?: string) =>
+      typeof uri === 'string' && (!uri.startsWith('content://') || uri.includes('/tree/'));
+
     try {
       const trees =
         typeof (fs as any).listSafTrees === 'function'
           ? await (fs as any).listSafTrees()
           : [];
       for (const t of trees || []) {
+        if (!t?.uri || !isValidSafTreeUri(t.uri)) continue;
         const useSaf = !!(t as any).useSaf || !t.path;
         let path = useSaf
           ? (t.uri || '')
           : (t.path || (t.uri ? resolveContentUri(t.uri) : ''));
-        if (!path) continue;
+        if (!path || !isValidSafTreeUri(path)) continue;
         // Drop foreign absolute paths that cannot be read by Capacitor
         if (!path.startsWith('content://') && path.includes('/data/data/') && !path.includes('com.editor.mscode')) {
           path = t.uri || path;
         }
-        if (!path) continue;
+        if (!path || !isValidSafTreeUri(path)) continue;
+        nextSafUriMap.set(path, t.uri);
         if (roots.some((r) => r.path === path)) continue;
         roots.push({
           name: t.name || 'External Storage',
@@ -291,19 +298,28 @@ export const FilePickerModal: React.FC = () => {
       console.warn('[FilePicker] SAF list failed', e);
     }
 
-    // Local bookmarks from previous Add Storage (path-only)
+    // Local bookmarks from previous Add Storage (path-only); prune any stray single-file content:// URIs
     try {
       const raw = localStorage.getItem('mscode.extraStorages');
       if (raw) {
-        const extra = JSON.parse(raw) as Array<{ name: string; path: string }>;
-        for (const e of extra) {
-          if (!e?.path) continue;
+        const extra = JSON.parse(raw) as Array<{ name: string; path: string; uri?: string }>;
+        const validExtra = extra.filter(
+          (e) => Boolean(e?.path) && isValidSafTreeUri(e.path) && (!e.uri || isValidSafTreeUri(e.uri)),
+        );
+        if (validExtra.length !== extra.length) {
+          localStorage.setItem('mscode.extraStorages', JSON.stringify(validExtra));
+        }
+        for (const e of validExtra) {
+          if (e.uri && isValidSafTreeUri(e.uri)) {
+            nextSafUriMap.set(e.path, e.uri);
+          }
           if (roots.some((r) => r.path === e.path)) continue;
           roots.push({ name: e.name || 'Storage', path: e.path, isDirectory: true });
         }
       }
     } catch {}
 
+    safUriByPathRef.current = nextSafUriMap;
     setRootStorages(roots);
   };
 
@@ -672,14 +688,25 @@ export const FilePickerModal: React.FC = () => {
           label: 'Remove',
           icon: 'trash',
           onClick: () => {
+            let storedUri: string | undefined;
             try {
               const raw = localStorage.getItem('mscode.extraStorages');
-              const list: Array<{ name: string; path: string }> = raw ? JSON.parse(raw) : [];
+              const list: Array<{ name: string; path: string; uri?: string }> = raw ? JSON.parse(raw) : [];
+              const matched = list.find((x) => x.path === item.path || x.uri === item.path);
+              storedUri = matched?.uri;
               localStorage.setItem(
                 'mscode.extraStorages',
-                JSON.stringify(list.filter((x) => x.path !== item.path)),
+                JSON.stringify(list.filter((x) => x.path !== item.path && x.uri !== item.path)),
               );
             } catch {}
+            const uriToRelease =
+              safUriByPathRef.current.get(item.path) ||
+              storedUri ||
+              (item.path.startsWith('content://') ? item.path : undefined);
+            if (uriToRelease && typeof fs.releaseSafTree === 'function') {
+              void fs.releaseSafTree(uriToRelease);
+            }
+            safUriByPathRef.current.delete(item.path);
             setRootStorages((prev) => prev.filter((r) => r.path !== item.path));
           },
         },

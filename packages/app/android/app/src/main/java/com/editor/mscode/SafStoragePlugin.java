@@ -83,6 +83,7 @@ public class SafStoragePlugin extends Plugin {
         for (UriPermission p : perms) {
             if (!p.isReadPermission()) continue;
             Uri u = p.getUri();
+            if (u == null || !DocumentsContract.isTreeUri(u)) continue;
             JSObject o = new JSObject();
             o.put("uri", u.toString());
             o.put("name", SafUriResolver.extractDisplayName(u));
