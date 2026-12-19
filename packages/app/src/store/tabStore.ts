@@ -57,6 +57,12 @@ export interface Tab {
       filePath: string;
       isStaged: boolean;
     };
+    compareMeta?: {
+      targetFilePath: string;
+      targetTitle: string;
+      sourceLabel: string;
+      replaceContent: string;
+    };
   };
 }
 

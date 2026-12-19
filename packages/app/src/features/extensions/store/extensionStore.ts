@@ -684,7 +684,10 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               },
             };
 
-            set({ allExtensions: nextExts, records: nextRecords });
+            clearExtensionNlsState(id);
+            const nextUpdates = { ...get().updatesAvailable };
+            delete nextUpdates[id];
+            set({ allExtensions: nextExts, records: nextRecords, updatesAvailable: nextUpdates });
             await syncConfigs(nextExts, nextRecords);
             if (!isSafeModeActive()) {
               if (shouldActivateOnStartup(updatedExt.activates)) {
@@ -840,10 +843,12 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               zipSize: ext.zipSize,
             });
             const nextExts = get().allExtensions.map((e) => (e.id === id ? updatedExt : e));
+            clearExtensionNlsState(id);
             const nextRecords: Record<string, ExtensionRecord> = {
               ...get().records,
               [id]: {
                 ...oldRecord,
+                installedAt: Date.now(),
                 version: updatedExt.version || ext.version,
                 installedFrom: newStoreDir,
               },
@@ -1123,7 +1128,10 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             };
 
             await ExtensionHost.deactivateExtension(completeManifest.id);
-            set({ allExtensions: nextExts, records: nextRecords, isLoading: false });
+            clearExtensionNlsState(completeManifest.id);
+            const nextUpdates = { ...get().updatesAvailable };
+            delete nextUpdates[completeManifest.id];
+            set({ allExtensions: nextExts, records: nextRecords, updatesAvailable: nextUpdates, isLoading: false });
             await syncConfigs(nextExts, nextRecords);
             if (!isSafeModeActive()) {
               if (shouldActivateOnStartup(completeManifest.activates)) {

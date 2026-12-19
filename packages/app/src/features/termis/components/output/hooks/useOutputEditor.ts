@@ -4,9 +4,7 @@
 import { useEffect, useRef } from 'react';
 import {
   createMonoEditor,
-  createRegexTokensProvider,
   editor as monoEditorApi,
-  languages as monoLanguages,
   monoThemeService,
   registerBuiltinThemes,
   type IMonoEditor,
@@ -17,33 +15,10 @@ import {
   retainOutputChannelViewer,
 } from '../store/outputStore';
 
-let logLanguageRegistered = false;
+import { ensureLogLanguageRegistered } from '../utils/logTokensProvider';
 
 const setupLogLanguage = (): void => {
-  if (logLanguageRegistered) return;
-  logLanguageRegistered = true;
-
-  if (!monoLanguages.getLanguages().some((l) => l.id === 'log')) {
-    monoLanguages.register({ id: 'log' });
-  }
-
-  monoLanguages.registerTokensProvider(
-    createRegexTokensProvider({
-      languageId: 'log',
-      rules: [
-        { pattern: /\[?\d{4}-\d{2}-\d{2}[\sT]\d{2}:\d{2}:\d{2}(\.\d{3}Z?)?\]?/, type: 'comment' },
-        { pattern: /\[\d{2}:\d{2}:\d{2}\]/, type: 'comment' },
-        { pattern: /\[?(ERROR|ERR|FAIL|FATAL)\]?/i, type: 'keyword' },
-        { pattern: /\[?(WARNING|WARN)\]?/i, type: 'type' },
-        { pattern: /\[?(INFO|NOTICE|Running|Done)\]?/i, type: 'function' },
-        { pattern: /\[?(DEBUG|TRACE)\]?/i, type: 'comment' },
-        { pattern: /(https?|ws|file):\/\/[^\s]+/, type: 'string' },
-        { pattern: /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, type: 'string' },
-        { pattern: /\b\d+(\.\d+)?\b/, type: 'number' },
-        { pattern: /\b(true|false|null|undefined|success|ok)\b/i, type: 'keyword' },
-      ],
-    }),
-  );
+  ensureLogLanguageRegistered();
 };
 
 export function useOutputEditor(containerRef: React.RefObject<HTMLDivElement | null>) {

@@ -67,7 +67,12 @@ export class SignatureHelpContribution implements IEditorContribution {
   }
 
   onInputChange(ev: InputChangeEvent): void {
-    if (ev.kind === 'composition') return;
+    if (ev.kind === 'composition') {
+      if (this.controller.isOpen()) {
+        this.controller.syncCursor();
+      }
+      return;
+    }
     if (ev.kind === 'type' && ev.text) {
       void this.controller.onType(ev.text);
     } else if (ev.kind === 'backspace') {

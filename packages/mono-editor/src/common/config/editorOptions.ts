@@ -415,6 +415,7 @@ export interface MonoEditorOptions {
     trigger?: 'auto' | 'manual';
     cycle?: boolean;
   };
+  autoClosingTags?: boolean;
   autoClosingBrackets?: AutoClosingBehavior;
   autoClosingQuotes?: AutoClosingBehavior;
   autoClosingDelete?: AutoClosingDeleteMode;

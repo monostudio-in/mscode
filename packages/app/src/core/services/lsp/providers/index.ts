@@ -142,6 +142,14 @@ export function registerProviders(state: LspState, options: LspOptions = {}): vo
     }
   }
 
+  if (primary === 'vue' && options.completion !== false) {
+    const vueEmbeddedLangs = ['html', 'css', 'scss', 'less', 'typescript', 'javascript'] as const;
+    for (const embeddedLang of vueEmbeddedLangs) {
+      state.languageId = embeddedLang;
+      registerCompletion(state, { targetModelLang: 'vue' });
+    }
+  }
+
   state.languageId = primary;
   console.log(
     `[LSP] registerProviders done primary=${primary} langs=${langs.join(',')} ` +

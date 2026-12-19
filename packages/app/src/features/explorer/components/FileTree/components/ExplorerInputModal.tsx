@@ -53,6 +53,10 @@ function getReasonLabel(code: ReasonCode): string {
       return t('Test file');
     case 'special-file':
       return t('Special file');
+    case 'document-profile':
+      return t('Document format');
+    case 'sfc-rule':
+      return t('Component structure');
     case 'entry-point':
       return t('Entry point');
     case 'primary-symbol':
@@ -61,10 +65,16 @@ function getReasonLabel(code: ReasonCode): string {
       return t('Declared symbol');
     case 'markup-title':
       return t('Document title');
+    case 'topic-term':
+      return t('Topic keyword');
     case 'repeated-symbol':
       return t('Repeated name');
     case 'convention-match':
       return t('Matches project style');
+    case 'project-template':
+      return t('Project naming pattern');
+    case 'spell-fixed':
+      return t('Spelling adjusted');
     case 'collision-variant':
       return t('Unique variant');
     case 'filename-input':

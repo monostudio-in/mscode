@@ -16,6 +16,7 @@
 
 import type { TerminalProcess } from './TerminalProcess';
 import { registerTracebackLinkProvider } from './tracebackLinkProvider';
+import { encodeTerminalKeyEvent } from './terminalKeyEncoding';
 
 // ─── Theme Type ───────────────────────────────────────────────────────────────
 
@@ -268,6 +269,7 @@ export class XtermAdapter {
     }, 50);
 
     this._setupResizeObserver();
+    this._setupKeyEncodingHandler();
     this._setupPasteHandler();
     this._setupMouseWheelZoom();
     this._setupTouchScrolling();
@@ -390,6 +392,51 @@ export class XtermAdapter {
       this.process.resize(cols, rows);
     });
     this.disposables.push(onResize);
+  }
+
+  private _setupKeyEncodingHandler(): void {
+    // Track last handled timestamp+seq to prevent double-writing when both the
+    // capture-phase DOM listener and xterm's custom key handler observe a key.
+    let lastHandledAt = 0;
+    let lastHandledSeq = '';
+
+    const handleEncodedKey = (e: KeyboardEvent): boolean => {
+      const seq = encodeTerminalKeyEvent(e);
+      if (!seq) return false;
+
+      const now = performance.now();
+      if (seq === lastHandledSeq && now - lastHandledAt < 12) {
+        e.preventDefault();
+        e.stopPropagation();
+        return true;
+      }
+
+      lastHandledAt = now;
+      lastHandledSeq = seq;
+      e.preventDefault();
+      e.stopPropagation();
+      this.process.write(seq);
+      return true;
+    };
+
+    if (typeof this.xterm?.attachCustomKeyEventHandler === 'function') {
+      this.xterm.attachCustomKeyEventHandler((e: KeyboardEvent) => {
+        if (handleEncodedKey(e)) return false;
+        return true;
+      });
+    }
+
+    // Capture-phase listener guarantees Android soft keyboards (Unexpected
+    // Keyboard, Hacker's Keyboard) and global workbench shortcuts never swallow
+    // Ctrl+C / Ctrl+X / Alt+<key> before they reach the PTY.
+    const onCaptureKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      handleEncodedKey(e);
+    };
+    this.container.addEventListener('keydown', onCaptureKeyDown, true);
+    this.disposables.push({
+      dispose: () => this.container.removeEventListener('keydown', onCaptureKeyDown, true),
+    });
   }
 
   private _setupPasteHandler(): void {

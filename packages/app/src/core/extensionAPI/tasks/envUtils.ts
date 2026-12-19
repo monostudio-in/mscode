@@ -27,3 +27,31 @@ export function buildEnvExportPrefix(env?: Record<string, string>): string {
   }
   return parts.length > 0 ? `${parts.join(' ')} ` : '';
 }
+
+const ANDROID_SHARED_STORAGE_RE = /^\/(?:storage\/emulated\/\d+|sdcard)(?:\/|$)/;
+const EXPLICIT_BIN_LINKS_RE = /(?:--no-bin-links|--bin-links|npm_config_bin_links)/i;
+
+/**
+ * Android shared storage (`/storage/emulated/<n>` / `/sdcard`) uses FUSE/FAT semantics
+ * that forbid POSIX symlinks, causing `npm install` to fail with `EACCES: symlink`.
+ */
+export function isAndroidSharedStoragePath(cwd: string): boolean {
+  const normalized = String(cwd || '').trim().replace(/\\/g, '/');
+  return ANDROID_SHARED_STORAGE_RE.test(normalized);
+}
+
+/**
+ * Merges `npm_config_bin_links=false` when running under Android shared storage,
+ * unless the caller already specified it in `env` or the command string.
+ */
+export function withAndroidSharedStorageNpmEnv(
+  cwd: string,
+  cmd: string,
+  env?: Record<string, string>,
+): Record<string, string> | undefined {
+  if (!isAndroidSharedStoragePath(cwd)) return env;
+  if (env && Object.prototype.hasOwnProperty.call(env, 'npm_config_bin_links')) return env;
+  if (EXPLICIT_BIN_LINKS_RE.test(String(cmd || ''))) return env;
+  return { ...(env || {}), npm_config_bin_links: 'false' };
+}
+

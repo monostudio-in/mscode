@@ -497,6 +497,9 @@ export const useOutputStore = create<OutputState>((set, get) => ({
     const virtualPath = `output://${ch.replace(/\s+/g, '_')}`;
 
     try {
+      void import('../utils/logTokensProvider').then(({ ensureLogLanguageRegistered }) => {
+        ensureLogLanguageRegistered();
+      });
       const uri = Uri.parse(virtualPath);
       let existingModel = monoEditor.getModel(uri);
       if (!existingModel) {

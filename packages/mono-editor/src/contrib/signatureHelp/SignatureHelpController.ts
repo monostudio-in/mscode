@@ -137,6 +137,7 @@ export class SignatureHelpController {
     }
 
     const callCtx = analyzeCallContext(modelLike, pos);
+    const callKey = callCtx ? `${callCtx.openParenLine}:${callCtx.openParenColumn}` : null;
 
     const context: SignatureHelpContext = {
       triggerKind: manual ? 1 : triggerCharacter ? 2 : 3,
@@ -158,9 +159,7 @@ export class SignatureHelpController {
             activeSignature: help.activeSignature ?? 0,
             activeParameter: resolvedParam,
           };
-          this.openParenKey = callCtx
-            ? `${callCtx.openParenLine}:${callCtx.openParenColumn}`
-            : `${pos.lineNumber}:${pos.column}`;
+          this.openParenKey = callKey ?? `${pos.lineNumber}:${pos.column}`;
           this.activeLangId = lang;
           this.renderAtCaret();
           return true;
@@ -168,6 +167,18 @@ export class SignatureHelpController {
       } catch (e) {
         console.warn('[mono signature help]', e);
       }
+    }
+
+    // Keep the active signature popup visible while the cursor stays inside the
+    // same call parentheses even if a language server transiently returns null
+    // while the user is typing arguments (e.g. Python print(foo)).
+    if (this.activeHelp && callCtx && callKey === this.openParenKey) {
+      this.activeHelp = {
+        ...this.activeHelp,
+        activeParameter: callCtx.activeParameter,
+      };
+      this.renderAtCaret();
+      return true;
     }
 
     this.hide();
@@ -184,22 +195,45 @@ export class SignatureHelpController {
       return;
     }
     const ch = typedText[typedText.length - 1]!;
+    const callCtx = analyzeCallContext(modelLikeForComment, pos);
+    const autoAllowed = this.enabled && this.triggerMode === 'auto';
+
+    // Handle auto-closed pairs like "()" where cursor lands inside the parens.
+    if (ch === ')' && typedText.includes('(') && callCtx) {
+      if (autoAllowed || this.isOpen()) {
+        await this.trigger('(', false);
+      }
+      return;
+    }
+
     if (ch === ')') {
-      const outer = analyzeCallContext(modelLikeForComment, pos);
-      if (outer && (this.isOpen() || (this.enabled && this.triggerMode === 'auto'))) {
+      if (callCtx && (this.isOpen() || autoAllowed)) {
         await this.trigger(undefined, false);
       } else {
         this.hide();
       }
       return;
     }
-    const autoAllowed = this.enabled && this.triggerMode === 'auto';
+
     const triggers = this.collectTriggerCharacters();
     if (triggers.has(ch) && (autoAllowed || this.isOpen())) {
       await this.trigger(ch, false);
       return;
     }
+
     if (this.isOpen()) {
+      if (!callCtx) {
+        this.hide();
+        return;
+      }
+      const key = `${callCtx.openParenLine}:${callCtx.openParenColumn}`;
+      if (key === this.openParenKey && this.activeHelp) {
+        this.activeHelp = {
+          ...this.activeHelp,
+          activeParameter: callCtx.activeParameter,
+        };
+        this.renderAtCaret();
+      }
       await this.trigger(undefined, false);
     }
   }

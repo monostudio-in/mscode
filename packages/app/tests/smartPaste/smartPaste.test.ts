@@ -393,22 +393,35 @@ describe('smartPaste pipeline', () => {
   });
 
   describe('5. Architecture Guards', () => {
-    it('keeps smartPaste/* pure TypeScript (no React or Capacitor) and every file <= 300 lines', () => {
-      const rootDir = path.resolve(import.meta.dir, '../../src/features/explorer/smartPaste');
-      const files: string[] = [];
-
-      const walk = (dir: string) => {
+    it('keeps smart-name core pure TypeScript (no React, Capacitor, @mono/editor, DOM, Node) and every file <= 300 lines', () => {
+      const coreDir = path.resolve(import.meta.dir, '../../../smart-name/src');
+      const appAdapterDir = path.resolve(import.meta.dir, '../../src/features/explorer/smartPaste');
+      const walk = (dir: string, acc: string[] = []): string[] => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
           const full = path.join(dir, entry.name);
-          if (entry.isDirectory()) walk(full);
-          else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) files.push(full);
+          if (entry.isDirectory()) walk(full, acc);
+          else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) acc.push(full);
         }
+        return acc;
       };
-      walk(rootDir);
 
-      expect(files.length).toBeGreaterThan(10);
+      const coreFiles = walk(coreDir);
+      expect(coreFiles.length).toBeGreaterThan(10);
 
-      for (const file of files) {
+      for (const file of coreFiles) {
+        const content = fs.readFileSync(file, 'utf8');
+        const lineCount = content.split(/\r?\n/).length;
+        expect(lineCount).toBeLessThanOrEqual(300);
+        expect(content).not.toMatch(/from\s+['"]react['"]/);
+        expect(content).not.toMatch(/from\s+['"]@capacitor\//);
+        expect(content).not.toMatch(/from\s+['"]@mono\/editor/);
+        expect(content).not.toMatch(/from\s+['"]node:/);
+        expect(content).not.toMatch(/cranonic/i);
+      }
+
+      const adapterFiles = walk(appAdapterDir);
+      expect(adapterFiles.length).toBeGreaterThan(0);
+      for (const file of adapterFiles) {
         const content = fs.readFileSync(file, 'utf8');
         const lineCount = content.split(/\r?\n/).length;
         expect(lineCount).toBeLessThanOrEqual(300);

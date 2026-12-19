@@ -24,8 +24,8 @@ const TAG_LANGUAGES = new Set([
 ]);
 
 const CASE_INSENSITIVE_LANGS = new Set(['html', 'handlebars', 'razor', 'php']);
-const HTML_VOID_LANGS = new Set(['html', 'vue', 'handlebars', 'razor', 'php', 'astro', 'svelte']);
-const JS_EXPRESSION_ATTR_LANGS = new Set([
+export const HTML_VOID_LANGS = new Set(['html', 'vue', 'handlebars', 'razor', 'php', 'astro', 'svelte']);
+export const JS_EXPRESSION_ATTR_LANGS = new Set([
   'vue',
   'astro',
   'svelte',
@@ -36,7 +36,7 @@ const JS_EXPRESSION_ATTR_LANGS = new Set([
 ]);
 const RAW_BODY_TAGS = new Set(['script', 'style']);
 
-const HTML_VOID_TAGS = new Set([
+export const HTML_VOID_TAGS = new Set([
   'area',
   'base',
   'br',
@@ -53,7 +53,7 @@ const HTML_VOID_TAGS = new Set([
   'wbr',
 ]);
 
-interface ParsedTagToken {
+export interface ParsedTagToken {
   kind: 'open' | 'close' | 'self';
   name: string;
   keyName: string;
@@ -117,7 +117,7 @@ export function isTagMatchingLanguage(
   return Boolean(config?.brackets?.some(([o, c]) => o === '<' && c === '>'));
 }
 
-function scanTagsInWindow(
+export function scanTagsInWindow(
   model: TextModel,
   minLine: number,
   maxLine: number,

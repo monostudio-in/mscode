@@ -22,9 +22,12 @@ import { GitBackend } from '@/features/git/core/GitBackend';
 import { useGitStore } from '@/features/git/store/gitStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Button } from '@/ui/components/Button/Button';
 import { t, useLocale } from '@/core/l10n';
 import { buildMonoEditorOptions } from '../../mono/monoOptions';
+import { replaceTargetFileContent } from '@/features/compare/compareModalStore';
 import { fs } from '@/core/fileSystem';
+import '@/features/compare/CompareModal.css';
 import {
   clearCleanContentFingerprint,
   matchesCleanContentFingerprint,
@@ -55,6 +58,7 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
   const tab = useTabStore((s) => s.tabs.find((tb) => tb.id === tabId));
   const diffData = tab?.diffData;
   const gitCtx = diffData?.gitDiffContext;
+  const compareMeta = diffData?.compareMeta;
 
   const [originalContent, setOriginalContent] = useState('');
   const [modifiedContent, setModifiedContent] = useState('');
@@ -316,6 +320,31 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
     }
   }, [gitCtx, busyAction]);
 
+  const handleReplaceTarget = useCallback(async () => {
+    if (!compareMeta || busyAction) return;
+    const replacement = modelsRef.current?.orig.getValue() ?? compareMeta.replaceContent;
+    setBusyAction(true);
+    try {
+      await replaceTargetFileContent(compareMeta.targetFilePath, replacement);
+      setModifiedContent(replacement.replace(/\r\n/g, '\n'));
+      useNotificationStore.getState().addNotification({
+        type: 'success',
+        title: t('Replaced'),
+        source: t('Compare'),
+        message: t('Replaced "{0}" with "{1}".', compareMeta.targetTitle, compareMeta.sourceLabel),
+      });
+    } catch (err: any) {
+      useNotificationStore.getState().addNotification({
+        type: 'error',
+        title: t('Replace Failed'),
+        source: t('Compare'),
+        message: err?.message ?? t('Could not replace the target file.'),
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  }, [compareMeta, busyAction]);
+
   if (!isReady || !diffData) return null;
 
   return (
@@ -331,6 +360,23 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
         background: 'var(--ms-editor-background, #1e1e1e)',
       }}
     >
+      {compareMeta && !gitCtx && (
+        <div className="ms-diff-compare-bar">
+          <span className="ms-diff-compare-label">
+            <strong>{compareMeta.sourceLabel}</strong> ↔ <strong>{compareMeta.targetTitle}</strong>
+          </span>
+          <Button
+            variant="type2"
+            radius="4px"
+            icon={<Icon name="replace" size={13} />}
+            disabled={busyAction}
+            onClick={() => void handleReplaceTarget()}
+            customStyle={{ padding: '3px 10px', fontSize: '11.5px', minHeight: '26px' }}
+          >
+            {t('Replace')}
+          </Button>
+        </div>
+      )}
       {gitCtx && (
         <div
           style={{

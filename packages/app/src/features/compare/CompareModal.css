@@ -1,0 +1,163 @@
+/* src/features/compare/CompareModal.css */
+/* Theme-aware Compare modal styles. All radii <= 4px, zero :hover rules. */
+
+.ms-compare-modal {
+  border-radius: 4px !important;
+}
+
+.ms-compare-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.ms-compare-subtitle {
+  font-size: 12px;
+  color: var(--ms-text-faded);
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--ms-border-dark, var(--ms-border-light));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-compare-subtitle strong {
+  color: var(--ms-text-bright, var(--ms-text-main));
+  font-weight: 600;
+}
+
+.ms-compare-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ms-compare-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--ms-bg-secondary, rgba(127, 127, 127, 0.06));
+  border: 1px solid var(--ms-border-dark, var(--ms-border-light));
+  border-radius: 4px;
+  color: var(--ms-text-main);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.ms-compare-option-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ms-accent, #0078d4) 14%, transparent);
+  color: var(--ms-accent, #0078d4);
+  flex-shrink: 0;
+}
+
+.ms-compare-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ms-compare-option-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ms-text-bright, var(--ms-text-main));
+}
+
+.ms-compare-option-desc {
+  font-size: 11.5px;
+  color: var(--ms-text-faded);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Paste in Editor view ── */
+
+.ms-compare-editor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ms-compare-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--ms-text-main);
+  background: transparent;
+  border: 1px solid var(--ms-border-light);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ms-compare-lang-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ms-text-main);
+  background: color-mix(in srgb, var(--ms-accent, #0078d4) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ms-accent, #0078d4) 36%, transparent);
+  border-radius: 4px;
+  padding: 2px 7px;
+  text-transform: lowercase;
+}
+
+.ms-compare-editor-frame {
+  height: min(48vh, 360px);
+  min-height: 200px;
+  border: 1px solid var(--ms-border-light);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--ms-editor-background, var(--ms-bg-main));
+}
+
+.ms-compare-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+
+/* ── DiffEditor Compare bar ── */
+
+.ms-diff-compare-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--ms-border-dark, var(--ms-border-light));
+  background: var(--ms-bg-secondary, rgba(0, 0, 0, 0.22));
+  font-size: 11.5px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.ms-diff-compare-label {
+  color: var(--ms-text-faded);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.ms-diff-compare-label strong {
+  color: var(--ms-text-bright, var(--ms-text-main));
+  font-weight: 500;
+}

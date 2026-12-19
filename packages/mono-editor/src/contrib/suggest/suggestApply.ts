@@ -45,7 +45,7 @@ export function getWordPrefixAtCaret(
   const line = model.getLineContent(pos.lineNumber);
   const before = line.slice(0, Math.max(0, pos.column - 1));
   const lang = getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? model.getLanguageId();
-  if (lang === 'html' || lang === 'handlebars' || lang === 'razor') {
+  if (lang === 'html' || lang === 'handlebars' || lang === 'razor' || lang === 'vue' || lang === 'svelte' || lang === 'astro') {
     return htmlEmmetPrefixAt(before);
   }
   if (lang === 'css' || lang === 'scss' || lang === 'less') {
@@ -143,7 +143,7 @@ export function applyCompletionToModel(
       const after = line.slice(Math.max(0, a.column - 1));
       const lang = opts.getLanguageIdAtPosition?.(a.lineNumber, a.column) ?? model.getLanguageId();
       const wordAfter =
-        lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'html'
+        lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'html' || lang === 'vue' || lang === 'svelte' || lang === 'astro'
           ? after.match(/^[A-Za-z0-9_$-]+/)?.[0] ?? ''
           : after.match(/^[A-Za-z0-9_$]+/)?.[0] ?? '';
       end += wordAfter.length;
@@ -157,7 +157,7 @@ export function applyCompletionToModel(
       const after = line.slice(Math.max(0, a.column - 1));
       const lang = opts.getLanguageIdAtPosition?.(a.lineNumber, a.column) ?? model.getLanguageId();
       const wordAfter =
-        lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'html'
+        lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'html' || lang === 'vue' || lang === 'svelte' || lang === 'astro'
           ? after.match(/^[A-Za-z0-9_$-]+/)?.[0] ?? ''
           : after.match(/^[A-Za-z0-9_$]+/)?.[0] ?? '';
       end += wordAfter.length;

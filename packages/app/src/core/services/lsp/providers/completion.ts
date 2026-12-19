@@ -17,6 +17,7 @@ import {
 } from './htmlEmmet';
 import {
   filterTerminalSelectorNoise,
+  getHtmlAttrSelectorCompletions,
   getTerminalSelectorCompletions,
 } from './terminalCssSelectors';
 import {
@@ -300,7 +301,8 @@ export function ensureHtmlEmmetRegistered(langId = 'html'): void {
         try {
           const text = model.getValue() as string;
           const offset = offsetAt(model, text, position.lineNumber, position.column);
-          const loc = id === 'vue' ? vueTemplateLocationAt(text, offset) : htmlLocationAt(text, offset);
+          const isVueModel = id === 'vue' || String(model.getLanguageId?.() ?? '').toLowerCase() === 'vue';
+          const loc = isVueModel ? vueTemplateLocationAt(text, offset) : htmlLocationAt(text, offset);
           const line = model.getLineContent(position.lineNumber);
           const items = htmlEmmetSuggestions(line, position.column, loc);
           return {
@@ -331,10 +333,11 @@ export function ensureHtmlEmmetRegistered(langId = 'html'): void {
   }
 }
 
-export function registerCompletion(state: LspState): void {
+export function registerCompletion(state: LspState, opts?: { targetModelLang?: string }): void {
   const langId = state.languageId;
   const html = isHtmlLang(langId);
   const css = isCssLang(langId);
+  const targetModelLang = opts?.targetModelLang?.toLowerCase();
   if (html || langId === 'vue') ensureHtmlEmmetRegistered(langId);
 
   // Max 1 in-flight completion request per document URI
@@ -347,6 +350,9 @@ export function registerCompletion(state: LspState): void {
 
       provideCompletionItems: async (model, position, context, token) => {
         if (!state.initialized || isNonLspModel(model)) return { suggestions: [] };
+        if (targetModelLang && String(model.getLanguageId?.() ?? '').toLowerCase() !== targetModelLang) {
+          return { suggestions: [] };
+        }
         if (token?.isCancellationRequested) return { suggestions: [] };
 
         const docUri = getDocUri(model, state);
@@ -447,7 +453,8 @@ export function registerCompletion(state: LspState): void {
           const loc = css ? cssLocationAt(fullText, cursorOffset) : null;
 
           // Task 3: Terminal-mode `.class` & `#id` CSS selector completion & noise filter
-          if (state.mode === 'terminal' && (css || html || langId === 'vue')) {
+          const modelLang = String(model.getLanguageId?.() ?? '').toLowerCase();
+          if (state.mode === 'terminal' && (css || html || langId === 'vue' || modelLang === 'vue')) {
             const selectorRes = getTerminalSelectorCompletions(
               model,
               position,
@@ -466,6 +473,27 @@ export function registerCompletion(state: LspState): void {
                 seenNames,
               );
               suggestions = [...selectorRes.items, ...filteredServer];
+            } else if (html || langId === 'vue' || modelLang === 'vue') {
+              const attrItems = getHtmlAttrSelectorCompletions(
+                model,
+                position,
+                docUri,
+                cursorOffset,
+              );
+              if (attrItems.length > 0) {
+                const seenLabels = new Set<string>(
+                  suggestions.map((it) =>
+                    typeof it.label === 'string' ? it.label : String(it.label?.label ?? ''),
+                  ),
+                );
+                const fresh = attrItems.filter((it) => {
+                  const lbl = typeof it.label === 'string' ? it.label : String(it.label?.label ?? '');
+                  if (seenLabels.has(lbl)) return false;
+                  seenLabels.add(lbl);
+                  return true;
+                });
+                suggestions = [...fresh, ...suggestions];
+              }
             }
           }
 

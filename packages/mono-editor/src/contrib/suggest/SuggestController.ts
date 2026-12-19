@@ -255,7 +255,7 @@ export class SuggestController {
     const pos = this.selection.active;
     const lang = (this.cfg.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId()).toLowerCase();
     if (isPositionInComment(this.model, pos, this.cfg.getTokenTypeAt)) { this.cancel(); return; }
-    const isMarkupOrStyle = lang === 'html' || lang === 'handlebars' || lang === 'razor' || lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'xml' || lang === 'svg';
+    const isMarkupOrStyle = lang === 'html' || lang === 'handlebars' || lang === 'razor' || lang === 'vue' || lang === 'svelte' || lang === 'astro' || lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'xml' || lang === 'svg';
     const isTrigger = this.cfg.suggestOnTriggerCharacters && this.collectTriggerCharacters().has(ch);
     if (isSuppressedSuggestOperator(ch) && !(isTrigger && isMarkupOrStyle)) { this.cancel(); return; }
     if (isTrigger) {

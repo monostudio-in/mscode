@@ -165,22 +165,7 @@ export const highlightsPass: RenderPass = {
         }
       }
 
-      // Paint occurrence outlines & bracket match pair AFTER selection fill so they stay visible inside selections
-      if (occurrences.length) {
-        const occStroke = f.dark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(15, 23, 42, 0.28)';
-        for (const occ of occurrences) {
-          if (occ.lineNumber !== line) continue;
-          const c1 = Math.max(seg.startCol, occ.startColumn);
-          const c2 = Math.min(seg.endCol, occ.endColumn);
-          if (c2 <= c1) continue;
-          const x1 = f.segX(content, seg, c1, occ.startColumn < seg.startCol ? 'before' : undefined);
-          const x2 = f.segX(content, seg, c2);
-          ctx.strokeStyle = occStroke;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x1 + 0.5, y + 1.5, Math.max(1, x2 - x1 - 1), lineHeight - 3);
-        }
-      }
-
+      // Paint bracket match pair AFTER selection fill so it stays visible inside selections
       if (bracketMatch) {
         const { open, close } = bracketMatch;
         const fill = f.dark ? 'rgba(56, 189, 248, 0.16)' : 'rgba(37, 99, 235, 0.12)';

@@ -112,6 +112,10 @@ export class SuggestContribution implements IEditorContribution {
 
     host.input.setPreKeyHandler((e: KeyboardEvent) => {
       if (this.suggest.isOpen() && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === '>' && host.input.willAutoCloseTag()) {
+          this.suggest.cancel();
+          return false;
+        }
         this.suggest.handleCommitCharacter(e.key);
         return false;
       }
@@ -139,6 +143,10 @@ export class SuggestContribution implements IEditorContribution {
       return;
     }
     this.snippetSession.syncAfterEdit();
+    if (ev.suppressSuggest) {
+      this.suggest.cancel();
+      return;
+    }
     if (ev.kind === 'type' && ev.text) {
       void this.suggest.onType(ev.text);
     } else if (ev.kind === 'backspace') {

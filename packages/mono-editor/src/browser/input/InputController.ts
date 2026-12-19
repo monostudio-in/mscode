@@ -2,6 +2,7 @@ import type { AutoClosingDeleteMode, IndentSizeMode, MultiCursorPasteMode } from
 import type { SelectionState } from '../../common/core/SelectionState';
 import type { IRange } from '../../common/core/types';
 import { applyEnterKey } from '../../common/editOperations/indentOperations';
+import { resolveAutoCloseTagName, tryAutoCloseTag } from '../../common/editOperations/tagAutoClose';
 import {
   replaceSelectionText,
   tryAutoSurroundSelection,
@@ -34,12 +35,14 @@ export interface InputControllerOptions {
   pageSize?: number;
   multiCursorPaste?: MultiCursorPasteMode;
   bracketEnterIndent?: boolean;
+  autoClosingTags?: boolean;
   autoClosingBrackets?: AutoClosingBehavior;
   autoClosingQuotes?: AutoClosingBehavior;
   autoClosingDelete?: AutoClosingDeleteMode;
   autoSurround?: AutoSurroundBehavior;
   autoIndent?: AutoIndentBehavior;
   getTokenTypeAt?: (lineNumber: number, column: number) => string | null;
+  getLanguageIdAtPosition?: (lineNumber: number, column: number) => string;
   onCompositionChange?: (range: CompositionRange | null) => void;
   onCompositionStart?: () => void;
   onCompositionEnd?: () => void;
@@ -69,12 +72,14 @@ export class InputController {
   private pageSize = 40;
   private multiCursorPaste: MultiCursorPasteMode = 'spread';
   private bracketEnterIndent = true;
+  private autoClosingTags = true;
   private autoClosingBrackets: AutoClosingBehavior = 'languageDefined';
   private autoClosingQuotes: AutoClosingBehavior = 'languageDefined';
   private autoClosingDelete: AutoClosingDeleteMode = 'auto';
   private autoSurround: AutoSurroundBehavior = 'languageDefined';
   private autoIndent: AutoIndentBehavior = 'full';
   private getTokenTypeAt?: (lineNumber: number, column: number) => string | null;
+  private getLanguageIdAtPosition?: (lineNumber: number, column: number) => string;
   private onCompStartCb?: () => void;
   private onCompEndCb?: () => void;
   private onPasteCb?: (range: IRange) => void;
@@ -108,12 +113,14 @@ export class InputController {
     if (options?.pageSize != null) this.pageSize = Math.max(1, options.pageSize);
     if (options?.multiCursorPaste != null) this.multiCursorPaste = options.multiCursorPaste;
     if (options?.bracketEnterIndent != null) this.bracketEnterIndent = options.bracketEnterIndent;
+    if (options?.autoClosingTags != null) this.autoClosingTags = options.autoClosingTags;
     if (options?.autoClosingBrackets != null) this.autoClosingBrackets = options.autoClosingBrackets;
     if (options?.autoClosingQuotes != null) this.autoClosingQuotes = options.autoClosingQuotes;
     if (options?.autoClosingDelete != null) this.autoClosingDelete = options.autoClosingDelete;
     if (options?.autoSurround != null) this.autoSurround = options.autoSurround;
     if (options?.autoIndent != null) this.autoIndent = options.autoIndent;
     this.getTokenTypeAt = options?.getTokenTypeAt;
+    this.getLanguageIdAtPosition = options?.getLanguageIdAtPosition;
     this.onCompStartCb = options?.onCompositionStart;
     this.onCompEndCb = options?.onCompositionEnd;
     this.onPasteCb = options?.onDidPaste;
@@ -155,11 +162,22 @@ export class InputController {
   setPageSize(n: number): void { this.pageSize = Math.max(1, n | 0); }
   setMultiCursorPaste(v: MultiCursorPasteMode): void { this.multiCursorPaste = v; }
   setBracketEnterIndent(v: boolean): void { this.bracketEnterIndent = v; }
+  setAutoClosingTags(v: boolean): void { this.autoClosingTags = v; }
   setAutoClosingBrackets(v: AutoClosingBehavior): void { this.autoClosingBrackets = v; }
   setAutoClosingQuotes(v: AutoClosingBehavior): void { this.autoClosingQuotes = v; }
   setAutoClosingDelete(v: AutoClosingDeleteMode): void { this.autoClosingDelete = v; }
   setAutoSurround(v: AutoSurroundBehavior): void { this.autoSurround = v; }
   setAutoIndent(v: AutoIndentBehavior): void { this.autoIndent = v; }
+  willAutoCloseTag(): boolean {
+    return (
+      !this.readOnly &&
+      resolveAutoCloseTagName(this.model, this.selection, {
+        autoClosingTags: this.autoClosingTags,
+        getTokenTypeAt: this.getTokenTypeAt,
+        getLanguageIdAtPosition: this.getLanguageIdAtPosition,
+      }) !== null
+    );
+  }
   isComposing(): boolean { return this.composition.isComposing(); }
   flushComposition(): boolean {
     const flushed = this.composition.flush(this.model, this.selection);
@@ -347,6 +365,19 @@ export class InputController {
       }
       if (this.selection.isEmpty) {
         const pre = this.selection.active;
+        if (
+          data === '>' &&
+          tryAutoCloseTag(this.model, this.selection, {
+            autoClosingTags: this.autoClosingTags,
+            getTokenTypeAt: this.getTokenTypeAt,
+            getLanguageIdAtPosition: this.getLanguageIdAtPosition,
+          })
+        ) {
+          this.lastAutoClosed = null;
+          this.goalColumn = null;
+          this.onChange({ kind: 'type', text: data, suppressSuggest: true });
+          return;
+        }
         const res = tryOvertypeOrAutoCloseChar(this.model, this.selection, data, policy);
         if (res === 'overtype') {
           const post = this.selection.active;

@@ -73,6 +73,9 @@ export const ExtensionIcon: React.FC<ExtensionIconProps> = ({
 
     const loadLocalIcon = async () => {
       try {
+        if (isMounted) {
+          setImgSrc(undefined);
+        }
         const cleanIconPath = resolvedIcon.replace(/^\.\//, '').replace(/^\/+/, '');
         const binary = isBinaryFilePath(cleanIconPath);
         let payload = '';

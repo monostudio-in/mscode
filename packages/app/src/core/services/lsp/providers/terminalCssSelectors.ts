@@ -7,9 +7,12 @@
 
 import * as monaco from '@/core/mono';
 import {
+  detectHtmlClassIdAttrContext,
   detectSelectorContextAt,
+  extractVueTemplateAsHtml,
   HtmlSelectorIndex,
 } from '@/features/lsp/workers/htmlSelectorIndex';
+export { extractVueTemplateAsHtml };
 import { isNonLspModel, toLspUri } from '../utils/uriHelpers';
 
 type CssDialect = 'css' | 'scss' | 'less';
@@ -72,91 +75,6 @@ export function getTerminalWorkspaceWebFiles(): Array<{ uri: string; text: strin
 
 export function clearTerminalWorkspaceWebFiles(): void {
   WORKSPACE_WEB_FILES.clear();
-}
-
-/**
- * Extract `<template>...</template>` markup (excluding pug/jade) from a Vue SFC
- * so HTML classes and IDs can feed `<style>` selector completions.
- */
-export function extractVueTemplateAsHtml(sfcText: string): string {
-  const len = sfcText.length;
-  let i = 0;
-  let templateDepth = 0;
-  let templateStart = -1;
-  let skipPug = false;
-  const parts: string[] = [];
-
-  while (i < len) {
-    const lt = sfcText.indexOf('<', i);
-    if (lt < 0) break;
-
-    if (sfcText.startsWith('<!--', lt)) {
-      const end = sfcText.indexOf('-->', lt + 4);
-      i = end < 0 ? len : end + 3;
-      continue;
-    }
-
-    const nextCh = sfcText[lt + 1] ?? '';
-    if (!/[A-Za-z/]/.test(nextCh)) {
-      i = lt + 1;
-      continue;
-    }
-
-    const isClose = nextCh === '/';
-    const nameMatch = isClose
-      ? /^<\/([A-Za-z][\w:-]*)/.exec(sfcText.slice(lt, lt + 64))
-      : /^<([A-Za-z][\w:-]*)/.exec(sfcText.slice(lt, lt + 64));
-    const tag = nameMatch ? nameMatch[1].toLowerCase() : '';
-
-    let j = lt + 1;
-    let quote = '';
-    while (j < len) {
-      const ch = sfcText[j];
-      if (quote) {
-        if (ch === quote) quote = '';
-      } else if (ch === '"' || ch === "'") {
-        quote = ch;
-      } else if (ch === '>') {
-        break;
-      }
-      j++;
-    }
-    if (j >= len) break;
-
-    const rawAttrs = sfcText.slice(lt, j + 1);
-    const selfClosing = !isClose && rawAttrs.slice(0, -1).trimEnd().endsWith('/');
-    i = j + 1;
-
-    if (!isClose && !selfClosing && (tag === 'script' || tag === 'style')) {
-      const closeRe = new RegExp(`</${tag}\\s*>`, 'i');
-      const m = closeRe.exec(sfcText.slice(i));
-      i = m ? i + m.index + m[0].length : len;
-      continue;
-    }
-
-    if (tag === 'template') {
-      if (!isClose && !selfClosing) {
-        if (templateDepth === 0) {
-          const langMatch = /\blang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+))/i.exec(rawAttrs);
-          const lang = (langMatch?.[1] || langMatch?.[2] || langMatch?.[3] || 'html').trim().toLowerCase();
-          skipPug = lang === 'pug' || lang === 'jade';
-          templateStart = i;
-        }
-        templateDepth++;
-      } else if (isClose && templateDepth > 0) {
-        templateDepth--;
-        if (templateDepth === 0) {
-          if (!skipPug && templateStart >= 0 && lt > templateStart) {
-            parts.push(sfcText.slice(templateStart, lt));
-          }
-          templateStart = -1;
-          skipPug = false;
-        }
-      }
-    }
-  }
-
-  return parts.join('\n');
 }
 
 function parseStyleDialect(tagHeader: string): CssDialect {
@@ -611,3 +529,96 @@ export function filterTerminalSelectorNoise(
   }
   return out;
 }
+
+function extractInlineStyleBlocksText(fullText: string): Array<{ css: string; lang: CssDialect }> {
+  const blocks: Array<{ css: string; lang: CssDialect }> = [];
+  const re = /<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(fullText)) !== null) {
+    blocks.push({ css: m[2] ?? '', lang: parseStyleDialect(m[1] ?? '') });
+  }
+  return blocks;
+}
+
+/**
+ * Suggest CSS classes or IDs declared in same-file `<style>` blocks and workspace CSS/SCSS/Less
+ * files when typing inside HTML/Vue `class="..."` or `id="..."` attributes.
+ */
+export function getHtmlAttrSelectorCompletions(
+  model: any,
+  position: { lineNumber: number; column: number },
+  docUriOverride?: string,
+  offsetOverride?: number,
+): monaco.languages.CompletionItem[] {
+  const fullText = String(model?.getValue?.() ?? '');
+  const langId = String(model?.getLanguageId?.() ?? '').toLowerCase();
+  if (langId !== 'html' && langId !== 'handlebars' && langId !== 'razor' && langId !== 'vue') {
+    return [];
+  }
+
+  let cursorOffset = offsetOverride;
+  if (cursorOffset == null) {
+    if (typeof model?.getOffsetAt === 'function') {
+      cursorOffset = model.getOffsetAt(position.lineNumber, position.column);
+    } else {
+      let off = 0;
+      for (let l = 1; l < position.lineNumber; l++) {
+        off += String(model.getLineContent(l) ?? '').length + 1;
+      }
+      cursorOffset = Math.min(fullText.length, off + position.column - 1);
+    }
+  }
+
+  const attrCtx = detectHtmlClassIdAttrContext(fullText, cursorOffset);
+  if (!attrCtx) return [];
+
+  const docUri = docUriOverride || toLspUri(model?.uri?.toString?.() ?? '') || 'file:///untitled';
+  const currentPath = normalizePath(docUri);
+  const { cssDocs } = collectLiveModelsMap();
+  const cssDeclared = new Map<string, string>();
+  const prefixLow = attrCtx.prefix.toLowerCase();
+
+  const localSource = basename(currentPath) || 'current';
+  for (const blk of extractInlineStyleBlocksText(fullText)) {
+    scanCssDeclaredSelectors(blk.css, attrCtx.kind, prefixLow, localSource, null, cssDeclared, blk.lang);
+  }
+  for (const [p, entry] of cssDocs.entries()) {
+    if (p === currentPath) continue;
+    scanCssDeclaredSelectors(entry.text, attrCtx.kind, prefixLow, basename(p), null, cssDeclared, entry.lang);
+  }
+
+  const existing = new Set(attrCtx.existingValues);
+  const sorted = Array.from(cssDeclared.entries())
+    .filter(([name]) => !existing.has(name))
+    .map(([name, source]) => ({ name, source }))
+    .sort((a, b) => {
+      if (prefixLow) {
+        const as = a.name.toLowerCase().startsWith(prefixLow) ? 0 : 1;
+        const bs = b.name.toLowerCase().startsWith(prefixLow) ? 0 : 1;
+        if (as !== bs) return as - bs;
+      }
+      return a.name.localeCompare(b.name);
+    });
+
+  const prefixLen = Math.max(0, attrCtx.replaceEndChar - attrCtx.replaceStartChar);
+  const replaceRange: monaco.IRange = {
+    startLineNumber: position.lineNumber,
+    endLineNumber: position.lineNumber,
+    startColumn: Math.max(1, position.column - prefixLen),
+    endColumn: position.column,
+  };
+  const K = monaco.languages.CompletionItemKind;
+  const itemKind = attrCtx.kind === 'class' ? K.Class : K.Variable;
+  const sym = attrCtx.kind === 'class' ? '.' : '#';
+
+  return sorted.map((entry, i) => ({
+    label: entry.name,
+    kind: itemKind,
+    detail: `${sym}${entry.name} — CSS (${entry.source})`,
+    insertText: entry.name,
+    range: replaceRange,
+    sortText: `00_css_${String(i).padStart(4, '0')}_${entry.name}`,
+    filterText: entry.name,
+  }));
+}
+

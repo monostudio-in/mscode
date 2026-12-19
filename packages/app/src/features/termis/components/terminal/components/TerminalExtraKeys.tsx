@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { haptic } from '@mono/editor';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { terminalProcessRegistry } from '../core/TerminalRegistry';
+import { applyModifiers, encodeTerminalKeyEvent } from '../core/terminalKeyEncoding';
 import './TerminalExtraKeys.css';
 
 export type ExtraKeyId =
@@ -47,34 +48,7 @@ export const DEFAULT_EXTRA_KEYS: ExtraKeyDef[][] = [
   ],
 ];
 
-/** Map a printable key under Ctrl → C0 control byte (Termux/xterm). */
-function ctrlChar(ch: string): string | null {
-  if (!ch || ch.length !== 1) return null;
-  const c = ch.toLowerCase().charCodeAt(0);
-  // a–z → 1–26; also @ [ \ ] ^ _ and space
-  if (c >= 97 && c <= 122) return String.fromCharCode(c - 96);
-  if (ch === '@') return '\x00';
-  if (ch === '[') return '\x1b';
-  if (ch === '\\') return '\x1c';
-  if (ch === ']') return '\x1d';
-  if (ch === '^') return '\x1e';
-  if (ch === '_') return '\x1f';
-  if (ch === ' ') return '\x00';
-  if (ch === '?') return '\x7f'; // DEL often as Ctrl+?
-  return null;
-}
 
-/** Apply sticky modifiers to a raw sequence before PTY write. */
-function applyModifiers(seq: string, ctrl: boolean, alt: boolean): string {
-  let out = seq;
-  if (ctrl && seq.length === 1) {
-    const cc = ctrlChar(seq);
-    if (cc != null) out = cc;
-  }
-  // Alt → ESC prefix (meta)
-  if (alt) out = '\x1b' + out;
-  return out;
-}
 
 interface Props {
   terminalId: string;
@@ -127,46 +101,18 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (!ctrl && !alt) return;
-      if (e.isComposing) return;
 
       const key = e.key;
       if (key === 'Control' || key === 'Alt' || key === 'Shift' || key === 'Meta') return;
-      if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+      const payload = encodeTerminalKeyEvent(e, { forceCtrl: ctrl, forceAlt: alt });
+      if (!payload) return;
 
       e.preventDefault();
       e.stopPropagation();
 
       const proc = terminalProcessRegistry.get(terminalId);
       if (!proc?.write) return;
-
-      let payload = '';
-      if (key.length === 1) {
-        payload = applyModifiers(key, ctrl, alt);
-      } else if (key === 'Enter') {
-        payload = applyModifiers('\r', ctrl, alt);
-      } else if (key === 'Backspace') {
-        payload = ctrl ? '\x08' : '\x7f';
-        if (alt) payload = '\x1b' + payload;
-      } else if (key === 'Tab') {
-        payload = applyModifiers('\t', ctrl, alt);
-      } else if (key === 'Escape') {
-        payload = '\x1b';
-      } else {
-        const map: Record<string, string> = {
-          ArrowUp: '\x1b[A',
-          ArrowDown: '\x1b[B',
-          ArrowRight: '\x1b[C',
-          ArrowLeft: '\x1b[D',
-          Home: '\x1b[H',
-          End: '\x1b[F',
-          PageUp: '\x1b[5~',
-          PageDown: '\x1b[6~',
-          Delete: '\x1b[3~',
-        };
-        payload = map[key] || '';
-        if (!payload) return;
-        if (alt) payload = '\x1b' + payload;
-      }
 
       void Promise.resolve(proc.write(payload)).catch(() => {});
       if (ctrl) setCtrl(false);

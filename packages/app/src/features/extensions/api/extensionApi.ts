@@ -983,8 +983,21 @@ export const fetchExtensionDetail = async (id: string): Promise<ExtensionDetail>
         (typeof remoteDetail?.publisher_display === 'string' && remoteDetail.publisher_display.trim()) ||
         (typeof manifestData?.publisher === 'string' && manifestData.publisher.trim()) ||
         baseManifest.publisher,
-      icon: remoteDetail?.icon_url_large || remoteDetail?.icon_url || baseManifest.icon,
-      iconUrlLarge: remoteDetail?.icon_url_large || baseManifest.iconUrlLarge,
+      icon:
+        (typeof manifestData?.icon === 'string' && manifestData.icon.trim()) ||
+        remoteDetail?.icon_url_large ||
+        remoteDetail?.icon_url ||
+        baseManifest.icon,
+      iconColor:
+        (typeof manifestData?.iconColor === 'string' && manifestData.iconColor.trim()) ||
+        baseManifest.iconColor,
+      iconLetter:
+        (typeof manifestData?.iconLetter === 'string' && manifestData.iconLetter.trim()) ||
+        baseManifest.iconLetter,
+      iconUrlLarge:
+        manifestData?.icon && record
+          ? undefined
+          : remoteDetail?.icon_url_large || baseManifest.iconUrlLarge,
       version: record?.version || remoteDetail?.version || remoteDetail?.latest_version || baseManifest.version,
       downloads: Number(remoteDetail?.downloads_total ?? baseManifest.downloads ?? 0),
       rating: Number(remoteDetail?.rating_avg ?? baseManifest.rating ?? 0),
@@ -1046,34 +1059,52 @@ export const fetchExtensionDetail = async (id: string): Promise<ExtensionDetail>
     const isRealMarkdown = (text: string | undefined | null): text is string =>
       typeof text === 'string' && text.trim().length > 0 && !/^\.?\/?[a-z0-9_\-/]+\.md$/i.test(text.trim());
 
-    const readmeStr = isRealMarkdown(remoteDetail?.readme)
-      ? remoteDetail.readme
-      : isRealMarkdown(baseManifest.readme)
-        ? baseManifest.readme
-        : remoteSnapshot?.readme ||
-          (await loadTextSafely(
-            candidateStoreDir,
-            manifestData?.readme,
-            `# ${effectiveManifest.name}\n\nDocumentation coming soon.`,
-          ));
+    const localReadme =
+      record && candidateStoreDir && typeof manifestData?.readme === 'string' && manifestData.readme.trim()
+        ? await loadTextSafely(candidateStoreDir, manifestData.readme, '')
+        : '';
+    const readmeStr = isRealMarkdown(localReadme)
+      ? localReadme
+      : isRealMarkdown(remoteDetail?.readme)
+        ? remoteDetail.readme
+        : isRealMarkdown(baseManifest.readme)
+          ? baseManifest.readme
+          : remoteSnapshot?.readme ||
+            (await loadTextSafely(
+              candidateStoreDir,
+              manifestData?.readme,
+              `# ${effectiveManifest.name}\n\nDocumentation coming soon.`,
+            ));
 
-    const changelogStr = isRealMarkdown(remoteDetail?.changelog)
-      ? remoteDetail.changelog
-      : isRealMarkdown(baseManifest.changelog)
-        ? baseManifest.changelog
-        : remoteSnapshot?.changelog ||
-          (await loadTextSafely(
-            candidateStoreDir,
-            manifestData?.changelog,
-            '# Changelog\n\nNo changelog provided.',
-          ));
+    const localChangelog =
+      record && candidateStoreDir && typeof manifestData?.changelog === 'string' && manifestData.changelog.trim()
+        ? await loadTextSafely(candidateStoreDir, manifestData.changelog, '')
+        : '';
+    const changelogStr = isRealMarkdown(localChangelog)
+      ? localChangelog
+      : isRealMarkdown(remoteDetail?.changelog)
+        ? remoteDetail.changelog
+        : isRealMarkdown(baseManifest.changelog)
+          ? baseManifest.changelog
+          : remoteSnapshot?.changelog ||
+            (await loadTextSafely(
+              candidateStoreDir,
+              manifestData?.changelog,
+              '# Changelog\n\nNo changelog provided.',
+            ));
 
-    const licenseStr = isRealMarkdown(remoteDetail?.license)
-      ? remoteDetail.license
-      : isRealMarkdown(baseManifest.license)
-        ? baseManifest.license
-        : remoteSnapshot?.license ||
-          (await loadTextSafely(candidateStoreDir, manifestData?.license, 'No license provided.'));
+    const localLicense =
+      record && candidateStoreDir && typeof manifestData?.license === 'string' && manifestData.license.trim()
+        ? await loadTextSafely(candidateStoreDir, manifestData.license, '')
+        : '';
+    const licenseStr = isRealMarkdown(localLicense)
+      ? localLicense
+      : isRealMarkdown(remoteDetail?.license)
+        ? remoteDetail.license
+        : isRealMarkdown(baseManifest.license)
+          ? baseManifest.license
+          : remoteSnapshot?.license ||
+            (await loadTextSafely(candidateStoreDir, manifestData?.license, 'No license provided.'));
 
     return {
       manifest: effectiveManifest,

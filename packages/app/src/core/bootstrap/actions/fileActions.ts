@@ -48,6 +48,15 @@ export function registerFileActions(): void {
   );
 
   commands.registerCommand(
+    'workbench.action.compareActiveFile',
+    async () => {
+      const { useCompareModalStore } = await import('@/features/compare/compareModalStore');
+      useCompareModalStore.getState().openForActiveFile();
+    },
+    { title: 'Compare: Compare Active File...', category: 'File', icon: 'files' },
+  );
+
+  commands.registerCommand(
     'workbench.action.files.newUntitledFile',
     () => {
       const { tabs, addTab } = useTabStore.getState();

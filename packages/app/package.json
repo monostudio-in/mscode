@@ -23,6 +23,7 @@
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/keyboard": "^8.0.3",
     "@mono/editor": "*",
+    "@monostudio/smart-name": "*",
     "@supabase/supabase-js": "^2.105.4",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-ligatures": "^0.10.0",

@@ -86,16 +86,28 @@ export function registerDefaultLanguageConfigurations(): void {
 
   registerLanguage({
     id: 'javascript',
-    extensions: ['.js', '.mjs', '.cjs', '.jsx'],
-    aliases: ['JavaScript', 'js', 'jsx'],
+    extensions: ['.js', '.mjs', '.cjs'],
+    aliases: ['JavaScript', 'js'],
   });
   registerLanguage({
     id: 'typescript',
-    extensions: ['.ts', '.mts', '.cts', '.tsx'],
-    aliases: ['TypeScript', 'ts', 'tsx'],
+    extensions: ['.ts', '.mts', '.cts'],
+    aliases: ['TypeScript', 'ts'],
+  });
+  registerLanguage({
+    id: 'javascriptreact',
+    extensions: ['.jsx'],
+    aliases: ['JavaScript React', 'jsx'],
+  });
+  registerLanguage({
+    id: 'typescriptreact',
+    extensions: ['.tsx'],
+    aliases: ['TypeScript React', 'tsx'],
   });
   setLanguageConfiguration('javascript', JS_TS_CONFIG);
   setLanguageConfiguration('typescript', JS_TS_CONFIG);
+  setLanguageConfiguration('javascriptreact', JS_TS_CONFIG);
+  setLanguageConfiguration('typescriptreact', JS_TS_CONFIG);
 
   registerLanguage({ id: 'json', extensions: ['.json'], aliases: ['JSON'] });
   setLanguageConfiguration('json', JSON_CONFIG);

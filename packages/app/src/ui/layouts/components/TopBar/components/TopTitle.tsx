@@ -279,6 +279,26 @@ export const TopTitle: React.FC = () => {
       });
     }
 
+    // Ensure Compare is available for code tabs in the Top Title menu
+    const hasCompare = raw.some(
+      (entry) =>
+        entry === 'workbench.action.compareActiveFile' ||
+        (typeof entry === 'object' &&
+          entry !== null &&
+          (entry.id === 'title.actions.compare' ||
+            entry.command === 'workbench.action.compareActiveFile')),
+    );
+    if (!hasCompare) {
+      items.push({
+        id: 'title.actions.compare',
+        label: t('Compare'),
+        icon: 'files',
+        when: "activeTabType == 'code'",
+        order: 11.8,
+        onClick: () => commands.executeCommand('workbench.action.compareActiveFile'),
+      });
+    }
+
     // Ensure Status Hub is always available in the Top Title menu even with legacy persisted configs
     const hasStatusHub = raw.some(
       (entry) =>

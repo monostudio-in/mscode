@@ -45,7 +45,12 @@ import {
 } from 'vscode-html-languageservice';
 import { doComplete as doEmmetComplete } from 'vscode-emmet-helper';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { detectSelectorContextAt, HtmlSelectorIndex } from './htmlSelectorIndex';
+import {
+  detectHtmlClassIdAttrContext,
+  detectSelectorContextAt,
+  extractVueTemplateAsHtml,
+  HtmlSelectorIndex,
+} from './htmlSelectorIndex';
 
 export interface JsonRpcMessage {
   jsonrpc?: '2.0';
@@ -229,6 +234,10 @@ function isCssLang(lang: string): lang is CssLang {
 
 function isHtmlPath(p: string): boolean {
   return /\.(?:html?|xhtml|shtml)$/i.test(p);
+}
+
+function isVuePath(p: string): boolean {
+  return /\.vue$/i.test(p);
 }
 
 /**
@@ -850,7 +859,7 @@ export class WebLspEngine {
           const p = normalizePath(u);
           this.workspaceFiles.delete(p);
           this.workspacePaths.delete(p);
-          if (isHtmlPath(p)) this.htmlSelectorIndex.removeFile(u);
+          if (isHtmlPath(p) || isVuePath(p)) this.htmlSelectorIndex.removeFile(u);
           this.send({
             jsonrpc: '2.0',
             method: 'textDocument/publishDiagnostics',
@@ -868,6 +877,9 @@ export class WebLspEngine {
             this.workspaceFiles.set(p, f.text);
             if (isHtmlPath(p)) {
               this.htmlSelectorIndex.updateHtmlFile(f.uri, f.text);
+            } else if (isVuePath(p)) {
+              const tpl = extractVueTemplateAsHtml(f.text);
+              if (tpl) this.htmlSelectorIndex.updateHtmlFile(f.uri, tpl);
             }
             if (p.endsWith('.json')) {
               customDataMayHaveChanged = true;
@@ -918,6 +930,9 @@ export class WebLspEngine {
         this.workspacePaths.add(path);
         if (languageId === 'html' || isHtmlPath(path)) {
           this.htmlSelectorIndex.updateHtmlFile(td.uri, text);
+        } else if (isVuePath(path)) {
+          const tpl = extractVueTemplateAsHtml(text);
+          if (tpl) this.htmlSelectorIndex.updateHtmlFile(td.uri, tpl);
         }
         this.publishDiagnostics(openDoc);
         break;
@@ -954,6 +969,9 @@ export class WebLspEngine {
 
         if (existing.languageId === 'html' || isHtmlPath(path)) {
           this.htmlSelectorIndex.updateHtmlFile(existing.uri, nextText);
+        } else if (isVuePath(path)) {
+          const tpl = extractVueTemplateAsHtml(nextText);
+          if (tpl) this.htmlSelectorIndex.updateHtmlFile(existing.uri, tpl);
         }
         this.publishDiagnostics(existing);
         break;
@@ -1213,7 +1231,49 @@ export class WebLspEngine {
     const htmlDoc = this.htmlService.parseHTMLDocument(openDoc.doc);
     const docCtx = this.createDocumentContext(openDoc.uri);
     const htmlList = await this.htmlService.doComplete2(openDoc.doc, position, htmlDoc, docCtx);
-    return htmlList ?? { isIncomplete: false, items: [] };
+    const items = [...(htmlList?.items ?? [])];
+
+    // Append declared CSS classes/IDs when inside HTML `class="..."` or `id="..."`
+    const htmlOffset = openDoc.doc.offsetAt(position);
+    const attrCtx = detectHtmlClassIdAttrContext(openDoc.text, htmlOffset);
+    if (attrCtx) {
+      const styleBodies = this.extractEmbeddedStyleRegions(openDoc.doc)
+        .filter((r) => r.kind === 'style-tag')
+        .map((r) => r.rawCss)
+        .join('\n');
+      const cssMatches = this.collectCssDeclaredSelectors(
+        attrCtx.kind,
+        attrCtx.prefix,
+        styleBodies,
+        -1,
+        openDoc.uri,
+      );
+      const existingSet = new Set(attrCtx.existingValues);
+      const existingLabels = new Set(items.map((it) => it.label));
+      const kindNum = attrCtx.kind === 'class' ? 7 /* Class */ : 6 /* Variable */;
+      const sym = attrCtx.kind === 'class' ? '.' : '#';
+      for (let i = 0; i < cssMatches.length; i++) {
+        const entry = cssMatches[i];
+        if (existingSet.has(entry.name) || existingLabels.has(entry.name)) continue;
+        existingLabels.add(entry.name);
+        items.push({
+          label: entry.name,
+          kind: kindNum,
+          detail: `${sym}${entry.name} — CSS (${entry.source})`,
+          sortText: `00_css_${String(i).padStart(4, '0')}_${entry.name}`,
+          filterText: entry.name,
+          textEdit: {
+            range: {
+              start: { line: position.line, character: attrCtx.replaceStartChar },
+              end: { line: position.line, character: attrCtx.replaceEndChar },
+            },
+            newText: entry.name,
+          },
+        });
+      }
+    }
+
+    return { isIncomplete: htmlList?.isIncomplete ?? false, items };
   }
 
   private translateCompletionItem(

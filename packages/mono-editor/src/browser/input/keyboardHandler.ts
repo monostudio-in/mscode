@@ -18,6 +18,7 @@ import { nextGraphemeOffset, prevGraphemeOffset } from '../../common/util/graphe
 export interface KeyboardChangeEvent {
   kind: 'type' | 'backspace' | 'delete' | 'enter' | 'indent' | 'move' | 'composition' | 'other';
   text?: string;
+  suppressSuggest?: boolean;
 }
 
 export interface KeyboardHandlerState {

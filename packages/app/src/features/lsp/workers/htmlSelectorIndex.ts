@@ -740,3 +740,153 @@ export class HtmlSelectorIndex {
     return matches;
   }
 }
+
+/**
+ * Extract `<template>...</template>` markup (excluding pug/jade) from a Vue SFC
+ * so HTML classes and IDs can feed `<style>` and workspace CSS selector completions.
+ */
+export function extractVueTemplateAsHtml(sfcText: string): string {
+  const len = sfcText.length;
+  let i = 0;
+  let templateDepth = 0;
+  let templateStart = -1;
+  let skipPug = false;
+  const parts: string[] = [];
+
+  while (i < len) {
+    const lt = sfcText.indexOf('<', i);
+    if (lt < 0) break;
+
+    if (sfcText.startsWith('<!--', lt)) {
+      const end = sfcText.indexOf('-->', lt + 4);
+      i = end < 0 ? len : end + 3;
+      continue;
+    }
+
+    const nextCh = sfcText[lt + 1] ?? '';
+    if (!/[A-Za-z/]/.test(nextCh)) {
+      i = lt + 1;
+      continue;
+    }
+
+    const isClose = nextCh === '/';
+    const nameMatch = isClose
+      ? /^<\/([A-Za-z][\w:-]*)/.exec(sfcText.slice(lt, lt + 64))
+      : /^<([A-Za-z][\w:-]*)/.exec(sfcText.slice(lt, lt + 64));
+    const tag = nameMatch ? nameMatch[1].toLowerCase() : '';
+
+    let j = lt + 1;
+    let quote = '';
+    while (j < len) {
+      const ch = sfcText[j];
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    if (j >= len) break;
+
+    const rawAttrs = sfcText.slice(lt, j + 1);
+    const selfClosing = !isClose && rawAttrs.slice(0, -1).trimEnd().endsWith('/');
+    i = j + 1;
+
+    if (!isClose && !selfClosing && (tag === 'script' || tag === 'style')) {
+      const closeRe = new RegExp(`</${tag}\\s*>`, 'i');
+      const m = closeRe.exec(sfcText.slice(i));
+      i = m ? i + m.index + m[0].length : len;
+      continue;
+    }
+
+    if (tag === 'template') {
+      if (!isClose && !selfClosing) {
+        if (templateDepth === 0) {
+          const langMatch = /\blang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+))/i.exec(rawAttrs);
+          const lang = (langMatch?.[1] || langMatch?.[2] || langMatch?.[3] || 'html').trim().toLowerCase();
+          skipPug = lang === 'pug' || lang === 'jade';
+          templateStart = i;
+        }
+        templateDepth++;
+      } else if (isClose && templateDepth > 0) {
+        templateDepth--;
+        if (templateDepth === 0) {
+          if (!skipPug && templateStart >= 0 && lt > templateStart) {
+            parts.push(sfcText.slice(templateStart, lt));
+          }
+          templateStart = -1;
+          skipPug = false;
+        }
+      }
+    }
+  }
+
+  return parts.join('\n');
+}
+
+export interface HtmlClassIdAttrContext {
+  kind: 'class' | 'id';
+  prefix: string;
+  replaceStartChar: number;
+  replaceEndChar: number;
+  existingValues: string[];
+}
+
+/**
+ * Detect if the caret sits inside an HTML/Vue static `class="..."` or `id="..."` attribute value.
+ */
+export function detectHtmlClassIdAttrContext(
+  fullText: string,
+  offset: number,
+): HtmlClassIdAttrContext | null {
+  const safeOffset = Math.max(0, Math.min(offset, fullText.length));
+  const before = fullText.slice(0, safeOffset);
+
+  const lastLt = before.lastIndexOf('<');
+  const lastGt = before.lastIndexOf('>');
+  if (lastLt < 0 || lastLt < lastGt) return null;
+
+  // Ignore closing tags, comments, doctype
+  const afterLt = before.slice(lastLt);
+  if (/^<(?:\/|!|\?)/.test(afterLt)) return null;
+
+  // Match trailing unclosed `class="...` / `id="...` (skip dynamic Vue `:class=` / `v-bind:class=`)
+  const attrMatch = /(?:^|[\s"'=])(class|id)\s*=\s*(["'])([^"']*)$/i.exec(afterLt);
+  if (!attrMatch) return null;
+
+  const matchStartInAfterLt = attrMatch.index;
+  const fullPrefixInTag = afterLt.slice(0, matchStartInAfterLt + attrMatch[0].length - attrMatch[3].length - attrMatch[2].length - attrMatch[1].length);
+  // Check character immediately before attr name isn't `:` (e.g. `:class="..."`)
+  const attrNamePos = afterLt.length - attrMatch[3].length - attrMatch[2].length - 1;
+  const eqSlice = afterLt.slice(0, attrNamePos + 1);
+  const nameRe = /([:a-zA-Z_-]*)(class|id)\s*=\s*$/i.exec(eqSlice);
+  if (!nameRe || nameRe[1].includes(':') || nameRe[1].toLowerCase().startsWith('v-')) {
+    return null;
+  }
+  void fullPrefixInTag;
+
+  const kind = attrMatch[1].toLowerCase() === 'id' ? 'id' : 'class';
+  const rawValue = attrMatch[3];
+  const tokenMatch = /([A-Za-z0-9_-]*)$/.exec(rawValue);
+  const prefix = tokenMatch ? tokenMatch[1] : '';
+
+  const lineStart = fullText.lastIndexOf('\n', safeOffset - 1) + 1;
+  const cursorCol = safeOffset - lineStart;
+
+  const beforeToken = rawValue.slice(0, rawValue.length - prefix.length);
+  const existingValues =
+    kind === 'class'
+      ? beforeToken.split(/\s+/).map((v) => v.trim()).filter(Boolean)
+      : [];
+
+  return {
+    kind,
+    prefix,
+    replaceStartChar: cursorCol - prefix.length,
+    replaceEndChar: cursorCol,
+    existingValues,
+  };
+}
+

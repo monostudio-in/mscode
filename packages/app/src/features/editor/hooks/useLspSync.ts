@@ -59,7 +59,7 @@ const JSON_FAMILY = new Set(['json', 'jsonc']);
 const BASH_FAMILY = new Set(['shellscript', 'shell', 'bash', 'zsh']);
 
 const WORKSPACE_TS_EXTS = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|d\.ts)$/i;
-const WORKSPACE_WEB_EXTS = /\.(html?|xhtml|shtml|css|scss|less)$/i;
+const WORKSPACE_WEB_EXTS = /\.(html?|xhtml|shtml|css|scss|less|vue)$/i;
 const WORKSPACE_EXT_BY_LANG: Array<{ test: (lang: string) => boolean; fileRe: RegExp; configNames?: Set<string> }> = [
   { test: (l) => l === 'dart', fileRe: /\.dart$/i, configNames: new Set(['pubspec.yaml', 'analysis_options.yaml']) },
   { test: (l) => l === 'sql', fileRe: /\.(sql|ddl|dml)$/i },

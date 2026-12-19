@@ -6,6 +6,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 
 import { MainLayout } from '@/ui/layouts/MainLayout';
 import { FilePickerModal } from '@/ui/components/FilePicker/FilePickerModal';
+import { CompareModal } from '@/features/compare/CompareModal';
 import { RenameFileModal } from '@/ui/components/Modal/RenameFileModal';
 import { GlobalModal } from '@/ui/components/Modal/GlobalModal';
 import { StartingAnimation } from '@/starting-animation';
@@ -433,6 +434,7 @@ const App = () => {
       <VirtualGitCleanupModal />
       <RenameFileModal />
       <FilePickerModal />
+      <CompareModal />
       <ToastContainer />
     </>
   );

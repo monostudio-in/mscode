@@ -19,7 +19,10 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Select } from '@/ui/components/Select/Select';
 import { InputBox } from '@/ui/components/InputBox/InputBox';
 import { rectToMenuAnchor, useMenuStore } from '@/store/menuStore';
+import { ensureLogLanguageRegistered } from '../utils/logTokensProvider';
 import './OutputPanel.css';
+
+ensureLogLanguageRegistered();
 
 const FILTER_MODEL_URI = Uri.parse('output://filtered-preview');
 
@@ -280,7 +283,6 @@ export const OutputPanel: React.FC = () => {
           menuEnabled
           allowedMenuIds={['copy', 'selectAll']}
           teardrops={false}
-          theme="log-color-theme"
           options={editorOptions}
           onEditorMount={onEditorMount}
         />

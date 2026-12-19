@@ -207,3 +207,36 @@ mscode.l10n.t('Saved {count} files', { count });
 mscode.l10n.locale; // e.g. 'bn'
 mscode.l10n.onDidChangeLocale((nextLocale) => { /* refresh UI */ });
 ```
+
+---
+
+## `editor/title` Run Button Ordering Rule
+
+Extensions contributing a primary **Play / Run** action to `contributes.menus["editor/title"]` **MUST** share the container `id: "run"` with a low `order` (e.g. `-1000`, always `< 11.5`) so the Run button stays positioned ahead of toolbar icons (`11.5`, `13.5`, `13.7`) instead of being pushed into overflow.
+
+- Set `"showOnlyWhenSubOptionAvailable": true` on the shared `"run"` container.
+- Do **not** restrict the parent `"run"` container with a narrow `"when"` clause; guard individual language actions inside `"children"` instead.
+
+```json
+"menus": {
+  "editor/title": [
+    {
+      "id": "run",
+      "label": "Run",
+      "icon": "play",
+      "order": -1000,
+      "showOnlyWhenSubOptionAvailable": true,
+      "children": [
+        {
+          "id": "my-ext.run",
+          "label": "My Language: Run File",
+          "icon": "play",
+          "order": 1,
+          "when": "editorLangId == 'mylang'",
+          "command": "my-ext.run"
+        }
+      ]
+    }
+  ]
+}
+```

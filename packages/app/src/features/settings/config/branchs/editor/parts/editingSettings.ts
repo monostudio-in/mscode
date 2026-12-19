@@ -168,6 +168,15 @@ export const editingProperties: IConfigurationSection['properties'] = {
     ],
   },
 
+  'editor.autoClosingTags': {
+    title: 'Auto Closing Tags',
+    type: 'boolean',
+    defaultValue: true,
+    order: 15,
+    tags: ['editing', 'html', 'jsx', 'vue', 'mono'],
+    description: 'Controls whether the editor automatically inserts matching closing tags when typing `>` on an opening markup tag (HTML, Vue, JSX, TSX, XML, SVG, Svelte, Astro).',
+  },
+
   // ── Paste & Copy ─────────────────────────────────────────────────────────
 
   'editor.emptySelectionClipboard': {
@@ -184,10 +193,10 @@ export const editingProperties: IConfigurationSection['properties'] = {
   'editor.linkedEditing': {
     title: 'Linked Editing',
     type: 'boolean',
-    defaultValue: false,
+    defaultValue: true,
     order: 25,
     tags: ['editing', 'mono'],
-    markdownDescription: 'Controls whether the editor has linked editing enabled. Depending on the language, related symbols such as HTML tags are updated while editing.',
+    markdownDescription: 'Controls whether the editor has linked editing enabled. Depending on the language, related symbols such as HTML/JSX/Vue tags are updated while editing.',
   },
 
   // ── Drag & Drop ──────────────────────────────────────────────────────────

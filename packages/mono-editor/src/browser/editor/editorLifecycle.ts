@@ -63,6 +63,7 @@ export interface EditorOptionState {
   defaultFormatter: string;
   readOnly: boolean;
   readOnlyMessage: ReadOnlyMessageOption;
+  autoClosingTags: boolean;
   autoClosingDelete: AutoClosingDeleteMode;
   wordWrapColumn: number;
   foldingEnabled: boolean;
@@ -420,6 +421,10 @@ export function applyEditorOptionsPatch(
     deps.view.setRightInset(deps.minimap.getWidth());
   }
   if (options.bracketEnterIndent != null) deps.input.setBracketEnterIndent(options.bracketEnterIndent);
+  if (options.autoClosingTags != null) {
+    state.autoClosingTags = options.autoClosingTags;
+    deps.input.setAutoClosingTags(options.autoClosingTags);
+  }
   if (options.autoClosingBrackets != null) deps.input.setAutoClosingBrackets(options.autoClosingBrackets);
   if (options.autoClosingQuotes != null) deps.input.setAutoClosingQuotes(options.autoClosingQuotes);
   if (options.autoClosingDelete != null) {

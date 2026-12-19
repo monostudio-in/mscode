@@ -2,7 +2,7 @@
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
-import { buildEnvExportPrefix } from './envUtils';
+import { buildEnvExportPrefix, withAndroidSharedStorageNpmEnv } from './envUtils';
 import { useProcessRegistryStore } from '@/core/processes/processRegistryStore';
 
 /**
@@ -208,7 +208,8 @@ class TaskManager {
   ): { result: Promise<{ exitCode: number }>; kill: () => void } {
     this.ensureListeners();
 
-    const envPrefix = buildEnvExportPrefix(env);
+    const effectiveEnv = withAndroidSharedStorageNpmEnv(cwd, cmd, env);
+    const envPrefix = buildEnvExportPrefix(effectiveEnv);
     const effectiveCmd = envPrefix ? `${envPrefix}${cmd}` : cmd;
 
     const sessionId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;

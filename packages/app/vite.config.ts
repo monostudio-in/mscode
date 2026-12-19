@@ -274,6 +274,7 @@ export default defineConfig({
       { find: '@mono/editor/preview', replacement: path.resolve(__dirname, '../mono-editor/src/preview/index.ts') },
       { find: '@mono/editor/react', replacement: path.resolve(__dirname, '../mono-editor/src/react/MonoEditor.tsx') },
       { find: '@mono/editor', replacement: path.resolve(__dirname, '../mono-editor/src/index.ts') },
+      { find: '@monostudio/smart-name', replacement: path.resolve(__dirname, '../smart-name/src/index.ts') },
       { find: 'vscode', replacement: vscodeShim },
       { find: /^util$/, replacement: utilShim },
     ],
