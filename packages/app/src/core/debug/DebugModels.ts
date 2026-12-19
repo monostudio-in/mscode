@@ -168,8 +168,19 @@ export interface ReplEntry {
 }
 
 export function stripAnsi(text: string): string {
-  // eslint-disable-next-line no-control-regex
-  return text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+  if (!text) return '';
+  return text
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '') // OSC sequences (title, hyperlinks, etc.)
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1bP[^\x1b]*\x1b\\/g, '') // DCS sequences
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\[[0-9;?<>!]*[ -/]*[@-~]/g, '') // CSI sequences (incl. [?2004h, [K, colors)
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b[()][A-Za-z0-9]/g, '') // Charset switches
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b[@-Z\\-_]/g, '') // Two-byte ESC controls
+    .replace(/\r/g, '');
 }
 
 export function extractSourceLinks(text: string): ReplSourceLink[] {

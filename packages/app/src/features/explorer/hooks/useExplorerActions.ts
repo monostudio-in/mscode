@@ -437,6 +437,21 @@ export function useExplorerActions() {
             icon: 'checklist',
             onClick: () => enterSelectionMode(clickedFile.path),
           },
+          ...(!clickedFile.isDirectory ? (() => {
+            const cleanTarget = clickedFile.path.replace(/\\/g, '/').replace(/\/+$/, '');
+            const isBookmarked = useExplorerStore.getState().bookmarkedFiles.some(
+              (b) => b.path.replace(/\\/g, '/').replace(/\/+$/, '') === cleanTarget,
+            );
+            return [{
+              id: 'toggle-bookmark-file',
+              label: isBookmarked ? t('Remove Bookmark') : t('Bookmark'),
+              icon: 'star',
+              onClick: () => {
+                const added = useExplorerStore.getState().toggleBookmarkFile(clickedFile.path, clickedFile.name);
+                toast.info(added ? t('Bookmarked {0}', clickedFile.name) : t('Removed bookmark for {0}', clickedFile.name));
+              },
+            }];
+          })() : []),
         ] : []
       },
       {

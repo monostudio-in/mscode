@@ -11,6 +11,7 @@ export interface SessionBuildInput {
 
 export interface BackgroundBuildInput {
   shellCommand: string;
+  cwd?: string;
   execMode: ExecMode;
 }
 

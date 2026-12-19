@@ -68,9 +68,21 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const zenMode = useDeviceStore((s) => s.zenMode);
   const setZenMode = useDeviceStore((s) => s.setZenMode);
   const browserFullscreen = useBrowserStore((s) => s.fullscreen && !s.overlay.open);
+  const activeTab = useTabStore((s) => s.tabs.find((tb) => tb.id === s.activeTabId));
+  const isPreviewTab = Boolean(
+    activeTab && (
+      activeTab.type === 'browser' ||
+      activeTab.type === 'image' ||
+      activeTab.type === 'preview' ||
+      activeTab.showStatusBar === false ||
+      (activeTab.customEditorId &&
+        activeTab.customEditorId !== 'default' &&
+        activeTab.customEditorId !== 'mscode.searchEditor')
+    ),
+  );
   const hideStatusBarInBrowserFs = settings['browser.ui.fullscreenHidesStatusBar'] !== false;
   const hideTabsChrome = zenMode || browserFullscreen;
-  const hideStatusBarChrome = zenMode || (browserFullscreen && hideStatusBarInBrowserFs);
+  const hideStatusBarChrome = zenMode || (browserFullscreen && hideStatusBarInBrowserFs) || isPreviewTab;
 
   const currentTheme = settings['workbench.theme'] || 'dracula';
   const clickOutsideAction = settings['workbench.sidebar.clickOutsideAction'] || 'collapse';

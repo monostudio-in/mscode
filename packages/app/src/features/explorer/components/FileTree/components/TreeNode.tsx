@@ -7,6 +7,7 @@ import type { FileStat }               from '@/core/fileSystem/IFileSystem';
 import { useExplorerStore }            from '@/features/explorer/store/exploreStore';
 import { useDecorationStore }          from '@/features/explorer/store/decorationStore';
 import { FileIcon }                    from '@/ui/components/FileIcon/DefaultIconTheme';
+import { Icon }                        from '@/ui/components/Icon/IconRegistry';
 import { Collapsible }                 from '@/ui/components/Collapsible/Collapsible';
 import { InlineInput }                 from './InlineInput';
 import { resolveExplorerMetrics }      from '../constant/constants';
@@ -142,7 +143,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     refreshId, setSelectedItem, expandedFolders, toggleFolder,
     selectionMode, selectedPaths, toggleSelectPath, registerLoadedDirStats,
     draggingPaths, dragOverPath, dragMode, setDragState, clearDragState,
-    binaryWarningPaths,
+    binaryWarningPaths, bookmarkedFiles,
   } = useExplorerStore();
 
   const activeTabId    = useTabStore(s => s.activeTabId);
@@ -723,6 +724,27 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
       >
         {file.name}
       </span>
+
+      {(() => {
+        const cleanTarget = targetPath.replace(/\\/g, '/').replace(/\/+$/, '');
+        const isBookmarked = bookmarkedFiles.some(
+          (b) => b.path.replace(/\\/g, '/').replace(/\/+$/, '') === cleanTarget,
+        );
+        if (!isBookmarked) return null;
+        return (
+          <Icon
+            name="star"
+            size={11}
+            title={t('Bookmarked')}
+            style={{
+              opacity: 0.46,
+              color: 'var(--ms-text-faded)',
+              flexShrink: 0,
+              marginLeft: '6px',
+            }}
+          />
+        );
+      })()}
 
       {lastEditedLabel && (
         <span

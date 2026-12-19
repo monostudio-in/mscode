@@ -183,6 +183,7 @@ export const FileTree: React.FC = () => {
     inlineAction, setInlineAction,
     refreshId, setSelectedItem,
     workspacePath, workspaceName,
+    rootExpanded, setRootExpanded,
     setExplorerScroll,
     selectionMode, exitSelectionMode,
     registerLoadedDirStats, loadedDirEntries,
@@ -549,7 +550,8 @@ export const FileTree: React.FC = () => {
       {workspacePath && (
         <div style={{ flex: 1 }}>
           <Collapsible
-            defaultExpanded={true}
+            expanded={rootExpanded}
+            onToggle={(next) => setRootExpanded(next)}
             hideIcon={showFolderIcon}
             titleStyle={showFolderIcon ? { paddingLeft: '6px' } : undefined}
             showGuideLine={true}

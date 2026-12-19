@@ -384,9 +384,11 @@
 /* ── Centered Untitled Inline Hint Overlay ── */
 .ms-untitled-hint-overlay {
   position: absolute;
-  inset: 0;
+  left: 0;
+  right: 0;
+  top: var(--ms-untitled-hint-top, 38%);
+  transform: translateY(-50%);
   display: flex;
-  align-items: center;
   justify-content: center;
   pointer-events: none;
   z-index: 12;

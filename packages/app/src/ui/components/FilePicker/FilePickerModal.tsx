@@ -946,17 +946,85 @@ export const FilePickerModal: React.FC = () => {
         {showBookmarksBar && bookmarks.length > 0 && (
           <div className="ms-filepicker-bookmarks-bar">
             <div className="ms-filepicker-bookmarks">
-              {bookmarks.map((bm, idx) => (
-                <div
-                  key={idx}
-                  onClick={() => navigateTo(bm.path, 'reset')}
-                  className={`ms-filepicker-bookmark-chip${currentPath === bm.path ? ' is-active' : ''}`}
-                  title={bm.path}
-                >
-                  <Icon name="star" size={12} color="#dcb67a" />
-                  <span>{bm.name}</span>
-                </div>
-              ))}
+              {bookmarks.map((bm, idx) => {
+                const openBookmarkMenu = (x: number, y: number) => {
+                  openMenu(
+                    'filepicker/bookmark-chip',
+                    x,
+                    y,
+                    [
+                      {
+                        options: [
+                          {
+                            id: 'remove-bm-chip',
+                            label: t('Remove Bookmark'),
+                            icon: 'close',
+                            onClick: () => useRecentStore.getState().removeBookmark(bm.path),
+                          },
+                        ],
+                      },
+                    ],
+                  );
+                };
+                let lpTimer: ReturnType<typeof setTimeout> | null = null;
+                let lpTriggered = false;
+                let startX = 0;
+                let startY = 0;
+                return (
+                  <div
+                    key={idx}
+                    onClick={() => {
+                      if (lpTriggered) {
+                        lpTriggered = false;
+                        return;
+                      }
+                      navigateTo(bm.path, 'reset');
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      openBookmarkMenu(e.clientX, e.clientY);
+                    }}
+                    onTouchStart={(e) => {
+                      if (e.touches.length !== 1) return;
+                      const touch = e.touches[0]!;
+                      startX = touch.clientX;
+                      startY = touch.clientY;
+                      lpTriggered = false;
+                      if (lpTimer) clearTimeout(lpTimer);
+                      lpTimer = setTimeout(() => {
+                        lpTriggered = true;
+                        openBookmarkMenu(startX, startY);
+                      }, 460);
+                    }}
+                    onTouchMove={(e) => {
+                      if (!lpTimer || e.touches.length !== 1) return;
+                      const touch = e.touches[0]!;
+                      if (Math.hypot(touch.clientX - startX, touch.clientY - startY) > 10) {
+                        clearTimeout(lpTimer);
+                        lpTimer = null;
+                      }
+                    }}
+                    onTouchEnd={() => {
+                      if (lpTimer) {
+                        clearTimeout(lpTimer);
+                        lpTimer = null;
+                      }
+                    }}
+                    onTouchCancel={() => {
+                      if (lpTimer) {
+                        clearTimeout(lpTimer);
+                        lpTimer = null;
+                      }
+                    }}
+                    className={`ms-filepicker-bookmark-chip${currentPath === bm.path ? ' is-active' : ''}`}
+                    title={bm.path}
+                  >
+                    <Icon name="star" size={12} color="#dcb67a" />
+                    <span>{bm.name}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

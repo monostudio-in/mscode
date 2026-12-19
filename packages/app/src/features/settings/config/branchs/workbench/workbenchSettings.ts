@@ -914,11 +914,13 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
     defaultValue: [
       { "id": "title.actions.save_file", "label": "Save", "icon": "save", "command": "workbench.action.files.save", "order": 9, "when": "activeTabType == 'code'" },
       { "id": "title.actions.rename_file", "label": "Rename", "icon": "edit", "command": "workbench.action.renameActiveFile", "order": 10, "when": "activeTabType == 'code'" },
-      { "id": "title.actions.open_terminal", "label": "Terminal", "icon": "terminal", "command": "termis.open.terminal", "order": 11 },
+      { "id": "title.actions.new_file", "label": "Create New File", "icon": "new-file", "shortcut": "Ctrl+N", "command": "workbench.action.files.newUntitledFile", "order": 10.5 },
       { "id": "title.actions.syntax_highlight", "label": "Syntax Highlight", "icon": "symbol-color", "command": "workbench.action.editor.changeLanguageMode", "order": 11.5, "when": "activeTabType == 'code'" },
-      { "id": "title.actions.word_wrap", "label": "Word Wrap", "icon": "word-wrap", "setting": "editor.wordWrap", "order": 12 },
-      { "id": "title.actions.sticky_scroll", "label": "Sticky Scroll", "icon": "pin", "setting": "editor.stickyScroll.enabled", "order": 13 },
+      { "id": "title.actions.compare", "label": "Compare", "icon": "files", "command": "workbench.action.compareActiveFile", "order": 11.8, "when": "activeTabType == 'code'" },
+      { "id": "title.actions.word_wrap", "label": "Word Wrap", "icon": "word-wrap", "setting": "editor.wordWrap", "order": 12, "when": "activeTabType == 'code'" },
+      { "id": "title.actions.sticky_scroll", "label": "Sticky Scroll", "icon": "pin", "setting": "editor.stickyScroll.enabled", "order": 13, "when": "activeTabType == 'code'" },
       { "id": "title.actions.status_hub", "label": "Status", "icon": "pulse", "command": "workbench.action.openStatusHub", "order": 13.5 },
+      { "id": "title.actions.open_terminal", "label": "Terminal", "icon": "terminal", "command": "termis.open.terminal", "order": 13.6 },
       { "id": "title.actions.settings", "label": "Settings", "icon": "settings", "command": "workbench.action.openSettings", "order": 14 },
       { "id": "sep1", "type": "separator", "order": 30 }
     ]

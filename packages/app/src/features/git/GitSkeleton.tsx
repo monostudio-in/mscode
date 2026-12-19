@@ -87,7 +87,7 @@ export function bootstrapGitPanel() {
       activityBarId: 'git',
       header: {
         title: headerTitle,
-        maxOverflow: hasLocalRepo ? 1 : 2,
+        maxOverflow: hasLocalRepo ? 2 : 3,
         actions: isEnabled ? () => {
           const actions: MenuItem[] = [
             {
@@ -97,13 +97,20 @@ export function bootstrapGitPanel() {
               order: 0,
               onClick: () => useGitStore.getState().refresh({ userInitiated: true }),
             },
+            {
+              id: 'git-virtual-cleanup',
+              icon: 'trash',
+              label: 'Virtual Git Storage Cleanup…',
+              order: 0.1,
+              onClick: () => commands.executeCommand('git.cleanupVirtualRepos'),
+            },
           ];
           if (!hasLocalRepo) {
             actions.push({
               id: 'git-init-local',
               icon: 'repo',
               label: 'Initialize Repository in Current Folder',
-              order: 0,
+              order: 0.2,
               onClick: () => useGitStore.getState().initRepo(),
             });
           }
@@ -126,13 +133,6 @@ export function bootstrapGitPanel() {
                 ],
               },
             ],
-          });
-          actions.push({
-            id: 'git-virtual-cleanup',
-            icon: 'trash',
-            label: 'Virtual Git Storage Cleanup…',
-            order: 2,
-            onClick: () => commands.executeCommand('git.cleanupVirtualRepos'),
           });
           return actions;
         } : [],

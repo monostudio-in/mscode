@@ -4,7 +4,11 @@ import { Modal } from '@/ui/components/Modal/Modal';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { t, useLocale } from '@/core/l10n';
 import type { DangerSpan } from './commandRiskParser';
-import { useCommandPermissionStore, type PendingCommandPrompt } from './terminalCommandPermissionStore';
+import {
+  useCommandPermissionStore,
+  type CommandPermissionDecision,
+  type PendingCommandPrompt,
+} from './terminalCommandPermissionStore';
 import './TerminalCommandPermissionModal.css';
 
 function renderHighlightedCommand(command: string, dangerSpans: DangerSpan[], isCritical: boolean): React.ReactNode {
@@ -41,7 +45,7 @@ function renderHighlightedCommand(command: string, dangerSpans: DangerSpan[], is
 
 interface PromptDialogProps {
   prompt: PendingCommandPrompt;
-  onRespond: (decision: 'deny' | 'allow-once' | 'allow-session', askAlwaysNextTime?: boolean) => void;
+  onRespond: (decision: CommandPermissionDecision, askAlwaysNextTime?: boolean) => void;
 }
 
 const PermissionPromptDialog: React.FC<PromptDialogProps> = ({ prompt, onRespond }) => {
@@ -106,20 +110,30 @@ const PermissionPromptDialog: React.FC<PromptDialogProps> = ({ prompt, onRespond
             type="button"
             className="ms-cmd-perm-btn session"
             disabled={allowOnceDisabled}
+            onClick={() => onRespond('allow-once', askAlways)}
+          >
+            {allowOnceDisabled
+              ? t('Once ({0}s)', countdown)
+              : t('Once')}
+          </button>
+          <button
+            type="button"
+            className="ms-cmd-perm-btn session"
+            disabled={allowOnceDisabled}
             onClick={() => onRespond('allow-session', askAlways)}
           >
             {t('Allow this session')}
           </button>
-          <button
-            type="button"
-            className={`ms-cmd-perm-btn primary${isCritical ? ' is-critical' : ''}`}
-            disabled={allowOnceDisabled}
-            onClick={() => onRespond('allow-once', askAlways)}
-          >
-            {allowOnceDisabled
-              ? t('Allow once ({0}s)', countdown)
-              : t('Allow once')}
-          </button>
+          {prompt.sourceLabel && (
+            <button
+              type="button"
+              className={`ms-cmd-perm-btn primary${isCritical ? ' is-critical' : ''}`}
+              disabled={allowOnceDisabled}
+              onClick={() => onRespond('allow-always', askAlways)}
+            >
+              {t('Allow always')}
+            </button>
+          )}
         </div>
       }
     >

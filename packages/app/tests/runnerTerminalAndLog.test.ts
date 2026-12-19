@@ -100,4 +100,4 @@ describe('terminalKeyEncoding', () => {
       encodeTerminalKeyEvent({ type: 'keydown', key: 'V', ctrlKey: true, shiftKey: true }),
     ).toBeNull();
   });
-});P
+});

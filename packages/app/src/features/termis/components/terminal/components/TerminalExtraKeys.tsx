@@ -95,32 +95,59 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
     [terminalId, ctrl, alt, focusTerminal],
   );
 
-  // Soft-keyboard intercept while CTRL/ALT sticky is on (Termux inputCodePoint path)
+  // Soft-keyboard intercept while CTRL/ALT sticky is on (Termux inputCodePoint path).
+  // Handles both standard keydown events and Android IMEs (Gboard, Unexpected Keyboard,
+  // Hacker's Keyboard) that emit keyCode 229 / 'Unidentified' on keydown and deliver the
+  // character via beforeinput / input.
   useEffect(() => {
     if (!ctrl && !alt) return;
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!ctrl && !alt) return;
-
-      const key = e.key;
-      if (key === 'Control' || key === 'Alt' || key === 'Shift' || key === 'Meta') return;
-
-      const payload = encodeTerminalKeyEvent(e, { forceCtrl: ctrl, forceAlt: alt });
-      if (!payload) return;
-
+    let handledAt = 0;
+    const consumeWithPayload = (payload: string, e: Event) => {
       e.preventDefault();
       e.stopPropagation();
+      handledAt = performance.now();
 
       const proc = terminalProcessRegistry.get(terminalId);
-      if (!proc?.write) return;
-
-      void Promise.resolve(proc.write(payload)).catch(() => {});
+      if (proc?.write) {
+        void Promise.resolve(proc.write(payload)).catch(() => {});
+      }
       if (ctrl) setCtrl(false);
       if (alt) setAlt(false);
     };
 
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!ctrl && !alt) return;
+      const key = e.key;
+      if (key === 'Control' || key === 'Alt' || key === 'Shift' || key === 'Meta') return;
+      if (key === 'Unidentified' && (!e.code || e.code === '') && (e.keyCode === 229 || !e.keyCode)) {
+        return; // Let beforeinput/input catch the composed character
+      }
+
+      const payload = encodeTerminalKeyEvent(e, { forceCtrl: ctrl, forceAlt: alt });
+      if (!payload) return;
+      consumeWithPayload(payload, e);
+    };
+
+    const onBeforeInput = (e: Event) => {
+      if (!ctrl && !alt) return;
+      if (performance.now() - handledAt < 30) return;
+      const ie = e as InputEvent;
+      if (!ie.data || ie.data.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      if (!target || !target.closest('.ms-terminal-container')) return;
+
+      const payload = applyModifiers(ie.data, ctrl, alt);
+      if (payload === ie.data) return;
+      consumeWithPayload(payload, e);
+    };
+
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('beforeinput', onBeforeInput, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('beforeinput', onBeforeInput, true);
+    };
   }, [ctrl, alt, terminalId]);
 
   const onKey = (k: ExtraKeyDef) => {

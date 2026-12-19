@@ -319,7 +319,11 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
 
       const containerEl = containerRef.current;
       const onContextMenu = (e: Event) => e.preventDefault();
-      const onDismissBlank = () => setBlankMenu(null);
+      const onDismissBlank = (e: Event) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('[data-terminal-menu="true"]')) return;
+        setBlankMenu(null);
+      };
       containerEl?.addEventListener('contextmenu', onContextMenu);
       containerEl?.addEventListener('pointerdown', onDismissBlank, true);
       cleanupDomListeners = () => {
@@ -345,6 +349,8 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
         selectionDisposable = xterm.onSelectionChange(() => {
           // While dragging handles, applyBufferSelection already updates UI
           if (dragWhichRef.current) return;
+          // Ignore transient events triggered immediately by handleSelectAll
+          if ((containerEl as any)?.__msSuppressSelResetUntil > performance.now()) return;
 
           // Selecting in progress — hide menu until finger lifts / selection settles
           setMenuReady(false);
@@ -353,6 +359,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
 
           clearTimeout(selTimeout);
           selTimeout = setTimeout(() => {
+            if ((containerEl as any)?.__msSuppressSelResetUntil > performance.now()) return;
             const text = adapter.getSelection();
             if (text == null || text.length === 0) {
               anchorRef.current = null;
@@ -506,8 +513,12 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
   const handleSelectAll = useCallback(() => {
     const adapter = adapterRef.current;
     const xterm = adapter?.xtermInstance;
+    const containerEl = containerRef.current;
     if (!xterm || !adapter) return;
     setBlankMenu(null);
+    if (containerEl) {
+      (containerEl as any).__msSuppressSelResetUntil = performance.now() + 450;
+    }
     try {
       xterm.selectAll();
       const text = adapter.getSelection() || '';
@@ -521,6 +532,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
       };
       const ui = metricsToUI(text, 0, viewportY, xterm.cols, viewportY + xterm.rows - 1);
       if (ui) {
+        isSelectingRef.current = false;
         setSelection(ui);
         setMenuReady(true);
       }

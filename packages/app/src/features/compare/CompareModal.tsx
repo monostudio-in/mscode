@@ -360,7 +360,10 @@ export const CompareModal: React.FC = () => {
               </span>
             </div>
 
-            <div className="ms-compare-editor-frame">
+            <div
+              className="ms-compare-editor-frame"
+              onPaste={(e) => e.stopPropagation()}
+            >
               <MemoryCodeEditor
                 instanceId="compare-paste-editor"
                 value={pastedText}

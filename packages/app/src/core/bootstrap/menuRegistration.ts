@@ -127,19 +127,6 @@ export const registerCoreMenus = (forceRefresh = false): void => {
     ],
   });
   
-  registerMenuItem('editor/title',{
-    id:      'refresh-window',
-    label:   t('Refresh Window'),
-    icon:    'refresh',
-    order:   11,
-    children: [
-      {
-        id: 'reload-window',  order:   11,   label: t('Reload window'),   icon: 'refresh', onClick: () => window.location.reload()
-      }
-  ]
-  })
-  
-
   // ── Overflow-only items (no icon needed) ───
   registerMenuItem('editor/title', {
     id:       'notifications',
@@ -156,6 +143,15 @@ export const registerCoreMenus = (forceRefresh = false): void => {
     icon:     'clear-all',
     order:    1000,
     onClick:  () => commands.executeCommand('workbench.action.closeAllEditors'),
+  });
+
+  registerMenuItem('editor/title', {
+    id:      'reload-window',
+    label:   t('Reload'),
+    icon:    'refresh',
+    order:   1005,
+    when:    '',
+    onClick: () => window.location.reload(),
   });
    
   registerMenuItem('editor/title', {

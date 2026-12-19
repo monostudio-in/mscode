@@ -630,6 +630,12 @@ export class XtermAdapter {
       timer = setTimeout(() => {
         if ((this as any)._touchScrolling?.()) return;
         longPressed = true;
+        // Prevent Android WebView from popping up the soft keyboard on long-press
+        try {
+          const ta = this.container.querySelector('textarea') as HTMLTextAreaElement | null;
+          if (ta && document.activeElement === ta) ta.blur();
+          this.xterm?.blur?.();
+        } catch {}
         selectWordOrTriggerBlank(startX, startY);
       }, 480);
     };
@@ -643,9 +649,16 @@ export class XtermAdapter {
       }
     };
 
-    const onTouchEnd = () => {
+    const onTouchEnd = (e: TouchEvent) => {
       clearTimer();
-      if (moved || longPressed || (this as any)._touchScrolling?.()) {
+      if (longPressed) {
+        // Swallow synthetic click/focus so long-press never opens the keyboard
+        if (e.cancelable) e.preventDefault();
+        lastTapTime = 0;
+        longPressed = false;
+        return;
+      }
+      if (moved || (this as any)._touchScrolling?.()) {
         lastTapTime = 0;
         return;
       }
@@ -683,7 +696,7 @@ export class XtermAdapter {
 
     this.container.addEventListener('touchstart', onTouchStart, { passive: true });
     this.container.addEventListener('touchmove', onTouchMove, { passive: true });
-    this.container.addEventListener('touchend', onTouchEnd);
+    this.container.addEventListener('touchend', onTouchEnd, { passive: false });
     this.container.addEventListener('touchcancel', onTouchEnd);
     this.container.addEventListener('dblclick', onDblClick);
 

@@ -4,6 +4,7 @@
 // Alpine rootfs is downloaded from the internet at first proot session
 // (not from app assets). Full spawn is wired on the Java side.
 
+import { withAndroidSharedStorageNpmEnv } from '@/core/extensionAPI/tasks/envUtils';
 import type {
   BackgroundBuildInput,
   ITerminalCommandBuilder,
@@ -46,7 +47,7 @@ export class ProotCommandBuilder implements ITerminalCommandBuilder {
   }
 
   buildSessionEnv(input: SessionBuildInput): Record<string, string> {
-    return {
+    const base: Record<string, string> = {
       TERM: 'xterm-256color',
       LANG: 'C.UTF-8',
       HOME: '/root',
@@ -55,6 +56,7 @@ export class ProotCommandBuilder implements ITerminalCommandBuilder {
       PROOT_TMP_DIR: '/tmp',
       ENV: input.initScriptPath,
     };
+    return withAndroidSharedStorageNpmEnv(input.cwd || '', '', base) ?? base;
   }
 
   buildBackgroundCommand(input: BackgroundBuildInput): string[] {
@@ -76,11 +78,12 @@ export class ProotCommandBuilder implements ITerminalCommandBuilder {
     ];
   }
 
-  buildBackgroundEnv(_input: BackgroundBuildInput): Record<string, string> {
-    return {
+  buildBackgroundEnv(input: BackgroundBuildInput): Record<string, string> {
+    const base: Record<string, string> = {
       TERM: 'xterm-256color',
       LANG: 'C.UTF-8',
       MSCODE_EXEC_MODE: 'proot',
     };
+    return withAndroidSharedStorageNpmEnv(input.cwd || '', input.shellCommand || '', base) ?? base;
   }
 }

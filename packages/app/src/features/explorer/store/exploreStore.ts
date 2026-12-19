@@ -17,6 +17,74 @@ export type InlineAction = {
 
 const EXPLORER_SCROLL_SNAPSHOT_KEY = 'ms-explorer-scroll-snapshot';
 const MAX_EXPLORER_SCROLL_WORKSPACES = 12;
+const EXPLORER_BOOKMARKED_FILES_KEY = 'ms-explorer-bookmarked-files';
+const EXPLORER_ROOT_EXPANDED_KEY = 'ms-explorer-root-expanded';
+
+export interface BookmarkedFile {
+  path: string;
+  name: string;
+  addedAt: number;
+}
+
+function readBookmarkedFiles(): BookmarkedFile[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(EXPLORER_BOOKMARKED_FILES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is BookmarkedFile =>
+        Boolean(item && typeof item.path === 'string' && typeof item.name === 'string'),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeBookmarkedFiles(files: BookmarkedFile[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(EXPLORER_BOOKMARKED_FILES_KEY, JSON.stringify(files));
+  } catch {
+    /* ignore */
+  }
+}
+
+function readRootExpanded(workspacePath: string | null): boolean {
+  if (typeof localStorage === 'undefined') return true;
+  try {
+    const raw = localStorage.getItem(EXPLORER_ROOT_EXPANDED_KEY);
+    if (!raw) return true;
+    const map = JSON.parse(raw) as Record<string, boolean>;
+    const val = map?.[explorerScrollWsKey(workspacePath)];
+    return typeof val === 'boolean' ? val : true;
+  } catch {
+    return true;
+  }
+}
+
+function writeRootExpanded(workspacePath: string | null, expanded: boolean): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    let map: Record<string, boolean> = {};
+    try {
+      const raw = localStorage.getItem(EXPLORER_ROOT_EXPANDED_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          map = parsed;
+        }
+      }
+    } catch {
+      map = {};
+    }
+    map[explorerScrollWsKey(workspacePath)] = expanded;
+    localStorage.setItem(EXPLORER_ROOT_EXPANDED_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
+}
 
 interface ExplorerScrollSnapshotEntry {
   scrollTop: number;
@@ -94,6 +162,8 @@ interface ExplorerState {
   workspacePath: string | null;
   virtualGitDir: string | null;
   expandedFolders: string[];
+  rootExpanded: boolean;
+  bookmarkedFiles: BookmarkedFile[];
   explorerScrollTop: number;
   explorerScrollLeft: number;
 
@@ -119,10 +189,16 @@ interface ExplorerState {
   setWorkspace: (name: string | null, path: string | null) => void;
   setVirtualGitDir: (dir: string | null) => void;
   toggleFolder: (path: string, isOpen: boolean) => void;
+  setRootExpanded: (expanded: boolean) => void;
   collapseAllFolders: () => void;
   setExplorerScroll: (scrollTop: number, scrollLeft?: number) => void;
   initWorkspace: () => Promise<void>;
   preloadWorkspaceFiles: (workspacePath?: string | null, expandedFolders?: string[]) => Promise<void>;
+
+  // ── File Bookmarks Actions ──
+  toggleBookmarkFile: (path: string, name?: string) => boolean;
+  removeBookmarkFile: (path: string) => void;
+  migrateBookmarkPath: (oldPath: string, newPath: string) => void;
 
   // ── Multi-Selection Actions ──
   enterSelectionMode: (initialPath?: string) => void;
@@ -160,6 +236,8 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   workspacePath: null,
   virtualGitDir: null,
   expandedFolders: [],
+  rootExpanded: true,
+  bookmarkedFiles: readBookmarkedFiles(),
   explorerScrollTop: 0,
   explorerScrollLeft: 0,
 
@@ -301,10 +379,68 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
     });
   },
 
+  setRootExpanded: (expanded) => {
+    const { workspacePath } = get();
+    set({ rootExpanded: expanded });
+    writeRootExpanded(workspacePath, expanded);
+  },
+
+  toggleBookmarkFile: (path, name) => {
+    const clean = path.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!clean) return false;
+    const current = get().bookmarkedFiles;
+    const exists = current.some((b) => b.path.replace(/\\/g, '/').replace(/\/+$/, '') === clean);
+    let next: BookmarkedFile[];
+    if (exists) {
+      next = current.filter((b) => b.path.replace(/\\/g, '/').replace(/\/+$/, '') !== clean);
+    } else {
+      const fallbackName = clean.split('/').pop() || clean;
+      next = [{ path, name: name || fallbackName, addedAt: Date.now() }, ...current];
+    }
+    set({ bookmarkedFiles: next });
+    writeBookmarkedFiles(next);
+    return !exists;
+  },
+
+  removeBookmarkFile: (path) => {
+    const clean = path.replace(/\\/g, '/').replace(/\/+$/, '');
+    const next = get().bookmarkedFiles.filter(
+      (b) => b.path.replace(/\\/g, '/').replace(/\/+$/, '') !== clean,
+    );
+    set({ bookmarkedFiles: next });
+    writeBookmarkedFiles(next);
+  },
+
+  migrateBookmarkPath: (oldPath, newPath) => {
+    const cleanOld = oldPath.replace(/\\/g, '/').replace(/\/+$/, '');
+    const cleanNew = newPath.replace(/\\/g, '/').replace(/\/+$/, '');
+    const current = get().bookmarkedFiles;
+    if (!current.some((b) => {
+      const p = b.path.replace(/\\/g, '/').replace(/\/+$/, '');
+      return p === cleanOld || p.startsWith(`${cleanOld}/`);
+    })) {
+      return;
+    }
+    const next = current.map((b) => {
+      const p = b.path.replace(/\\/g, '/').replace(/\/+$/, '');
+      if (p === cleanOld) {
+        return { ...b, path: newPath, name: cleanNew.split('/').pop() || b.name };
+      }
+      if (p.startsWith(`${cleanOld}/`)) {
+        const updated = `${cleanNew}${p.slice(cleanOld.length)}`;
+        return { ...b, path: updated };
+      }
+      return b;
+    });
+    set({ bookmarkedFiles: next });
+    writeBookmarkedFiles(next);
+  },
+
   collapseAllFolders: async () => {
     const { workspaceName, workspacePath } = get();
     const next = workspacePath ? [workspacePath] : [];
-    set({ expandedFolders: next });
+    set({ expandedFolders: next, rootExpanded: true });
+    writeRootExpanded(workspacePath, true);
 
     const currentGlobalState = await loadGlobalState() || {};
     await saveGlobalState({
@@ -365,6 +501,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
         expandedFolders: restoreExpanded
           ? (config.lastWorkspace.expandedFolders || [])
           : (wsPath ? [wsPath] : []),
+        rootExpanded: readRootExpanded(wsPath),
         explorerScrollTop: restoreScroll ? (useLs ? lsScroll!.scrollTop : fsTop) : 0,
         explorerScrollLeft: restoreScroll ? (useLs ? lsScroll!.scrollLeft : fsLeft) : 0,
       });
@@ -408,6 +545,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
       workspaceName: name,
       workspacePath: path,
       expandedFolders: path ? [path] : [],
+      rootExpanded: readRootExpanded(path),
       explorerScrollTop: lsScroll?.scrollTop ?? 0,
       explorerScrollLeft: lsScroll?.scrollLeft ?? 0,
       selectionMode: false,

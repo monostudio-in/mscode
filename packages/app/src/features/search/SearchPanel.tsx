@@ -6,6 +6,7 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useSearchStore } from './store/searchStore';
 import { useTabStore } from '@/store/tabStore';
 import { useNavigationStore } from '@/store/navigationStore';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
 import { SidebarHeader } from '@/ui/components/SidebarHeader/SidebarHeader';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
@@ -36,6 +37,7 @@ export const SearchPanel: React.FC = () => {
 
   const totalMatches = results.reduce((acc, file) => acc + file.matches.length, 0);
   const totalFiles = results.length;
+  const showEmptyState = !isSearching && totalMatches === 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -125,17 +127,58 @@ export const SearchPanel: React.FC = () => {
           </div>
         )}
         
-        {/* Dynamic Telemetry Metric Output Status Subtitle Text */}
-        <div style={{ paddingTop: '10px', color: 'var(--ms-text-faded)', fontSize: '11px', paddingLeft: '5px' }}>
-          {isSearching
-            ? t('Searching...')
-            : totalMatches > 0
-              ? t('{0} results in {1} files', totalMatches, totalFiles)
-              : t('No results found.')}
-        </div>
+        {/* Dynamic Status Subtitle Text (only shown when actively searching or results exist) */}
+        {(isSearching || totalMatches > 0) && (
+          <div style={{ paddingTop: '10px', color: 'var(--ms-text-faded)', fontSize: '11px', paddingLeft: '5px' }}>
+            {isSearching
+              ? t('Searching...')
+              : t('{0} results in {1} files', totalMatches, totalFiles)}
+          </div>
+        )}
       </div>
 
+      {/* Empty State matching Source Control panel style */}
+      {showEmptyState && (
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px 16px',
+            textAlign: 'center',
+            color: 'var(--ms-text-faded)',
+          }}
+        >
+          <Icon name="search" size={56} style={{ opacity: 0.15, marginBottom: '18px' }} />
+          <p style={{ fontSize: '13px', margin: '0 0 10px', lineHeight: 1.5, color: 'var(--ms-text-bright)' }}>
+            {searchQuery.trim()
+              ? t('No results found for "{0}".', searchQuery.trim())
+              : t('Search across files in your workspace.')}
+          </p>
+          <button
+            type="button"
+            onClick={() => void commands.executeCommand('search.action.openNewEditor')}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              padding: '4px 8px',
+              borderRadius: '4px',
+              color: 'var(--ms-settings-link-color, var(--ms-accent, #3794ff))',
+              fontSize: '12.5px',
+              cursor: 'pointer',
+              textDecoration: 'underline',
+              textUnderlineOffset: '2px',
+            }}
+          >
+            {t('Open Search Editor')}
+          </button>
+        </div>
+      )}
+
       {/* Match Results Interactive List Presentation Tree */}
+      {!showEmptyState && (
       <div className="ms-search-results-container">
         {results.map((file) => (
           <Collapsible
@@ -201,6 +244,7 @@ export const SearchPanel: React.FC = () => {
           </Collapsible>
         ))}
       </div>
+      )}
     </div>
   );
 };

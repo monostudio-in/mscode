@@ -6,6 +6,7 @@ import { t } from '@/core/l10n';
 import { toast } from '@/store/toastStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { stripAnsi } from '@/core/debug/DebugModels';
 import { ProcessLogRingBuffer } from './logRingBuffer';
 import {
   nativeProcessBridge,
@@ -1085,9 +1086,14 @@ function handleNativeExited(payload: {
   const intent = userStopIntent.get(id);
   userStopIntent.delete(id);
 
+  const isBenignShellSigkill =
+    proc.category === 'TERMINAL' &&
+    signal === 'SIGKILL' &&
+    (code === 0 || code === null);
+
   let finalStatus: ProcessStatus = payload.status || 'exited';
   if (!payload.status) {
-    if (intent === 'kill' || intent === 'stop') {
+    if (intent === 'kill' || intent === 'stop' || isBenignShellSigkill) {
       finalStatus = 'killed';
     } else if (code !== 0 && code !== null) {
       finalStatus = 'crashed';
@@ -1146,14 +1152,16 @@ function handleNativeExited(payload: {
   }
 
   // Crash toast with last 20 log lines summary & optional Restart action
-  if (finalStatus === 'crashed' && !exitRecord.stoppedByUser) {
-    const tail = getProcessLogTailLines(id, 20).join('\n');
+  if (finalStatus === 'crashed' && !exitRecord.stoppedByUser && !isBenignShellSigkill) {
+    const tail = stripAnsi(getProcessLogTailLines(id, 20).join('\n')).trim();
     const codeLabel = signal ? `${signal} (${code ?? '?'})` : `exit ${code ?? '?'}`;
     const phantomMsg =
       hint === 'android-phantom-killer'
         ? ' — terminated by Android phantom process killer'
         : '';
-    const sanitizedCmd = maskSecretsInText(sanitizeProcessCommand(exitRecord.command || exitRecord.name));
+    const sanitizedCmd = stripAnsi(
+      maskSecretsInText(sanitizeProcessCommand(exitRecord.command || exitRecord.name)),
+    );
     const singleLineCmd = sanitizedCmd.replace(/\s+/g, ' ').trim();
     const shortCmd =
       singleLineCmd.length > 140 ? `${singleLineCmd.slice(0, 137)}...` : singleLineCmd;

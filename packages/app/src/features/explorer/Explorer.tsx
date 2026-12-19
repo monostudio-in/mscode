@@ -13,6 +13,10 @@ import { FileTree }             from './components/FileTree/FileTree';
 import { SymbolsPanel }         from './components/Symbols/SymbolsPanel';
 import { GenericTreeView }      from './components/GenericTreeView/GenericTreeView';
 import { ExplorerTimelineView } from './components/Timeline/ExplorerTimelineView';
+import {
+  RecentOpenedSection,
+  BookmarkedFilesSection,
+} from './components/RecentAndBookmarks/ExplorerQuickSections';
 import type { MenuItem }        from '@/store/menuStore';
 import {
   copySelectedRelativePaths,
@@ -152,18 +156,31 @@ export function bootstrapExplorer() {
               order: 0,     // Toggler options go to the top
               children: [
                 {
+                  id: 'recent-opened',
+                  label: 'Recent Opened',
+                  order: 0,
+                },
+                {
+                  id: 'bookmarked',
+                  label: 'Bookmarked',
+                  order: 1,
+                },
+                {
                   id: 'files',
                   label: 'Files',
                   disabled: true, // Forcefully disabled/faded
+                  order: 2,
                 },
                 {
                   id: 'symbols',
                   label: 'My Outline', // Enhanced name override
+                  order: 3,
                 },
                 {
                   id: 'timeline',
+                  order: 4,
                 },
-                { type: 'separator', id: 'explorer-toggler-sep-1', order: 1 } 
+                { type: 'separator', id: 'explorer-toggler-sep-1', order: 5 } 
               ]
             }
           ]
@@ -173,6 +190,32 @@ export function bootstrapExplorer() {
 
     // ─── Individual Sections ───
     sections: [
+    // Recent Opened (hidden by default)
+      {
+        id: 'recent-opened',
+        title: 'Recent Opened',
+        hidden: true,
+        content: RecentOpenedSection,
+        showGuideLine: false,
+        defaultExpanded: true,
+        defaultHeight: 'auto',
+        maxHeight: 220,
+        minHeight: 40,
+      },
+
+    // Bookmarked Files (hidden by default)
+      {
+        id: 'bookmarked',
+        title: 'Bookmarked',
+        hidden: true,
+        content: BookmarkedFilesSection,
+        showGuideLine: false,
+        defaultExpanded: true,
+        defaultHeight: 'auto',
+        maxHeight: 220,
+        minHeight: 40,
+      },
+
     // File Tree 
       {
         id: 'files',

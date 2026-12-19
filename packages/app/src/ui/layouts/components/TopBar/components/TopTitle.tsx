@@ -191,15 +191,32 @@ function resolveEntry(
     }
   }
 
-  // Normalize legacy persisted topBar entries (missing icons / broad when clause)
+  // Normalize legacy persisted topBar entries (missing icons / broad when clause / order)
   let resolvedIcon = entry.icon;
   let resolvedWhen = entry.when;
-  if (entry.id === 'title.actions.rename_file') {
-    if (!resolvedIcon) resolvedIcon = (entry as any).edit || 'edit';
-    if (resolvedWhen === 'activeTabType' || !resolvedWhen) resolvedWhen = "activeTabType == 'code'";
+  let resolvedOrder = entry.order ?? baseOrder;
+  const codeOnlyIds = new Set([
+    'title.actions.rename_file',
+    'title.actions.syntax_highlight',
+    'title.actions.compare',
+    'title.actions.word_wrap',
+    'title.actions.sticky_scroll',
+  ]);
+  if (
+    (entry.id && codeOnlyIds.has(entry.id)) ||
+    entry.setting === 'editor.wordWrap' ||
+    entry.setting === 'editor.stickyScroll.enabled'
+  ) {
+    resolvedWhen = "activeTabType == 'code'";
+  }
+  if (entry.id === 'title.actions.rename_file' && !resolvedIcon) {
+    resolvedIcon = (entry as any).edit || 'edit';
   }
   if (entry.id === 'title.actions.sticky_scroll' || entry.setting === 'editor.stickyScroll.enabled') {
     if (!resolvedIcon) resolvedIcon = 'pin';
+  }
+  if (entry.id === 'title.actions.open_terminal' || entry.command === 'termis.open.terminal') {
+    resolvedOrder = 13.6;
   }
 
   return {
@@ -208,7 +225,7 @@ function resolveEntry(
     icon:     resolvedIcon,
     shortcut: entry.shortcut,
     when:     resolvedWhen,
-    order:    entry.order ?? baseOrder,
+    order:    resolvedOrder,
     checked:  checked,
     children: children?.length ? children : undefined,
     onClick:  onClick,
@@ -236,10 +253,14 @@ export const TopTitle: React.FC = () => {
 
   // Keep CONTEXT KEYS in sync ::::::::::
   const activeTab  = tabs.find(t => t.id === activeTabId);
-  const isCodeTab  = activeTab?.type === 'code' || activeTab?.type === 'fallback_text';
+  const isNonCodeEditor =
+    Boolean(activeTab?.customEditorId && activeTab.customEditorId !== 'default') ||
+    Boolean(activeTab?.filePath?.startsWith('search-editor:'));
+  const isCodeTab  =
+    (activeTab?.type === 'code' || activeTab?.type === 'fallback_text') && !isNonCodeEditor;
   const languageId = isCodeTab ? getLanguageId(activeTab?.filePath || activeTab?.title || '') : '';
   contextKeyService.setContext('editorLangId', languageId);
-  contextKeyService.setContext('activeTabType', isCodeTab ? 'code' : (activeTab?.type ?? ''));
+  contextKeyService.setContext('activeTabType', isCodeTab ? 'code' : (activeTab?.customEditorId || activeTab?.type || ''));
   contextKeyService.setContext('hasFilePath', isCodeTab && !!activeTab?.filePath);
 
   // ── Build dynamic items from workbench.topBar.actions ────────────────────────
@@ -258,6 +279,26 @@ export const TopTitle: React.FC = () => {
         resolveEntry(entry, idx, settings, updateSetting, setModalSettingId)
       )
       .filter((x): x is MenuItem => x !== null);
+
+    // Ensure Create New File is right below Rename even with legacy persisted configs
+    const hasNewFile = raw.some(
+      (entry) =>
+        entry === 'workbench.action.files.newUntitledFile' ||
+        (typeof entry === 'object' &&
+          entry !== null &&
+          (entry.id === 'title.actions.new_file' ||
+            entry.command === 'workbench.action.files.newUntitledFile')),
+    );
+    if (!hasNewFile) {
+      items.push({
+        id: 'title.actions.new_file',
+        label: t('Create New File'),
+        icon: 'new-file',
+        shortcut: 'Ctrl+N',
+        order: 10.5,
+        onClick: () => commands.executeCommand('workbench.action.files.newUntitledFile'),
+      });
+    }
 
     // Ensure Syntax Highlight is available for code tabs even with legacy persisted configs
     const hasSyntaxHighlight = raw.some(

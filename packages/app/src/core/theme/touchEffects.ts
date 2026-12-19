@@ -215,8 +215,32 @@ export function initTouchEffectDelegate(): () => void {
 
   const isInsideScrollable = (el: HTMLElement): boolean => {
     return Boolean(
-      el.closest('.ms-settings-scroll, .ms-filetree-container, .ms-scrollable, .ms-palette-list, [data-scrollable="true"]'),
+      el.closest(
+        '.ms-settings-scroll, .ms-filetree-container, .ms-scrollable, .ms-palette-list, [data-scrollable="true"], .fp-list, .ms-search-results',
+      ),
     );
+  };
+
+  // Momentum-scroll guard: touching a list while scrolling (or during recent inertia)
+  // must produce zero highlight/ripple effect.
+  const SCROLL_GUARD_MS = 220;
+  let lastGlobalScrollAt = 0;
+  const lastContainerScrollAt = new WeakMap<EventTarget, number>();
+
+  const isRecentlyScrolling = (el: HTMLElement): boolean => {
+    const now = performance.now();
+    if (now - lastGlobalScrollAt < SCROLL_GUARD_MS) {
+      return true;
+    }
+    let cur: HTMLElement | null = el;
+    while (cur) {
+      const ts = lastContainerScrollAt.get(cur);
+      if (ts !== undefined && now - ts < SCROLL_GUARD_MS) {
+        return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
   };
 
   const onPointerDown = (e: PointerEvent) => {
@@ -227,6 +251,10 @@ export function initTouchEffectDelegate(): () => void {
     // 1. Check button tactile feedback first (works immediately on press for crisp haptic + scale-up)
     const btn = target.closest(BUTTON_TARGET_SELECTOR) as HTMLElement | null;
     if (btn && !isDisabledEl(btn) && btn.dataset.msNoFeedback !== 'true') {
+      if (e.pointerType !== 'mouse' && isInsideScrollable(btn) && isRecentlyScrolling(btn)) {
+        clearActive();
+        return;
+      }
       clearActive();
       startX = e.clientX;
       startY = e.clientY;
@@ -251,6 +279,12 @@ export function initTouchEffectDelegate(): () => void {
     // 2. Otherwise check list / card / row / tree touch-effect target
     const item = target.closest(TOUCH_ROW_SELECTOR) as HTMLElement | null;
     if (!item || isDisabledEl(item)) return;
+
+    // Never show touch effects when tapping a list that is currently scrolling / coasting
+    if (isRecentlyScrolling(item)) {
+      clearActive();
+      return;
+    }
 
     // Avoid firing row press when interacting with nested inputs/selects/buttons inside Settings or Cards
     const interactiveChild = target.closest(
@@ -284,7 +318,7 @@ export function initTouchEffectDelegate(): () => void {
         pendingTimer = null;
         const el = pendingEl;
         pendingEl = null;
-        if (el && el.isConnected) {
+        if (el && el.isConnected && !isRecentlyScrolling(el)) {
           activateElement(el, false);
         }
       }, 120);
@@ -305,7 +339,12 @@ export function initTouchEffectDelegate(): () => void {
     clearActive();
   };
 
-  const onScroll = () => {
+  const onScroll = (e: Event) => {
+    const now = performance.now();
+    lastGlobalScrollAt = now;
+    if (e.target) {
+      lastContainerScrollAt.set(e.target, now);
+    }
     if (activeEl || activeBtnEl || pendingEl) {
       clearActive();
     }

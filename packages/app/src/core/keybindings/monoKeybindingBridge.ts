@@ -168,17 +168,24 @@ class MonoKeybindingBridge {
         commands.registerCommand(
           canonId,
           (payload?: any) => {
-            if (payload?.__fromKeyboard && typeof document !== 'undefined') {
+            if (typeof document !== 'undefined') {
               const active = document.activeElement as HTMLElement | null;
-              if (
-                active &&
-                !active.closest('.mono-editor, [data-mono-editor="true"]') &&
-                (active.closest('.ms-palette-overlay, .ms-modal-backdrop') ||
-                  active.tagName === 'INPUT' ||
-                  active.tagName === 'TEXTAREA' ||
-                  active.isContentEditable)
-              ) {
-                return;
+              if (active) {
+                const insideModalOrPalette = Boolean(
+                  active.closest('.ms-palette-overlay, .ms-modal-backdrop, .ms-compare-modal'),
+                );
+                if (insideModalOrPalette) {
+                  return;
+                }
+                if (
+                  payload?.__fromKeyboard &&
+                  !active.closest('.mono-editor, [data-mono-editor="true"]') &&
+                  (active.tagName === 'INPUT' ||
+                    active.tagName === 'TEXTAREA' ||
+                    active.isContentEditable)
+                ) {
+                  return;
+                }
               }
             }
             const target = this.getTargetEditor(editor);

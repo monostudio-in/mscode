@@ -7,6 +7,9 @@ export type CommandExecutionSource = 'task' | 'extension' | 'installer' | 'workb
 
 export const TERMINAL_ASK_SENSITIVE_STORAGE_KEY = 'terminal_ask_sensitive_commands';
 export const TERMINAL_ASK_SENSITIVE_SETTING_KEY = 'terminal.security.askSensitiveCommands';
+export const TERMINAL_TRUSTED_EXTENSIONS_STORAGE_KEY = 'mscode.terminal.trustedExtensions.v1';
+
+export type CommandPermissionDecision = 'deny' | 'allow-once' | 'allow-session' | 'allow-always';
 
 export interface CommandPermissionContext {
   source?: CommandExecutionSource;
@@ -35,12 +38,113 @@ const sessionApprovedGroups = new Set<string>();
 const sessionApprovedExtensionModerate = new Set<string>();
 let sessionApprovalCount = 0;
 
+// Tier 3: Persistent Trusted Extensions Cache (survives app restarts)
+function loadTrustedExtensions(): Set<string> {
+  try {
+    if (typeof localStorage === 'undefined') return new Set();
+    const raw = localStorage.getItem(TERMINAL_TRUSTED_EXTENSIONS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0));
+  } catch {
+    return new Set();
+  }
+}
+
+const trustedExtensions = loadTrustedExtensions();
+
+function saveTrustedExtensions(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(
+      TERMINAL_TRUSTED_EXTENSIONS_STORAGE_KEY,
+      JSON.stringify(Array.from(trustedExtensions)),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+function makeTrustedKey(source: CommandExecutionSource, sourceLabel: string | undefined): string | null {
+  const label = (sourceLabel || '').trim();
+  if (!label) return null;
+  if (source === 'extension') return label;
+  return `${source}:${label}`;
+}
+
+export function isSourceAlwaysTrusted(
+  source: CommandExecutionSource,
+  sourceLabel: string | undefined,
+): boolean {
+  const key = makeTrustedKey(source, sourceLabel);
+  if (!key) return false;
+  return trustedExtensions.has(key);
+}
+
+export function trustSourceAlways(
+  source: CommandExecutionSource,
+  sourceLabel: string | undefined,
+): boolean {
+  const key = makeTrustedKey(source, sourceLabel);
+  if (!key) return false;
+  const added = !trustedExtensions.has(key);
+  trustedExtensions.add(key);
+  saveTrustedExtensions();
+  return added;
+}
+
+export function revokeTrustedSource(
+  source: CommandExecutionSource,
+  sourceLabel: string | undefined,
+): boolean {
+  const key = makeTrustedKey(source, sourceLabel);
+  if (!key) return false;
+  const removed = trustedExtensions.delete(key);
+  if (removed) saveTrustedExtensions();
+  return removed;
+}
+
+export function getTrustedSources(): string[] {
+  return Array.from(trustedExtensions);
+}
+
+export function clearTrustedSources(): void {
+  trustedExtensions.clear();
+  saveTrustedExtensions();
+}
+
 function makeGroupCacheKey(
   source: CommandExecutionSource,
   sourceLabel: string | undefined,
   groupKey: string,
 ): string {
   return `${source}:${sourceLabel || ''}:${groupKey}`;
+}
+
+function isPromptAutoAllowed(prompt: Pick<PendingCommandPrompt, 'source' | 'sourceLabel' | 'groupKey' | 'parsed'>): boolean {
+  if (isSourceAlwaysTrusted(prompt.source, prompt.sourceLabel)) {
+    return true;
+  }
+  if (sessionApprovedPatterns.has(prompt.parsed.signature)) {
+    return true;
+  }
+  if (prompt.parsed.overallRisk !== 'critical') {
+    if (
+      prompt.groupKey &&
+      sessionApprovedGroups.has(makeGroupCacheKey(prompt.source, prompt.sourceLabel, prompt.groupKey))
+    ) {
+      return true;
+    }
+    if (
+      prompt.source === 'extension' &&
+      prompt.sourceLabel &&
+      sessionApprovedExtensionModerate.has(prompt.sourceLabel)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function readAskSensitiveCommands(): boolean {
@@ -111,7 +215,7 @@ interface CommandPermissionState {
   queue: PendingCommandPrompt[];
   sessionCount: number;
   enqueuePrompt: (prompt: PendingCommandPrompt) => void;
-  respondActive: (decision: 'deny' | 'allow-once' | 'allow-session', askAlwaysNextTime?: boolean) => void;
+  respondActive: (decision: CommandPermissionDecision, askAlwaysNextTime?: boolean) => void;
 }
 
 export const useCommandPermissionStore = create<CommandPermissionState>((set, get) => ({
@@ -136,7 +240,16 @@ export const useCommandPermissionStore = create<CommandPermissionState>((set, ge
       writeAskSensitiveCommands(false);
     }
 
-    if (decision === 'allow-session') {
+    if (decision === 'allow-always') {
+      trustSourceAlways(current.source, current.sourceLabel);
+      if (!sessionApprovedPatterns.has(current.parsed.signature)) {
+        sessionApprovedPatterns.add(current.parsed.signature);
+        sessionApprovalCount += 1;
+      }
+      if (current.source === 'extension' && current.sourceLabel) {
+        sessionApprovedExtensionModerate.add(current.sourceLabel);
+      }
+    } else if (decision === 'allow-session') {
       let added = false;
       if (!sessionApprovedPatterns.has(current.parsed.signature)) {
         sessionApprovedPatterns.add(current.parsed.signature);
@@ -164,7 +277,19 @@ export const useCommandPermissionStore = create<CommandPermissionState>((set, ge
       }
     }
 
-    const [nextPrompt, ...restQueue] = get().queue;
+    // Auto-resolve any already-queued prompts covered by the newly granted approval
+    // so extensions that queued 4-5 commands in parallel don't re-prompt repeatedly.
+    const autoApproved: PendingCommandPrompt[] = [];
+    const remainingQueue: PendingCommandPrompt[] = [];
+    for (const queued of get().queue) {
+      if (decision !== 'deny' && isPromptAutoAllowed(queued)) {
+        autoApproved.push(queued);
+      } else {
+        remainingQueue.push(queued);
+      }
+    }
+
+    const [nextPrompt, ...restQueue] = remainingQueue;
     set({
       activePrompt: nextPrompt ?? null,
       queue: restQueue,
@@ -172,6 +297,9 @@ export const useCommandPermissionStore = create<CommandPermissionState>((set, ge
     });
 
     current.resolve(decision !== 'deny');
+    for (const approved of autoApproved) {
+      approved.resolve(true);
+    }
   },
 }));
 
@@ -199,6 +327,10 @@ export async function requestCommandPermission(
   }
 
   if (!readAskSensitiveCommands()) {
+    return true;
+  }
+
+  if (isSourceAlwaysTrusted(source, context.sourceLabel)) {
     return true;
   }
 

@@ -52,6 +52,7 @@ import {
   subscribeVirtualDocument,
 } from '@/core/services/virtualDocumentRegistry';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
+import { analyzeClipboard } from '@/features/explorer/smartPaste';
 import { t } from '@/core/l10n';
 import './CodeEditor.css';
 
@@ -128,6 +129,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const [settingsSyncConflict, setSettingsSyncConflict] = useState<{ text: string; detectedAt: number } | null>(null);
   const isUntitled = isUntitledPath(filePath);
   const [hasTypedInUntitled, setHasTypedInUntitled] = useState<boolean>(false);
+  const hasAutoDetectedUntitledRef = useRef<boolean>(false);
+  const prevUntitledLenRef = useRef<number>(0);
+  const stableHostSizeRef = useRef<{ width: number; maxHeight: number }>({ width: 0, maxHeight: 0 });
+  const [untitledHintTop, setUntitledHintTop] = useState<number | null>(null);
 
   useTerminalBoot();
   useMonoPaletteProviders(isFocusedView ? paletteHost : null);
@@ -303,8 +308,38 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     });
 
     const sub = editor.onDidChangeModelContent((e) => {
-      if (isUntitled && e.value.length > 0) {
-        setHasTypedInUntitled(true);
+      if (isUntitled) {
+        const prevLen = prevUntitledLenRef.current;
+        prevUntitledLenRef.current = e.value.length;
+        if (e.value.length > 0) {
+          setHasTypedInUntitled(true);
+          if (
+            !hasAutoDetectedUntitledRef.current &&
+            prevLen === 0 &&
+            (e.value.length >= 16 || e.value.includes('\n'))
+          ) {
+            const currentLang = editor.getLanguageId?.() ?? 'plaintext';
+            if (!currentLang || currentLang === 'plaintext' || currentLang === 'text') {
+              try {
+                const analysis = analyzeClipboard(e.value);
+                const detected = analysis?.language?.id?.toLowerCase();
+                if (detected && detected !== 'plaintext' && detected !== 'text') {
+                  hasAutoDetectedUntitledRef.current = true;
+                  editor.setLanguageId(detected);
+                  if (detected === 'html' || detected === 'handlebars' || detected === 'razor' || detected === 'vue') {
+                    ensureHtmlEmmetRegistered(detected);
+                  }
+                  if (filePath) updateViewState(filePath, { languageId: detected });
+                  updateViewState(tabId, { languageId: detected });
+                }
+              } catch {
+                /* ignore smart-name detection error */
+              }
+            } else {
+              hasAutoDetectedUntitledRef.current = true;
+            }
+          }
+        }
       }
       if (isSyncingSiblingRef.current) return;
       handleEditorChange(e.value);
@@ -329,8 +364,23 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       }
     });
 
+    const updateStableHintTop = () => {
+      if (!isUntitled) return;
+      const w = host.clientWidth;
+      const h = host.clientHeight;
+      if (w <= 0 || h <= 0) return;
+      const prev = stableHostSizeRef.current;
+      // Reset max height on orientation/width change; ignore soft-keyboard vertical shrink
+      if (prev.width === 0 || Math.abs(w - prev.width) > 40 || h > prev.maxHeight) {
+        stableHostSizeRef.current = { width: w, maxHeight: h };
+        setUntitledHintTop(Math.round(h * 0.42));
+      }
+    };
+    updateStableHintTop();
+
     const ro = new ResizeObserver(() => {
       if (host.clientWidth <= 0 && host.clientHeight <= 0) return;
+      updateStableHintTop();
       editor.layout();
     });
     ro.observe(host);
@@ -588,7 +638,15 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         onFocus={handleEditorInteraction}
       />
       {isUntitled && !isLoading && !hasTypedInUntitled && initialContent.length === 0 && (
-        <div className="ms-untitled-hint-overlay" aria-live="polite">
+        <div
+          className="ms-untitled-hint-overlay"
+          aria-live="polite"
+          style={
+            untitledHintTop !== null
+              ? ({ '--ms-untitled-hint-top': `${untitledHintTop}px` } as React.CSSProperties)
+              : undefined
+          }
+        >
           <div className="ms-untitled-hint-card">
             <button
               type="button"

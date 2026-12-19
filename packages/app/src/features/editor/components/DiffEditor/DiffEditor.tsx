@@ -62,6 +62,7 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
 
   const [originalContent, setOriginalContent] = useState('');
   const [modifiedContent, setModifiedContent] = useState('');
+  const [baseSwapped, setBaseSwapped] = useState(false);
   const [language, setLanguage] = useState('plaintext');
   const [isReady, setIsReady] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
@@ -78,12 +79,13 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
     if (!diffData) return;
     const { originalContent: orig, modifiedContent: mod, filePath } = diffData;
     setLanguage(guessDiffLanguage(filePath));
-    setOriginalContent((orig || '').replace(/\r\n/g, '\n'));
+    setBaseSwapped(false);
 
     const loadModified = async () => {
+      const normalizedOrig = (orig || '').replace(/\r\n/g, '\n');
+      let normalizedMod = '';
       if (mod !== null) {
-        setModifiedContent(mod.replace(/\r\n/g, '\n'));
-        setIsReady(true);
+        normalizedMod = mod.replace(/\r\n/g, '\n');
       } else if (filePath) {
         try {
           const raw = await fs.readFile(filePath);
@@ -95,13 +97,22 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
                 : raw && 'data' in raw
                   ? String((raw as any).data)
                   : String(raw);
-          setModifiedContent(rawStr.replace(/\r\n/g, '\n'));
+          normalizedMod = rawStr.replace(/\r\n/g, '\n');
         } catch (err) {
           console.error('[DiffEditor] Failed to read local file:', err);
-          setModifiedContent('');
+          normalizedMod = '';
         }
-        setIsReady(true);
       }
+      // For Compare tabs, make the ACTIVE file the base (left) by default so extra lines
+      // in the comparing code appear as green additions (+). Switch Base flips sides.
+      if (diffData.compareMeta && !diffData.gitDiffContext) {
+        setOriginalContent(normalizedMod);
+        setModifiedContent(normalizedOrig);
+      } else {
+        setOriginalContent(normalizedOrig);
+        setModifiedContent(normalizedMod);
+      }
+      setIsReady(true);
     };
     void loadModified();
   }, [diffData]);
@@ -320,13 +331,26 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
     }
   }, [gitCtx, busyAction]);
 
+  const handleSwitchBase = useCallback(() => {
+    if (!compareMeta || busyAction) return;
+    const curOrig = modelsRef.current?.orig.getValue() ?? originalContent;
+    const curMod = modelsRef.current?.mod.getValue() ?? modifiedContent;
+    setOriginalContent(curMod);
+    setModifiedContent(curOrig);
+    setBaseSwapped((v) => !v);
+  }, [compareMeta, busyAction, originalContent, modifiedContent]);
+
   const handleReplaceTarget = useCallback(async () => {
     if (!compareMeta || busyAction) return;
-    const replacement = modelsRef.current?.orig.getValue() ?? compareMeta.replaceContent;
+    const replacement = baseSwapped
+      ? (modelsRef.current?.orig.getValue() ?? compareMeta.replaceContent)
+      : (modelsRef.current?.mod.getValue() ?? compareMeta.replaceContent);
     setBusyAction(true);
     try {
       await replaceTargetFileContent(compareMeta.targetFilePath, replacement);
-      setModifiedContent(replacement.replace(/\r\n/g, '\n'));
+      const next = replacement.replace(/\r\n/g, '\n');
+      setOriginalContent(next);
+      setModifiedContent(next);
       useNotificationStore.getState().addNotification({
         type: 'success',
         title: t('Replaced'),
@@ -343,7 +367,7 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
     } finally {
       setBusyAction(false);
     }
-  }, [compareMeta, busyAction]);
+  }, [compareMeta, busyAction, baseSwapped]);
 
   if (!isReady || !diffData) return null;
 
@@ -363,18 +387,34 @@ export const DiffEditor: React.FC<DiffEditorProps> = ({ tabId }) => {
       {compareMeta && !gitCtx && (
         <div className="ms-diff-compare-bar">
           <span className="ms-diff-compare-label">
-            <strong>{compareMeta.sourceLabel}</strong> ↔ <strong>{compareMeta.targetTitle}</strong>
+            {baseSwapped ? (
+              <><strong>{compareMeta.sourceLabel}</strong> ({t('Base')}) → <strong>{compareMeta.targetTitle}</strong></>
+            ) : (
+              <><strong>{compareMeta.targetTitle}</strong> ({t('Base')}) → <strong>{compareMeta.sourceLabel}</strong></>
+            )}
           </span>
-          <Button
-            variant="type2"
-            radius="4px"
-            icon={<Icon name="replace" size={13} />}
-            disabled={busyAction}
-            onClick={() => void handleReplaceTarget()}
-            customStyle={{ padding: '3px 10px', fontSize: '11.5px', minHeight: '26px' }}
-          >
-            {t('Replace')}
-          </Button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            <Button
+              variant="type1"
+              radius="4px"
+              icon={<Icon name="git-compare" size={13} />}
+              disabled={busyAction}
+              onClick={handleSwitchBase}
+              customStyle={{ padding: '3px 10px', fontSize: '11.5px', minHeight: '26px' }}
+            >
+              {t('Switch Base')}
+            </Button>
+            <Button
+              variant="type2"
+              radius="4px"
+              icon={<Icon name="replace" size={13} />}
+              disabled={busyAction}
+              onClick={() => void handleReplaceTarget()}
+              customStyle={{ padding: '3px 10px', fontSize: '11.5px', minHeight: '26px' }}
+            >
+              {t('Replace')}
+            </Button>
+          </div>
         </div>
       )}
       {gitCtx && (

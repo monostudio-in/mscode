@@ -374,7 +374,15 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
           {/* Theme-aware Copy / Paste / Select All menu */}
           {showSelectionMenu && (
             <div
-              onPointerDown={(e) => e.stopPropagation()}
+              data-terminal-menu="true"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               style={{
                 position: 'absolute',
                 left: 0,
@@ -393,7 +401,14 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
             >
               <button
                 type="button"
-                onPointerDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
                 onClick={handleCopy}
                 style={{
                   padding: '8px 13px',
@@ -417,7 +432,14 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
               />
               <button
                 type="button"
-                onPointerDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
                 onClick={handlePaste}
                 style={{
                   padding: '8px 13px',
@@ -441,7 +463,14 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
               />
               <button
                 type="button"
-                onPointerDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
                 onClick={handleSelectAll}
                 style={{
                   padding: '8px 13px',
@@ -472,7 +501,15 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
           }}
         >
           <div
-            onPointerDown={(e) => e.stopPropagation()}
+            data-terminal-menu="true"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
             style={{
               position: 'absolute',
               left: 0,
@@ -491,7 +528,14 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
           >
             <button
               type="button"
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onClick={handlePaste}
               style={{
                 padding: '8px 13px',
@@ -515,7 +559,14 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
             />
             <button
               type="button"
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onClick={handleSelectAll}
               style={{
                 padding: '8px 13px',
@@ -539,7 +590,14 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
             />
             <button
               type="button"
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onClick={clear}
               style={{
                 padding: '8px 13px',

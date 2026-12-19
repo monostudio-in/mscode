@@ -360,7 +360,8 @@ const SearchResultMonoCell: React.FC<SearchResultMonoCellProps> = React.memo(
         scrollbar: {
           ...(monoOpts.scrollbar ?? {}),
           vertical: 'hidden',
-          horizontal: 'auto',
+          horizontal: 'hidden',
+          horizontalScrollbarSize: 0,
           verticalMinLines: 0,
           alwaysConsumeMouseWheel: false,
         },
