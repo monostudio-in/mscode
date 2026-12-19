@@ -106,10 +106,12 @@
   background: var(--ms-bg-main);
   overflow: hidden;
   pointer-events: none;
+  border: none;
+  box-shadow: none;
   contain: strict;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  will-change: transform, opacity;
+  will-change: transform;
 }
 
 .ms-filepicker-ghost-inner {
@@ -125,108 +127,102 @@
 /* Forward push (entering folder): Android Material 3 activity stack push */
 .ms-filepicker-list.ms-fp-page-enter--forward-a {
   z-index: 3;
-  will-change: transform, opacity;
-  animation: ms-fp-push-in-a 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  border: none;
+  box-shadow: none;
+  will-change: transform;
+  animation: ms-fp-push-in-a 280ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 .ms-filepicker-list.ms-fp-page-enter--forward-b {
   z-index: 3;
-  will-change: transform, opacity;
-  animation: ms-fp-push-in-b 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  border: none;
+  box-shadow: none;
+  will-change: transform;
+  animation: ms-fp-push-in-b 280ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 .ms-filepicker-page-ghost.ms-fp-page-exit--forward {
   z-index: 1;
-  animation: ms-fp-push-out 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  border: none;
+  box-shadow: none;
+  animation: ms-fp-push-out 280ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
-/* Back pop (returning to parent): Android Material 3 activity stack pop */
+/* Back pop (returning to parent): smooth borderless, shadowless GPU transform slide */
 .ms-filepicker-list.ms-fp-page-enter--back-a {
   z-index: 1;
-  will-change: transform, opacity;
-  animation: ms-fp-pop-in-a 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  border: none;
+  box-shadow: none;
+  will-change: transform;
+  animation: ms-fp-pop-in-a 320ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 .ms-filepicker-list.ms-fp-page-enter--back-b {
   z-index: 1;
-  will-change: transform, opacity;
-  animation: ms-fp-pop-in-b 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  border: none;
+  box-shadow: none;
+  will-change: transform;
+  animation: ms-fp-pop-in-b 320ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 .ms-filepicker-page-ghost.ms-fp-page-exit--back {
   z-index: 3;
-  animation: ms-fp-pop-out 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  border: none;
+  box-shadow: none;
+  animation: ms-fp-pop-out 320ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 @keyframes ms-fp-push-in-a {
   0% {
-    opacity: 1;
     transform: translate3d(100%, 0, 0);
-    box-shadow: -10px 0 24px rgba(0, 0, 0, 0.24);
   }
   100% {
-    opacity: 1;
     transform: translate3d(0, 0, 0);
-    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   }
 }
 
 @keyframes ms-fp-push-in-b {
   0% {
-    opacity: 1;
     transform: translate3d(100%, 0, 0);
-    box-shadow: -10px 0 24px rgba(0, 0, 0, 0.24);
   }
   100% {
-    opacity: 1;
     transform: translate3d(0, 0, 0);
-    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   }
 }
 
 @keyframes ms-fp-push-out {
   0% {
-    opacity: 1;
     transform: translate3d(0, 0, 0);
   }
   100% {
-    opacity: 1;
-    transform: translate3d(-14%, 0, 0);
+    transform: translate3d(-10%, 0, 0);
   }
 }
 
 @keyframes ms-fp-pop-in-a {
   0% {
-    opacity: 1;
-    transform: translate3d(-14%, 0, 0);
+    transform: translate3d(-10%, 0, 0);
   }
   100% {
-    opacity: 1;
     transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes ms-fp-pop-in-b {
   0% {
-    opacity: 1;
-    transform: translate3d(-14%, 0, 0);
+    transform: translate3d(-10%, 0, 0);
   }
   100% {
-    opacity: 1;
     transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes ms-fp-pop-out {
   0% {
-    opacity: 1;
     transform: translate3d(0, 0, 0);
-    box-shadow: -10px 0 24px rgba(0, 0, 0, 0.24);
   }
   100% {
-    opacity: 1;
     transform: translate3d(100%, 0, 0);
-    box-shadow: -4px 0 12px rgba(0, 0, 0, 0.12);
   }
 }
 

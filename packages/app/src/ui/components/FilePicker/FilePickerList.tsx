@@ -511,7 +511,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
         animTimerRef.current = null;
         setActiveAnim((curr) => (curr && curr.seq === seq ? null : curr));
         onNavTransitionEnd?.();
-      }, 310);
+      }, 380);
     }, [navTransition, currentPath, itemsLoadedPath, onNavTransitionEnd]);
 
     useEffect(() => {
