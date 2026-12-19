@@ -67,6 +67,10 @@ export interface FilePickerOutgoingPage {
   scrollTop: number;
   isRoot: boolean;
   isStorageRootView: boolean;
+  mode: 'file' | 'folder' | 'saveAs' | 'multiFile' | 'multiFolder';
+  selectedPaths: Set<string>;
+  lastReturnedPath: string | null;
+  showCheckBase: boolean;
   dir: 'forward' | 'back';
   seq: number;
 }
@@ -921,9 +925,45 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
                   ? gStorageParts.length > 0
                   : Boolean(gTimestamp || gFileSize || gFolderCounts || gFolderSize);
 
+                const gNormPath = gItem.path.replace(/\\/g, '/').replace(/\/+$/, '');
+                const gCanonicalPath =
+                  gNormPath === '/sdcard' || gNormPath.startsWith('/sdcard/')
+                    ? `/storage/emulated/0${gNormPath.slice('/sdcard'.length)}`
+                    : gNormPath;
+                const gAlreadyInWorkspace = Boolean(disabledSet && disabledSet.has(gCanonicalPath));
+                const gIsSelected = outgoingPage.selectedPaths.has(gItem.path);
+                const gIsLastReturned = Boolean(
+                  outgoingPage.lastReturnedPath && gItem.path === outgoingPage.lastReturnedPath,
+                );
+                const gIsDisabled =
+                  ((outgoingPage.mode === 'folder' || outgoingPage.mode === 'multiFolder') &&
+                    !gItem.isDirectory) ||
+                  gAlreadyInWorkspace;
+                const gShowCheck =
+                  outgoingPage.showCheckBase &&
+                  (outgoingPage.mode !== 'multiFolder' || (gItem.isDirectory && !gAlreadyInWorkspace));
+
                 return (
                   <div key={gItem.path || idx} className="ms-filepicker-ghost-row" style={{ height: ROW_HEIGHT }}>
-                    <div className="ms-filepicker-item">
+                    <div
+                      className={[
+                        'ms-filepicker-item',
+                        gIsSelected ? 'selected' : '',
+                        gIsLastReturned && !gIsSelected ? 'last-visited' : '',
+                        gIsDisabled ? 'disabled' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      {gShowCheck && (
+                        <span className={`ms-filepicker-check ${gIsSelected ? 'checked' : ''}`}>
+                          {gIsSelected ? (
+                            <Icon name="check" size={14} />
+                          ) : (
+                            <span className="ms-filepicker-check-box" />
+                          )}
+                        </span>
+                      )}
                       <div className="ms-filepicker-icon-wrap">
                         {outgoingPage.isRoot ? (
                           <Icon
@@ -933,13 +973,36 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
                           />
                         ) : (
                           <span className="ms-filepicker-icon-scale">
-                            <FileIcon name={gItem.name} isDir={gItem.isDirectory} filePath={gItem.path} />
+                            <FileIcon
+                              name={gItem.name}
+                              isDir={gItem.isDirectory}
+                              isOpen={gIsSelected && gItem.isDirectory}
+                              filePath={gItem.path}
+                            />
                           </span>
                         )}
                       </div>
                       <div className="ms-filepicker-item-body">
-                        <div className="ms-filepicker-item-name">
-                          {outgoingPage.isRoot && ROOT_STORAGE_LABELS.has(gItem.name) ? t(gItem.name) : gItem.name}
+                        <div className="ms-filepicker-item-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {outgoingPage.isRoot && ROOT_STORAGE_LABELS.has(gItem.name) ? t(gItem.name) : gItem.name}
+                          </span>
+                          {gIsDisabled && gAlreadyInWorkspace && (
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                color: 'var(--ms-text-faded)',
+                                opacity: 0.85,
+                                border: '1px solid var(--ms-border-color, #454545)',
+                                borderRadius: '3px',
+                                padding: '1px 5px',
+                                flexShrink: 0,
+                                lineHeight: 1.2,
+                              }}
+                            >
+                              {disabledBadge || t('In workspace')}
+                            </span>
+                          )}
                         </div>
                         {gHasSubRow && outgoingPage.isStorageRootView ? (
                           <div className="ms-filepicker-item-meta ms-filepicker-item-meta--inline">

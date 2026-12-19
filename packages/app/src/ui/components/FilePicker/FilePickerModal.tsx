@@ -456,11 +456,18 @@ export const FilePickerModal: React.FC = () => {
     }
     const seq = ++navSeqRef.current;
     const prevScroll = listRef.current?.getScrollTop() ?? 0;
+    const pageMode = activeOptions?.mode ?? 'file';
     setOutgoingPage({
       items: visibleItems,
       scrollTop: prevScroll,
       isRoot: currentPath === 'ROOT',
       isStorageRootView: currentPath === 'ROOT' && rootView === 'storage',
+      mode: pageMode,
+      selectedPaths: new Set(selectedPaths),
+      lastReturnedPath,
+      showCheckBase:
+        (markMode || pageMode === 'multiFile' || pageMode === 'multiFolder') &&
+        currentPath !== 'ROOT',
       dir,
       seq,
     });
