@@ -17,6 +17,7 @@ export interface CompareModalState {
   targetFilePath: string | null;
   targetTitle: string;
   openForActiveFile: () => void;
+  openForFile: (filePath: string, title?: string) => void;
   close: () => void;
 }
 
@@ -212,6 +213,19 @@ export const useCompareModalStore = create<CompareModalState>((set) => ({
       targetTabId: activeTab.id,
       targetFilePath: activeTab.filePath,
       targetTitle: activeTab.title || getBaseName(activeTab.filePath),
+    });
+  },
+
+  openForFile: (filePath: string, title?: string) => {
+    if (!filePath) return;
+    const existingTab = useTabStore
+      .getState()
+      .tabs.find((tb) => (tb.type === 'code' || tb.type === 'fallback_text') && tb.filePath === filePath);
+    set({
+      isOpen: true,
+      targetTabId: existingTab?.id ?? null,
+      targetFilePath: filePath,
+      targetTitle: title || getBaseName(filePath),
     });
   },
 

@@ -44,6 +44,20 @@ export type { QuickSuggestionsOption, SuggestControllerOptions, SuggestTraceRepo
 const nowMs = (): number =>
   typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
 
+/**
+ * True when `<` typed at `column` (1-based, right after `<`) opens a JSX element
+ * (e.g. `return (<|`, `<div><|`, `{ok && <|`, `  <|`) rather than a comparison or TS generic (`a < b`, `useState<`).
+ */
+export function isJsxTagTriggerPosition(lineContent: string, column: number): boolean {
+  const beforeLt = lineContent.slice(0, Math.max(0, column - 2));
+  const trimmed = beforeLt.trimEnd();
+  if (!trimmed) return true;
+  const last = trimmed[trimmed.length - 1]!;
+  if ('({[,:;?=|&!>'.includes(last)) return true;
+  if (/\b(?:return|yield|await|case|throw|default|else)$/.test(trimmed)) return true;
+  return false;
+}
+
 export class SuggestController {
   private model: TextModel;
   private selection: SelectionState;
@@ -255,9 +269,11 @@ export class SuggestController {
     const pos = this.selection.active;
     const lang = (this.cfg.getLanguageIdAtPosition?.(pos.lineNumber, pos.column) ?? this.model.getLanguageId()).toLowerCase();
     if (isPositionInComment(this.model, pos, this.cfg.getTokenTypeAt)) { this.cancel(); return; }
+    const isJsxLang = lang === 'javascriptreact' || lang === 'typescriptreact';
     const isMarkupOrStyle = lang === 'html' || lang === 'handlebars' || lang === 'razor' || lang === 'vue' || lang === 'svelte' || lang === 'astro' || lang === 'css' || lang === 'scss' || lang === 'less' || lang === 'xml' || lang === 'svg';
     const isTrigger = this.cfg.suggestOnTriggerCharacters && this.collectTriggerCharacters().has(ch);
-    if (isSuppressedSuggestOperator(ch) && !(isTrigger && isMarkupOrStyle)) { this.cancel(); return; }
+    const isJsxTagOpen = isJsxLang && ch === '<' && isJsxTagTriggerPosition(this.model.getLineContent(pos.lineNumber), pos.column);
+    if (isSuppressedSuggestOperator(ch) && !(isTrigger && (isMarkupOrStyle || isJsxTagOpen))) { this.cancel(); return; }
     if (isTrigger) {
       this.cache.clear(this.model);
       await this.trigger(ch, false);

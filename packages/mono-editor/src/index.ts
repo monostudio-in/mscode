@@ -408,7 +408,9 @@ export type {
 } from './platform/commands';
 export {
   BUILTIN_CLIPBOARD_COMMANDS,
+  OPEN_IN_BROWSER_COMMAND,
   createMenuEvalContext,
+  extractSelectedUrl,
   MenuId,
   MenuRegistry,
   menus,
@@ -465,6 +467,7 @@ export {
 export type { CodiconId } from './platform/icons';
 
 export { attachPressFeedback, haptic } from './platform/haptic/haptic';
+export { readClipboardText, writeClipboardText } from './platform/clipboard/clipboard';
 
 // Theme (Monaco-level defineTheme / setTheme)
 export {

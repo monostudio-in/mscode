@@ -5,21 +5,30 @@
   border-radius: 4px !important;
 }
 
+.ms-compare-modal .ms-modal-body {
+  overflow-x: hidden;
+}
+
 .ms-compare-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 4px;
+  box-sizing: border-box;
+  min-width: 0;
   min-height: 0;
+  overflow-x: hidden;
 }
 
 .ms-compare-subtitle {
   font-size: 12px;
   color: var(--ms-text-faded);
-  padding: 2px 2px 6px;
+  padding: 2px 4px 6px;
   border-bottom: 1px solid var(--ms-border-dark, var(--ms-border-light));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  box-sizing: border-box;
 }
 
 .ms-compare-subtitle strong {
@@ -31,6 +40,10 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
 }
 
 .ms-compare-option {
@@ -38,6 +51,8 @@
   align-items: center;
   gap: 10px;
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 10px 12px;
   background: var(--ms-bg-secondary, rgba(127, 127, 127, 0.06));
   border: 1px solid var(--ms-border-dark, var(--ms-border-light));
@@ -47,6 +62,7 @@
   cursor: pointer;
   font-family: inherit;
   font-size: 13px;
+  overflow: hidden;
 }
 
 .ms-compare-option-icon {
@@ -67,12 +83,16 @@
   gap: 2px;
   min-width: 0;
   flex: 1;
+  overflow: hidden;
 }
 
 .ms-compare-option-label {
   font-size: 13px;
   font-weight: 500;
   color: var(--ms-text-bright, var(--ms-text-main));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ms-compare-option-desc {

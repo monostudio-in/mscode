@@ -16,6 +16,7 @@
 
 import type { TerminalProcess } from './TerminalProcess';
 import { registerTracebackLinkProvider } from './tracebackLinkProvider';
+import { openTerminalLinkChoiceMenu } from './terminalLinkMenu';
 import { encodeTerminalKeyEvent } from './terminalKeyEncoding';
 
 // ─── Theme Type ───────────────────────────────────────────────────────────────
@@ -327,7 +328,9 @@ export class XtermAdapter {
     }
 
     if (results[3].status === 'fulfilled') {
-      this.webLinksAddon = new results[3].value.WebLinksAddon();
+      this.webLinksAddon = new results[3].value.WebLinksAddon((event: MouseEvent, uri: string) => {
+        openTerminalLinkChoiceMenu(event, uri);
+      });
       this.xterm.loadAddon(this.webLinksAddon);
     }
 

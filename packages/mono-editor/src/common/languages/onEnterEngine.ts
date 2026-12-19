@@ -32,6 +32,79 @@ function applyRemoveText(indent: string, removeText?: number): string {
   return indent.slice(0, Math.max(0, indent.length - removeText));
 }
 
+const VOID_HTML_TAGS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+  'link', 'meta', 'param', 'source', 'track', 'wbr',
+]);
+
+/**
+ * Scan backward from end of `beforeText` to extract the trailing opening tag name.
+ * Properly ignores quoted attribute values containing `>`, skips closing/self-closing/comment/declaration tags.
+ * Returns `''` for React fragment `<>`, tag name for `<div ...>`, or `null` if not at an opening tag end.
+ */
+function trailingOpeningTagName(beforeText: string): string | null {
+  const trimmed = beforeText.trimEnd();
+  if (!trimmed.endsWith('>')) return null;
+  if (trimmed.endsWith('/>')) return null;
+  if (trimmed.endsWith('-->')) return null;
+  if (trimmed.endsWith('<>')) return '';
+
+  let quote: '' | '"' | "'" = '';
+  let braceDepth = 0;
+  let openIdx = -1;
+  for (let i = trimmed.length - 2; i >= 0; i--) {
+    const ch = trimmed[i]!;
+    if (quote) {
+      if (ch === quote && trimmed[i - 1] !== '\\') quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '}') {
+      braceDepth++;
+      continue;
+    }
+    if (ch === '{') {
+      if (braceDepth > 0) braceDepth--;
+      continue;
+    }
+    if (braceDepth > 0) continue;
+    if (ch === '>') return null;
+    if (ch === '<') {
+      openIdx = i;
+      break;
+    }
+  }
+  if (openIdx < 0) return null;
+  const inside = trimmed.slice(openIdx + 1, trimmed.length - 1);
+  if (!inside || inside.startsWith('/') || inside.startsWith('!') || inside.startsWith('?')) {
+    return null;
+  }
+  const nameMatch = inside.match(/^([A-Za-z_][\w:.-]*)(?:\s|$)/);
+  if (!nameMatch) return null;
+  const name = nameMatch[1]!;
+  if (VOID_HTML_TAGS.has(name.toLowerCase())) return null;
+  return name;
+}
+
+/**
+ * Returns `true` when the caret sits between a matching opening and closing tag:
+ * `<div>|</div>`, `<Button onClick={fn}>|</Button>`, `<motion.div>|</motion.div>`, or `<>|</>`.
+ */
+export function matchTagPairAroundCaret(beforeText: string, afterText: string): boolean {
+  const openName = trailingOpeningTagName(beforeText);
+  if (openName === null) return false;
+  const aTrim = afterText.trimStart();
+  if (openName === '') {
+    return /^<\s*\/\s*>/.test(aTrim);
+  }
+  const closeMatch = aTrim.match(/^<\s*\/\s*([A-Za-z_][\w:.-]*)\s*>/);
+  if (!closeMatch) return false;
+  return closeMatch[1]!.toLowerCase() === openName.toLowerCase();
+}
+
 function matchBracketPairAroundCaret(
   config: LanguageConfiguration | undefined,
   beforeText: string,
@@ -93,6 +166,16 @@ export function evaluateOnEnter(
       if (!rule.beforeText.test(beforeText)) continue;
       if (rule.afterText && !rule.afterText.test(afterText)) continue;
       if (rule.previousLineText && !rule.previousLineText.test(previousLineText)) continue;
+      // For tag-pair IndentOutdent rules, verify open and close tag names actually match
+      // and skip void/self-closing elements (e.g. `<br></div>`, `<div></span>`, `<div /></div>`).
+      if (
+        rule.action.indentAction === IndentAction.IndentOutdent &&
+        rule.afterText &&
+        /^\s*<\//.test(afterText) &&
+        !matchTagPairAroundCaret(beforeText, afterText)
+      ) {
+        continue;
+      }
       matched = rule.action;
       break;
     }
@@ -100,6 +183,17 @@ export function evaluateOnEnter(
 
   // 2. Bracket pair around caret: {|} / [|] / (|)
   if (!matched && matchBracketPairAroundCaret(config, beforeText, afterText)) {
+    matched = { indentAction: IndentAction.IndentOutdent };
+  }
+
+  // 2b. Tag pair fallback for markup/JSX configs that declare '<'->'>' in brackets or surroundingPairs
+  if (
+    !matched &&
+    (autoIndent === 'advanced' || autoIndent === 'full') &&
+    (config?.brackets?.some(([o, c]) => o === '<' && c === '>') ||
+      config?.surroundingPairs?.some((p) => p.open === '<' && p.close === '>')) &&
+    matchTagPairAroundCaret(beforeText, afterText)
+  ) {
     matched = { indentAction: IndentAction.IndentOutdent };
   }
 

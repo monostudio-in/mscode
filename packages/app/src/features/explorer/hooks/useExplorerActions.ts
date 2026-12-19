@@ -17,6 +17,7 @@ import { detectMediaMode } from '@/core/media/mediaKinds';
 import { migrateFileMetadata, recordFileEdited } from '@/core/services/fileMetadataService';
 import { confirmAndOpenFileWithBinaryGuard } from '@/core/services/binaryFileGuard';
 import { installMsxtExtensionWithFeedback, isMsxtFile } from '@/features/extensions/services/msxtIconService';
+import { useCompareModalStore } from '@/features/compare/compareModalStore';
 import {
   copySelectedRelativePaths,
   copySelectedTree,
@@ -444,15 +445,25 @@ export function useExplorerActions() {
             const isBookmarked = useExplorerStore.getState().bookmarkedFiles.some(
               (b) => b.path.replace(/\\/g, '/').replace(/\/+$/, '') === cleanTarget,
             );
-            return [{
-              id: 'toggle-bookmark-file',
-              label: isBookmarked ? t('Remove Bookmark') : t('Bookmark'),
-              icon: 'star',
-              onClick: () => {
-                const added = useExplorerStore.getState().toggleBookmarkFile(clickedFile.path, clickedFile.name);
-                toast.info(added ? t('Bookmarked {0}', clickedFile.name) : t('Removed bookmark for {0}', clickedFile.name));
+            return [
+              {
+                id: 'compare-file',
+                label: t('Compare…'),
+                icon: 'files',
+                onClick: () => {
+                  useCompareModalStore.getState().openForFile(clickedFile.path, clickedFile.name);
+                },
               },
-            }];
+              {
+                id: 'toggle-bookmark-file',
+                label: isBookmarked ? t('Remove Bookmark') : t('Bookmark'),
+                icon: 'star',
+                onClick: () => {
+                  const added = useExplorerStore.getState().toggleBookmarkFile(clickedFile.path, clickedFile.name);
+                  toast.info(added ? t('Bookmarked {0}', clickedFile.name) : t('Removed bookmark for {0}', clickedFile.name));
+                },
+              },
+            ];
           })() : []),
         ] : []
       },

@@ -13,6 +13,7 @@ import type { TextModel } from '../../common/model/TextModel';
 import {
   BUILTIN_CLIPBOARD_COMMANDS,
   createMenuEvalContext,
+  extractSelectedUrl,
   MenuId,
   menus,
   registerDefaultEditorMenuEntries,
@@ -292,6 +293,7 @@ export class ContextMenuContribution implements IContextMenuContribution {
     const pos = this.host.getPosition();
     const lang = this.host.getLanguageIdAtPosition(pos.lineNumber, pos.column);
     this.host.setContext('editorHasSelection', !this.host.selection.isEmpty);
+    this.host.setContext('editorHasSelectedUrl', this.hasSelectedUrl());
     this.host.setContext('editorHasMultipleSelections', this.host.selection.hasMultipleCursors);
     this.host.setContext('editorReadonly', this.host.isReadOnly());
     this.host.setContext('editorLangId', lang);
@@ -318,6 +320,18 @@ export class ContextMenuContribution implements IContextMenuContribution {
       'editorHasSignatureHelpProvider',
       languageFeatures.getSignatureHelpProviders(lang).length > 0,
     );
+  }
+
+  private hasSelectedUrl(): boolean {
+    if (this.host.selection.isEmpty) return false;
+    const model = this.host.getModel();
+    const a = this.host.selection.anchor;
+    const b = this.host.selection.active;
+    const start = Math.min(model.getOffsetAt(a.lineNumber, a.column), model.getOffsetAt(b.lineNumber, b.column));
+    const end = Math.max(model.getOffsetAt(a.lineNumber, a.column), model.getOffsetAt(b.lineNumber, b.column));
+    // Guard against huge selections
+    if (end - start <= 0 || end - start > 2048) return false;
+    return extractSelectedUrl(model.getValue().slice(start, end)) !== null;
   }
 
   private computeSafeArea(lh: number): RectBox {

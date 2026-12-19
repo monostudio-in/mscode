@@ -1,5 +1,5 @@
 import type { ILanguageExtensionPoint, LanguageConfiguration } from './languageConfigurationTypes';
-import { JS_TS_CONFIG } from './configurations/javascript';
+import { JS_TS_CONFIG, JSX_CONFIG } from './configurations/javascript';
 import { JSON_CONFIG } from './configurations/json';
 import { CSS_CONFIG } from './configurations/css';
 import { HTML_CONFIG } from './configurations/html';
@@ -106,8 +106,8 @@ export function registerDefaultLanguageConfigurations(): void {
   });
   setLanguageConfiguration('javascript', JS_TS_CONFIG);
   setLanguageConfiguration('typescript', JS_TS_CONFIG);
-  setLanguageConfiguration('javascriptreact', JS_TS_CONFIG);
-  setLanguageConfiguration('typescriptreact', JS_TS_CONFIG);
+  setLanguageConfiguration('javascriptreact', JSX_CONFIG);
+  setLanguageConfiguration('typescriptreact', JSX_CONFIG);
 
   registerLanguage({ id: 'json', extensions: ['.json'], aliases: ['JSON'] });
   setLanguageConfiguration('json', JSON_CONFIG);

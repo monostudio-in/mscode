@@ -11,7 +11,7 @@ import { useFilePickerStore } from '@/store/filePickerStore';
 import { usePaletteStore } from '@/store/paletteStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { analyzeClipboard } from '@/features/explorer/smartPaste';
-import { readSmartPasteClipboard } from '@/features/explorer/smartPaste/clipboard';
+import { readClipboardText } from '@/features/explorer/utils/clipboardRead';
 import { t, useLocale } from '@/core/l10n';
 import {
   getRecentComparableTabs,
@@ -148,15 +148,27 @@ export const CompareModal: React.FC = () => {
     if (!targetFilePath || busy) return;
     setBusy(true);
     try {
-      const clipText = await readSmartPasteClipboard();
+      const clipText = await readClipboardText();
       if (!clipText) {
+        setBusy(false);
+        const notifId = `compare_clip_${Date.now()}`;
         useNotificationStore.getState().addNotification({
+          id: notifId,
           type: 'info',
           title: t('Compare'),
           source: t('Compare'),
-          message: t('Clipboard is empty.'),
+          message: t('Clipboard is empty or blocked by browser permissions. Use "Paste in Editor" instead.'),
+          actions: [
+            {
+              label: t('Paste in Editor'),
+              variant: 'type1',
+              onClick: () => {
+                useNotificationStore.getState().removeNotification(notifId);
+                setMode('paste');
+              },
+            },
+          ],
         });
-        setBusy(false);
         return;
       }
       const activePath = targetFilePath;

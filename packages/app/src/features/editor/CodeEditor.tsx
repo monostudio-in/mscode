@@ -2,9 +2,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createMonoEditor,
+  extractSelectedUrl,
   type IMonoEditor,
   languages,
   monoThemeService,
+  OPEN_IN_BROWSER_COMMAND,
   registerBuiltinThemes,
   Uri,
 } from '@mono/editor';
@@ -266,6 +268,16 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       void commands.executeCommand('workbench.action.files.save');
     });
 
+    // Open selected link/URL in Mono Browser by default
+    const subOpenInBrowser = editor.registerCommand(OPEN_IN_BROWSER_COMMAND, () => {
+      const sel = editor.getSelection?.();
+      const model = editor.getModel?.();
+      if (!sel || !model || typeof model.getValueInRange !== 'function') return;
+      const url = extractSelectedUrl(model.getValueInRange(sel));
+      if (!url) return;
+      void commands.executeCommand('mscode.browser.open', url);
+    });
+
     // Focus handoff: focusing text inside a split pane immediately activates its EditorGroup
     const subFocus = editor.onDidFocusEditorText?.(() => {
       const part = useEditorPartStore.getState();
@@ -437,6 +449,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       subGotoSymbol?.dispose();
       subViewProblems.dispose();
       subSave.dispose();
+      subOpenInBrowser.dispose();
       useActiveEditorStore.getState().unregisterEditor(tabId, editor, groupId);
       const nextEditor = useActiveEditorStore.getState().activeEditor;
       commands.setActiveEditor?.(nextEditor as any);

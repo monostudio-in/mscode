@@ -168,6 +168,83 @@ export function buildSelectedTree(
   return lines.join('\n');
 }
 
+export interface TreeDirEntry {
+  path: string;
+  isDirectory: boolean;
+}
+
+/**
+ * Recursively expand any directory in `selectedPaths` to collect all nested folders and files
+ * (with cycle protection and a generous entry cap so mobile WebViews never hang).
+ */
+export async function collectRecursiveTreePaths(
+  selectedPaths: string[],
+  dirLookup: Record<string, boolean>,
+  readDir: (dirPath: string) => Promise<TreeDirEntry[]>,
+  opts?: { maxEntries?: number; isDirectoryFallback?: (targetPath: string) => Promise<boolean> },
+): Promise<{ paths: string[]; dirLookup: Record<string, boolean>; truncated: boolean }> {
+  const maxEntries = opts?.maxEntries ?? 2000;
+  const nextDirLookup: Record<string, boolean> = { ...dirLookup };
+  const collected = new Set<string>();
+  const visitedDirs = new Set<string>();
+  const queue: string[] = [];
+  let truncated = false;
+
+  for (const raw of selectedPaths) {
+    const norm = normalizePath(raw);
+    if (!norm) continue;
+    collected.add(norm);
+
+    let isDir = nextDirLookup[norm];
+    if (isDir === undefined && opts?.isDirectoryFallback) {
+      try {
+        isDir = await opts.isDirectoryFallback(norm);
+        nextDirLookup[norm] = isDir;
+      } catch {
+        isDir = false;
+      }
+    }
+    if (isDir && !visitedDirs.has(norm)) {
+      visitedDirs.add(norm);
+      queue.push(norm);
+    }
+  }
+
+  while (queue.length > 0 && !truncated) {
+    const currentDir = queue.shift()!;
+    let entries: TreeDirEntry[];
+    try {
+      entries = await readDir(currentDir);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const childPath = normalizePath(entry.path);
+      if (!childPath) continue;
+      if (collected.size >= maxEntries) {
+        truncated = true;
+        break;
+      }
+      collected.add(childPath);
+      if (entry.isDirectory) {
+        nextDirLookup[childPath] = true;
+        if (!visitedDirs.has(childPath)) {
+          visitedDirs.add(childPath);
+          queue.push(childPath);
+        }
+      } else {
+        nextDirLookup[childPath] = false;
+      }
+    }
+  }
+
+  return {
+    paths: Array.from(collected),
+    dirLookup: nextDirLookup,
+    truncated,
+  };
+}
+
 /** Robust clipboard writer with textarea fallback for mobile WebViews. */
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {

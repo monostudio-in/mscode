@@ -28,8 +28,13 @@ export const HTML_CONFIG: LanguageConfiguration = {
   },
   onEnterRules: [
     {
-      beforeText: /<([_:\w][_:\w-.\d]*)(?:\s[^>]*)?>\s*$/,
-      afterText: /^<\/([_:\w][_:\w-.\d]*)\s*>/,
+      beforeText: /<>\s*$/,
+      afterText: /^\s*<\/>/,
+      action: { indentAction: IndentAction.IndentOutdent },
+    },
+    {
+      beforeText: />\s*$/,
+      afterText: /^\s*<\/([_:\w][_:\w-.\d]*)\s*>/,
       action: { indentAction: IndentAction.IndentOutdent },
     },
     {

@@ -1,3 +1,4 @@
+import { IndentAction } from '../../core/enums';
 import type { LanguageConfiguration } from '../languageConfigurationTypes';
 import { C_STYLE_BRACKET_ENTER_RULES, C_STYLE_DOC_ENTER_RULES, C_STYLE_INDENTATION } from './shared';
 
@@ -27,4 +28,22 @@ export const JS_TS_CONFIG: LanguageConfiguration = {
   folding: {
     markers: { start: /^\s*\/\/\s*#?region\b/, end: /^\s*\/\/\s*#?endregion\b/ },
   },
+};
+
+export const JSX_CONFIG: LanguageConfiguration = {
+  ...JS_TS_CONFIG,
+  onEnterRules: [
+    {
+      beforeText: /<>\s*$/,
+      afterText: /^\s*<\/>/,
+      action: { indentAction: IndentAction.IndentOutdent },
+    },
+    {
+      beforeText: />\s*$/,
+      afterText: /^\s*<\/([_:\w][_:\w-.\d]*)\s*>/,
+      action: { indentAction: IndentAction.IndentOutdent },
+    },
+    ...C_STYLE_DOC_ENTER_RULES,
+    ...C_STYLE_BRACKET_ENTER_RULES,
+  ],
 };

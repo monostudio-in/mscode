@@ -182,6 +182,87 @@ function mapCompletionKind(tsKind: string): number {
   }
 }
 
+export interface RankableCompletionEntry {
+  name: string;
+  sortText?: string;
+  filterText?: string;
+  kind?: string;
+}
+
+/** Extract the active identifier / JSX tag prefix immediately before `offset`. */
+export function extractCompletionPrefix(text: string, offset: number): string {
+  const safeOffset = Math.max(0, Math.min(text.length, offset));
+  const start = Math.max(0, safeOffset - 128);
+  const before = text.slice(start, safeOffset);
+  const match = before.match(/[A-Za-z0-9_$]+$/);
+  return match ? match[0] : '';
+}
+
+function isSubsequenceMatch(haystackLow: string, needleLow: string): boolean {
+  let j = 0;
+  for (let i = 0; i < haystackLow.length && j < needleLow.length; i++) {
+    if (haystackLow[i] === needleLow[j]) j++;
+  }
+  return j === needleLow.length;
+}
+
+/**
+ * Filter and rank raw TypeScript completion entries against `prefix` BEFORE slicing to `maxItems`.
+ * Prevents JSX intrinsic elements, React components, and scoped symbols from being dropped when
+ * globals/auto-imports push the raw list past 250 entries.
+ */
+export function selectCompletionEntries<T extends RankableCompletionEntry>(
+  entries: readonly T[],
+  prefix: string,
+  maxItems = 250,
+): T[] {
+  if (entries.length === 0 || maxItems <= 0) return [];
+  const compareSortText = (a: T, b: T): number => {
+    const sa = a.sortText ?? '';
+    const sb = b.sortText ?? '';
+    if (sa !== sb) return sa < sb ? -1 : 1;
+    const na = a.name;
+    const nb = b.name;
+    if (na.length !== nb.length) return na.length - nb.length;
+    return na < nb ? -1 : na > nb ? 1 : 0;
+  };
+
+  if (!prefix) {
+    if (entries.length <= maxItems) return [...entries];
+    return [...entries].sort(compareSortText).slice(0, maxItems);
+  }
+
+  const pLow = prefix.toLowerCase();
+  const buckets: [T[], T[], T[], T[], T[]] = [[], [], [], [], []];
+
+  for (const entry of entries) {
+    const target = entry.filterText ?? entry.name;
+    const tLow = target.toLowerCase();
+    if (target === prefix) {
+      buckets[0].push(entry);
+    } else if (target.startsWith(prefix)) {
+      buckets[1].push(entry);
+    } else if (tLow.startsWith(pLow)) {
+      buckets[2].push(entry);
+    } else if (tLow.includes(pLow)) {
+      buckets[3].push(entry);
+    } else if (isSubsequenceMatch(tLow, pLow)) {
+      buckets[4].push(entry);
+    }
+  }
+
+  const result: T[] = [];
+  for (const bucket of buckets) {
+    if (bucket.length === 0) continue;
+    if (bucket.length > 1) bucket.sort(compareSortText);
+    for (const item of bucket) {
+      result.push(item);
+      if (result.length >= maxItems) return result;
+    }
+  }
+  return result;
+}
+
 function mapSymbolKind(tsKind: string): number {
   switch (tsKind) {
     case 'module':
@@ -1000,8 +1081,9 @@ export class TsLspEngine {
       return { isIncomplete: false, items: [] };
     }
 
+    const prefix = extractCompletionPrefix(sf.text, offset);
     const maxItems = 250;
-    const entries = info.entries.slice(0, maxItems);
+    const entries = selectCompletionEntries(info.entries, prefix, maxItems);
     const items = entries.map((e) => {
       const replacementSpan = e.replacementSpan ?? info.optionalReplacementSpan;
       const textEdit = replacementSpan

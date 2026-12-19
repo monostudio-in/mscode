@@ -12,6 +12,7 @@ import {
 } from '@/core/services/fileMetadataService';
 import {
   buildSelectedTree,
+  collectRecursiveTreePaths,
   copyTextToClipboard,
   formatRelativePaths,
   getParentDirPath,
@@ -390,27 +391,50 @@ export async function copySelectedRelativePaths(explicitPaths?: string[]): Promi
   );
 }
 
-/** Copy a pruned ASCII tree (root + ancestor folders + ONLY selected items) to clipboard. */
+/** Copy an ASCII tree (root + parent/ancestor folders + selected items + all nested children of selected folders) to clipboard. */
 export async function copySelectedTree(explicitPaths?: string[]): Promise<void> {
   const { selectedPaths, workspacePath, workspaceName, loadedDirEntries } =
     useExplorerStore.getState();
   const paths = explicitPaths ?? selectedPaths;
   if (paths.length === 0) return;
 
-  const dirLookup: Record<string, boolean> = {};
+  const initialDirLookup: Record<string, boolean> = {};
   for (const entries of Object.values(loadedDirEntries)) {
     for (const entry of entries) {
-      dirLookup[normalizePath(entry.path)] = entry.isDirectory;
+      initialDirLookup[normalizePath(entry.path)] = entry.isDirectory;
     }
   }
 
-  const treeText = buildSelectedTree(paths, workspacePath, workspaceName, dirLookup);
+  const expanded = await collectRecursiveTreePaths(
+    paths,
+    initialDirLookup,
+    async (dirPath) => {
+      const entries = await fs.readDir(dirPath);
+      return entries.map((e) => ({ path: e.path, isDirectory: e.isDirectory }));
+    },
+    {
+      isDirectoryFallback: async (targetPath) => {
+        if (typeof fs.stat !== 'function') return false;
+        const st = await fs.stat(targetPath);
+        return Boolean(st?.isDirectory);
+      },
+    },
+  );
+
+  const treeText = buildSelectedTree(
+    expanded.paths,
+    workspacePath,
+    workspaceName,
+    expanded.dirLookup,
+  );
   if (!treeText) return;
 
   await copyTextToClipboard(treeText);
   showQuickToast(
     t('Copied Tree'),
-    tn('Copied tree structure for {0} selected item.', 'Copied tree structure for {0} selected items.', paths.length),
-    'success',
+    expanded.truncated
+      ? t('Copied tree structure (truncated at 2,000 entries).')
+      : tn('Copied tree structure for {0} selected item.', 'Copied tree structure for {0} selected items.', paths.length),
+    expanded.truncated ? 'warning' : 'success',
   );
 }

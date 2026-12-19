@@ -160,12 +160,55 @@ export const BUILTIN_CLIPBOARD_COMMANDS = {
   SelectAll: 'editor.action.selectAll',
 } as const;
 
+export const OPEN_IN_BROWSER_COMMAND = 'editor.action.openLinkInBrowser';
+
+/**
+ * Extract a navigable http(s) URL from a single-line editor selection.
+ * Trims surrounding quotes/brackets/trailing punctuation and accepts bare `localhost[:port]` URLs.
+ */
+export function extractSelectedUrl(raw: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('\n') || trimmed.includes('\r')) return null;
+
+  // Strip paired or stray surrounding wrappers common in source code (`"https://..."`, `<https://...>`, etc.)
+  let candidate = trimmed.replace(/^[`"'<(\[{]+/, '').replace(/[`"'>)\]}.,;]+$/, '');
+  if (!candidate || /\s/.test(candidate)) return null;
+
+  if (/^www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+/i.test(candidate)) {
+    candidate = `https://${candidate}`;
+  } else if (/^localhost(?::\d{1,5})?(?:[/?#].*)?$/i.test(candidate)) {
+    candidate = `http://${candidate}`;
+  }
+
+  if (!/^https?:\/\//i.test(candidate)) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 export function registerDefaultEditorMenuEntries(): void {
   if (builtinsRegistered) return;
   builtinsRegistered = true;
 
   const entries: MonoMenuEntry[] = [
     // Navigation
+    {
+      id: 'mono.ctx.openInBrowser',
+      menu: MenuId.EditorContext,
+      command: OPEN_IN_BROWSER_COMMAND,
+      title: 'Open in Browser',
+      icon: MENU_ICONS.globe,
+      group: '1_navigation',
+      order: 5,
+      when: 'editorHasSelectedUrl',
+      touchToolbar: 'overflow',
+    },
     {
       id: 'mono.ctx.gotoDefinition',
       menu: MenuId.EditorContext,
