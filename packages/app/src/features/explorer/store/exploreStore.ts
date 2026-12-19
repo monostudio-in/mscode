@@ -6,6 +6,14 @@ import type { FileStat } from '@/core/fileSystem/IFileSystem';
 import { loadGlobalState, saveGlobalState } from '@/core/services/storageService';
 import { useRecentStore } from '@/store/recentStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import {
+  registerExplorerWorkspaceBridge,
+  useWorkspaceFoldersStore,
+} from '@/features/workspace/workspaceFoldersStore';
+import {
+  migrateLegacyLastWorkspace,
+  serializeLastWorkspace,
+} from '@/features/workspace/workspacePathResolver';
 
 export type InlineAction = {
   type: 'newFile' | 'newFolder' | 'rename';
@@ -438,7 +446,13 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
 
   collapseAllFolders: async () => {
     const { workspaceName, workspacePath } = get();
-    const next = workspacePath ? [workspacePath] : [];
+    const folders = useWorkspaceFoldersStore.getState().folders;
+    const next =
+      folders.length > 0
+        ? folders.map((f) => f.uri)
+        : workspacePath
+          ? [workspacePath]
+          : [];
     set({ expandedFolders: next, rootExpanded: true });
     writeRootExpanded(workspacePath, true);
 
@@ -486,21 +500,36 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   initWorkspace: async () => {
     const config = await loadGlobalState();
     if (config && config.lastWorkspace) {
-      const wsPath = config.lastWorkspace.path ?? null;
+      const migrated = migrateLegacyLastWorkspace(config.lastWorkspace);
       const settings = useSettingsStore.getState().settings;
       const restoreExpanded = settings['workbench.session.restoreExpandedFolders'] !== false;
       const restoreScroll = settings['workbench.session.restoreExplorerScroll'] !== false;
+
+      if (migrated.folders.length > 0) {
+        useWorkspaceFoldersStore.getState().replaceAll(migrated.folders, {
+          activeFolderId: migrated.activeFolderId,
+          persist: false,
+        });
+      } else {
+        useWorkspaceFoldersStore.getState().replaceAll([], { persist: false });
+      }
+
+      const activeFolder = useWorkspaceFoldersStore.getState().getActiveFolder();
+      const wsPath = activeFolder?.uri ?? config.lastWorkspace.path ?? null;
+      const wsName = activeFolder?.name ?? config.lastWorkspace.name ?? null;
+      const allRootUris = useWorkspaceFoldersStore.getState().folders.map((f) => f.uri);
+
       const lsScroll = readExplorerScrollSnapshot(wsPath);
       const fsSavedAt = typeof config.lastWorkspace.scrollSavedAt === 'number' ? config.lastWorkspace.scrollSavedAt : 0;
       const fsTop = typeof config.lastWorkspace.scrollTop === 'number' ? Math.max(0, Math.round(config.lastWorkspace.scrollTop)) : 0;
       const fsLeft = typeof config.lastWorkspace.scrollLeft === 'number' ? Math.max(0, Math.round(config.lastWorkspace.scrollLeft)) : 0;
       const useLs = Boolean(lsScroll && lsScroll.savedAt >= fsSavedAt);
       set({
-        workspaceName: config.lastWorkspace.name,
+        workspaceName: wsName,
         workspacePath: wsPath,
         expandedFolders: restoreExpanded
-          ? (config.lastWorkspace.expandedFolders || [])
-          : (wsPath ? [wsPath] : []),
+          ? (config.lastWorkspace.expandedFolders || allRootUris)
+          : allRootUris,
         rootExpanded: readRootExpanded(wsPath),
         explorerScrollTop: restoreScroll ? (useLs ? lsScroll!.scrollTop : fsTop) : 0,
         explorerScrollLeft: restoreScroll ? (useLs ? lsScroll!.scrollLeft : fsLeft) : 0,
@@ -510,11 +539,18 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
 
   preloadWorkspaceFiles: async (explicitWorkspacePath, explicitExpanded) => {
     const state = get();
-    const wsPath = explicitWorkspacePath !== undefined ? explicitWorkspacePath : state.workspacePath;
-    if (!wsPath) return;
+    const rootUris =
+      explicitWorkspacePath !== undefined
+        ? (explicitWorkspacePath ? [explicitWorkspacePath] : [])
+        : useWorkspaceFoldersStore.getState().folders.map((f) => f.uri);
+    const fallbackRoots = rootUris.length > 0 ? rootUris : (state.workspacePath ? [state.workspacePath] : []);
+    if (fallbackRoots.length === 0) return;
 
-    const rawDirs = [wsPath, ...(explicitExpanded ?? state.expandedFolders ?? [])];
-    const uniqueDirs = Array.from(new Set(rawDirs.filter((p): p is string => typeof p === 'string' && p.length > 0))).slice(0, 24);
+    const expandedList = explicitExpanded ?? state.expandedFolders ?? [];
+    const perRootBudget = Math.max(4, Math.floor(24 / fallbackRoots.length));
+    const uniqueDirs = Array.from(
+      new Set([...fallbackRoots, ...expandedList].filter((p): p is string => typeof p === 'string' && p.length > 0)),
+    ).slice(0, Math.max(24, fallbackRoots.length * perRootBudget));
 
     const nextStats: Record<string, FileStat[]> = {};
     const nextEntries: Record<string, Array<{ path: string; isDirectory: boolean }>> = {};
@@ -557,20 +593,26 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
       dragOverPath: null,
       touchDragPos: null,
     });
+
+    if (name && path) {
+      useWorkspaceFoldersStore.getState().replaceAll(
+        [{ uri: path, name }],
+        { persist: false },
+      );
+    } else {
+      useWorkspaceFoldersStore.getState().replaceAll([], { persist: false });
+    }
     
     const currentGlobalState = await loadGlobalState() || {};
+    const wsState = useWorkspaceFoldersStore.getState();
     await saveGlobalState({
       ...currentGlobalState,
-      lastWorkspace: name && path
-        ? {
-            name,
-            path,
-            expandedFolders: [path],
-            scrollTop: lsScroll?.scrollTop ?? 0,
-            scrollLeft: lsScroll?.scrollLeft ?? 0,
-            scrollSavedAt: Date.now(),
-          }
-        : null,
+      lastWorkspace: serializeLastWorkspace(wsState.folders, wsState.activeFolderId, {
+        expandedFolders: path ? [path] : [],
+        scrollTop: lsScroll?.scrollTop ?? 0,
+        scrollLeft: lsScroll?.scrollLeft ?? 0,
+        scrollSavedAt: Date.now(),
+      }),
     });
     
     if (name && path) {
@@ -585,3 +627,20 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   
   
 }));
+
+// Keep legacy workspacePath / workspaceName derived strictly from workspaceFoldersStore
+registerExplorerWorkspaceBridge((activeFolder, folders) => {
+  const cur = useExplorerStore.getState();
+  const nextPath = activeFolder?.uri ?? null;
+  const nextName = activeFolder?.name ?? null;
+  if (cur.workspacePath !== nextPath || cur.workspaceName !== nextName) {
+    useExplorerStore.setState({
+      workspacePath: nextPath,
+      workspaceName: nextName,
+      expandedFolders:
+        folders.length > 0
+          ? Array.from(new Set([...cur.expandedFolders, ...folders.map((f) => f.uri)]))
+          : [],
+    });
+  }
+});

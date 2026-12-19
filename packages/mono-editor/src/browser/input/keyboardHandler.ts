@@ -270,8 +270,18 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
     case 'ArrowUp': {
       e.preventDefault();
       if (selection.hasMultipleCursors) {
-        moveAllCursors(model, selection, (p) => ({ lineNumber: p.lineNumber - 1, column: p.column }), extend);
+        moveAllCursors(model, selection, (p) => {
+          if (p.lineNumber <= 1) return { lineNumber: 1, column: 1 };
+          return { lineNumber: p.lineNumber - 1, column: p.column };
+        }, extend);
         st.onChange({ kind: 'move' });
+        break;
+      }
+      if (lineNumber <= 1) {
+        if (column > 1) {
+          st.setGoalColumn(null);
+          move(1, 1, false);
+        }
         break;
       }
       if (st.goalColumn == null) st.setGoalColumn(selection.active.column);
@@ -281,8 +291,21 @@ export function handleEditorKeyDown(e: KeyboardEvent, st: KeyboardHandlerState):
     case 'ArrowDown': {
       e.preventDefault();
       if (selection.hasMultipleCursors) {
-        moveAllCursors(model, selection, (p) => ({ lineNumber: p.lineNumber + 1, column: p.column }), extend);
+        moveAllCursors(model, selection, (p) => {
+          if (p.lineNumber >= lineCount) {
+            return { lineNumber: lineCount, column: model.getLineContent(lineCount).length + 1 };
+          }
+          return { lineNumber: p.lineNumber + 1, column: p.column };
+        }, extend);
         st.onChange({ kind: 'move' });
+        break;
+      }
+      if (lineNumber >= lineCount) {
+        const endCol = model.getLineContent(lineCount).length + 1;
+        if (column < endCol) {
+          st.setGoalColumn(null);
+          move(lineCount, endCol, false);
+        }
         break;
       }
       if (st.goalColumn == null) st.setGoalColumn(selection.active.column);

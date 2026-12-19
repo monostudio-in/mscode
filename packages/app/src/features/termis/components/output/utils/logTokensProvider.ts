@@ -153,13 +153,30 @@ export function tokenizeOutputLogLine(line: string): MonoToken[] {
     return tokens;
   }
 
-  // [Process Killed by User] / [Stopped] / [Cancelled]
-  const killedMatch = /^\[(?:Process Killed[^\]]*|Stopped|Cancelled|Aborted)\]/.exec(trimmed);
+  // [Process Killed by User] / [Killed] / [Stopped] / [Cancelled]
+  const killedMatch = /^\[(?:Process Killed[^\]]*|Killed|Stopped|Cancelled|Aborted)\]/.exec(trimmed);
   if (killedMatch) {
     const start = leadingWs;
     const end = start + killedMatch[0].length;
     push(tokens, start, end, 'invalid');
     tokenizeStatusTail(line, end, tokens, false);
+    return tokens;
+  }
+
+  // [Terminal] proot  [PM] apk
+  const terminalPmMatch = /^\[Terminal\]/.exec(trimmed);
+  if (terminalPmMatch) {
+    const start = leadingWs;
+    const end = start + terminalPmMatch[0].length;
+    push(tokens, start, end, 'keyword');
+    const pmIdx = line.indexOf('[PM]', end);
+    if (pmIdx > end) {
+      tokenizeStatusTail(line.slice(0, pmIdx), end, tokens, false);
+      push(tokens, pmIdx, pmIdx + 4, 'type');
+      tokenizeStatusTail(line, pmIdx + 4, tokens, false);
+    } else {
+      tokenizeStatusTail(line, end, tokens, false);
+    }
     return tokens;
   }
 
@@ -193,12 +210,13 @@ export function tokenizeOutputLogLine(line: string): MonoToken[] {
     return tokens;
   }
 
-  // [INFO] / [System] / [NOTICE] / [DEBUG] / [TRACE]
-  const infoMatch = /^(?:\[\d{2}:\d{2}:\d{2}\]\s*)?\[(INFO|System|NOTICE|DEBUG|TRACE|LSP)\]/i.exec(trimmed);
+  // [INFO] / [System] / [NOTICE] / [DEBUG] / [TRACE] / [LSP] / [Java] / [Hint]
+  const infoMatch = /^(?:\[\d{2}:\d{2}:\d{2}\]\s*)?\[(INFO|System|NOTICE|DEBUG|TRACE|LSP|Java|Hint)\]/i.exec(trimmed);
   if (infoMatch) {
     const start = leadingWs;
     const label = (infoMatch[1] || '').toUpperCase();
-    const role: MonoTokenType = label === 'DEBUG' || label === 'TRACE' ? 'comment' : 'keyword';
+    const role: MonoTokenType =
+      label === 'DEBUG' || label === 'TRACE' || label === 'HINT' ? 'comment' : 'keyword';
     const bracketStart = trimmed.indexOf('[', infoMatch[0].startsWith('[') && /^\[\d/.test(trimmed) ? 1 : 0);
     if (bracketStart > 0) {
       push(tokens, start, start + trimmed.indexOf(']') + 1, 'comment');

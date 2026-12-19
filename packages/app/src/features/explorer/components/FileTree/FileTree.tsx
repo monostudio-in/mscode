@@ -5,6 +5,7 @@ import { fs } from '@/core/fileSystem';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
 import { useTabStore } from '@/store/tabStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
+import { useWorkspaceFoldersStore } from '@/features/workspace/workspaceFoldersStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { resolveWorkspaceVirtualGit } from '@/features/git/core/modules/virtualGitBridge';
@@ -18,6 +19,7 @@ import { TreeNode }            from './components/TreeNode';
 import { InlineInput }         from './components/InlineInput';
 import { ExplorerInputModal }  from './components/ExplorerInputModal';
 import { EmptyWorkspace }      from './components/EmptyWorkspace';
+import { MultiRootFileTree }   from './MultiRootFileTree';
 import { resolveExplorerMetrics } from './constant/constants';
 import { useExplorerActions }  from '../../hooks/useExplorerActions';
 import {
@@ -190,6 +192,8 @@ export const FileTree: React.FC = () => {
     draggingPaths, dragOverPath, dragMode, touchDragPos,
     setDragState, clearDragState,
   } = useExplorerStore();
+  const workspaceFolders = useWorkspaceFoldersStore((s) => s.folders);
+  const isMultiRoot = workspaceFolders.length >= 2;
 
   const {
     handleFileClick,
@@ -545,9 +549,31 @@ export const FileTree: React.FC = () => {
       onDragLeave={handleRootDragLeave}
       onDrop={handleRootDrop}
     >
-      {!workspacePath && !inlineAction && <EmptyWorkspace />}
+      {!workspacePath && !isMultiRoot && !inlineAction && <EmptyWorkspace />}
 
-      {workspacePath && (
+      {isMultiRoot && (
+        <div style={{ flex: 1 }}>
+          <MultiRootFileTree
+            folders={workspaceFolders}
+            openFilePaths={openFilePaths}
+            openDirAncestors={openDirAncestors}
+            filterQuery={filterQuery}
+            normalizedQuery={normalizedQuery}
+            matchesFilter={matchesFilter}
+            nowMs={nowMs}
+            metrics={metrics}
+            showFolderIcon={showFolderIcon}
+            explorerInputMode={explorerInputMode}
+            onFileClick={handleFileClick}
+            onContextMenu={handleContextMenu}
+            onInlineSubmit={handleInlineSubmit}
+            onLongPress={handleLongPress}
+            onDropMoveOrCopy={handleDropMoveOrCopy}
+          />
+        </div>
+      )}
+
+      {!isMultiRoot && workspacePath && (
         <div style={{ flex: 1 }}>
           <Collapsible
             expanded={rootExpanded}

@@ -5,6 +5,7 @@ import { useActivityBarStore }  from '@/store/activityBarStore';
 import { sidebarRegistry }      from '@/core/extensionAPI/registry/sidebarRegistry';
 import { commands }             from '@/core/extensionAPI/registry/commandRegistry';
 import { useExplorerStore }     from '@/features/explorer/store/exploreStore';
+import { useWorkspaceFoldersStore } from '@/features/workspace/workspaceFoldersStore';
 import { contextKeyService }    from '@/core/keybindings/contextKeyService';
 import { useTreeViewRegistry }  from '@/core/extensionAPI/registry/treeViewRegistry';
 import { onDidChangeLocale, t, useLocale } from '@/core/l10n';
@@ -61,6 +62,19 @@ const NORMAL_FILES_ACTIONS: MenuItem[] = [
     label:   'Open Folder...',
     icon:    'folder-opened',
     onClick: () => commands.executeCommand('workbench.action.files.openFolder'),
+  },
+  {
+    id:      'files-add-root-folder',
+    label:   'Add Folder to Workspace…',
+    icon:    'new-folder',
+    onClick: () => commands.executeCommand('workbench.action.addRootFolder'),
+  },
+  {
+    id:      'files-remove-root-folder',
+    label:   'Remove Folder from Workspace',
+    icon:    'close',
+    when:    'workspaceFolderCount >= 2',
+    onClick: () => commands.executeCommand('workbench.action.removeRootFolder'),
   },
   {
     id:      'files-close-folder',
@@ -282,9 +296,25 @@ export function bootstrapExplorer() {
     ],
   });
 
+  const buildNormalFilesActions = (): MenuItem[] => {
+    const folderCount = useWorkspaceFoldersStore.getState().folders.length;
+    return NORMAL_FILES_ACTIONS.map((item) => {
+      if (item.id === 'files-close-folder') {
+        return {
+          ...item,
+          label: folderCount >= 2 ? 'Close Workspace' : 'Close Folder',
+        };
+      }
+      return item;
+    });
+  };
+
   const syncFilesSectionHeader = () => {
     const { selectionMode, selectedPaths } = useExplorerStore.getState();
+    const folderCount = useWorkspaceFoldersStore.getState().folders.length;
     contextKeyService.setContext('explorerSelectionMode', selectionMode);
+    contextKeyService.setContext('workspaceFolderCount', folderCount);
+    contextKeyService.setContext('workbenchState', folderCount === 0 ? 'empty' : folderCount === 1 ? 'folder' : 'workspace');
 
     if (selectionMode) {
       sidebarRegistry.updateSection('explorer', 'files', {
@@ -295,7 +325,7 @@ export function bootstrapExplorer() {
     } else {
       sidebarRegistry.updateSection('explorer', 'files', {
         title: 'Files',
-        actions: NORMAL_FILES_ACTIONS,
+        actions: buildNormalFilesActions(),
         maxOverflow: 4,
       });
     }
@@ -321,6 +351,16 @@ export function bootstrapExplorer() {
       syncFilesSectionHeader();
     }
   });
+
+  useWorkspaceFoldersStore.subscribe((state, prevState) => {
+    if (
+      state.folders.length !== prevState.folders.length ||
+      state.id !== prevState.id
+    ) {
+      syncFilesSectionHeader();
+    }
+  });
+
   contextKeyService.setContext('workspacePath', useExplorerStore.getState().workspacePath);
   syncFilesSectionHeader();
 

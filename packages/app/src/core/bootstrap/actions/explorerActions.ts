@@ -8,10 +8,20 @@ import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useFilePickerStore } from '@/store/filePickerStore';
 import { usePaletteStore } from '@/store/paletteStore';
+import { useModalStore } from '@/store/modalStore';
+import { toast } from '@/store/toastStore';
 import { confirmUnsavedBeforeClosing } from '@/core/services/tabCloseGuard';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 import { resolveExplorerTargetParentPath } from '@/features/explorer/utils/explorerTargetPath';
+import { useWorkspaceFoldersStore } from '@/features/workspace/workspaceFoldersStore';
+import {
+  detectFolderOverlap,
+  isBroadRootPath,
+  normalizeWorkspaceUri,
+  resolveFolderForPath,
+  type WorkspaceFolder,
+} from '@/features/workspace/workspacePathResolver';
 
 type FolderChangeTabMode = 'keepAll' | 'workspaceOnly' | 'closeAll';
 
@@ -165,6 +175,135 @@ const resolveCreateTarget = (type: 'newFile' | 'newFolder'): void => {
   }
 };
 
+async function addFoldersWithValidation(rawPaths: string[]): Promise<WorkspaceFolder[]> {
+  const store = useWorkspaceFoldersStore.getState();
+  const accepted: string[] = [];
+
+  for (const rawPath of rawPaths) {
+    const normalized = normalizeWorkspaceUri(rawPath);
+    if (!normalized) continue;
+
+    // Include already accepted paths from this batch when detecting overlaps
+    const existingWithBatch = [
+      ...store.folders,
+      ...accepted.map((uri, i) => ({
+        id: `batch_${i}`,
+        uri,
+        path: uri.startsWith('content://') ? null : uri,
+        name: uri.split('/').filter(Boolean).pop() || 'Folder',
+        index: store.folders.length + i,
+        kind: (uri.startsWith('content://') ? 'saf' : 'fs') as 'saf' | 'fs',
+        capabilities: store.folders[0]?.capabilities ?? {
+          fs: true,
+          shell: true,
+          git: true,
+          lsp: true,
+          debug: true,
+          watch: true,
+        },
+      })),
+    ];
+
+    const overlap = detectFolderOverlap(existingWithBatch, normalized);
+    if (overlap.kind === 'duplicate') {
+      toast.info(`"${normalized.split('/').filter(Boolean).pop() || normalized}" is already in the workspace.`);
+      continue;
+    }
+
+    if (overlap.kind === 'parent-of-existing') {
+      const conflictNames = overlap.conflicts.map((f) => f.name).join(', ');
+      const choice = await useModalStore.getState().showModal({
+        title: 'Folder Contains Existing Root',
+        message: `"${normalized}" contains folder(s) already in the workspace (${conflictNames}). Add it anyway?`,
+        iconName: 'warning',
+        buttons: ['Add Anyway', 'Skip'],
+      });
+      if (choice !== 'Add Anyway') continue;
+    } else if (overlap.kind === 'child-of-existing') {
+      const conflictNames = overlap.conflicts.map((f) => f.name).join(', ');
+      const choice = await useModalStore.getState().showModal({
+        title: 'Folder Inside Existing Root',
+        message: `"${normalized}" is already inside workspace folder (${conflictNames}). Add it separately?`,
+        iconName: 'warning',
+        buttons: ['Add Anyway', 'Skip'],
+      });
+      if (choice !== 'Add Anyway') continue;
+    }
+
+    if (isBroadRootPath(normalized)) {
+      const choice = await useModalStore.getState().showModal({
+        title: 'Large Folder Warning',
+        message: `"${normalized}" is a broad storage root and may slow down search and file scanning. Add it anyway?`,
+        iconName: 'warning',
+        buttons: ['Add Anyway', 'Skip'],
+      });
+      if (choice !== 'Add Anyway') continue;
+    }
+
+    accepted.push(normalized);
+  }
+
+  if (accepted.length === 0) return [];
+
+  const { added } = useWorkspaceFoldersStore.getState().addFolders(
+    accepted.map((uri) => ({ uri })),
+    { activateFirstAdded: store.folders.length === 0 },
+  );
+
+  if (added.length > 0) {
+    const active = useWorkspaceFoldersStore.getState().getActiveFolder();
+    await syncWorkspaceContext(active?.uri ?? added[0]!.uri);
+    useExplorerStore.getState().triggerRefresh();
+    toast.info(
+      added.length === 1
+        ? `Added "${added[0]!.name}" to workspace.`
+        : `Added ${added.length} folders to workspace.`,
+    );
+  }
+  return added;
+}
+
+async function removeFolderWithConfirmation(folderIdOrUri: string): Promise<void> {
+  const store = useWorkspaceFoldersStore.getState();
+  const target =
+    store.getFolderById(folderIdOrUri) ??
+    store.folders.find((f) => f.uri === normalizeWorkspaceUri(folderIdOrUri)) ??
+    null;
+  if (!target) return;
+
+  const allFolders = store.folders;
+  const tabStore = useTabStore.getState();
+  const closingIds = tabStore.tabs
+    .filter((t) => {
+      if (t.type !== 'code' || !t.filePath) return false;
+      const owner = resolveFolderForPath(allFolders, t.filePath);
+      return owner?.folder.id === target.id;
+    })
+    .map((t) => t.id);
+
+  if (closingIds.length > 0) {
+    const proceed = await confirmUnsavedBeforeClosing(closingIds, {
+      actionContext: `removing "${target.name}" from the workspace`,
+      closeAfterConfirm: false,
+    });
+    if (!proceed) return;
+    const remaining = useTabStore.getState().tabs.filter((t) => !closingIds.includes(t.id));
+    const currentActive = useTabStore.getState().activeTabId;
+    const nextActive =
+      currentActive && remaining.some((t) => t.id === currentActive)
+        ? currentActive
+        : remaining[0]?.id ?? null;
+    useTabStore.setState({ tabs: remaining, activeTabId: nextActive });
+    await useTabStore.getState().saveTabsToStorage();
+  }
+
+  useWorkspaceFoldersStore.getState().removeFolder(target.id);
+  const nextActiveFolder = useWorkspaceFoldersStore.getState().getActiveFolder();
+  await syncWorkspaceContext(nextActiveFolder?.uri ?? null);
+  useExplorerStore.getState().triggerRefresh();
+  toast.info(`Removed "${target.name}" from workspace.`);
+}
+
 export function registerExplorerActions(): void {
   commands.registerCommand(
     'explorer.newFile',
@@ -201,6 +340,21 @@ export function registerExplorerActions(): void {
       });
       if (!selectedPath) return;
 
+      const existingCount = useWorkspaceFoldersStore.getState().folders.length;
+      if (existingCount >= 2) {
+        const choice = await useModalStore.getState().showModal({
+          title: 'Multi-Root Workspace Open',
+          message: `You currently have ${existingCount} folders open. Do you want to replace the workspace or add this folder to it?`,
+          iconName: 'folder',
+          buttons: ['Replace Workspace', 'Add to Workspace', 'Cancel'],
+        });
+        if (!choice || choice === 'Cancel') return;
+        if (choice === 'Add to Workspace') {
+          await addFoldersWithValidation([selectedPath]);
+          return;
+        }
+      }
+
       const proceed = await applyFolderChangeTabs(selectedPath, 'opening a new folder');
       if (!proceed) return;
 
@@ -214,6 +368,69 @@ export function registerExplorerActions(): void {
       category: 'File',
       icon: 'folder',
       shortcut: 'Ctrl+K Ctrl+O',
+    },
+  );
+
+  commands.registerCommand(
+    'workbench.action.addRootFolder',
+    async (explicitPaths?: string | string[]) => {
+      let picked: string[] | null = null;
+      if (typeof explicitPaths === 'string') {
+        picked = [explicitPaths];
+      } else if (Array.isArray(explicitPaths)) {
+        picked = explicitPaths;
+      } else {
+        const disabledPaths = useWorkspaceFoldersStore.getState().folders.map((f) => f.uri);
+        picked = await useFilePickerStore.getState().showMultiFolderPicker({
+          title: 'Add Folder to Workspace',
+          icon: 'new-folder',
+          disabledPaths,
+          disabledBadge: 'In workspace',
+        });
+      }
+      if (!picked || picked.length === 0) return;
+      await addFoldersWithValidation(picked);
+    },
+    {
+      title: 'File: Add Folder to Workspace...',
+      category: 'File',
+      icon: 'new-folder',
+    },
+  );
+
+  commands.registerCommand(
+    'workbench.action.removeRootFolder',
+    async (folderIdOrUri?: string) => {
+      const folders = useWorkspaceFoldersStore.getState().folders;
+      if (folders.length === 0) return;
+
+      if (folderIdOrUri) {
+        await removeFolderWithConfirmation(folderIdOrUri);
+        return;
+      }
+
+      if (folders.length === 1) {
+        await commands.executeCommand('workbench.action.closeFolder');
+        return;
+      }
+
+      usePaletteStore.getState().openQuickPick(
+        'Select folder to remove from workspace',
+        folders.map((f) => ({
+          id: f.id,
+          label: f.name,
+          description: f.uri,
+          leftIcon: 'folder',
+        })),
+        (selected) => {
+          void removeFolderWithConfirmation(selected.id);
+        },
+      );
+    },
+    {
+      title: 'File: Remove Folder from Workspace',
+      category: 'File',
+      icon: 'close',
     },
   );
 

@@ -80,8 +80,10 @@ interface FileListProps {
   isStorageRootView?: boolean;
   /** User settings controlling which metadata pieces are shown. */
   displayOptions?: FilePickerDisplayOptions;
-  mode: 'file' | 'folder' | 'saveAs' | 'multiFile';
+  mode: 'file' | 'folder' | 'saveAs' | 'multiFile' | 'multiFolder';
   selectedPaths: Set<string>;
+  disabledPaths?: string[];
+  disabledBadge?: string;
   /** Folder path the user just navigated back from — receives a subtle highlight. */
   lastReturnedPath?: string | null;
   /** Incrementing token to force re-scanning visible folder stats (e.g., on manual refresh). */
@@ -132,6 +134,7 @@ interface RowProps {
   isSelected: boolean;
   isLastReturned: boolean;
   isDisabled: boolean;
+  disabledBadge?: string;
   isEditing: boolean;
   showCheck: boolean;
   folderMeta?: FolderMetaSummary;
@@ -161,6 +164,7 @@ const FilePickerRow = React.memo<RowProps>(
     isSelected,
     isLastReturned,
     isDisabled,
+    disabledBadge,
     isEditing,
     showCheck,
     folderMeta,
@@ -327,8 +331,26 @@ const FilePickerRow = React.memo<RowProps>(
             </div>
           ) : (
             <div className="ms-filepicker-item-body">
-              <div className="ms-filepicker-item-name">
-                {isRoot && ROOT_STORAGE_LABELS.has(item.name) ? t(item.name) : item.name}
+              <div className="ms-filepicker-item-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {isRoot && ROOT_STORAGE_LABELS.has(item.name) ? t(item.name) : item.name}
+                </span>
+                {isDisabled && disabledBadge && (
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      color: 'var(--ms-text-faded)',
+                      opacity: 0.85,
+                      border: '1px solid var(--ms-border-color, #454545)',
+                      borderRadius: '3px',
+                      padding: '1px 5px',
+                      flexShrink: 0,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    {disabledBadge}
+                  </span>
+                )}
               </div>
               {hasSubRow && isStorageRootView ? (
                 <div className="ms-filepicker-item-meta ms-filepicker-item-meta--inline">
@@ -386,6 +408,8 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       displayOptions = DEFAULT_DISPLAY_OPTIONS,
       mode,
       selectedPaths,
+      disabledPaths,
+      disabledBadge,
       lastReturnedPath = null,
       refreshVersion = 0,
       pendingScrollTop = null,
@@ -757,7 +781,18 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
     }, [visibleFolderKey, refreshVersion]);
 
     const isRoot = currentPath === 'ROOT';
-    const showCheck = (markMode || mode === 'multiFile') && !isRoot;
+    const disabledSet = useMemo(() => {
+      if (!disabledPaths || disabledPaths.length === 0) return null;
+      return new Set(
+        disabledPaths.map((p) => {
+          const clean = p.replace(/\\/g, '/').replace(/\/+$/, '');
+          return clean === '/sdcard' || clean.startsWith('/sdcard/')
+            ? `/storage/emulated/0${clean.slice('/sdcard'.length)}`
+            : clean;
+        }),
+      );
+    }, [disabledPaths]);
+    const showCheckBase = (markMode || mode === 'multiFile' || mode === 'multiFolder') && !isRoot;
     const totalHeight = totalCount * ROW_HEIGHT;
 
     // Trigger read of folderMetaVersion so visible rows refresh when cache updates arrive
@@ -766,10 +801,21 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
     const renderedRows: React.ReactNode[] = [];
     for (let idx = startIndex; idx < endIndex; idx++) {
       const item = items[idx];
+      const normItemPath = item.path.replace(/\\/g, '/').replace(/\/+$/, '');
+      const canonicalItemPath =
+        normItemPath === '/sdcard' || normItemPath.startsWith('/sdcard/')
+          ? `/storage/emulated/0${normItemPath.slice('/sdcard'.length)}`
+          : normItemPath;
+      const isAlreadyInWorkspace = Boolean(disabledSet && disabledSet.has(canonicalItemPath));
       const isEditing = Boolean(inlineEdit && !inlineEdit.isNew && inlineEdit.targetPath === item.path);
       const isSelected = selectedPaths.has(item.path);
       const isLastReturned = Boolean(lastReturnedPath && item.path === lastReturnedPath);
-      const isDisabled = mode === 'folder' && !item.isDirectory;
+      const isDisabled =
+        ((mode === 'folder' || mode === 'multiFolder') && !item.isDirectory) ||
+        isAlreadyInWorkspace;
+      const showCheck =
+        showCheckBase &&
+        (mode !== 'multiFolder' || (item.isDirectory && !isAlreadyInWorkspace));
       const folderMeta = item.isDirectory && needFolderScan ? folderMetaCache.get(item.path) : undefined;
 
       renderedRows.push(
@@ -784,6 +830,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
           isSelected={isSelected}
           isLastReturned={isLastReturned}
           isDisabled={isDisabled}
+          disabledBadge={isAlreadyInWorkspace ? (disabledBadge || t('In workspace')) : undefined}
           isEditing={isEditing}
           showCheck={showCheck}
           folderMeta={folderMeta}

@@ -18,12 +18,13 @@ export interface FileFilter {
 export interface PickerOptions {
   /**
    * Interaction mode:
-   * - `file`      → pick one existing file   → resolves string | null
-   * - `folder`    → navigate then confirm     → resolves string | null
-   * - `saveAs`    → choose directory + name   → resolves string | null  (full path)
-   * - `multiFile` → pick multiple files       → resolves string[] | null
+   * - `file`        → pick one existing file     → resolves string | null
+   * - `folder`      → navigate then confirm      → resolves string | null
+   * - `saveAs`      → choose directory + name    → resolves string | null  (full path)
+   * - `multiFile`   → pick multiple files        → resolves string[] | null
+   * - `multiFolder` → pick multiple folders      → resolves string[] | null
    */
-  mode: 'file' | 'folder' | 'saveAs' | 'multiFile';
+  mode: 'file' | 'folder' | 'saveAs' | 'multiFile' | 'multiFolder';
 
   /** Modal title (auto-derived from mode when omitted). */
   title?: string;
@@ -36,6 +37,10 @@ export interface PickerOptions {
   filters?: FileFilter[];
   /** Folder-mode gate: folder is only selectable when it contains every one of these filenames. */
   requiredFiles?: string[];
+  /** Paths that are already selected/added (shown disabled with badge). */
+  disabledPaths?: string[];
+  /** Optional badge label for disabled paths (defaults to "In workspace"). */
+  disabledBadge?: string;
 
   /** Starting directory. Defaults to 'ROOT'. */
   defaultPath?: string;
@@ -66,6 +71,9 @@ interface FilePickerState {
   /** Open picker in multiFile mode. */
   showMultiPicker(options?: Omit<PickerOptions, 'mode'>): Promise<string[] | null>;
 
+  /** Open picker in multiFolder mode (select one or more folders). */
+  showMultiFolderPicker(options?: Omit<PickerOptions, 'mode'>): Promise<string[] | null>;
+
   /** Resolve the open promise and close the modal. */
   closePicker(result: PickerResult): void;
 }
@@ -86,6 +94,13 @@ export const useFilePickerStore = create<FilePickerState>((set, get) => ({
   showMultiPicker: (options = {}) =>
     new Promise<string[] | null>((resolve) => {
       const opts: PickerOptions = { ...options, mode: 'multiFile' };
+      set({ isOpen: true, options: opts, _resolve: resolve as (r: PickerResult) => void });
+      msEvents.emit('onDidOpenFilePicker', opts);
+    }),
+
+  showMultiFolderPicker: (options = {}) =>
+    new Promise<string[] | null>((resolve) => {
+      const opts: PickerOptions = { ...options, mode: 'multiFolder' };
       set({ isOpen: true, options: opts, _resolve: resolve as (r: PickerResult) => void });
       msEvents.emit('onDidOpenFilePicker', opts);
     }),

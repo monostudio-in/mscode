@@ -164,9 +164,8 @@ export const FilePickerModal: React.FC = () => {
       setRootView('storage');
       setSearchQuery('');
       scheduleScroll(start, 0);
-      // multiFile: start in mark mode so user can multi-select files & folders;
-      // confirm stays disabled until at least one item is marked.
-      setMarkMode(options.mode === 'multiFile');
+      // multiFile/multiFolder: start in mark mode so user can multi-select items across folders.
+      setMarkMode(options.mode === 'multiFile' || options.mode === 'multiFolder');
     } else if (!isOpen) {
       setDialogState(null);
       setOutgoingPage(null);
@@ -561,6 +560,13 @@ export const FilePickerModal: React.FC = () => {
       return;
     }
 
+    if (options.mode === 'multiFolder') {
+      if (item.isDirectory) {
+        navigateTo(item.path.startsWith('content://') ? item.path : resolveContentUri(item.path));
+      }
+      return;
+    }
+
     setSelectedPaths(new Set([item.path]));
     if (options.mode === 'saveAs' && !item.isDirectory) {
       setFileNameInput(item.name);
@@ -843,6 +849,16 @@ export const FilePickerModal: React.FC = () => {
     else if (options.mode === 'multiFile') {
       closePicker(Array.from(selectedPaths));
     } 
+    else if (options.mode === 'multiFolder') {
+      const picked = Array.from(selectedPaths);
+      if (picked.length > 0) {
+        closePicker(picked);
+      } else if (currentPath && currentPath !== 'ROOT') {
+        closePicker([currentPath]);
+      } else {
+        closePicker(null);
+      }
+    }
     else if (options.mode === 'folder') {
       const sel = Array.from(selectedPaths)[0];
       closePicker(sel ? sel : currentPath);
@@ -889,8 +905,9 @@ export const FilePickerModal: React.FC = () => {
   let isConfirmDisabled = false;
   if (activeOptions.mode === 'saveAs') isConfirmDisabled = !fileNameInput.trim();
   else if (activeOptions.mode === 'multiFile') isConfirmDisabled = selectedPaths.size === 0;
+  else if (activeOptions.mode === 'multiFolder') isConfirmDisabled = selectedPaths.size === 0 && (!currentPath || currentPath === 'ROOT');
   else if (activeOptions.mode === 'file') isConfirmDisabled = selectedPaths.size === 0;
-  else if (activeOptions.mode === 'folder' && activeOptions.requiredFiles?.length) {
+  else if ((activeOptions.mode === 'folder' || activeOptions.mode === 'multiFolder') && activeOptions.requiredFiles?.length) {
     const hasRequired = allItems.some(i => !i.isDirectory && activeOptions.requiredFiles!.includes(i.name));
     isConfirmDisabled = !hasRequired;
   }
@@ -1064,6 +1081,8 @@ export const FilePickerModal: React.FC = () => {
           }}
           mode={activeOptions.mode}
           selectedPaths={selectedPaths}
+          disabledPaths={activeOptions.disabledPaths}
+          disabledBadge={activeOptions.disabledBadge}
           lastReturnedPath={lastReturnedPath}
           refreshVersion={refreshVersion}
           pendingScrollTop={pendingScrollTop}
@@ -1081,7 +1100,7 @@ export const FilePickerModal: React.FC = () => {
               const next = new Set(prev);
               if (next.has(item.path)) {
                 next.delete(item.path);
-                if (next.size === 0 && options?.mode !== 'multiFile') {
+                if (next.size === 0 && options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
                   setMarkMode(false);
                 }
               } else {
@@ -1105,6 +1124,7 @@ export const FilePickerModal: React.FC = () => {
           onCancel={() => closePicker(null)}
           onConfirm={handleConfirm}
           isConfirmDisabled={isConfirmDisabled}
+          selectedCount={selectedPaths.size}
         />
 
         {dialogState && (

@@ -138,19 +138,63 @@
 .ms-notif-center {
   position: absolute;
   top: 0;
-  right: -320px;
+  right: 0;
   width: 300px;
   height: calc(100% - 24px); /* Minus status bar */
   background-color: var(--ms-bg-main, #1e1e1e);
   border-left: 1px solid var(--ms-border-color, #333);
   box-shadow: -2px 0 10px rgba(0,0,0,0.2);
   z-index: 100003;
-  transition: right 0.2s ease;
   display: flex;
   flex-direction: column;
+  transform-origin: bottom right;
+  backface-visibility: hidden;
+  will-change: opacity, transform;
+  animation: ms-menu-in-spring calc(var(--ms-menu-enter-ms, 180) * 1.25ms)
+    cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
 }
-.ms-notif-center.open {
-  right: 0;
+.ms-notif-center.is-closing {
+  pointer-events: none;
+  animation: ms-menu-out-spring calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.ms-notif-center[data-menu-anim="spring"] {
+  animation: ms-menu-in-spring calc(var(--ms-menu-enter-ms, 180) * 1.25ms)
+    cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
+}
+.ms-notif-center[data-menu-anim="spring"].is-closing {
+  animation: ms-menu-out-spring calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.ms-notif-center[data-menu-anim="scale"] {
+  animation: ms-menu-in-scale calc(var(--ms-menu-enter-ms, 180) * 1ms)
+    cubic-bezier(0.0, 0.0, 0.2, 1) forwards;
+}
+.ms-notif-center[data-menu-anim="scale"].is-closing {
+  animation: ms-menu-out-scale calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.ms-notif-center[data-menu-anim="slide"] {
+  animation: ms-menu-in-slide calc(var(--ms-menu-enter-ms, 180) * 1ms)
+    cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.ms-notif-center[data-menu-anim="slide"].is-closing {
+  animation: ms-menu-out-slide calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.ms-notif-center[data-menu-anim="fade"] {
+  animation: ms-menu-in-fade calc(var(--ms-menu-enter-ms, 180) * 1ms)
+    ease-out forwards;
+}
+.ms-notif-center[data-menu-anim="fade"].is-closing {
+  animation: ms-menu-out-fade calc(var(--ms-menu-exit-ms, 120) * 1ms)
+    ease-in forwards;
+}
+.ms-notif-center[data-menu-anim="none"],
+.ms-notif-center[data-menu-anim="none"].is-closing {
+  animation: none !important;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
 }
 
 .ms-notif-center-header {
