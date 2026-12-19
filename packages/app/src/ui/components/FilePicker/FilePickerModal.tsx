@@ -122,6 +122,7 @@ export const FilePickerModal: React.FC = () => {
   const scrollNonceRef = useRef(0);
   const navSeqRef = useRef(0);
   const readGenRef = useRef(0);
+  const backHandlerRef = useRef<() => boolean>(() => false);
   const [lastReturnedPath, setLastReturnedPath] = useState<string | null>(null);
   const [pendingScrollTop, setPendingScrollTop] = useState<{ path: string; top: number; nonce: number } | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -446,6 +447,13 @@ export const FilePickerModal: React.FC = () => {
 
   // ── 5. Navigation Handlers (with per-directory scroll memory, return highlight & Android page stack) ──
   const beginPageTransition = (dir: 'forward' | 'back') => {
+    // Never snapshot stale items from a previous directory if the current directory
+    // hasn't finished loading yet — otherwise the outgoing ghost shows the wrong page.
+    if (loadedPath !== currentPath) {
+      setOutgoingPage(null);
+      setNavTransition({ dir: 'none', seq: 0 });
+      return;
+    }
     const seq = ++navSeqRef.current;
     const prevScroll = listRef.current?.getScrollTop() ?? 0;
     setOutgoingPage({
@@ -914,34 +922,38 @@ export const FilePickerModal: React.FC = () => {
   };
 
   // ── 10. Hardware Back Button Handling ──
+  // Keep latest handler in a ref so Back always reads fresh visibleItems, loadedPath, and navStack
+  // (preventing stale closures from snapshotting the previous folder as the sliding-out ghost page).
+  backHandlerRef.current = () => {
+    if (dialogState) {
+      setDialogState(null);
+      return true;
+    }
+    if (inlineEdit) {
+      setInlineEdit(null);
+      return true;
+    }
+    if (markMode) {
+      setMarkMode(false);
+      setSelectedPaths(new Set());
+      return true;
+    }
+    if (currentPath === 'ROOT') {
+      closePicker(null);
+      return true;
+    }
+    handleGoUp();
+    return true;
+  };
+
   useEffect(() => {
     if (isOpen) {
-      useBackButtonStore.getState().push('ms-file-picker', () => {
-        if (dialogState) {
-          setDialogState(null);
-          return true;
-        }
-        if (inlineEdit) {
-          setInlineEdit(null);
-          return true;
-        }
-        if (markMode) {
-          setMarkMode(false);
-          setSelectedPaths(new Set());
-          return true;
-        }
-        if (currentPath === 'ROOT') {
-          closePicker(null);
-          return true;
-        }
-        handleGoUp();
-        return true;
-      });
+      useBackButtonStore.getState().push('ms-file-picker', () => backHandlerRef.current());
     }
     return () => {
       useBackButtonStore.getState().remove('ms-file-picker');
     };
-  }, [isOpen, currentPath, rootStorages, inlineEdit, markMode, dialogState]);
+  }, [isOpen]);
 
 
   // Never return null while closing — let <Modal> finish its Material 3 exit animation
