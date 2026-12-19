@@ -28,7 +28,7 @@ export function buildEnvExportPrefix(env?: Record<string, string>): string {
   return parts.length > 0 ? `${parts.join(' ')} ` : '';
 }
 
-const ANDROID_SHARED_STORAGE_RE = /^\/(?:storage\/emulated\/\d+|sdcard)(?:\/|$)/;
+const ANDROID_SHARED_STORAGE_RE = /^\/(?:storage(?:\/|$)|sdcard(?:\/|$)|mnt\/(?:user|runtime|media_rw)(?:\/|$))/;
 const EXPLICIT_BIN_LINKS_RE = /(?:--no-bin-links|--bin-links|npm_config_bin_links)/i;
 
 /**

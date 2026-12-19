@@ -53,6 +53,8 @@ public final class BashEnvWriter {
         b.append("elf() { local _b=\"$1\"; shift; [ -f \"$_b\" ] || return 127; if [ -n \"$MSCODE_LINKER\" ]; then \"$MSCODE_LINKER\" \"$_b\" \"$@\"; else \"$_b\" \"$@\"; fi; }\n");
         b.append("run() { [ $# -lt 1 ] && return 1; local _rb=\"$1\"; shift; case \"$_rb\" in /*) ;; ./*) _rb=\"$PWD/${_rb#./}\" ;; *) _rb=\"$PWD/$_rb\" ;; esac; [ -f \"$_rb\" ] || return 127; local _td=\"${TMPDIR:-$PREFIX/tmp}\"; mkdir -p \"$_td\"; local _rc=\"$_td/mscode_run_$$\"; cp \"$_rb\" \"$_rc\" || return 1; chmod 755 \"$_rc\" 2>/dev/null; local _st=0; if [ -n \"$MSCODE_LINKER\" ] && (grep -q '/system/bin/linker' \"$_rc\" 2>/dev/null || [ -z \"$MSCODE_PROOT\" ]); then \"$MSCODE_LINKER\" \"$_rc\" \"$@\"; _st=$?; elif [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then _mscode_proot \"$_rc\" \"$@\"; _st=$?; else \"$_rc\" \"$@\"; _st=$?; fi; rm -f \"$_rc\"; return $_st; }\n");
         b.append("git() { [ -f \"$PREFIX/bin/git\" ] || return 127; if [ -n \"$MSCODE_PROOT\" ] && [ -f \"$MSCODE_PROOT\" ]; then _mscode_proot \"$PREFIX/bin/git\" \"$@\"; else elf \"$PREFIX/bin/git\" \"$@\"; fi; }\n");
+        b.append("_mscode_is_shared_storage() { case \"${1:-$PWD}\" in /storage/*|/sdcard|/sdcard/*|/mnt/user/*|/mnt/runtime/*|/mnt/media_rw/*) return 0 ;; *) return 1 ;; esac; }\n");
+        b.append("npm() { local _s=0 _e=0 _a; _mscode_is_shared_storage \"$PWD\" && _s=1; for _a in \"$@\"; do case \"$_a\" in --bin-links|--bin-links=*|--no-bin-links) _e=1 ;; /storage/*|/sdcard|/sdcard/*|/mnt/user/*|/mnt/runtime/*|/mnt/media_rw/*|--prefix=/storage/*|--prefix=/sdcard*|-C/storage/*|-C/sdcard*) _s=1 ;; esac; done; local _nb=0; [ \"$_s\" = 1 ] && [ \"$_e\" = 0 ] && [ -z \"${npm_config_bin_links+x}\" ] && _nb=1; if [ -f \"$PREFIX/lib/node_modules/npm/bin/npm-cli.js\" ] && [ -f \"$PREFIX/bin/node\" ]; then if [ \"$_nb\" = 1 ]; then ( export npm_config_bin_links=false; elf \"$PREFIX/bin/node\" \"$PREFIX/lib/node_modules/npm/bin/npm-cli.js\" \"$@\" ); else elf \"$PREFIX/bin/node\" \"$PREFIX/lib/node_modules/npm/bin/npm-cli.js\" \"$@\"; fi; elif [ -f \"$PREFIX/bin/npm\" ]; then if [ \"$_nb\" = 1 ]; then ( export npm_config_bin_links=false; elf \"$PREFIX/bin/npm\" \"$@\" ); else elf \"$PREFIX/bin/npm\" \"$@\"; fi; else echo 'npm not installed — run: pkg install npm' >&2; return 127; fi; }\n");
 
         for (String a : ToyboxAppletsFragment.TOYBOX_APPLETS) {
             b.append(a).append("() { bb ").append(a).append(" \"$@\"; }\n");
@@ -62,7 +64,7 @@ public final class BashEnvWriter {
             for (File binFile : bins) {
                 String name = binFile.getName();
                 if (!ShellNameUtil.isValidShellName(name)) continue;
-                if ("clang".equals(name) || "clang++".equals(name) || "git".equals(name)
+                if ("clang".equals(name) || "clang++".equals(name) || "git".equals(name) || "npm".equals(name)
                         || "java".equals(name) || "javac".equals(name) || "jar".equals(name)
                         || "kotlin".equals(name) || "kotlinr".equals(name)
                         || "kotlinc".equals(name) || "kotlinc-jvm".equals(name) || "kapt".equals(name)
