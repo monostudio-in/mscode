@@ -35,6 +35,8 @@ export interface PickerOptions {
 
   /** File-type filters rendered as a Select in the footer. First entry is selected by default. */
   filters?: FileFilter[];
+  /** Optional initial index selected in `filters`. Defaults to 0. */
+  defaultFilterIndex?: number;
   /** Folder-mode gate: folder is only selectable when it contains every one of these filenames. */
   requiredFiles?: string[];
   /** Paths that are already selected/added (shown disabled with badge). */

@@ -1,5 +1,5 @@
 // src/ui/layouts/MainLayout/MainLayout.tsx
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { useTabStore } from '@/store/tabStore';
@@ -48,6 +48,8 @@ import { PhoneDebugSheet } from '@/features/debug/components/PhoneDebugSheet';
 import { DebugOverlays } from '@/features/debug/components/DebugOverlays';
 import { clampSidebarWidth } from '@/store/sidebarWidth';
 import { Capacitor } from '@capacitor/core';
+import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
+import { DEFAULT_TEXT_EDITOR_ID } from '@/core/extensionAPI/registry/editorRegistry';
 
 export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { tabs, activeTabId, addTab } = useTabStore();
@@ -68,15 +70,23 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const zenMode = useDeviceStore((s) => s.zenMode);
   const setZenMode = useDeviceStore((s) => s.setZenMode);
   const browserFullscreen = useBrowserStore((s) => s.fullscreen && !s.overlay.open);
+  useSyncExternalStore(customPreviewerRegistry.subscribe, customPreviewerRegistry.getVersion);
   const activeTab = useTabStore((s) => s.tabs.find((tb) => tb.id === s.activeTabId));
+  const hasRegisteredPreviewer = Boolean(
+    activeTab &&
+    activeTab.type !== 'fallback_text' &&
+    activeTab.customEditorId !== DEFAULT_TEXT_EDITOR_ID &&
+    customPreviewerRegistry.getPreviewerForExtension(activeTab.filePath || activeTab.id),
+  );
   const isPreviewTab = Boolean(
     activeTab && (
       activeTab.type === 'browser' ||
       activeTab.type === 'image' ||
       activeTab.type === 'preview' ||
       activeTab.showStatusBar === false ||
+      hasRegisteredPreviewer ||
       (activeTab.customEditorId &&
-        activeTab.customEditorId !== 'default' &&
+        activeTab.customEditorId !== DEFAULT_TEXT_EDITOR_ID &&
         activeTab.customEditorId !== 'mscode.searchEditor')
     ),
   );

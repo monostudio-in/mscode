@@ -39,6 +39,11 @@ import {
 import { extractUserSnippetLanguageId, userSnippetsService } from '@/core/services/userSnippetsService';
 import { getVirtualDocument, isReadOnlyVirtualDocument } from '@/core/services/virtualDocumentRegistry';
 import { isWorkspaceLaunchFilePath, reloadWorkspaceLaunchConfigs } from '@/features/debug/launchConfigSync';
+import {
+  clearUntitledLanguageDetectionLock,
+  resolveSaveAsDefaults,
+  SAVE_AS_FILTERS,
+} from '@/features/editor/utils/untitledLanguageAutoDetect';
 import { toast } from '@/store/toastStore';
 
 async function handlePostSaveSideEffects(
@@ -154,22 +159,25 @@ export async function saveTabById(
 
     // 1. Untitled file (interactive Save As on manual save)
     if (isUntitledPath(tab.filePath)) {
-      const defaultFileName = tab.title === tabId ? 'untitled' : tab.title;
+      const baseTitle = tab.title === tabId ? 'untitled' : tab.title;
+      const monoEditorForLang = useActiveEditorStore.getState().getEditorForTab(tabId);
+      const detectedLang =
+        monoEditorForLang?.getLanguageId?.() ||
+        viewStates[tabId]?.languageId ||
+        viewStates[tab.filePath]?.languageId ||
+        'plaintext';
+      const { defaultName: defaultFileName, defaultFilterIndex } = resolveSaveAsDefaults(
+        baseTitle,
+        detectedLang,
+      );
       const newPath = await useFilePickerStore.getState().showPicker({
         mode: 'saveAs',
         title: 'Save As...',
         defaultPath: workspacePath || 'ROOT',
         defaultName: defaultFileName,
+        defaultFilterIndex,
         fileNamePlaceholder: 'Enter file name...',
-        filters: [
-          { label: 'All Files', extensions: [] },
-          { label: 'Text File', extensions: ['txt'] },
-          { label: 'JavaScript', extensions: ['js', 'jsx'] },
-          { label: 'TypeScript', extensions: ['ts', 'tsx'] },
-          { label: 'JSON', extensions: ['json'] },
-          { label: 'HTML', extensions: ['html'] },
-          { label: 'CSS', extensions: ['css'] },
-        ],
+        filters: SAVE_AS_FILTERS,
       } as any);
 
       if (!newPath || typeof newPath !== 'string') {
@@ -226,6 +234,7 @@ export async function saveTabById(
         content,
       );
 
+      clearUntitledLanguageDetectionLock(tabId);
       await cleanupBackupForFile(workspacePath, tab.filePath);
       await useEditorViewStateStore.getState().saveToStorage();
       void handlePostSaveSideEffects(newPath, workspacePath);

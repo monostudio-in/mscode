@@ -4,6 +4,7 @@ import { fs } from '@/core/fileSystem';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useTabStore } from '@/store/tabStore';
 import { detectMediaMode } from '@/core/media/mediaKinds';
+import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
 
 function normalizePath(p: string): string {
   if (!p) return '';
@@ -108,12 +109,14 @@ export function createAppBreadcrumbsPathProvider(fallbackFilePath: string): IBre
       const path = item.path || item.uri;
       if (!path) return;
       const isMedia = detectMediaMode(path) !== 'unknown';
+      const hasPreviewer = Boolean(customPreviewerRegistry.getPreviewerForExtension(path));
+      const hideChrome = isMedia || hasPreviewer;
       useTabStore.getState().addTab({
         id: path,
         type: 'code',
         title: item.label || path.split('/').pop() || path,
         filePath: path,
-        ...(isMedia ? { showStatusBar: false, showBreadcrumb: false } : {}),
+        ...(hideChrome ? { showStatusBar: false, showBreadcrumb: false } : {}),
       });
     },
   };

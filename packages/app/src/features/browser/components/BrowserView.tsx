@@ -334,8 +334,8 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
       maxScrollLeft: stage.scrollWidth - stage.clientWidth,
       maxScrollTop: stage.scrollHeight - stage.clientHeight,
     });
-    stage.scrollLeft = computed.scrollLeft;
-    stage.scrollTop = computed.scrollTop;
+    stage.scrollLeft = Math.round(computed.scrollLeft);
+    stage.scrollTop = Math.round(computed.scrollTop);
   }, [activeTabZoom, activeTabDeviceZoom, activeTabDeviceEnabled, stageSize.width, stageSize.height]);
 
   // Sync Suger DevTool visibility & theme (supports both local/same-origin AND cross-origin CDN)
@@ -407,7 +407,9 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
 
     if (gesture.kind === 'pinch') {
       if (!pinchZoomEnabled) return;
-      applyZoomWithFocus(curZoom * gesture.factor, vpX, vpY);
+      const clampedFactor = Math.max(0.75, Math.min(1.35, gesture.factor));
+      if (Math.abs(clampedFactor - 1) < 0.02) return;
+      applyZoomWithFocus(curZoom * clampedFactor, vpX, vpY);
     } else if (gesture.kind === 'wheel') {
       if (!pinchZoomEnabled) return;
       const factor = Math.exp(-gesture.deltaY * 0.0025);
@@ -824,11 +826,18 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
         }}
         onTouchStart={(e) => {
           if (e.touches.length === 2 && pinchZoomEnabled) {
-            const dx = e.touches[0].clientX - e.touches[1].clientX;
-            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const t0 = e.touches[0];
+            const t1 = e.touches[1];
+            const useScreen =
+              Number.isFinite(t0.screenX) &&
+              Number.isFinite(t1.screenX) &&
+              Number.isFinite(t0.screenY) &&
+              Number.isFinite(t1.screenY);
+            const dx = (useScreen ? t0.screenX : t0.clientX) - (useScreen ? t1.screenX : t1.clientX);
+            const dy = (useScreen ? t0.screenY : t0.clientY) - (useScreen ? t1.screenY : t1.clientY);
             const rect = stageRef.current?.getBoundingClientRect();
-            const midClientX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-            const midClientY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            const midClientX = (t0.clientX + t1.clientX) / 2;
+            const midClientY = (t0.clientY + t1.clientY) / 2;
             pinchStateRef.current = {
               dist: Math.hypot(dx, dy),
               midX: rect ? midClientX - rect.left : midClientX,
@@ -838,17 +847,25 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
         }}
         onTouchMove={(e) => {
           if (!pinchZoomEnabled || e.touches.length !== 2 || !pinchStateRef.current) return;
-          const dx = e.touches[0].clientX - e.touches[1].clientX;
-          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          const useScreen =
+            Number.isFinite(t0.screenX) &&
+            Number.isFinite(t1.screenX) &&
+            Number.isFinite(t0.screenY) &&
+            Number.isFinite(t1.screenY);
+          const dx = (useScreen ? t0.screenX : t0.clientX) - (useScreen ? t1.screenX : t1.clientX);
+          const dy = (useScreen ? t0.screenY : t0.clientY) - (useScreen ? t1.screenY : t1.clientY);
           const dist = Math.hypot(dx, dy);
           const rect = stageRef.current?.getBoundingClientRect();
-          const midClientX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-          const midClientY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+          const midClientX = (t0.clientX + t1.clientX) / 2;
+          const midClientY = (t0.clientY + t1.clientY) / 2;
           const vpX = rect ? midClientX - rect.left : midClientX;
           const vpY = rect ? midClientY - rect.top : midClientY;
 
-          const factor = pinchStateRef.current.dist > 0 ? dist / pinchStateRef.current.dist : 1;
-          if (Math.abs(factor - 1) >= 0.015) {
+          const rawFactor = pinchStateRef.current.dist > 0 ? dist / pinchStateRef.current.dist : 1;
+          const factor = Math.max(0.75, Math.min(1.35, rawFactor));
+          if (Math.abs(factor - 1) >= 0.02) {
             const curZoom = activeTab.deviceMode.enabled
               ? (activeTab.deviceMode.deviceZoom ?? 100)
               : activeTab.zoom;

@@ -147,54 +147,6 @@
   z-index: 100003;
   display: flex;
   flex-direction: column;
-  transform-origin: bottom right;
-  backface-visibility: hidden;
-  will-change: opacity, transform;
-  animation: ms-menu-in-spring calc(var(--ms-menu-enter-ms, 180) * 1.25ms)
-    cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
-}
-.ms-notif-center.is-closing {
-  pointer-events: none;
-  animation: ms-menu-out-spring calc(var(--ms-menu-exit-ms, 120) * 1ms)
-    cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-.ms-notif-center[data-menu-anim="spring"] {
-  animation: ms-menu-in-spring calc(var(--ms-menu-enter-ms, 180) * 1.25ms)
-    cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
-}
-.ms-notif-center[data-menu-anim="spring"].is-closing {
-  animation: ms-menu-out-spring calc(var(--ms-menu-exit-ms, 120) * 1ms)
-    cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-.ms-notif-center[data-menu-anim="scale"] {
-  animation: ms-menu-in-scale calc(var(--ms-menu-enter-ms, 180) * 1ms)
-    cubic-bezier(0.0, 0.0, 0.2, 1) forwards;
-}
-.ms-notif-center[data-menu-anim="scale"].is-closing {
-  animation: ms-menu-out-scale calc(var(--ms-menu-exit-ms, 120) * 1ms)
-    cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-.ms-notif-center[data-menu-anim="slide"] {
-  animation: ms-menu-in-slide calc(var(--ms-menu-enter-ms, 180) * 1ms)
-    cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-.ms-notif-center[data-menu-anim="slide"].is-closing {
-  animation: ms-menu-out-slide calc(var(--ms-menu-exit-ms, 120) * 1ms)
-    cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-.ms-notif-center[data-menu-anim="fade"] {
-  animation: ms-menu-in-fade calc(var(--ms-menu-enter-ms, 180) * 1ms)
-    ease-out forwards;
-}
-.ms-notif-center[data-menu-anim="fade"].is-closing {
-  animation: ms-menu-out-fade calc(var(--ms-menu-exit-ms, 120) * 1ms)
-    ease-in forwards;
-}
-.ms-notif-center[data-menu-anim="none"],
-.ms-notif-center[data-menu-anim="none"].is-closing {
-  animation: none !important;
-  opacity: 1;
-  transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
 }
 
 .ms-notif-center-header {
@@ -235,6 +187,42 @@
   font-size: 12px;
   color: var(--ms-text-bright, #cccccc);
   width: 280px;
+}
+
+/* Floating Notification Popup — flexible slide-pop overshoot settle */
+@keyframes ms-notif-popup-slide-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(115%, 0, 0) scale3d(0.92, 0.96, 1);
+  }
+  46% {
+    opacity: 1;
+    transform: translate3d(-16px, 0, 0) scale3d(1.03, 0.985, 1);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(7px, 0, 0) scale3d(0.99, 1.01, 1);
+  }
+  84% {
+    opacity: 1;
+    transform: translate3d(-3px, 0, 0) scale3d(1.006, 0.998, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.ms-notif-card.is-toast {
+  transform-origin: center right;
+  will-change: transform, opacity;
+  animation: ms-notif-popup-slide-pop 0.54s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-notif-card.is-toast {
+    animation: none;
+  }
 }
 
 .ms-notif-header {

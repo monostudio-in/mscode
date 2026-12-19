@@ -193,7 +193,8 @@ export const FileTree: React.FC = () => {
     setDragState, clearDragState,
   } = useExplorerStore();
   const workspaceFolders = useWorkspaceFoldersStore((s) => s.folders);
-  const isMultiRoot = workspaceFolders.length >= 2;
+  const multiRootEnabled = Boolean(settings['workbench.experimental.multiRootWorkspace']);
+  const isMultiRoot = multiRootEnabled && workspaceFolders.length >= 2;
 
   const {
     handleFileClick,

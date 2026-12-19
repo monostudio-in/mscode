@@ -241,11 +241,6 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
   const hasOpenFile = openDirAncestors.has(normalizePath(folder.uri));
   const visibleEntries = normalizedQuery ? entries.filter(matchesFilter) : entries;
 
-  const activateRoot = () => {
-    useWorkspaceFoldersStore.getState().setActiveFolder(folder.id);
-    setSelectedItem({ path: folder.uri, isDirectory: true });
-  };
-
   const handleDragOver = (e: React.DragEvent) => {
     const sources = parseDraggedPaths(e, draggingPaths);
     const mode: 'move' | 'copy' = e.altKey || e.ctrlKey ? 'copy' : 'move';
@@ -280,7 +275,6 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
     (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      useWorkspaceFoldersStore.getState().setActiveFolder(folder.id);
       setSelectedItem({ path: folder.uri, isDirectory: true });
 
       const moveFolder = (delta: -1 | 1) => {
@@ -311,6 +305,17 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
       ];
 
       const items: MenuItem[] = [
+        {
+          id: 'wf-set-active',
+          label: 'Active Workspace',
+          icon: 'check',
+          checked: isActive,
+          onClick: () => {
+            useWorkspaceFoldersStore.getState().setActiveFolder(folder.id);
+            setSelectedItem({ path: folder.uri, isDirectory: true });
+          },
+        },
+        { id: 'wf-sep-0', type: 'separator' },
         {
           id: 'wf-new-file',
           label: 'New File…',
@@ -404,40 +409,35 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
 
       useMenuStore.getState().openMenuDirect(e.clientX, e.clientY, items, 'top-left');
     },
-    [folder, allFolders.length, index, expandedFolders, toggleFolder, setInlineAction, setSelectedItem, triggerRefresh],
+    [folder, allFolders.length, index, isActive, expandedFolders, toggleFolder, setInlineAction, setSelectedItem, triggerRefresh],
   );
 
   const handleChildContextMenu = useCallback(
     (e: React.MouseEvent, file: FileStat | undefined, parentPath: string) => {
-      useWorkspaceFoldersStore.getState().setActiveFolder(folder.id);
       if (file) {
         onContextMenu(e, file, parentPath);
       } else {
         openRootContextMenu(e);
       }
     },
-    [folder.id, onContextMenu, openRootContextMenu],
+    [onContextMenu, openRootContextMenu],
   );
 
   return (
-    <div
-      className={`ms-multi-root-section${isActive ? ' ms-multi-root-section--active' : ''}`}
-      data-root-id={folder.id}
-    >
+    <div className="ms-multi-root-section" data-root-id={folder.id}>
       <Collapsible
         expanded={isExpanded}
         onToggle={(next) => {
           toggleFolder(folder.uri, next);
-          if (next) activateRoot();
         }}
         hideIcon={showFolderIcon}
         titleStyle={showFolderIcon ? { paddingLeft: '6px' } : undefined}
         showGuideLine={true}
-        headerClassName={`ms-multi-root-header${isActive ? ' ms-multi-root-header--active' : ''}${
+        headerClassName={
           isDropTarget
-            ? ` ms-tree-drop-target${dragMode === 'copy' ? ' ms-tree-drop-target--copy' : ''}`
+            ? `ms-tree-drop-target${dragMode === 'copy' ? ' ms-tree-drop-target--copy' : ''}`
             : ''
-        }`}
+        }
         headerDataAttrs={{
           'data-drop-dir': folder.uri,
           'data-drop-is-dir': 'true',
@@ -458,7 +458,8 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
                 </div>
               )}
               <span
-                className={`ms-multi-root-name${hasOpenFile ? ' ms-tree-label--open' : ''}`}
+                className={`ms-multi-root-name${isActive ? ' ms-multi-root-name--active' : ''}${hasOpenFile ? ' ms-tree-label--open' : ''}`}
+                style={isActive ? { color: folder.color || 'var(--ms-accent)' } : undefined}
                 title={folder.uri}
               >
                 {folder.name}
@@ -484,7 +485,7 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
         }
         onHeaderClick={(e) => {
           e.stopPropagation();
-          activateRoot();
+          setSelectedItem({ path: folder.uri, isDirectory: true });
         }}
         onHeaderContextMenu={openRootContextMenu}
         onHeaderDragOver={handleDragOver}
@@ -517,16 +518,10 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
               filterQuery={normalizedQuery}
               matchesFilter={matchesFilter}
               nowMs={nowMs}
-              onFileClick={(clicked) => {
-                useWorkspaceFoldersStore.getState().setActiveFolder(folder.id);
-                onFileClick(clicked);
-              }}
+              onFileClick={onFileClick}
               onContextMenu={handleChildContextMenu}
               onInlineSubmit={onInlineSubmit}
-              onLongPress={(x, y, f, parent) => {
-                useWorkspaceFoldersStore.getState().setActiveFolder(folder.id);
-                onLongPress(x, y, f, parent);
-              }}
+              onLongPress={onLongPress}
               onDropMoveOrCopy={onDropMoveOrCopy}
             />
           ))}

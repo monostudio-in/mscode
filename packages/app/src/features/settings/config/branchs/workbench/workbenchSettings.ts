@@ -1146,6 +1146,16 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       markdownDescription:
         'Legacy toggle superseded by `#workbench.explorer.openFilesOnFolderChange#`. Keep enabled to preserve open tabs when switching folders.',
     },
+    'workbench.experimental.multiRootWorkspace': {
+      title: 'Multiple Workspace Support',
+      subCategory: 'Workspace',
+      type: 'boolean',
+      defaultValue: false,
+      experimental: true,
+      tags: ['workspace', 'multi-root', 'multiple', 'experimental', 'explorer'],
+      markdownDescription:
+        'Enable adding multiple root folders to a single workspace (**Experimental**). Disabled by default because opening many folders simultaneously may cause lag.',
+    },
     'workbench.workspace.configFolder': {
       title: 'Workspace Configuration Folder',
       subCategory: 'Workspace',

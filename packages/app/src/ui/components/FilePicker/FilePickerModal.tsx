@@ -11,6 +11,7 @@ import { fs } from '@/core/fileSystem';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
 import { Icon } from '../Icon/IconRegistry'; 
 import { installMsxtExtensionWithFeedback, isMsxtFile } from '@/features/extensions/services/msxtIconService';
+import { findMatchingFilterIndexForFileName } from '@/features/editor/utils/untitledLanguageAutoDetect';
 
 import { FilePickerToolbar, type SortMode } from './FilePickerToolbar';
 import {
@@ -158,7 +159,13 @@ export const FilePickerModal: React.FC = () => {
       setShowHidden(Boolean(defaultShowHidden));
       setFileNameInput(options.defaultName || '');
       setSelectedPaths(new Set());
-      setActiveFilterIndex(0);
+      const initialIdx =
+        typeof options.defaultFilterIndex === 'number' &&
+        options.defaultFilterIndex >= 0 &&
+        options.defaultFilterIndex < (options.filters?.length ?? 0)
+          ? options.defaultFilterIndex
+          : 0;
+      setActiveFilterIndex(initialIdx);
       setInlineEdit(null);
       setDialogState(null);
       setRootView('storage');
@@ -569,7 +576,7 @@ export const FilePickerModal: React.FC = () => {
 
     setSelectedPaths(new Set([item.path]));
     if (options.mode === 'saveAs' && !item.isDirectory) {
-      setFileNameInput(item.name);
+      handleFileNameInputChange(item.name);
     }
 
     if (openMode === 'singleClick') {
@@ -817,22 +824,33 @@ export const FilePickerModal: React.FC = () => {
     refreshFiles();
   };
 
-  // ── 8. MAGIC: Auto Swap Extension ──
-  useEffect(() => {
+  // ── 8. Smart Save As Extension <-> Format Sync ──
+  const handleFileNameInputChange = (nextName: string) => {
+    setFileNameInput(nextName);
+    if (options?.mode === 'saveAs' && options.filters?.length) {
+      const matchedIdx = findMatchingFilterIndexForFileName(nextName, options.filters);
+      if (matchedIdx >= 0 && matchedIdx !== activeFilterIndex) {
+        setActiveFilterIndex(matchedIdx);
+      }
+    }
+  };
+
+  const handleFilterSelectChange = (nextIdx: number) => {
+    setActiveFilterIndex(nextIdx);
     if (options?.mode === 'saveAs' && fileNameInput) {
-      const filter = options.filters?.[activeFilterIndex];
+      const filter = options.filters?.[nextIdx];
       if (filter && filter.extensions.length > 0) {
         const newExt = filter.extensions[0];
         const parts = fileNameInput.split('.');
         if (parts.length > 1) {
-          parts.pop(); 
+          parts.pop();
           setFileNameInput(`${parts.join('.')}.${newExt}`);
         } else {
-          setFileNameInput(`${fileNameInput}.${newExt}`); 
+          setFileNameInput(`${fileNameInput}.${newExt}`);
         }
       }
     }
-  }, [activeFilterIndex]);
+  };
 
   // ── 9. Footer Confirmation Logic ──
   const handleConfirm = () => {
@@ -1118,9 +1136,9 @@ export const FilePickerModal: React.FC = () => {
         <FilePickerFooter 
           options={activeOptions}
           fileName={fileNameInput}
-          setFileName={setFileNameInput}
+          setFileName={handleFileNameInputChange}
           activeFilterIndex={activeFilterIndex}
-          setActiveFilterIndex={setActiveFilterIndex}
+          setActiveFilterIndex={handleFilterSelectChange}
           onCancel={() => closePicker(null)}
           onConfirm={handleConfirm}
           isConfirmDisabled={isConfirmDisabled}

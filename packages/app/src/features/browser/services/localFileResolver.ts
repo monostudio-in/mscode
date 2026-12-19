@@ -260,9 +260,12 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
   var lastTapX = 0;
   var lastTapY = 0;
   function getTouchDist(t0, t1) {
-    var dx = t0.clientX - t1.clientX;
-    var dy = t0.clientY - t1.clientY;
-    return Math.hypot(dx, dy);
+    var hasScreen = Number.isFinite(t0.screenX) && Number.isFinite(t1.screenX) && Number.isFinite(t0.screenY) && Number.isFinite(t1.screenY);
+    var x0 = hasScreen ? t0.screenX : t0.clientX;
+    var y0 = hasScreen ? t0.screenY : t0.clientY;
+    var x1 = hasScreen ? t1.screenX : t1.clientX;
+    var y1 = hasScreen ? t1.screenY : t1.clientY;
+    return Math.hypot(x0 - x1, y0 - y1);
   }
   function getTouchMid(t0, t1) {
     return { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 };
@@ -281,8 +284,9 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
       var dist = getTouchDist(ev.touches[0], ev.touches[1]);
       var mid = getTouchMid(ev.touches[0], ev.touches[1]);
       if (pinchLastDist && pinchLastDist > 0) {
-        var factor = dist / pinchLastDist;
-        if (Math.abs(factor - 1) >= 0.015) {
+        var rawFactor = dist / pinchLastDist;
+        var factor = Math.max(0.75, Math.min(1.35, rawFactor));
+        if (Math.abs(factor - 1) >= 0.02) {
           send('pinchZoom', { factor: factor, clientX: mid.x, clientY: mid.y });
           pinchLastDist = dist;
         }

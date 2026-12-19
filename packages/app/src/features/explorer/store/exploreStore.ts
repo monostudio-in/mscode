@@ -637,10 +637,7 @@ registerExplorerWorkspaceBridge((activeFolder, folders) => {
     useExplorerStore.setState({
       workspacePath: nextPath,
       workspaceName: nextName,
-      expandedFolders:
-        folders.length > 0
-          ? Array.from(new Set([...cur.expandedFolders, ...folders.map((f) => f.uri)]))
-          : [],
+      expandedFolders: folders.length > 0 ? cur.expandedFolders : [],
     });
   }
 });

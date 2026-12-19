@@ -4,7 +4,7 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useTermisStore } from '@/features/termis/store/termisStore';
-import { saveTabById, saveAllDirtyTabs } from '@/core/services/fileSaveService';
+import { isUntitledPath, saveTabById, saveAllDirtyTabs } from '@/core/services/fileSaveService';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
 import { handleLanguageClick } from '@/features/statusbar/items/language';
 import { useStatusHubStore } from '@/features/statusbar/store/statusHubStore';
@@ -42,6 +42,12 @@ export function registerFileActions(): void {
   commands.registerCommand(
     'workbench.action.renameActiveFile',
     () => {
+      const { tabs, activeTabId } = useTabStore.getState();
+      const active = tabs.find(t => t.id === activeTabId);
+      if (active && isUntitledPath(active.filePath)) {
+        void saveTabById(active.id, { isAutoSave: false });
+        return;
+      }
       window.dispatchEvent(new CustomEvent('ms-open-rename-modal'));
     },
     { title: 'File: Rename Active File', category: 'File', icon: 'edit' },

@@ -13,6 +13,8 @@ import {
 } from '@/core/utils/contentFingerprint';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
+import { DEFAULT_TEXT_EDITOR_ID } from '@/core/extensionAPI/registry/editorRegistry';
 import { useDeviceStore } from './deviceStore';
 import {
   DEFAULT_GROUP_ID,
@@ -130,11 +132,21 @@ function createEmptyGroup(id: GroupId): EditorGroup {
   };
 }
 
+export function isRegisteredPreviewerTab(
+  tab: Pick<Tab, 'id' | 'type' | 'filePath' | 'customEditorId'>,
+): boolean {
+  if (tab.type === 'fallback_text' || tab.customEditorId === DEFAULT_TEXT_EDITOR_ID) {
+    return false;
+  }
+  return Boolean(customPreviewerRegistry.getPreviewerForExtension(tab.filePath || tab.id));
+}
+
 function processTabDefaults(tab: Tab): Tab {
+  const isPreviewer = isRegisteredPreviewerTab(tab);
   return {
     ...tab,
-    showStatusBar: tab.showStatusBar ?? (tab.type === 'page' || tab.type === 'code'),
-    showBreadcrumb: tab.showBreadcrumb ?? tab.type === 'code',
+    showStatusBar: tab.showStatusBar ?? (!isPreviewer && (tab.type === 'page' || tab.type === 'code')),
+    showBreadcrumb: tab.showBreadcrumb ?? (!isPreviewer && tab.type === 'code'),
   };
 }
 

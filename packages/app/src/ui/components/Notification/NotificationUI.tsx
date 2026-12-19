@@ -6,7 +6,6 @@ import { useStatusBarStore } from '@/features/statusbar/store/statusBarStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Button } from '@/ui/components/Button/Button';
 import { useBackButtonStore } from '@/store/backButtonStore';
-import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { fs } from '@/core/fileSystem';
 import {
   resolveNotificationIcon,
@@ -145,6 +144,7 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
     const abs = Math.abs(x);
     // Fade more as it travels (YouTube-like)
     const opacity = Math.max(0.15, 1 - abs / 210);
+    el.style.animation = 'none';
     el.style.transition = withTransition
       ? 'transform 0.26s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.26s ease'
       : 'none';
@@ -458,37 +458,6 @@ const ToastStack: React.FC<{ toasts: AppNotification[] }> = ({ toasts }) => {
 
 export const NotificationUI: React.FC = () => {
   const { notifications, isCenterOpen, toggleCenter, clearAll } = useNotificationStore();
-  const menuAnimation = useSettingsStore((s) => String(s.settings['workbench.contextMenu.animation'] ?? 'spring'));
-  const menuEnterMs = useSettingsStore((s) => {
-    const anim = String(s.settings['workbench.contextMenu.animation'] ?? 'spring');
-    if (anim === 'none') return 0;
-    const raw = Number(s.settings['workbench.contextMenu.animationDuration'] ?? 180);
-    return Number.isFinite(raw) ? Math.max(60, Math.min(500, raw)) : 180;
-  });
-  const menuExitMs = menuAnimation === 'none' ? 0 : Math.round(menuEnterMs * 0.65);
-
-  const [centerMounted, setCenterMounted] = useState(isCenterOpen);
-  const [centerClosing, setCenterClosing] = useState(false);
-
-  useEffect(() => {
-    if (isCenterOpen) {
-      setCenterMounted(true);
-      setCenterClosing(false);
-      return;
-    }
-    if (!centerMounted) return;
-    if (menuExitMs <= 0) {
-      setCenterMounted(false);
-      setCenterClosing(false);
-      return;
-    }
-    setCenterClosing(true);
-    const timer = window.setTimeout(() => {
-      setCenterMounted(false);
-      setCenterClosing(false);
-    }, menuExitMs);
-    return () => window.clearTimeout(timer);
-  }, [isCenterOpen, centerMounted, menuExitMs]);
 
   const activeToasts = notifications.filter(n => n.isToast).slice(0, MAX_VISIBLE_TOASTS);
 
@@ -537,11 +506,8 @@ export const NotificationUI: React.FC = () => {
         {activeToasts.length > 0 && <ToastStack toasts={activeToasts} />}
       </div>
 
-      {centerMounted && (
-        <div
-          className={`ms-notif-center open${centerClosing ? ' is-closing' : ''}`}
-          data-menu-anim={menuAnimation}
-        >
+      {isCenterOpen && (
+        <div className="ms-notif-center open">
           <div className="ms-notif-center-header">
             <span>NOTIFICATIONS</span>
             <div style={{display: 'flex', gap: '10px'}}>

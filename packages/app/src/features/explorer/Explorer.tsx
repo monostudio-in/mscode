@@ -6,6 +6,7 @@ import { sidebarRegistry }      from '@/core/extensionAPI/registry/sidebarRegist
 import { commands }             from '@/core/extensionAPI/registry/commandRegistry';
 import { useExplorerStore }     from '@/features/explorer/store/exploreStore';
 import { useWorkspaceFoldersStore } from '@/features/workspace/workspaceFoldersStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { contextKeyService }    from '@/core/keybindings/contextKeyService';
 import { useTreeViewRegistry }  from '@/core/extensionAPI/registry/treeViewRegistry';
 import { onDidChangeLocale, t, useLocale } from '@/core/l10n';
@@ -67,13 +68,14 @@ const NORMAL_FILES_ACTIONS: MenuItem[] = [
     id:      'files-add-root-folder',
     label:   'Add Folder to Workspace…',
     icon:    'new-folder',
+    when:    'multiRootWorkspaceEnabled == true',
     onClick: () => commands.executeCommand('workbench.action.addRootFolder'),
   },
   {
     id:      'files-remove-root-folder',
     label:   'Remove Folder from Workspace',
     icon:    'close',
-    when:    'workspaceFolderCount >= 2',
+    when:    'multiRootWorkspaceEnabled == true && workspaceFolderCount >= 2',
     onClick: () => commands.executeCommand('workbench.action.removeRootFolder'),
   },
   {
@@ -296,13 +298,17 @@ export function bootstrapExplorer() {
     ],
   });
 
+  const isMultiRootEnabled = () =>
+    Boolean(useSettingsStore.getState().settings['workbench.experimental.multiRootWorkspace']);
+
   const buildNormalFilesActions = (): MenuItem[] => {
     const folderCount = useWorkspaceFoldersStore.getState().folders.length;
+    const multiRootOn = isMultiRootEnabled();
     return NORMAL_FILES_ACTIONS.map((item) => {
       if (item.id === 'files-close-folder') {
         return {
           ...item,
-          label: folderCount >= 2 ? 'Close Workspace' : 'Close Folder',
+          label: multiRootOn && folderCount >= 2 ? 'Close Workspace' : 'Close Folder',
         };
       }
       return item;
@@ -312,9 +318,14 @@ export function bootstrapExplorer() {
   const syncFilesSectionHeader = () => {
     const { selectionMode, selectedPaths } = useExplorerStore.getState();
     const folderCount = useWorkspaceFoldersStore.getState().folders.length;
+    const multiRootOn = isMultiRootEnabled();
     contextKeyService.setContext('explorerSelectionMode', selectionMode);
+    contextKeyService.setContext('multiRootWorkspaceEnabled', multiRootOn);
     contextKeyService.setContext('workspaceFolderCount', folderCount);
-    contextKeyService.setContext('workbenchState', folderCount === 0 ? 'empty' : folderCount === 1 ? 'folder' : 'workspace');
+    contextKeyService.setContext(
+      'workbenchState',
+      folderCount === 0 ? 'empty' : multiRootOn && folderCount >= 2 ? 'workspace' : 'folder',
+    );
 
     if (selectionMode) {
       sidebarRegistry.updateSection('explorer', 'files', {
@@ -356,6 +367,15 @@ export function bootstrapExplorer() {
     if (
       state.folders.length !== prevState.folders.length ||
       state.id !== prevState.id
+    ) {
+      syncFilesSectionHeader();
+    }
+  });
+
+  useSettingsStore.subscribe((state, prevState) => {
+    if (
+      state.settings['workbench.experimental.multiRootWorkspace'] !==
+      prevState.settings['workbench.experimental.multiRootWorkspace']
     ) {
       syncFilesSectionHeader();
     }

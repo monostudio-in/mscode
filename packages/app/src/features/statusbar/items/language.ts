@@ -6,6 +6,13 @@ import { fileIconRegistry } from '@/core/extensionAPI/registry/FileIconRegistry'
 import { useLanguageStore } from '@/store/languageStore';
 
 import { useTabStore } from '@/store/tabStore';
+import { isUntitledPath } from '@/core/services/fileSaveService';
+import {
+  createInitialUntitledAutoDetectState,
+  evaluateUntitledLanguageStep,
+  lockUntitledLanguageDetection,
+  unlockUntitledLanguageDetection,
+} from '@/features/editor/utils/untitledLanguageAutoDetect';
 import { useStatusBarStore } from '../store/statusBarStore';
 import { t } from '@/core/l10n';
 
@@ -17,17 +24,22 @@ export const handleLanguageClick = (editor: monaco.editor.IStandaloneCodeEditor)
   const model = editor.getModel?.();
   if (!model) return;
   
+  const activeTabId = useTabStore.getState().activeTabId;
+  const activeTab = useTabStore.getState().tabs.find((t) => t.id === activeTabId);
+  const pathForExt = activeTab?.filePath || model.uri?.path || activeTabId || '';
+  const isUntitled = isUntitledPath(activeTab?.filePath);
+
   const currentLangId = editor.getLanguageId?.() || model.getLanguageId?.() || 'plaintext';
-  const applyLang = (langId: string) => {
+  const applyLang = (langId: string, lockAutoDetect = true) => {
+    if (activeTabId && isUntitled) {
+      if (lockAutoDetect) lockUntitledLanguageDetection(activeTabId);
+      else unlockUntitledLanguageDetection(activeTabId);
+    }
     editor.setLanguageId?.(langId);
     monaco.editor.setModelLanguage(model, langId);
     useStatusBarStore.getState().updateItem('lang-mode', { label: langId });
     editor.focus?.();
   };
-
-  const activeTabId = useTabStore.getState().activeTabId;
-  const activeTab = useTabStore.getState().tabs.find((t) => t.id === activeTabId);
-  const pathForExt = activeTab?.filePath || model.uri?.path || activeTabId || '';
 
   const items: QuickPickItem[] = [
     { 
@@ -35,12 +47,18 @@ export const handleLanguageClick = (editor: monaco.editor.IStandaloneCodeEditor)
       label: t('Auto Detect'), 
       leftIcon: 'wand', 
       onSelect: () => {
+        if (isUntitled) {
+          const text = model.getValue?.() || '';
+          const step = evaluateUntitledLanguageStep(text, createInitialUntitledAutoDetectState());
+          applyLang(step.nextLanguage || 'plaintext', false);
+          return;
+        }
         const ext = '.' + pathForExt.split('.').pop()?.toLowerCase();
         const langs = useLanguageStore.getState().languages; 
         
         const detectedLang = langs.find(l => l.extensions?.includes(ext));
         const targetLang = detectedLang ? detectedLang.id : 'plaintext';
-        applyLang(targetLang);
+        applyLang(targetLang, false);
       } 
     },
     { id: 'sep-lang', type: 'separator', label: '' }

@@ -261,16 +261,7 @@
 }
 
 .ms-multi-root-section {
-  border-bottom: 1px solid var(--ms-border-light, var(--ms-menu-border));
-}
-
-.ms-multi-root-section:last-child {
-  border-bottom: none;
-}
-
-.ms-multi-root-header--active {
-  box-shadow: inset 2px 0 0 var(--ms-accent);
-  background: color-mix(in srgb, var(--ms-accent) 8%, transparent);
+  display: block;
 }
 
 .ms-multi-root-header-inner {
@@ -303,6 +294,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
+}
+
+.ms-multi-root-name--active {
+  color: var(--ms-accent);
 }
 
 .ms-multi-root-badge {

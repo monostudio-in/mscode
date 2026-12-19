@@ -477,6 +477,7 @@
   flex: 0 0 auto;
   display: block;
   background-color: #ffffff;
+  will-change: transform;
 }
 
 .ms-browser-device-frame.is-scrubbing {

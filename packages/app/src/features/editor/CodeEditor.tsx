@@ -52,7 +52,14 @@ import {
   subscribeVirtualDocument,
 } from '@/core/services/virtualDocumentRegistry';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
-import { analyzeClipboard } from '@/features/explorer/smartPaste';
+import {
+  clearUntitledLanguageDetectionLock,
+  createInitialUntitledAutoDetectState,
+  evaluateUntitledLanguageStep,
+  isUntitledLanguageDetectionLocked,
+  UNTITLED_AUTODETECT_DEBOUNCE_MS,
+  type UntitledAutoDetectState,
+} from './utils/untitledLanguageAutoDetect';
 import { t } from '@/core/l10n';
 import './CodeEditor.css';
 
@@ -129,7 +136,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const [settingsSyncConflict, setSettingsSyncConflict] = useState<{ text: string; detectedAt: number } | null>(null);
   const isUntitled = isUntitledPath(filePath);
   const [hasTypedInUntitled, setHasTypedInUntitled] = useState<boolean>(false);
-  const hasAutoDetectedUntitledRef = useRef<boolean>(false);
+  const untitledDetectStateRef = useRef<UntitledAutoDetectState>(
+    createInitialUntitledAutoDetectState(),
+  );
+  const untitledDetectTimerRef = useRef<number | null>(null);
   const prevUntitledLenRef = useRef<number>(0);
   const stableHostSizeRef = useRef<{ width: number; maxHeight: number }>({ width: 0, maxHeight: 0 });
   const [untitledHintTop, setUntitledHintTop] = useState<number | null>(null);
@@ -307,36 +317,57 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       });
     });
 
+    const runUntitledAutoDetect = (text: string) => {
+      if (!isUntitled || isUntitledLanguageDetectionLocked(tabId)) return;
+      const step = evaluateUntitledLanguageStep(text, untitledDetectStateRef.current);
+      untitledDetectStateRef.current = step.state;
+      if (step.nextLanguage) {
+        const currentLang = editor.getLanguageId?.() ?? 'plaintext';
+        if (currentLang !== step.nextLanguage) {
+          editor.setLanguageId(step.nextLanguage);
+          if (
+            step.nextLanguage === 'html' ||
+            step.nextLanguage === 'handlebars' ||
+            step.nextLanguage === 'razor' ||
+            step.nextLanguage === 'vue'
+          ) {
+            ensureHtmlEmmetRegistered(step.nextLanguage);
+          }
+          if (filePath) updateViewState(filePath, { languageId: step.nextLanguage });
+          updateViewState(tabId, { languageId: step.nextLanguage });
+        }
+      }
+    };
+
     const sub = editor.onDidChangeModelContent((e) => {
       if (isUntitled) {
         const prevLen = prevUntitledLenRef.current;
-        prevUntitledLenRef.current = e.value.length;
-        if (e.value.length > 0) {
+        const nextLen = e.value.length;
+        const delta = nextLen - prevLen;
+        prevUntitledLenRef.current = nextLen;
+
+        if (nextLen > 0) {
           setHasTypedInUntitled(true);
-          if (
-            !hasAutoDetectedUntitledRef.current &&
-            prevLen === 0 &&
-            (e.value.length >= 16 || e.value.includes('\n'))
-          ) {
-            const currentLang = editor.getLanguageId?.() ?? 'plaintext';
-            if (!currentLang || currentLang === 'plaintext' || currentLang === 'text') {
-              try {
-                const analysis = analyzeClipboard(e.value);
-                const detected = analysis?.language?.id?.toLowerCase();
-                if (detected && detected !== 'plaintext' && detected !== 'text') {
-                  hasAutoDetectedUntitledRef.current = true;
-                  editor.setLanguageId(detected);
-                  if (detected === 'html' || detected === 'handlebars' || detected === 'razor' || detected === 'vue') {
-                    ensureHtmlEmmetRegistered(detected);
-                  }
-                  if (filePath) updateViewState(filePath, { languageId: detected });
-                  updateViewState(tabId, { languageId: detected });
-                }
-              } catch {
-                /* ignore smart-name detection error */
-              }
+        }
+
+        if (!isUntitledLanguageDetectionLocked(tabId)) {
+          if (untitledDetectTimerRef.current !== null) {
+            window.clearTimeout(untitledDetectTimerRef.current);
+            untitledDetectTimerRef.current = null;
+          }
+          // If user cleared the buffer back to blank, re-enable detection cleanly
+          if (nextLen === 0) {
+            untitledDetectStateRef.current = createInitialUntitledAutoDetectState();
+          } else if (!untitledDetectStateRef.current.locked) {
+            const isPasteOrBulk = prevLen === 0 && (delta >= 16 || e.value.includes('\n'));
+            if (isPasteOrBulk) {
+              runUntitledAutoDetect(e.value);
             } else {
-              hasAutoDetectedUntitledRef.current = true;
+              const snapshot = e.value;
+              untitledDetectTimerRef.current = window.setTimeout(() => {
+                untitledDetectTimerRef.current = null;
+                runUntitledAutoDetect(snapshot);
+              }, UNTITLED_AUTODETECT_DEBOUNCE_MS);
             }
           }
         }
@@ -390,6 +421,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     }
 
     return () => {
+      if (untitledDetectTimerRef.current !== null) {
+        window.clearTimeout(untitledDetectTimerRef.current);
+        untitledDetectTimerRef.current = null;
+      }
+      if (!isUntitled) {
+        clearUntitledLanguageDetectionLock(tabId);
+      }
       if (visibleRangeRaf !== null) cancelAnimationFrame(visibleRangeRaf);
       ro.disconnect();
       sub.dispose();

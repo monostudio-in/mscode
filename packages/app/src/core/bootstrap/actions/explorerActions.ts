@@ -340,8 +340,11 @@ export function registerExplorerActions(): void {
       });
       if (!selectedPath) return;
 
+      const multiRootEnabled = Boolean(
+        useSettingsStore.getState().settings['workbench.experimental.multiRootWorkspace'],
+      );
       const existingCount = useWorkspaceFoldersStore.getState().folders.length;
-      if (existingCount >= 2) {
+      if (multiRootEnabled && existingCount >= 2) {
         const choice = await useModalStore.getState().showModal({
           title: 'Multi-Root Workspace Open',
           message: `You currently have ${existingCount} folders open. Do you want to replace the workspace or add this folder to it?`,
@@ -374,6 +377,13 @@ export function registerExplorerActions(): void {
   commands.registerCommand(
     'workbench.action.addRootFolder',
     async (explicitPaths?: string | string[]) => {
+      const multiRootEnabled = Boolean(
+        useSettingsStore.getState().settings['workbench.experimental.multiRootWorkspace'],
+      );
+      if (!multiRootEnabled) {
+        toast.info('Enable "Multiple Workspace Support" (Experimental) in Settings to add multiple folders.');
+        return;
+      }
       let picked: string[] | null = null;
       if (typeof explicitPaths === 'string') {
         picked = [explicitPaths];

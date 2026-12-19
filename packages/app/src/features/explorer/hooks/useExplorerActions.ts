@@ -75,12 +75,14 @@ export function useExplorerActions() {
       file,
       () => {
         const isMedia = detectMediaMode(file.path) !== 'unknown';
+        const hasPreviewer = Boolean(customPreviewerRegistry.getPreviewerForExtension(file.path));
+        const hideChrome = isMedia || hasPreviewer;
         addTab({
           id: file.path,
           type: 'code',
           title: file.name,
           filePath: file.path,
-          ...(isMedia
+          ...(hideChrome
             ? { showStatusBar: false, showBreadcrumb: false }
             : {}),
         });

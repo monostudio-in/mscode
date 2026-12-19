@@ -47,6 +47,10 @@ import { productIconThemeService } from '@/core/theme/service/productIconThemeSe
 import { useThemeStore } from '@/core/theme/store/themeStore';
 import { userSnippetsService } from '@/core/services/userSnippetsService';
 import { setupAuthDeepLinkListener } from '@/core/server/gitLinker';
+import {
+  drainPendingOpenWithIntent,
+  setupOpenWithIntentListener,
+} from './core/bootstrap/openWithIntentHandler';
 import { ToastContainer } from '@/ui/components/Toast';
 import { useRecentStore } from '@/store/recentStore';
 import { initNativeStatusBar, watchThemeStatusBar, notifyThemeChanged } from '@/core/native/statusBarSync';
@@ -382,6 +386,7 @@ const App = () => {
         };
       } finally {
         markBootSucceeded();
+        drainPendingOpenWithIntent();
         if (alive) {
           setBootProgress(100);
           setLoadingComponent('Workspace ready');
@@ -393,6 +398,7 @@ const App = () => {
     void initializeApp();
 
     setupAuthDeepLinkListener();
+    const disposeOpenWithListener = setupOpenWithIntentListener();
 
     return () => {
       alive = false;
@@ -401,6 +407,7 @@ const App = () => {
       if (backButtonListener) {
         backButtonListener.remove();
       }
+      disposeOpenWithListener();
       window.removeEventListener('ms-trigger-activation', handleExtensionActivation);
       (window as any).__msSafeModeDispose?.();
       (window as any).__msL10nUnsub?.();

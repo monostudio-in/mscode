@@ -7,6 +7,7 @@ import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { useTabStore } from '@/store/tabStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { migrateFileMetadata } from '@/core/services/fileMetadataService';
+import { isUntitledPath, saveTabById } from '@/core/services/fileSaveService';
 import { fs } from '@/core/fileSystem';
 import { ExplorerNameInput } from '@/features/explorer/components/FileTree/components/ExplorerNameInput';
 
@@ -25,16 +26,24 @@ export const RenameFileModal: React.FC = () => {
     const handleOpen = () => {
       const state = useTabStore.getState();
       const current = state.tabs.find(t => t.id === state.activeTabId);
-      if (current) {
-        setNewName(current.title);
-        setIsOpen(true);
+      if (!current) return;
+      if (isUntitledPath(current.filePath)) {
+        void saveTabById(current.id, { isAutoSave: false });
+        return;
       }
+      setNewName(current.title);
+      setIsOpen(true);
     };
     window.addEventListener('ms-open-rename-modal', handleOpen);
     return () => window.removeEventListener('ms-open-rename-modal', handleOpen);
   }, []);
 
   const handleRename = async (submittedName?: string) => {
+    if (activeTab && isUntitledPath(activeTab.filePath)) {
+      setIsOpen(false);
+      void saveTabById(activeTab.id, { isAutoSave: false });
+      return;
+    }
     const trimmed = (submittedName ?? newName).trim();
     if (!activeTab?.filePath || !trimmed || trimmed === oldName) {
       setIsOpen(false);
