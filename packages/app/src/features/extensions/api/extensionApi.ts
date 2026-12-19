@@ -1,7 +1,7 @@
 // src/features/extensions/api/extensionApi.ts
 
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
 import type { Extension, ExtensionDetail, ExtensionContributions } from '../types';
 import {
   loadExtensionJsonSafely,
@@ -378,6 +378,7 @@ async function fetchRemoteArchiveSnapshot(extension: Extension): Promise<RemoteA
       const buffer = await downloadRemoteArchiveBuffer(extension);
       if (!buffer) return null;
 
+      const { default: JSZip } = await import('jszip');
       const zip = await JSZip.loadAsync(buffer);
       const found = findManifestEntry(zip);
       const stripPrefix = found?.stripPrefix || '';

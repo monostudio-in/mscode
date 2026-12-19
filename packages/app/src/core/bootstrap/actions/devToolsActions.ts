@@ -1,7 +1,10 @@
 // src/core/bootstrap/actions/devToolsActions.ts
-// Menu inspector, Suger DevTools
+// Menu inspector & startup boot trace report
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useTabStore } from '@/store/tabStore';
+import { useNotificationStore } from '@/store/notificationStore';
+import { formatBootReportMarkdown, getBootReport } from '@/core/diagnostics/bootTrace';
+import { t } from '@/core/l10n';
 
 export function registerDevToolsActions(): void {
   commands.registerCommand('workbench.action.openMenuInspector', () => {
@@ -14,12 +17,13 @@ export function registerDevToolsActions(): void {
     });
   });
 
-  commands.registerCommand('workbench.action.toggleDevTools', () => {
-    const suger = (window as any).suger;
-    try {
-      suger?.init?.();
-    } catch (err) {
-      console.error('Failed to launch Suger DevTools:', err);
-    }
+  commands.registerCommand('developer.showBootReport', () => {
+    const report = getBootReport();
+    useNotificationStore.getState().addNotification({
+      type: 'info',
+      title: t('Startup Boot Report ({0} ms)', report.totalMs),
+      message: formatBootReportMarkdown(report),
+      source: t('Developer'),
+    });
   });
 }

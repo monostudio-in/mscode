@@ -1,7 +1,7 @@
 // src/features/extensions/services/extensionInstaller.ts
 
 import { Filesystem } from '@capacitor/filesystem';
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
 import { fs } from '@/core/fileSystem';
 import {
   isBinaryFilePath,
@@ -387,6 +387,7 @@ export const installExtensionFromLocal = async (
         ? base64Data.slice(base64Data.indexOf(',') + 1)
         : base64Data;
 
+    const { default: JSZip } = await import('jszip');
     const zip = await JSZip.loadAsync(stripped, { base64: true });
     const { localizedManifest, storeDir, manifestNls } = await extractAndCommitMsxtArchive(zip);
 
@@ -493,6 +494,7 @@ export const installExtensionFromCloudWithManifest = async (
 
     throwIfAborted(options.signal);
     options.onProgress?.(80, t('Extracting...'));
+    const { default: JSZip } = await import('jszip');
     const zip = await JSZip.loadAsync(buffer);
     const { storeDir, localizedManifest, manifestNls } = await extractAndCommitMsxtArchive(zip, {
       forceExtensionId: extension.id,

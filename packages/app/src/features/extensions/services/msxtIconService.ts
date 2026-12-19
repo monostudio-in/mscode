@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import { Filesystem } from '@capacitor/filesystem';
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
 import { fs } from '@/core/fileSystem';
 import { getMimeTypeForPath, toIconDataUri } from '@/core/fileSystem/assetEncoding';
 import { getLocale, t } from '@/core/l10n';
@@ -106,6 +106,8 @@ async function readMsxtZip(filePath: string): Promise<JSZip | null> {
   }
 
   if (!rawData) return null;
+
+  const { default: JSZip } = await import('jszip');
 
   if (typeof rawData === 'string') {
     const stripped = rawData.startsWith('data:')

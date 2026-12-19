@@ -1,27 +1,67 @@
 // src/core/bootstrap/tabRegistration.ts
-
+import { lazy } from 'react';
 import { tabRegistry } from '@/core/extensionAPI/registry/tabRegistry';
 
-// ─── Import Core Views ───
-import { MenuInspector } from '@/features/developer/components/MenuInspector/MenuInspector';
-import { KeybindingsView } from '@/features/keybindings/KeybindingsView';
-import { SettingsView } from '@/features/settings/SettingsView'; 
-import { TermisPanel } from '@/features/termis/TermisPanel';
+// Keep primary code editor eager; lazy-load secondary views so cold start parses less JS
 import { CodeEditor } from '@/features/editor';
-import { DiffEditor } from '@/features/editor/components/DiffEditor/DiffEditor';
-import { ExtensionDetailPage } from '@/features/extensions/detail/ExtensionDetailPage';
-import { GitGraphView } from '@/features/git/components/GitGraphView';
-import { BrowserView } from '@/features/browser/components/BrowserView';
 import { customEditorRegistry, DEFAULT_TEXT_EDITOR_ID } from '@/core/extensionAPI/registry/editorRegistry';
 import { installCustomEditorGlobal } from '@/core/extensionAPI/modules/window/customEditorAPI';
-import { MarkdownBlockEditor } from '@/features/editor/custom/MarkdownBlockEditor';
-import { SearchEditorView } from '@/features/search/SearchEditorView';
+
+const MenuInspector = lazy(() =>
+  import('@/features/developer/components/MenuInspector/MenuInspector').then((m) => ({
+    default: m.MenuInspector,
+  })),
+);
+const KeybindingsView = lazy(() =>
+  import('@/features/keybindings/KeybindingsView').then((m) => ({
+    default: m.KeybindingsView,
+  })),
+);
+const SettingsView = lazy(() =>
+  import('@/features/settings/SettingsView').then((m) => ({
+    default: m.SettingsView,
+  })),
+);
+const TermisPanel = lazy(() =>
+  import('@/features/termis/TermisPanel').then((m) => ({
+    default: m.TermisPanel,
+  })),
+);
+const DiffEditor = lazy(() =>
+  import('@/features/editor/components/DiffEditor/DiffEditor').then((m) => ({
+    default: m.DiffEditor,
+  })),
+);
+const ExtensionDetailPage = lazy(() =>
+  import('@/features/extensions/detail/ExtensionDetailPage').then((m) => ({
+    default: m.ExtensionDetailPage,
+  })),
+);
+const GitGraphView = lazy(() =>
+  import('@/features/git/components/GitGraphView').then((m) => ({
+    default: m.GitGraphView,
+  })),
+);
+const BrowserView = lazy(() =>
+  import('@/features/browser/components/BrowserView').then((m) => ({
+    default: m.BrowserView,
+  })),
+);
+const MarkdownBlockEditor = lazy(() =>
+  import('@/features/editor/custom/MarkdownBlockEditor').then((m) => ({
+    default: m.MarkdownBlockEditor,
+  })),
+);
+const SearchEditorView = lazy(() =>
+  import('@/features/search/SearchEditorView').then((m) => ({
+    default: m.SearchEditorView,
+  })),
+);
 
 export function bootstrapTab() {
-  
   // 1. Menu Page
   tabRegistry.registerTab('menus', MenuInspector);
-  
+
   // 2. Core Editor Views
   tabRegistry.registerTab('code', CodeEditor);
   tabRegistry.registerTab('diff', DiffEditor);
@@ -56,14 +96,27 @@ export function bootstrapTab() {
     component: SearchEditorView,
   });
   installCustomEditorGlobal();
-  
+
   // 3. System Utility Views
   tabRegistry.registerTab('settings', SettingsView);
   tabRegistry.registerTab('keybindings', KeybindingsView);
   tabRegistry.registerTab('termis', TermisPanel);
   tabRegistry.registerTab('browser', BrowserView);
-  
+
   // 4. Extension Management
   tabRegistry.registerTab('extension', ExtensionDetailPage);
-  
+}
+
+/** Prefetch heavy secondary tabs on idle after app ready so first open stays instant. */
+export function prefetchSecondaryTabsIdle(): void {
+  const run = () => {
+    void import('@/features/settings/SettingsView');
+    void import('@/features/search/SearchEditorView');
+    void import('@/features/git/components/GitGraphView');
+  };
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    (window as Window & { requestIdleCallback: (cb: () => void) => number }).requestIdleCallback(run);
+  } else {
+    setTimeout(run, 1500);
+  }
 }

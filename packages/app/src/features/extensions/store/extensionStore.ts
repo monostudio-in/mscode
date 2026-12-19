@@ -173,6 +173,8 @@ interface ExtensionStoreState {
   filter: ExtensionFilter;
 
   initExtensions: () => Promise<void>;
+  loadExtensionManifests: () => Promise<void>;
+  activateEnabledExtensions: () => Promise<void>;
   fetchMarketplace: (page?: number, forceRefresh?: boolean) => Promise<void>;
   loadExtensions: () => Promise<void>;
   install: (id: string) => Promise<void>;
@@ -290,16 +292,16 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         storePage: 0,
         hasMore: true,
 
-        initExtensions: async () => {
+        loadExtensionManifests: async () => {
           if (get().allExtensions.length > 0) return;
 
           set({ isLoading: true, error: null });
 
           const persistedRecords: Record<string, ExtensionRecord> = { ...get().records };
-          const localExtensions: Extension[] = [];
           const seenIds = new Set<string>();
-
           let recordsChanged = false;
+
+          const builtinTasks: Array<() => Promise<Extension>> = [];
           for (const builtin of BUILTIN_EXTENSIONS) {
             const existing = persistedRecords[builtin.id];
             if (!existing) {
@@ -324,24 +326,25 @@ export const useExtensionStore = create<ExtensionStoreState>()(
 
             if (!existing || isBuiltinStoreDir(existing.installedFrom)) {
               const baseModel = toBuiltinExtensionModel(builtin);
-              try {
-                const loc = (await loadManifestSafely(builtin.storeDir)) as ExtensionManifest;
-                localExtensions.push(
-                  normalizeExtensionModel({
+              seenIds.add(builtin.id);
+              builtinTasks.push(async () => {
+                try {
+                  const loc = (await loadManifestSafely(builtin.storeDir)) as ExtensionManifest;
+                  return normalizeExtensionModel({
                     ...baseModel,
                     name: loc.name,
                     description: loc.description,
                     category: loc.category,
                     contributes: (loc as any).contributes ?? baseModel.contributes,
-                  }),
-                );
-              } catch {
-                localExtensions.push(normalizeExtensionModel(baseModel));
-              }
-              seenIds.add(builtin.id);
+                  });
+                } catch {
+                  return normalizeExtensionModel(baseModel);
+                }
+              });
             }
           }
 
+          const installedTasks: Array<() => Promise<Extension | null>> = [];
           for (const [id, record] of Object.entries(persistedRecords)) {
             if (seenIds.has(id)) continue;
             if (isBuiltinStoreDir(record.installedFrom)) {
@@ -354,10 +357,10 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               persistedRecords[id] = { ...record, installedFrom: normalizedDir };
               recordsChanged = true;
             }
-            try {
-              const manifest = (await loadManifestSafely(normalizedDir)) as ExtensionManifest;
-              localExtensions.push(
-                normalizeExtensionModel({
+            installedTasks.push(async () => {
+              try {
+                const manifest = (await loadManifestSafely(normalizedDir)) as ExtensionManifest;
+                return normalizeExtensionModel({
                   ...manifest,
                   id,
                   storeDir: normalizedDir,
@@ -366,12 +369,35 @@ export const useExtensionStore = create<ExtensionStoreState>()(
                   isBuiltIn: false,
                   isVerified: false,
                   zipSize: isLinkedDevRecord(record) ? 'Linked' : 'Local',
-                }),
-              );
-            } catch (err) {
-              console.error(`[ExtensionStore] Failed to restore ${id}:`, err);
-            }
+                });
+              } catch (err) {
+                console.error(`[ExtensionStore] Failed to restore ${id}:`, err);
+                return null;
+              }
+            });
           }
+
+          // Bounded concurrency (6) avoids saturating the Capacitor bridge while cutting boot wait
+          const runWithConcurrency = async <T,>(
+            tasks: Array<() => Promise<T>>,
+            limit = 6,
+          ): Promise<T[]> => {
+            const results: T[] = new Array(tasks.length);
+            let nextIndex = 0;
+            const worker = async () => {
+              while (nextIndex < tasks.length) {
+                const idx = nextIndex++;
+                results[idx] = await tasks[idx]!();
+              }
+            };
+            const count = Math.min(limit, tasks.length);
+            await Promise.all(Array.from({ length: count }, () => worker()));
+            return results;
+          };
+
+          const allTasks: Array<() => Promise<Extension | null>> = [...builtinTasks, ...installedTasks];
+          const loaded = await runWithConcurrency(allTasks, 6);
+          const localExtensions = loaded.filter((e): e is Extension => e !== null);
 
           set({
             allExtensions: localExtensions,
@@ -379,15 +405,20 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             isLoading: false,
           });
           await syncConfigs(localExtensions, persistedRecords);
-          if (!isSafeModeActive()) {
-            await ExtensionHost.initAllEnabledExtensions(persistedRecords, localExtensions);
-          } else {
-            console.info('[ExtensionStore] Safe Mode active — skipping ExtensionHost startup activation.');
-          }
+        },
 
-          if (!isSafeModeActive()) {
-            void get().fetchMarketplace(0, true);
+        activateEnabledExtensions: async () => {
+          if (isSafeModeActive()) {
+            console.info('[ExtensionStore] Safe Mode active — skipping ExtensionHost startup activation.');
+            return;
           }
+          const { records, allExtensions } = get();
+          await ExtensionHost.initAllEnabledExtensions(records, allExtensions);
+        },
+
+        initExtensions: async () => {
+          await get().loadExtensionManifests();
+          await get().activateEnabledExtensions();
         },
 
         fetchMarketplace: async (page = 0, forceRefresh = false) => {

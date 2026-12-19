@@ -123,13 +123,27 @@ public class MainActivity extends BridgeActivity {
         if (intent.getStringExtra("mscode_action") != null) return;
 
         Uri uri = intent.getData();
-        if (uri == null) return;
+        if (uri == null) {
+            dispatchOpenFilePayload(null, "", "", "", action, false, false, "No file URI was provided by the launching app.", "missing_uri");
+            return;
+        }
         String scheme = uri.getScheme();
-        if (!"content".equalsIgnoreCase(scheme) && !"file".equalsIgnoreCase(scheme)) return;
+        if ("mscode".equalsIgnoreCase(scheme)) {
+            return; // OAuth / internal deep links handled separately
+        }
+        if (!"content".equalsIgnoreCase(scheme) && !"file".equalsIgnoreCase(scheme)) {
+            dispatchOpenFilePayload(uri, "", resolveIntentDisplayName(uri), intent.getType() != null ? intent.getType() : "", action, false, false, "Unsupported URI scheme: " + scheme, "unsupported_scheme");
+            return;
+        }
 
-        if ((intent.getFlags() & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
+        final int intentFlags = intent.getFlags();
+        final boolean hasWriteGrant = "file".equalsIgnoreCase(scheme)
+            || (intentFlags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
+            || Intent.ACTION_EDIT.equals(action);
+
+        if ((intentFlags & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
             try {
-                int permFlags = intent.getFlags()
+                int permFlags = intentFlags
                     & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 if (permFlags == 0) permFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
                 getContentResolver().takePersistableUriPermission(uri, permFlags);
@@ -138,38 +152,128 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
-        final String mimeType = intent.getType() != null
-            ? intent.getType()
-            : getContentResolver().getType(uri);
+        String detectedMime = intent.getType();
+        if (detectedMime == null && "content".equalsIgnoreCase(scheme)) {
+            try {
+                detectedMime = getContentResolver().getType(uri);
+            } catch (Throwable ignored) {
+                detectedMime = null;
+            }
+        }
+        final String mimeType = detectedMime != null ? detectedMime : "";
         final String displayName = resolveIntentDisplayName(uri);
 
         new Thread(() -> {
-            String resolvedPath = resolveReadableFilePath(uri, displayName);
-            try {
-                JSONObject payload = new JSONObject();
-                payload.put("uri", uri.toString());
-                payload.put("path", resolvedPath != null ? resolvedPath : "");
-                payload.put("name", displayName != null ? displayName : "");
-                payload.put("mimeType", mimeType != null ? mimeType : "");
-                payload.put("action", action);
-                final String json = payload.toString();
-                final String js = "(function(){var p=" + json + ";"
-                    + "window.__mscodePendingOpenFile=p;"
-                    + "window.dispatchEvent(new CustomEvent('mscode:openFileIntent',{detail:p}));"
-                    + "})();";
-                mainHandler.post(() -> {
-                    WebView wv = currentWebView();
-                    if (wv != null) {
-                        wv.evaluateJavascript(js, null);
-                    }
-                });
-            } catch (Throwable ignored) {
-                // Ignore malformed intent payload.
+            String directPath = resolveDirectDiskPath(uri);
+            if (directPath != null && !directPath.isEmpty()) {
+                File f = new File(directPath);
+                if (f.exists() && f.canRead()) {
+                    dispatchOpenFilePayload(uri, f.getAbsolutePath(), displayName, mimeType, action, f.canWrite(), false, null, null);
+                    return;
+                }
             }
+
+            if ("file".equalsIgnoreCase(scheme)) {
+                String rawPath = uri.getPath() != null ? uri.getPath() : uri.toString();
+                File f = new File(rawPath);
+                String reason = !f.exists()
+                    ? "File does not exist or was moved."
+                    : "Permission denied while reading this file.";
+                dispatchOpenFilePayload(uri, "", displayName, mimeType, action, false, false, reason, !f.exists() ? "not_found" : "permission_denied");
+                return;
+            }
+
+            // Probe readability of content:// URI so inaccessible/revoked files fail loudly
+            try (InputStream probe = getContentResolver().openInputStream(uri)) {
+                if (probe == null) {
+                    dispatchOpenFilePayload(uri, "", displayName, mimeType, action, false, false, "The source app returned an empty or inaccessible file stream.", "unreadable");
+                    return;
+                }
+            } catch (SecurityException se) {
+                dispatchOpenFilePayload(uri, "", displayName, mimeType, action, false, false, "Permission denied to access this file. Try opening its folder inside MS Code or granting storage access.", "permission_denied");
+                return;
+            } catch (java.io.FileNotFoundException fnf) {
+                dispatchOpenFilePayload(uri, "", displayName, mimeType, action, false, false, "File not found or was deleted by the source app.", "not_found");
+                return;
+            } catch (Throwable err) {
+                String msg = err.getMessage() != null ? err.getMessage() : "Unable to read this file.";
+                dispatchOpenFilePayload(uri, "", displayName, mimeType, action, false, false, msg, "unreadable");
+                return;
+            }
+
+            // For image/binary previewers that require a local file path, stage a cache copy
+            // while still passing sourceUri + canWrite so callers know the original URI.
+            boolean needsLocalPreviewCopy = isImageLike(mimeType, displayName);
+            if (needsLocalPreviewCopy) {
+                String cachedPath = copyContentUriToCache(uri, displayName);
+                if (cachedPath == null || cachedPath.isEmpty()) {
+                    dispatchOpenFilePayload(uri, "", displayName, mimeType, action, false, false, "Failed to prepare a preview copy of this file.", "copy_failed");
+                    return;
+                }
+                dispatchOpenFilePayload(uri, cachedPath, displayName, mimeType, action, hasWriteGrant, true, null, null);
+                return;
+            }
+
+            // For code/text files from opaque content:// providers, keep path empty so JS
+            // opens and saves directly against the real content:// URI via SafStoragePlugin.
+            dispatchOpenFilePayload(uri, "", displayName, mimeType, action, hasWriteGrant, false, null, null);
         }, "mscode-open-with").start();
     }
 
+    private void dispatchOpenFilePayload(
+        Uri uri,
+        String resolvedPath,
+        String displayName,
+        String mimeType,
+        String action,
+        boolean canWrite,
+        boolean isTempCopy,
+        String error,
+        String errorCode
+    ) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("uri", uri != null ? uri.toString() : "");
+            payload.put("path", resolvedPath != null ? resolvedPath : "");
+            payload.put("name", displayName != null ? displayName : "");
+            payload.put("mimeType", mimeType != null ? mimeType : "");
+            payload.put("action", action != null ? action : "");
+            payload.put("canWrite", canWrite);
+            payload.put("isTempCopy", isTempCopy);
+            if (error != null && !error.isEmpty()) {
+                payload.put("error", error);
+            }
+            if (errorCode != null && !errorCode.isEmpty()) {
+                payload.put("errorCode", errorCode);
+            }
+            final String json = payload.toString();
+            final String js = "(function(){var p=" + json + ";"
+                + "window.__mscodePendingOpenFile=p;"
+                + "window.dispatchEvent(new CustomEvent('mscode:openFileIntent',{detail:p}));"
+                + "})();";
+            mainHandler.post(() -> {
+                WebView wv = currentWebView();
+                if (wv != null) {
+                    wv.evaluateJavascript(js, null);
+                }
+            });
+        } catch (Throwable ignored) {
+            // Ignore malformed intent payload.
+        }
+    }
+
+    private boolean isImageLike(String mimeType, String displayName) {
+        if (mimeType != null && mimeType.toLowerCase().startsWith("image/") && !mimeType.equalsIgnoreCase("image/svg+xml")) {
+            return true;
+        }
+        String lower = displayName != null ? displayName.toLowerCase() : "";
+        return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+            || lower.endsWith(".gif") || lower.endsWith(".webp") || lower.endsWith(".bmp")
+            || lower.endsWith(".ico");
+    }
+
     private String resolveIntentDisplayName(Uri uri) {
+        if (uri == null) return "untitled";
         if ("content".equalsIgnoreCase(uri.getScheme())) {
             try (Cursor cursor = getContentResolver().query(
                 uri,
@@ -194,63 +298,114 @@ public class MainActivity extends BridgeActivity {
         String last = uri.getLastPathSegment();
         if (last == null) return "untitled";
         int slash = last.lastIndexOf('/');
-        return slash >= 0 && slash + 1 < last.length() ? last.substring(slash + 1) : last;
+        String candidate = slash >= 0 && slash + 1 < last.length() ? last.substring(slash + 1) : last;
+        int colon = candidate.lastIndexOf(':');
+        if (colon >= 0 && colon + 1 < candidate.length()) {
+            candidate = candidate.substring(colon + 1);
+        }
+        return candidate;
     }
 
-    private String resolveReadableFilePath(Uri uri, String displayName) {
+    private String resolveDirectDiskPath(Uri uri) {
         String scheme = uri.getScheme();
         if ("file".equalsIgnoreCase(scheme)) {
             String rawPath = uri.getPath();
-            if (rawPath != null && new File(rawPath).canRead()) {
+            if (rawPath != null && !rawPath.isEmpty()) {
                 return rawPath;
             }
         }
 
         if ("content".equalsIgnoreCase(scheme)) {
-            if ("com.android.externalstorage.documents".equals(uri.getAuthority())) {
+            String authority = uri.getAuthority();
+            if ("com.android.externalstorage.documents".equals(authority)) {
                 try {
                     String docId = DocumentsContract.getDocumentId(uri);
-                    if (docId != null && docId.startsWith("primary:")) {
-                        String candidate = "/storage/emulated/0/" + docId.substring("primary:".length());
-                        if (new File(candidate).canRead()) {
-                            return candidate;
+                    if (docId != null) {
+                        docId = java.net.URLDecoder.decode(docId, "UTF-8");
+                        if (docId.startsWith("primary:")) {
+                            String rel = docId.substring("primary:".length());
+                            return rel.isEmpty() ? "/storage/emulated/0" : "/storage/emulated/0/" + rel;
+                        }
+                        if (docId.startsWith("raw:")) {
+                            return docId.substring(4);
+                        }
+                        int colon = docId.indexOf(':');
+                        if (colon > 0) {
+                            String vol = docId.substring(0, colon);
+                            String rel = docId.substring(colon + 1);
+                            if (vol.matches("[A-Fa-f0-9-]+")) {
+                                return rel.isEmpty() ? "/storage/" + vol : "/storage/" + vol + "/" + rel;
+                            }
                         }
                     }
                 } catch (Throwable ignored) {
-                    // Fall through to cache copy below.
+                    // Fall through to other resolvers.
                 }
             }
 
-            // Copy non-direct content:// URIs to an app cache folder preserving the file extension
-            String safeName = (displayName != null ? displayName : "file")
-                .replaceAll("[^a-zA-Z0-9._-]", "_");
-            if (safeName.isEmpty() || ".".equals(safeName) || "..".equals(safeName)) {
-                safeName = "opened_file";
-            }
-            File bucketDir = new File(
-                new File(getCacheDir(), "open_with"),
-                Integer.toHexString(uri.toString().hashCode())
-            );
-            if (!bucketDir.exists() && !bucketDir.mkdirs()) {
-                return "";
-            }
-            File outFile = new File(bucketDir, safeName);
-            try (InputStream in = getContentResolver().openInputStream(uri);
-                 OutputStream out = new FileOutputStream(outFile)) {
-                if (in == null) return "";
-                byte[] buf = new byte[8192];
-                int read;
-                while ((read = in.read(buf)) != -1) {
-                    out.write(buf, 0, read);
+            if ("com.android.providers.downloads.documents".equals(authority)) {
+                try {
+                    String docId = DocumentsContract.getDocumentId(uri);
+                    if (docId != null && docId.startsWith("raw:")) {
+                        return docId.substring(4);
+                    }
+                } catch (Throwable ignored) {
+                    // Fall through to MediaStore _data query.
                 }
-                out.flush();
-                return outFile.getAbsolutePath();
+            }
+
+            // Try MediaStore / FileProvider _data column when exposed
+            try (Cursor cursor = getContentResolver().query(
+                uri,
+                new String[]{"_data"},
+                null,
+                null,
+                null
+            )) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int idx = cursor.getColumnIndex("_data");
+                    if (idx >= 0) {
+                        String dataPath = cursor.getString(idx);
+                        if (dataPath != null && dataPath.startsWith("/") && new File(dataPath).exists()) {
+                            return dataPath;
+                        }
+                    }
+                }
             } catch (Throwable ignored) {
-                return "";
+                // Provider does not expose _data.
             }
         }
 
-        return "";
+        return null;
+    }
+
+    private String copyContentUriToCache(Uri uri, String displayName) {
+        String safeName = (displayName != null ? displayName : "file")
+            .replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (safeName.isEmpty() || ".".equals(safeName) || "..".equals(safeName)) {
+            safeName = "opened_file";
+        }
+        File bucketDir = new File(
+            new File(getCacheDir(), "open_with"),
+            Integer.toHexString(uri.toString().hashCode())
+        );
+        if (!bucketDir.exists() && !bucketDir.mkdirs()) {
+            return "";
+        }
+        File outFile = new File(bucketDir, safeName);
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(outFile)) {
+            if (in == null) return "";
+            byte[] buf = new byte[8192];
+            int read;
+            while ((read = in.read(buf)) != -1) {
+                out.write(buf, 0, read);
+            }
+            out.flush();
+            return outFile.getAbsolutePath();
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     /**

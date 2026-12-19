@@ -1,15 +1,15 @@
 // src/App.tsx
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 
 import { MainLayout } from '@/ui/layouts/MainLayout';
-import { FilePickerModal } from '@/ui/components/FilePicker/FilePickerModal';
-import { CompareModal } from '@/features/compare/CompareModal';
-import { RenameFileModal } from '@/ui/components/Modal/RenameFileModal';
 import { GlobalModal } from '@/ui/components/Modal/GlobalModal';
 import { StartingAnimation } from '@/starting-animation';
+import { CommandPalette } from '@/ui/components/CommandPalette/CommandPalette';
+import { GitIdentityModal } from '@/features/git/components/GitIdentityModal';
+import { ToastContainer } from '@/ui/components/Toast';
 
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useTabStore } from '@/store/tabStore';
@@ -17,12 +17,11 @@ import { useSidebarStore } from '@/store/sidebarStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
-import { CommandPalette } from '@/ui/components/CommandPalette/CommandPalette';
-import { GitIdentityModal } from '@/features/git/components/GitIdentityModal';
-import { TerminalModeOnboardingModal } from '@/features/termis/components/terminal/onboarding/TerminalModeOnboardingModal';
-import { TerminalCommandPermissionModal } from '@/core/security/TerminalCommandPermissionModal';
-import { LargeGitImportModal } from '@/features/git/components/LargeGitImportModal';
-import { VirtualGitCleanupModal } from '@/features/git/components/VirtualGitCleanupModal';
+import { useFilePickerStore } from '@/store/filePickerStore';
+import { useCompareModalStore } from '@/features/compare/compareModalStore';
+import { useVirtualGitPromptStore } from '@/features/git/store/virtualGitPromptStore';
+import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
+import { useCommandPermissionStore } from '@/core/security/terminalCommandPermissionStore';
 import { useAppPaletteProviders } from '@/features/editor/hooks/registerAppPaletteProviders';
 
 import { keybindingManager } from '@/core/keybindings/keybindingManager';
@@ -35,7 +34,7 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 
 import { bootstrapAction } from './core/bootstrap/actionsRegistration';
 import { bootstrapActivity } from './core/bootstrap/activityRegistration';
-import { bootstrapTab } from './core/bootstrap/tabRegistration';
+import { bootstrapTab, prefetchSecondaryTabsIdle } from './core/bootstrap/tabRegistration';
 import { registerPreviewer } from './core/bootstrap/previewerRegistration';
 import { installMediaRegistryGlobal } from './core/media/playerRegistry';
 import { registerCoreMenus } from './core/bootstrap/menuRegistration';
@@ -51,7 +50,6 @@ import {
   drainPendingOpenWithIntent,
   setupOpenWithIntentListener,
 } from './core/bootstrap/openWithIntentHandler';
-import { ToastContainer } from '@/ui/components/Toast';
 import { useRecentStore } from '@/store/recentStore';
 import { initNativeStatusBar, watchThemeStatusBar, notifyThemeChanged } from '@/core/native/statusBarSync';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
@@ -69,6 +67,48 @@ import {
   markBootSucceeded,
 } from '@/core/services/safeModeService';
 import { setLocale } from '@/core/l10n';
+import { recordBootMark } from '@/core/diagnostics/bootTrace';
+
+// Lazy root modals — zero boot parse cost; stay mounted after first open to preserve exit animations
+const LazyFilePickerModal = lazy(() =>
+  import('@/ui/components/FilePicker/FilePickerModal').then((m) => ({ default: m.FilePickerModal })),
+);
+const LazyCompareModal = lazy(() =>
+  import('@/features/compare/CompareModal').then((m) => ({ default: m.CompareModal })),
+);
+const LazyRenameFileModal = lazy(() =>
+  import('@/ui/components/Modal/RenameFileModal').then((m) => ({ default: m.RenameFileModal })),
+);
+const LazyTerminalModeOnboardingModal = lazy(() =>
+  import('@/features/termis/components/terminal/onboarding/TerminalModeOnboardingModal').then((m) => ({
+    default: m.TerminalModeOnboardingModal,
+  })),
+);
+const LazyTerminalCommandPermissionModal = lazy(() =>
+  import('@/core/security/TerminalCommandPermissionModal').then((m) => ({
+    default: m.TerminalCommandPermissionModal,
+  })),
+);
+const LazyLargeGitImportModal = lazy(() =>
+  import('@/features/git/components/LargeGitImportModal').then((m) => ({
+    default: m.LargeGitImportModal,
+  })),
+);
+const LazyVirtualGitCleanupModal = lazy(() =>
+  import('@/features/git/components/VirtualGitCleanupModal').then((m) => ({
+    default: m.VirtualGitCleanupModal,
+  })),
+);
+
+function useStickyOpen(isOpen: boolean): boolean {
+  const [mounted, setMounted] = useState(isOpen);
+  useEffect(() => {
+    if (isOpen && !mounted) setMounted(true);
+  }, [isOpen, mounted]);
+  return mounted || isOpen;
+}
+
+const PRELOAD_FILES_TIMEOUT_MS = 600;
 
 /**
  * Startup Lifecycle Phase: Preloads user-defined code snippets across all localized languages.
@@ -76,37 +116,34 @@ import { setLocale } from '@/core/l10n';
  */
 const preloadUserSnippets = async () => {
   const BASE_LANG_DIR = 'storage/user/languages';
-  console.log(`[App] preloadUserSnippets: scanning '${BASE_LANG_DIR}'...`);
-
   try {
     const result = await Filesystem.readdir({
       path: BASE_LANG_DIR,
-      directory: Directory.Data
+      directory: Directory.Data,
     });
-
-    const dirs = result.files.filter(f => f.type === 'directory');
-    console.log(`[App] Found ${dirs.length} language snippet folder(s): [${dirs.map(d => d.name).join(', ')}]`);
-
-    for (const entry of dirs) {
-      await userSnippetsService.loadSnippetsForLanguage(entry.name);
-    }
-
-    console.log(`[App] preloadUserSnippets: done.`);
-  } catch (e) {
-    // A missing directory on first launch is expected behavioral state. Log and proceed safely.
-    console.log(`[App] preloadUserSnippets: no language folder found yet, skipping.`);
+    const dirs = result.files.filter((f) => f.type === 'directory');
+    await Promise.all(dirs.map((entry) => userSnippetsService.loadSnippetsForLanguage(entry.name)));
+  } catch {
+    // Missing directory on first launch is expected
   }
 };
 
 const App = () => {
   useAppPaletteProviders();
-  const initWorkspace = useExplorerStore(state => state.initWorkspace);
-  const initTabs = useTabStore(state => state.initTabs);
-  const initLayout = useSidebarStore(state => state.initSidebar);
-  const initSettings = useSettingsStore(state => state.initSettings);
-  const initViewStates = useEditorViewStateStore(state => state.initViewStates);
-  const loadRecents = useRecentStore(s => s.loadRecents);
-  const activeThemeId = useThemeStore(s => s.activeThemeId);
+  const initWorkspace = useExplorerStore((state) => state.initWorkspace);
+  const initTabs = useTabStore((state) => state.initTabs);
+  const initLayout = useSidebarStore((state) => state.initSidebar);
+  const initSettings = useSettingsStore((state) => state.initSettings);
+  const initViewStates = useEditorViewStateStore((state) => state.initViewStates);
+  const loadRecents = useRecentStore((s) => s.loadRecents);
+  const activeThemeId = useThemeStore((s) => s.activeThemeId);
+
+  const filePickerMounted = useStickyOpen(useFilePickerStore((s) => s.isOpen));
+  const compareMounted = useStickyOpen(useCompareModalStore((s) => s.isOpen));
+  const largeGitMounted = useStickyOpen(useVirtualGitPromptStore((s) => Boolean(s.activeLargeGitPrompt)));
+  const virtualGitCleanupMounted = useStickyOpen(useVirtualGitPromptStore((s) => s.cleanupModalOpen));
+  const termOnboardingMounted = useStickyOpen(useTerminalOnboardingStore((s) => s.isOpen));
+  const termPermMounted = useStickyOpen(useCommandPermissionStore((s) => Boolean(s.activePrompt)));
 
   const [bootProgress, setBootProgress] = useState(4);
   const [loadingComponent, setLoadingComponent] = useState('Initializing workbench...');
@@ -140,8 +177,12 @@ const App = () => {
     let alive = true;
     let backButtonListener: PluginListenerHandle | null = null;
     let disposeGlobalContexts: (() => void) | null = null;
+    let postReadyTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const reportBootStep = (progress: number, label: string) => {
+    recordBootMark('app-mounted');
+
+    const reportBootStep = (progress: number, label: string, markName?: string) => {
+      if (markName) recordBootMark(markName);
       if (!alive) return;
       setBootProgress(progress);
       setLoadingComponent(label);
@@ -149,41 +190,38 @@ const App = () => {
 
     // Extension Lazy-Loader Listener (registered early so startup command/language signals are never dropped)
     const handleExtensionActivation = async (e: any) => {
-      const activationEvent = e.detail; // e.g., 'onCommand:coderunner.run'
+      const activationEvent = e.detail;
       await useExtensionStore.getState().wakeUpByEvent(activationEvent);
     };
     window.addEventListener('ms-trigger-activation', handleExtensionActivation);
 
     const initializeApp = async () => {
+      let shouldEnterSafeMode = false;
+      let workspacePath: string | null = null;
+      let earlyReason: ReturnType<typeof detectEarlySafeModeSource> = null;
+
       try {
-        // 0. Early Safe Mode Check (Android shortcut, crash-loop guard, ErrorBoundary, or ?safeMode=1)
-        reportBootStep(8, 'Checking startup configuration...');
-        const earlyReason = detectEarlySafeModeSource();
+        // Phase A: Early Safe Mode Check + Core Settings
+        reportBootStep(8, 'Checking startup configuration...', 'safe-mode-check');
+        earlyReason = detectEarlySafeModeSource();
         if (earlyReason) {
           enterSafeModeRuntime(earlyReason);
         }
-        const shouldEnterSafeMode = await consumeSafeModeFlag();
+        shouldEnterSafeMode = await consumeSafeModeFlag();
         if (shouldEnterSafeMode) {
           enterSafeModeRuntime(earlyReason ?? 'shortcut');
         }
 
-        // 1. Core Configuration & Layout Bootstrapping
-        reportBootStep(18, 'Loading settings...');
+        reportBootStep(18, 'Loading settings...', 'settings-start');
         try {
           await initSettings();
         } catch (e) {
           console.error('[App] initSettings failed:', e);
         }
+        recordBootMark('settings-ready');
 
-        reportBootStep(28, 'Loading sidebar...');
-        try {
-          await initLayout();
-        } catch (e) {
-          console.error('[App] initLayout failed:', e);
-        }
-
-        // 2. State Restoral: Loads the last active workspace directory & files
-        reportBootStep(40, 'Loading workspace...');
+        // Phase B: Workspace + Trust + Layered `.mscode/settings.json`
+        reportBootStep(32, 'Loading workspace...', 'workspace-start');
         try {
           await initWorkspace();
         } catch (e) {
@@ -194,62 +232,68 @@ const App = () => {
         } catch (e) {
           console.error('[App] initWorkspaceTrust failed:', e);
         }
-        const workspacePath = useExplorerStore.getState().workspacePath;
+        workspacePath = useExplorerStore.getState().workspacePath;
 
-        // Load layered `.mscode/settings.json` (Workspace > User > Default) before theme & tabs init
         try {
           await useSettingsStore.getState().loadWorkspaceSettings(workspacePath);
         } catch (e) {
           console.error('[App] loadWorkspaceSettings failed:', e);
         }
         disposeGlobalContexts = registerGlobalContexts();
-        try {
-          await setLocale(String(useSettingsStore.getState().settings['workbench.language'] ?? 'auto'));
-        } catch (e) {
-          console.error('[App] setLocale failed:', e);
-        }
-        let lastLanguage = useSettingsStore.getState().settings['workbench.language'];
-        const unsubLang = useSettingsStore.subscribe((state) => {
-          const nextLang = state.settings['workbench.language'];
-          if (nextLang !== lastLanguage) {
-            lastLanguage = nextLang;
-            void setLocale(String(nextLang ?? 'auto'));
+        recordBootMark('workspace-ready');
+
+        // Phase C: Parallel independent startup tasks (locale, sidebar layout, recents, manifests, bounded file preload)
+        reportBootStep(52, shouldEnterSafeMode ? 'Pausing extensions (Safe Mode)...' : 'Loading workspace assets...', 'parallel-start');
+
+        const localeTask = (async () => {
+          try {
+            await setLocale(String(useSettingsStore.getState().settings['workbench.language'] ?? 'auto'));
+          } catch (e) {
+            console.error('[App] setLocale failed:', e);
           }
-        });
-        (window as any).__msL10nUnsub = unsubLang;
-        try {
-          const cfgFolder = workspaceConfigService.getConfigFolderName(useSettingsStore.getState().settings);
-          await workspaceConfigService.loadWorkspaceSnippets(workspacePath, cfgFolder);
-        } catch (e) {
-          console.warn('[App] loadWorkspaceSnippets failed:', e);
-        }
-        if (workspacePath && !shouldEnterSafeMode) {
-          void projectAnalyticsService.scanAndRecordProjectMetrics(workspacePath);
-        }
+          let lastLanguage = useSettingsStore.getState().settings['workbench.language'];
+          const unsubLang = useSettingsStore.subscribe((state) => {
+            const nextLang = state.settings['workbench.language'];
+            if (nextLang !== lastLanguage) {
+              lastLanguage = nextLang;
+              void setLocale(String(nextLang ?? 'auto'));
+            }
+          });
+          (window as any).__msL10nUnsub = unsubLang;
+        })();
+
+        const layoutTask = (async () => {
+          try {
+            await initLayout();
+          } catch (e) {
+            console.error('[App] initLayout failed:', e);
+          }
+        })();
+
+        const manifestsTask = (async () => {
+          try {
+            await useExtensionStore.getState().loadExtensionManifests();
+          } catch (e) {
+            console.error('[App] loadExtensionManifests failed:', e);
+          }
+        })();
+
+        const preloadFilesTask = workspacePath
+          ? Promise.race([
+              useExplorerStore.getState().preloadWorkspaceFiles(workspacePath).catch((e) => {
+                console.warn('[App] preloadWorkspaceFiles failed:', e);
+              }),
+              new Promise<void>((resolve) => setTimeout(resolve, PRELOAD_FILES_TIMEOUT_MS)),
+            ])
+          : Promise.resolve();
+
         loadRecents();
 
-        reportBootStep(52, 'Loading files...');
-        if (workspacePath) {
-          try {
-            await Promise.race([
-              useExplorerStore.getState().preloadWorkspaceFiles(workspacePath),
-              new Promise<void>((resolve) => setTimeout(resolve, 4500)),
-            ]);
-          } catch (e) {
-            console.warn('[App] preloadWorkspaceFiles failed:', e);
-          }
-        }
+        await Promise.all([localeTask, layoutTask, manifestsTask, preloadFilesTask]);
+        recordBootMark('parallel-ready');
 
-        // Extension manifests & config sync (ExtensionHost startup is skipped automatically in Safe Mode)
-        reportBootStep(64, shouldEnterSafeMode ? 'Pausing extensions (Safe Mode)...' : 'Loading extensions...');
-        try {
-          await useExtensionStore.getState().initExtensions();
-        } catch (e) {
-          console.error('[App] initExtensions failed:', e);
-        }
-
-        // Theme synchronization workflows
-        reportBootStep(74, 'Loading themes & icons...');
+        // Phase D: Theme & Icon synchronization (depends on manifests for extension-contributed themes)
+        reportBootStep(72, 'Loading themes & icons...', 'theme-start');
         try {
           await themeService.init();
           useThemeStore.getState().sync();
@@ -258,8 +302,9 @@ const App = () => {
         } catch (e) {
           console.error('[App] theme init failed:', e);
         }
+        recordBootMark('theme-ready');
 
-        // Android system status bar ↔ theme (--ms-statusbar-bg / --ms-bg-side)
+        // Android system status bar <-> theme
         initNativeStatusBar();
         try {
           const disposeWatch = watchThemeStatusBar();
@@ -280,48 +325,33 @@ const App = () => {
           console.warn('[App] status bar theme watcher init failed', e);
         }
 
-        // 3. Core Tab & Previewer Registration BEFORE hydrating persisted tabs so restored
-        //    tabs (code, settings, diff, etc.) never hit "No view registered" on first paint.
+        // Phase E: Sync cheap core UI registrations BEFORE hydrating persisted tabs
         bootstrapTab();
         installMediaRegistryGlobal();
         registerPreviewer();
+        registerCoreMenus();
+        bootstrapActivity();
+        bootstrapAction();
 
-        // 4. Workspace Contextual Loading:
-        //    In Safe Mode, hydrate viewStates FIRST for dirty-buffer preservation and skip
-        //    mounting potentially crashing tabs, then run non-destructive Safe Mode cleanup.
-        reportBootStep(86, shouldEnterSafeMode ? 'Recovering unsaved edits...' : 'Loading editor tabs...');
+        // Phase F: Hydrate view states & tabs (Safe Mode keeps original ordering/recovery)
+        reportBootStep(86, shouldEnterSafeMode ? 'Recovering unsaved edits...' : 'Loading editor tabs...', 'tabs-start');
         if (shouldEnterSafeMode) {
           await initViewStates(workspacePath);
           await applySafeMode(workspacePath, earlyReason ?? 'shortcut');
         } else {
           await initViewStates(workspacePath);
           await initTabs(workspacePath);
-          // Wake deferred language-scoped extensions (e.g. python-mscode, coderunner_mscode, html-mscode)
-          // for any code tabs restored from the previous session.
-          void useExtensionStore.getState().wakeUpForOpenTabs();
         }
+        recordBootMark('tabs-ready');
 
-        // 5. Remaining Core UI Registration
-        reportBootStep(94, 'Loading menus & keybindings...');
-        registerCoreMenus();
-
-        bootstrapActivity();
-        bootstrapAction();
-
-        // 5. Preload all localized custom user-configured extensions or syntax descriptors
-        await preloadUserSnippets();
-
-        // 6. Native Back-Button Handling: Implements a Last-In, First-Out (LIFO) execution stack
-        backButtonListener = await CapacitorApp.addListener('backButton', async () => {
+        // Non-blocking native back-button listener registration
+        void CapacitorApp.addListener('backButton', async () => {
           const handlers = useBackButtonStore.getState().handlers;
-
-          // Traverse back-navigation listeners sequentially starting from top of stack
           for (let i = handlers.length - 1; i >= 0; i--) {
             const handled = await handlers[i]!.callback();
             if (handled) return;
           }
 
-          // Dismiss open soft keyboard / focused text input first
           const active = document.activeElement as HTMLElement | null;
           const isEditableFocused = Boolean(
             active &&
@@ -345,7 +375,6 @@ const App = () => {
             return;
           }
 
-          // Close open bottom-floating Termis panel before exiting
           const termisState = useTermisStore.getState();
           if (
             termisState.isOpen &&
@@ -356,11 +385,18 @@ const App = () => {
             return;
           }
 
-          // Default global application exit sequence trigger when interception stack is cleared
           commands.executeCommand('workbench.action.quit');
-        });
+        })
+          .then((handle) => {
+            if (alive) {
+              backButtonListener = handle;
+            } else {
+              void handle.remove();
+            }
+          })
+          .catch(() => {});
 
-        // 7. Event Interceptors: Mount subsystem layout keyboard shortcut managers
+        // Keyboard shortcut managers
         keybindingManager.initialize();
         userKeybindingStore.initialize();
 
@@ -387,11 +423,41 @@ const App = () => {
       } finally {
         markBootSucceeded();
         drainPendingOpenWithIntent();
+        recordBootMark('app-ready');
         if (alive) {
           setBootProgress(100);
           setLoadingComponent('Workspace ready');
           setAppReady(true);
         }
+
+        // Phase G: Post-ready background/idle work (non-blocking for first interactive frame)
+        postReadyTimer = setTimeout(() => {
+          if (!alive) return;
+          if (!shouldEnterSafeMode) {
+            void useExtensionStore
+              .getState()
+              .activateEnabledExtensions()
+              .then(() => useExtensionStore.getState().wakeUpForOpenTabs())
+              .catch((e) => console.error('[App] post-ready extension activation failed:', e));
+
+            if (workspacePath) {
+              void projectAnalyticsService.scanAndRecordProjectMetrics(workspacePath);
+            }
+          }
+
+          void preloadUserSnippets();
+          try {
+            const cfgFolder = workspaceConfigService.getConfigFolderName(
+              useSettingsStore.getState().settings,
+            );
+            void workspaceConfigService.loadWorkspaceSnippets(workspacePath, cfgFolder).catch((e) => {
+              console.warn('[App] loadWorkspaceSnippets failed:', e);
+            });
+          } catch (e) {
+            console.warn('[App] loadWorkspaceSnippets failed:', e);
+          }
+          prefetchSecondaryTabsIdle();
+        }, 0);
       }
     };
 
@@ -402,10 +468,10 @@ const App = () => {
 
     return () => {
       alive = false;
-      // Memory Management: Dispose of subsystem instances and drop listener hooks on unmount boundaries
+      if (postReadyTimer) clearTimeout(postReadyTimer);
       keybindingManager.dispose();
       if (backButtonListener) {
-        backButtonListener.remove();
+        void backButtonListener.remove();
       }
       disposeOpenWithListener();
       window.removeEventListener('ms-trigger-activation', handleExtensionActivation);
@@ -434,14 +500,16 @@ const App = () => {
       <MainLayout />
       <CommandPalette />
       <GlobalModal />
-      <TerminalModeOnboardingModal />
-      <TerminalCommandPermissionModal />
       <GitIdentityModal />
-      <LargeGitImportModal />
-      <VirtualGitCleanupModal />
-      <RenameFileModal />
-      <FilePickerModal />
-      <CompareModal />
+      <Suspense fallback={null}>
+        {termOnboardingMounted && <LazyTerminalModeOnboardingModal />}
+        {termPermMounted && <LazyTerminalCommandPermissionModal />}
+        {largeGitMounted && <LazyLargeGitImportModal />}
+        {virtualGitCleanupMounted && <LazyVirtualGitCleanupModal />}
+        {filePickerMounted && <LazyFilePickerModal />}
+        {compareMounted && <LazyCompareModal />}
+        <LazyRenameFileModal />
+      </Suspense>
       <ToastContainer />
     </>
   );

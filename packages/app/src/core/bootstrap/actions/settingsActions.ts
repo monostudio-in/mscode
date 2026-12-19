@@ -116,4 +116,28 @@ export function registerSettingsActions(): void {
       icon: 'lock',
     },
   );
+
+  commands.registerCommand(
+    'workbench.action.showAbout',
+    () => {
+      void import('@/ui/components/Modal/AboutDialog').then((m) => m.openAboutModal());
+    },
+    {
+      title: 'Help: About MS Code',
+      category: 'Help',
+      icon: 'info',
+    },
+  );
+
+  commands.registerCommand(
+    'workbench.action.openThirdPartyNotices',
+    () => {
+      void import('@/ui/components/Modal/AboutDialog').then((m) => m.openThirdPartyNoticesModal());
+    },
+    {
+      title: 'Help: Open Source Licenses / Third-Party Notices',
+      category: 'Help',
+      icon: 'law',
+    },
+  );
 }

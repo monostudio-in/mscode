@@ -1,5 +1,5 @@
 // src/features/workbench/components/EditorViewResolver.tsx
-import React, { useSyncExternalStore } from 'react';
+import React, { Suspense, useSyncExternalStore } from 'react';
 import type { Tab } from '@/store/tabStore';
 import { tabRegistry } from '@/core/extensionAPI/registry/tabRegistry';
 import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
@@ -38,16 +38,18 @@ export const EditorViewResolver: React.FC<EditorViewResolverProps> = React.memo(
       if (customEditor) {
         const CustomEditorComponent = customEditor.component;
         return (
-          <CustomEditorComponent
-            tabId={tab.id}
-            filePath={tab.filePath || tab.id}
-            tab={tab}
-            groupId={groupId}
-            isActive={isActive}
-            isVisible={isVisible}
-            sizeClass={sizeClass}
-            bounds={bounds}
-          />
+          <Suspense fallback={null}>
+            <CustomEditorComponent
+              tabId={tab.id}
+              filePath={tab.filePath || tab.id}
+              tab={tab}
+              groupId={groupId}
+              isActive={isActive}
+              isVisible={isVisible}
+              sizeClass={sizeClass}
+              bounds={bounds}
+            />
+          </Suspense>
         );
       }
     }
@@ -60,15 +62,17 @@ export const EditorViewResolver: React.FC<EditorViewResolverProps> = React.memo(
       if (CustomPreviewer) {
         const PreviewerComponent = CustomPreviewer.component as React.ComponentType<any>;
         return (
-          <PreviewerComponent
-            tabId={tab.id}
-            filePath={tab.filePath || tab.id}
-            groupId={groupId}
-            isActive={isActive}
-            isVisible={isVisible}
-            sizeClass={sizeClass}
-            bounds={bounds}
-          />
+          <Suspense fallback={null}>
+            <PreviewerComponent
+              tabId={tab.id}
+              filePath={tab.filePath || tab.id}
+              groupId={groupId}
+              isActive={isActive}
+              isVisible={isVisible}
+              sizeClass={sizeClass}
+              bounds={bounds}
+            />
+          </Suspense>
         );
       }
     }
@@ -79,19 +83,21 @@ export const EditorViewResolver: React.FC<EditorViewResolverProps> = React.memo(
 
     if (RegisteredCustomView) {
       return (
-        <RegisteredCustomView
-          {...((tab as any).props || {})}
-          tabId={tab.id}
-          filePath={tab.filePath || tab.id}
-          tab={tab}
-          groupId={groupId}
-          isActive={isActive}
-          isVisible={isVisible}
-          sizeClass={sizeClass}
-          bounds={bounds}
-          extensionId={tab.filePath}
-          mode={resolveType === 'termis' ? 'fullscreen' : undefined}
-        />
+        <Suspense fallback={null}>
+          <RegisteredCustomView
+            {...((tab as any).props || {})}
+            tabId={tab.id}
+            filePath={tab.filePath || tab.id}
+            tab={tab}
+            groupId={groupId}
+            isActive={isActive}
+            isVisible={isVisible}
+            sizeClass={sizeClass}
+            bounds={bounds}
+            extensionId={tab.filePath}
+            mode={resolveType === 'termis' ? 'fullscreen' : undefined}
+          />
+        </Suspense>
       );
     }
 

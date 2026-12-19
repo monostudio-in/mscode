@@ -1,9 +1,16 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 
+import { recordBootMark } from './core/diagnostics/bootTrace';
+
 type PreviewMode = 'chooser' | 'editor' | 'website';
 
-const LazyApp = lazy(() => import('./App.tsx'));
+const LazyApp = lazy(() =>
+  import('./App.tsx').then((mod) => {
+    recordBootMark('app-chunk-loaded');
+    return mod;
+  }),
+);
 
 function readInitialMode(): PreviewMode {
   if (Capacitor.isNativePlatform()) {
@@ -48,6 +55,8 @@ export const PreviewLauncher: React.FC = () => {
       } catch {
         // ignore storage access issues
       }
+      const staticSplash = document.getElementById('ms-boot-splash');
+      if (staticSplash) staticSplash.remove();
     }
   }, [isNative, mode]);
 
@@ -71,20 +80,12 @@ export const PreviewLauncher: React.FC = () => {
         <Suspense
           fallback={
             <div
+              aria-hidden="true"
               style={{
                 flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: '#0c0d10',
-                color: '#d4d4d8',
-                fontFamily: 'system-ui, sans-serif',
-                fontSize: '14px',
-                gap: '10px',
+                background: 'var(--ms-bg-main, #1e1e1e)',
               }}
-            >
-              <span>Loading Mono Studio Editor...</span>
-            </div>
+            />
           }
         >
           <LazyApp />

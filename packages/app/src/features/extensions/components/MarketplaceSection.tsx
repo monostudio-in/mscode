@@ -15,6 +15,17 @@ export const MarketplaceSection: React.FC = () => {
   
   // Ref for Observer
   const loaderRef = useRef<HTMLDivElement>(null);
+  const initialFetchDoneRef = useRef(false);
+
+  // Lazy marketplace load on first Extensions Store view open (removed from cold-start path)
+  useEffect(() => {
+    if (initialFetchDoneRef.current) return;
+    initialFetchDoneRef.current = true;
+    const remoteCount = store.allExtensions.filter((e) => !e.isBuiltIn).length;
+    if (remoteCount === 0 && !store.isCheckingUpdates && !store.isLoadingMore) {
+      void store.fetchMarketplace(0, true);
+    }
+  }, [store]);
 
   // ── 1. Intersection Observer for Bulletproof Infinite Scroll ──
   useEffect(() => {

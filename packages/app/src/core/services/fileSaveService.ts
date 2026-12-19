@@ -19,6 +19,7 @@ import { deleteFileBackup } from '@/core/services/storageService';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { fs } from '@/core/fileSystem';
+import { getOpenWithSourceUri } from '@/core/bootstrap/openWithIntentHandler';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
 import {
@@ -331,6 +332,10 @@ export async function saveTabById(
           await workspaceConfigService.ensureConfigDir(workspacePath, folderName);
         }
         await fs.writeFile(tab.filePath, latestContent);
+        const mappedSourceUri = getOpenWithSourceUri(tab.filePath);
+        if (mappedSourceUri && mappedSourceUri !== tab.filePath) {
+          await fs.writeFile(mappedSourceUri, latestContent);
+        }
       }
       clearExternalConflictForTab(tabId);
       setDiskBaseline(tab.filePath, latestContent);
@@ -389,6 +394,10 @@ export async function saveTabById(
           await workspaceConfigService.ensureConfigDir(workspacePath, folderName);
         }
         await fs.writeFile(tab.filePath, contentToWrite);
+        const mappedSourceUri = getOpenWithSourceUri(tab.filePath);
+        if (mappedSourceUri && mappedSourceUri !== tab.filePath) {
+          await fs.writeFile(mappedSourceUri, contentToWrite);
+        }
       }
       clearExternalConflictForTab(tabId);
       setDiskBaseline(tab.filePath, contentToWrite);

@@ -4,6 +4,7 @@ import {
   DEFAULT_LONG_LOOP_DURATION_MS,
   DEFAULT_SHORT_LOOP_DURATION_MS,
   DEFAULT_STARTUP_DURATION_MS,
+  STARTUP_INITIAL_M_PROGRESS,
   type AnimationVariant,
   type ScenePhaseId,
 } from './animationTimelines';
@@ -12,7 +13,11 @@ import {
   resolveSplashTheme,
   type SplashThemeMode,
 } from './themeResolver';
+import { finalizeBootReport, recordBootMark } from '@/core/diagnostics/bootTrace';
 import './startingAnimation.css';
+
+export const FAST_FORWARD_MS = 300;
+export const FAST_FORWARD_HOLD_MS = 120;
 
 export interface StartingAnimationProps {
   /** 'startup' (custom non-looping choreography), 'short-loop', or 'long-loop' */
@@ -159,26 +164,47 @@ const StartingAnimationInner: React.FC<StartingAnimationProps> = ({
   }, [contained, appReady, onStartSafeMode, safeModeDelayMs]);
 
   useEffect(() => {
+    if (contained) return;
+    const raf = window.requestAnimationFrame(() => {
+      const staticSplash = document.getElementById('ms-boot-splash');
+      if (staticSplash) staticSplash.remove();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [contained]);
+
+  useEffect(() => {
+    if (!contained && variant === 'startup' && appReady && !initialMSettled && !animationDone) {
+      recordBootMark('splash-ff-start');
+    }
+  }, [contained, variant, appReady, initialMSettled, animationDone]);
+
+  useEffect(() => {
     const settled = initialMSettled || animationDone;
     if (contained || keepOpen || isScrubbing || !settled || !appReady) {
       return;
     }
 
+    const effectiveHoldMs =
+      variant === 'startup' ? Math.min(holdAfterCompleteMs, FAST_FORWARD_HOLD_MS) : holdAfterCompleteMs;
     const holdTimer = window.setTimeout(() => {
       setExiting(true);
-    }, holdAfterCompleteMs);
+    }, effectiveHoldMs);
 
     return () => window.clearTimeout(holdTimer);
-  }, [contained, keepOpen, isScrubbing, initialMSettled, animationDone, appReady, holdAfterCompleteMs]);
+  }, [contained, keepOpen, isScrubbing, initialMSettled, animationDone, appReady, holdAfterCompleteMs, variant]);
 
   useEffect(() => {
     if (!exiting) return;
     const unmountTimer = window.setTimeout(() => {
       setUnmounted(true);
+      if (!contained && variant === 'startup') {
+        recordBootMark('splash-gone');
+        finalizeBootReport();
+      }
       onFinished?.();
     }, 340);
     return () => window.clearTimeout(unmountTimer);
-  }, [exiting, onFinished]);
+  }, [exiting, onFinished, contained, variant]);
 
   if (unmounted) {
     return null;
@@ -257,6 +283,11 @@ const StartingAnimationInner: React.FC<StartingAnimationProps> = ({
           durationMs={effectiveDurationMs}
           loop={loop}
           scrubProgress={scrubProgress}
+          fastForward={
+            !contained && !keepOpen && !isScrubbing && variant === 'startup' && appReady && !initialMSettled && !animationDone
+              ? { target: STARTUP_INITIAL_M_PROGRESS, durationMs: FAST_FORWARD_MS }
+              : null
+          }
           theme={resolvedTheme}
           onPhaseChange={onPhaseChange}
           onInitialMSettled={handleInitialMSettled}

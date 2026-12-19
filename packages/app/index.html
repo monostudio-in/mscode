@@ -7,13 +7,18 @@
     <meta name="description" content="MS Code Editor — web & mobile IDE with Mono Editor, LSP, Git, Extensions, and Terminal." />
     <meta property="og:title" content="ms-code-editor" />
     <meta property="og:description" content="MS Code Editor — web & mobile IDE with Mono Editor, LSP, Git, Extensions, and Terminal." />
-    <link href="https://cdn.jsdelivr.net/npm/@vscode/codicons/dist/codicon.css" rel="stylesheet" />
     <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0" /> -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
  
-    <!-- Boot crash-loop & Safe Mode guard + non-blocking external devtool loader -->
+    <!-- Boot crash-loop & Safe Mode guard + boot timing start mark -->
     <script>
       (function () {
+        try {
+          window.__msHtmlStartMs = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+            ? performance.now()
+            : 0;
+        } catch (e) {}
+
         var safeMode = false;
         try {
           var params = new URLSearchParams(window.location.search);
@@ -56,34 +61,13 @@
               localStorage.removeItem(keysToRemove[j]);
             }
           } catch (e) {}
-          return;
-        }
-
-        // Skip external devtool after an interrupted boot attempt; load async after DOM ready otherwise
-        if (pending >= 1) {
-          return;
-        }
-
-        var loadSuger = function () {
-          try {
-            if (window.__MS_SAFE_MODE__) return;
-            var s = document.createElement('script');
-            s.src = 'https://suger-cdn.vercel.app/suger-dev.min.js';
-            s.async = true;
-            s.defer = true;
-            s.onerror = function () {};
-            document.head.appendChild(s);
-          } catch (e) {}
-        };
-        if (document.readyState === 'loading') {
-          window.addEventListener('DOMContentLoaded', function () { setTimeout(loadSuger, 400); }, { once: true });
-        } else {
-          setTimeout(loadSuger, 400);
         }
       })();
     </script>
     <script>
       (function () {
+        var bg = '#1e1e1e';
+        var fg = '#e4e4e7';
         try {
           var t = localStorage.getItem('workbench.theme') || localStorage.getItem('mscode.theme') || '';
           var low = t.toLowerCase();
@@ -93,17 +77,36 @@
             low === 'light' ||
             low.indexOf('light') !== -1 ||
             low.indexOf('latte') !== -1;
-          var bg = isLight ? '#ffffff' : '#1e1e1e';
+          bg = isLight ? '#ffffff' : '#1e1e1e';
+          fg = isLight ? '#18181b' : '#e4e4e7';
           document.documentElement.style.backgroundColor = bg;
           if (t) document.documentElement.setAttribute('data-theme', t);
         } catch (e) {
-          document.documentElement.style.backgroundColor = '#1e1e1e';
+          document.documentElement.style.backgroundColor = bg;
         }
+        window.__msBootBg = bg;
+        window.__msBootFg = fg;
       })();
     </script>
     <title>ms-code-editor</title>
   </head>
-  <body style="user-select:none;">
+  <body style="user-select:none;margin:0;">
+    <div id="ms-boot-splash" style="position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#1e1e1e;color:#e4e4e7;">
+      <svg width="156" height="136" viewBox="-24 0 288 252" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect x="27" y="17" width="42" height="206" rx="21" fill="#009dff" />
+        <rect x="171" y="17" width="42" height="206" rx="21" fill="#0076de" />
+        <rect x="99" y="64" width="42" height="132" rx="21" fill="#0076de" opacity="0.88" />
+      </svg>
+    </div>
+    <script>
+      (function () {
+        var el = document.getElementById('ms-boot-splash');
+        if (el) {
+          if (window.__msBootBg) el.style.backgroundColor = window.__msBootBg;
+          if (window.__msBootFg) el.style.color = window.__msBootFg;
+        }
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -11,6 +11,30 @@ import {
 import type { ResolvedSplashTheme } from './themeResolver';
 import './startingAnimation.css';
 
+export interface FastForwardConfig {
+  target: number;
+  durationMs: number;
+}
+
+/**
+ * Pure monotonic eased catch-up helper used when appReady arrives before the
+ * startup logo animation reaches its initial settled M position.
+ */
+export function computeFastForwardProgress(
+  p0: number,
+  target: number,
+  elapsedMs: number,
+  durationMs: number,
+): number {
+  const safeTarget = Math.max(0, Math.min(1, target));
+  const safeStart = Math.max(0, Math.min(1, p0));
+  if (safeStart >= safeTarget) return safeStart;
+  if (durationMs <= 0) return safeTarget;
+  const t = Math.max(0, Math.min(1, elapsedMs / durationMs));
+  const eased = 1 - Math.pow(1 - t, 3); // easeOutCubic
+  return Math.max(safeStart, Math.min(safeTarget, safeStart + (safeTarget - safeStart) * eased));
+}
+
 export interface MonoLogoAnimationProps {
   /** 'startup' (custom modified short choreography -> M 8s -> 10 bounces -> permanent M), 'short-loop', or 'long-loop' */
   variant?: AnimationVariant;
@@ -24,6 +48,8 @@ export interface MonoLogoAnimationProps {
   loop?: boolean;
   /** Optional normalized progress [0..1] to pause and inspect any frame */
   scrubProgress?: number | null;
+  /** Optional eased catch-up when app is ready before initial M settles */
+  fastForward?: FastForwardConfig | null;
   /** Resolved theme polarity for subtle outline contrast */
   theme?: ResolvedSplashTheme;
   /** Called when phase changes during playback */
@@ -42,6 +68,7 @@ export const MonoLogoAnimation: React.FC<MonoLogoAnimationProps> = ({
   durationMs,
   loop,
   scrubProgress = null,
+  fastForward = null,
   theme = 'dark',
   onPhaseChange,
   onInitialMSettled,
@@ -73,6 +100,7 @@ export const MonoLogoAnimation: React.FC<MonoLogoAnimationProps> = ({
   const onCompleteRef = useRef(onAnimationComplete);
   const onInitialMRef = useRef(onInitialMSettled);
   const onPhaseChangeRef = useRef(onPhaseChange);
+  const fastForwardRef = useRef<FastForwardConfig | null>(fastForward);
 
   useEffect(() => {
     onCompleteRef.current = onAnimationComplete;
@@ -85,6 +113,10 @@ export const MonoLogoAnimation: React.FC<MonoLogoAnimationProps> = ({
   useEffect(() => {
     onPhaseChangeRef.current = onPhaseChange;
   }, [onPhaseChange]);
+
+  useEffect(() => {
+    fastForwardRef.current = fastForward;
+  }, [fastForward]);
 
   const isScrubbing = typeof scrubProgress === 'number';
 
@@ -109,6 +141,9 @@ export const MonoLogoAnimation: React.FC<MonoLogoAnimationProps> = ({
 
     let rafId = 0;
     let startTime: number | null = null;
+    let ffStartTime: number | null = null;
+    let ffStartProgress = 0;
+    let lastProgress = 0;
     let initialMFired = false;
     let completedFired = false;
     let lastCycle = 0;
@@ -131,7 +166,21 @@ export const MonoLogoAnimation: React.FC<MonoLogoAnimationProps> = ({
         rafId = window.requestAnimationFrame(tick);
       } else {
         const targetEnd = variant === 'startup' ? 1.0 : 0.25;
-        const p = Math.min(targetEnd, rawCycles);
+        const ff = variant === 'startup' ? fastForwardRef.current : null;
+        let p: number;
+
+        if (ff && !initialMFired && lastProgress < ff.target) {
+          if (ffStartTime === null) {
+            ffStartTime = now;
+            ffStartProgress = lastProgress;
+          }
+          p = computeFastForwardProgress(ffStartProgress, ff.target, now - ffStartTime, ff.durationMs);
+          p = Math.max(lastProgress, p);
+        } else {
+          p = Math.max(lastProgress, Math.min(targetEnd, rawCycles));
+        }
+
+        lastProgress = p;
         setLiveProgress(p);
 
         if (variant === 'startup' && p >= STARTUP_INITIAL_M_PROGRESS && !initialMFired) {

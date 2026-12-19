@@ -1220,6 +1220,49 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
                     </div>
                   </div>
                 )}
+                {!deferredQuery.trim() && (
+                  <div
+                    className="ms-settings-about-footer"
+                    style={{
+                      marginTop: '18px',
+                      padding: '16px 20px 28px',
+                      borderTop: '1px solid var(--ms-border-subtle, var(--ms-border-color, rgba(255,255,255,0.08)))',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                      color: 'var(--ms-text-faded, var(--ms-text-muted, #9ca3af))',
+                      fontSize: '12px',
+                    }}
+                  >
+                    <strong style={{ color: 'var(--ms-text-main, #e5e7eb)', fontSize: '13px' }}>
+                      {t('About')}
+                    </strong>
+                    <span>MS Code (Mono Studio)</span>
+                    <span>{t('Version')}: v1.0.0</span>
+                    <span>{t('Developer')}: Mono Studio</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void import('@/ui/components/Modal/AboutDialog').then((m) =>
+                          m.openThirdPartyNoticesModal(),
+                        );
+                      }}
+                      style={{
+                        alignSelf: 'flex-start',
+                        marginTop: '6px',
+                        padding: '6px 12px',
+                        borderRadius: '6px',
+                        border: '1px solid var(--ms-border-color, rgba(255,255,255,0.16))',
+                        background: 'var(--ms-bg-elevated, rgba(255,255,255,0.06))',
+                        color: 'var(--ms-text-main, #e5e7eb)',
+                        fontSize: '12px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {t('Open Source Licenses / Third-Party Notices')}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
