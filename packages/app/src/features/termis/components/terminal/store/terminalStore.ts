@@ -12,6 +12,7 @@ import {
   type ExclusivePlan,
 } from '..';
 import { terminalProcessRegistry } from '../core/TerminalRegistry';
+import { terminalSessionManager } from '../core/TerminalSessionManager';
 import { NativeTerminal } from '../core/TerminalProcess';
 
 export type TerminalStatus = 'initializing' | 'ready' | 'busy' | 'exited' | 'error';
@@ -208,6 +209,9 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
       };
     });
 
+    try {
+      terminalSessionManager.destroy(id);
+    } catch { /* */ }
     try {
       terminalProcessRegistry.get(id)?.kill();
     } catch { /* */ }

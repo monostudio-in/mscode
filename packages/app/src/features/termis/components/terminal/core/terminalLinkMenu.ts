@@ -58,6 +58,46 @@ export async function openUrlInExternalBrowser(rawUrl: string): Promise<boolean>
   }
 }
 
+let pendingClickCleanup: (() => void) | null = null;
+
+/**
+ * xterm's WebLinksAddon activates links inside `mouseup`, right before the
+ * browser emits the trailing `click` for the same tap/click. Without
+ * swallowing that single trailing click, ancestor handlers such as
+ * MainLayout's `onClick={closeMenu}` immediately close the menu we just opened.
+ */
+function swallowTrailingClick(): void {
+  if (typeof document === 'undefined') return;
+  pendingClickCleanup?.();
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const cleanup = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    document.removeEventListener('click', onClick, true);
+    if (pendingClickCleanup === cleanup) {
+      pendingClickCleanup = null;
+    }
+  };
+  const onClick = (e: MouseEvent) => {
+    const target = e.target;
+    if (target instanceof Element && target.closest('.ms-context-menu-shell')) {
+      cleanup();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation?.();
+    cleanup();
+  };
+
+  pendingClickCleanup = cleanup;
+  document.addEventListener('click', onClick, true);
+  timer = setTimeout(cleanup, 250);
+}
+
 export function openTerminalLinkChoiceMenu(
   event: Pick<MouseEvent, 'clientX' | 'clientY' | 'preventDefault' | 'stopPropagation'> | undefined,
   uri: string,
@@ -71,6 +111,8 @@ export function openTerminalLinkChoiceMenu(
   } catch {
     /* ignore */
   }
+
+  swallowTrailingClick();
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 360;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 640;

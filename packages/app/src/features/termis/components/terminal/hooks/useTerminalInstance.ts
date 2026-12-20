@@ -5,7 +5,7 @@ import { TerminalProcess }  from '../core/TerminalProcess';
 import { XtermAdapter, LIGHT_XTERM_THEME, resolveTerminalTheme } from '../core/XtermAdapter';
 import { useTerminalStore } from '../store/terminalStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
-import { terminalProcessRegistry } from '../core/TerminalRegistry';
+import { terminalSessionManager } from '../core/TerminalSessionManager';
 import { Clipboard } from '@capacitor/clipboard';
 
 interface UseTerminalInstanceOptions {
@@ -238,98 +238,75 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
   // ── Mount / Unmount ───────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (!containerRef.current || !instance) return;
+    const containerEl = containerRef.current;
+    if (!containerEl || !instance) return;
 
     let alive = true;
     let selTimeout: ReturnType<typeof setTimeout> | undefined;
-    let syncTimers: Array<ReturnType<typeof setTimeout>> = [];
     let selectionDisposable: { dispose(): void } | undefined;
     let scrollDisposable: { dispose(): void } | undefined;
     let cleanupDomListeners: (() => void) | undefined;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
-    const boot = async () => {
-      const proc = new TerminalProcess({
-        id: terminalId,
-        shell:  instance.shell,
-        cwd:    instance.workingDir,
-        cols:   80,
-        rows:   24,
-        execType: (instance.execMode || instance.runtime || 'native') as 'native' | 'proot',
-      });
-      processRef.current = proc;
-      terminalProcessRegistry.register(instance.id, {
-        write: (data: string) => { proc.write(data).catch(() => {}); },
-        kill: () => { proc.kill(); },
-        clear: () => { adapterRef.current?.clear(); },
-      });
+    const themeId = settings['terminal.integrated.theme'] as string | undefined;
+    const isLight = settings['workbench.theme'] === 'vs-light';
+    const theme = themeId
+      ? resolveTerminalTheme(themeId)
+      : (isLight ? LIGHT_XTERM_THEME : resolveTerminalTheme('mscode'));
 
-      const themeId = settings['terminal.integrated.theme'] as string | undefined;
-      const isLight = settings['workbench.theme'] === 'vs-light';
-      const theme   = themeId
-        ? resolveTerminalTheme(themeId)
-        : (isLight ? LIGHT_XTERM_THEME : resolveTerminalTheme('mscode'));
+    const session = terminalSessionManager.ensure(
+      instance,
+      theme,
+      {
+        fontFamily:      settings['terminal.integrated.fontFamily'] as string || settings['editor.fontFamily'] as string || "'Fira Code', monospace",
+        fontSize:        settings['terminal.integrated.fontSize'] as number ?? settings['editor.fontSize'] as number ?? 13,
+        fontWeight:      settings['terminal.integrated.fontWeight'] as any || 'normal',
+        letterSpacing:   settings['terminal.integrated.letterSpacing'] as number ?? 0,
+        cursorStyle:     settings['terminal.integrated.cursorStyle'] as any || 'bar',
+        tabStopWidth:    settings['terminal.integrated.tabStopWidth'] as number ?? 8,
+        fontLigatures:   settings['terminal.integrated.fontLigatures'] as boolean ?? false,
+        mouseWheelZoom:  settings['terminal.integrated.mouseWheelZoom'] as boolean ?? false,
+        cursorBlink:     settings['terminal.integrated.cursorBlink'] as boolean ?? true,
+        cursorWidth:     settings['terminal.integrated.cursorWidth'] as number ?? 2,
+        scrollback:      settings['terminal.integrated.scrollback'] as number ?? 10000,
+        macOptionIsMeta: settings['terminal.integrated.macOptionIsMeta'] as boolean ?? true,
+        rightClickSelectsWord: settings['terminal.integrated.rightClickSelectsWord'] as boolean ?? false,
+        fastScrollModifier:    settings['terminal.integrated.fastScrollModifier'] as 'alt' | 'ctrl' | 'shift' ?? 'alt',
+      },
+      {
+        onStatus: (status, exitCode) => {
+          updateInstance(terminalId, exitCode !== undefined ? { status, exitCode } : { status });
+        },
+        onPid: (pid) => {
+          updateInstance(terminalId, { pid });
+        },
+        onError: (err) => {
+          console.error('[useTerminalInstance] boot failed:', err);
+          updateInstance(terminalId, { status: 'error' });
+        },
+      },
+    );
 
-      const adapter = new XtermAdapter(
-        containerRef.current!,
-        proc,
-        theme,
-        {
-          fontFamily:      settings['terminal.integrated.fontFamily'] as string || settings['editor.fontFamily'] as string || "'Fira Code', monospace",
-          fontSize:        settings['terminal.integrated.fontSize'] as number ?? settings['editor.fontSize'] as number ?? 13,
-          fontWeight:      settings['terminal.integrated.fontWeight'] as any || 'normal',
-          letterSpacing:   settings['terminal.integrated.letterSpacing'] as number ?? 0,
-          cursorStyle:     settings['terminal.integrated.cursorStyle'] as any || 'bar',
-          tabStopWidth:    settings['terminal.integrated.tabStopWidth'] as number ?? 8,
-          fontLigatures:   settings['terminal.integrated.fontLigatures'] as boolean ?? false,
-          mouseWheelZoom:  settings['terminal.integrated.mouseWheelZoom'] as boolean ?? false,
-          cursorBlink:     settings['terminal.integrated.cursorBlink'] as boolean ?? true,
-          cursorWidth:     settings['terminal.integrated.cursorWidth'] as number ?? 2,
-          scrollback:      settings['terminal.integrated.scrollback'] as number ?? 10000,
-          macOptionIsMeta: settings['terminal.integrated.macOptionIsMeta'] as boolean ?? true,
-          rightClickSelectsWord: settings['terminal.integrated.rightClickSelectsWord'] as boolean ?? false,
-          fastScrollModifier:    settings['terminal.integrated.fastScrollModifier'] as 'alt' | 'ctrl' | 'shift' ?? 'alt',
-        }
-      );
-      adapterRef.current = adapter;
+    processRef.current = session.proc;
+    adapterRef.current = session.adapter;
+    terminalSessionManager.attach(terminalId, containerEl);
 
-      proc.on(event => {
-        if (event.type === 'ready') {
-          updateInstance(terminalId, { status: 'ready' });
-          terminalProcessRegistry.markReady(instance.id);
-        }
-        if (event.type === 'exit') updateInstance(terminalId, { status: 'exited', exitCode: event.code });
-        if (event.type === 'error') updateInstance(terminalId, { status: 'error' });
-      });
+    const onContextMenu = (e: Event) => e.preventDefault();
+    const onDismissBlank = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-terminal-menu="true"]')) return;
+      setBlankMenu(null);
+    };
+    containerEl.addEventListener('contextmenu', onContextMenu);
+    containerEl.addEventListener('pointerdown', onDismissBlank, true);
+    cleanupDomListeners = () => {
+      containerEl.removeEventListener('contextmenu', onContextMenu);
+      containerEl.removeEventListener('pointerdown', onDismissBlank, true);
+    };
 
-      // Init xterm + fitAddon FIRST so we measure the real terminal cols/rows
-      // before spawning the PTY (and attach data listeners before early shell output).
-      await adapter.init();
-      if (!alive) { adapter.dispose(); return; }
-
-      await proc.start();
-      if (!alive) { proc.kill(); adapter.dispose(); return; }
-
-      // Push PTY size once the session is live, and again after bash finishes rc init
-      adapter.syncPtySize(true);
-      syncTimers.push(
-        setTimeout(() => { if (alive) adapter.syncPtySize(true); }, 200),
-        setTimeout(() => { if (alive) adapter.syncPtySize(true); }, 700),
-      );
-      terminalProcessRegistry.markReady(instance.id);
-
-      const containerEl = containerRef.current;
-      const onContextMenu = (e: Event) => e.preventDefault();
-      const onDismissBlank = (e: Event) => {
-        const target = e.target as HTMLElement | null;
-        if (target?.closest('[data-terminal-menu="true"]')) return;
-        setBlankMenu(null);
-      };
-      containerEl?.addEventListener('contextmenu', onContextMenu);
-      containerEl?.addEventListener('pointerdown', onDismissBlank, true);
-      cleanupDomListeners = () => {
-        containerEl?.removeEventListener('contextmenu', onContextMenu);
-        containerEl?.removeEventListener('pointerdown', onDismissBlank, true);
-      };
+    const bindAdapterViewListeners = () => {
+      if (!alive || session.destroyed) return;
+      const adapter = session.adapter;
 
       adapter.setOnBlankPress((clientX: number, clientY: number) => {
         const el = containerRef.current;
@@ -345,14 +322,14 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
       });
 
       const xterm = adapter.xtermInstance;
+      selectionDisposable?.dispose();
+      try { scrollDisposable?.dispose(); } catch {}
+
       if (xterm?.onSelectionChange) {
         selectionDisposable = xterm.onSelectionChange(() => {
-          // While dragging handles, applyBufferSelection already updates UI
           if (dragWhichRef.current) return;
-          // Ignore transient events triggered immediately by handleSelectAll
           if ((containerEl as any)?.__msSuppressSelResetUntil > performance.now()) return;
 
-          // Selecting in progress — hide menu until finger lifts / selection settles
           setMenuReady(false);
           setBlankMenu(null);
           isSelectingRef.current = true;
@@ -387,14 +364,12 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
               else setSelection(null);
             }
 
-            // Treat selection as released after a short idle (no more changes)
             isSelectingRef.current = false;
             setMenuReady(true);
           }, 180);
         });
       }
 
-      // Scroll: selection highlight moves with buffer; sync teardrops + menu
       if (xterm?.onScroll) {
         scrollDisposable = xterm.onScroll(() => {
           setBlankMenu(null);
@@ -404,33 +379,34 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
           const a = anchorRef.current;
           const ui = metricsToUI(text, a.startCol, a.startRow, a.endCol, a.endRow);
           if (ui) setSelection(ui);
-          else setSelection(null); // scrolled out of view
+          else setSelection(null);
         });
       }
 
-      updateInstance(terminalId, { pid: proc.pid });
+      adapter.refreshAfterAttach();
+      refreshTimer = setTimeout(() => {
+        if (alive && !session.destroyed) adapter.refreshAfterAttach();
+      }, 60);
     };
 
-    boot().catch(err => {
-      console.error('[useTerminalInstance] boot failed:', err);
-      updateInstance(terminalId, { status: 'error' });
-    });
+    if (session.adapter.xtermInstance) {
+      bindAdapterViewListeners();
+    } else {
+      void session.bootPromise.then(bindAdapterViewListeners);
+    }
 
     return () => {
       alive = false;
       clearTimeout(selTimeout);
-      syncTimers.forEach(t => clearTimeout(t));
-      syncTimers = [];
+      clearTimeout(refreshTimer);
       cleanupDomListeners?.();
       selectionDisposable?.dispose();
       try { scrollDisposable?.dispose(); } catch {}
-      adapterRef.current?.setOnBlankPress(undefined);
-      terminalProcessRegistry.unregister(instance.id);
-      processRef.current?.kill();
+      session.adapter.setOnBlankPress(undefined);
+      // Detach view host only — NEVER kill PTY or dispose xterm on view unmount!
+      terminalSessionManager.detach(terminalId, containerEl);
       processRef.current = null;
-      adapterRef.current?.dispose();
       adapterRef.current = null;
-      if (containerRef.current) containerRef.current.innerHTML = '';
     };
   }, []);
 

@@ -847,6 +847,20 @@ export class XtermAdapter {
     this._ensureAutowrap();
   }
 
+  /** Re-sync renderer, texture atlas, and PTY size after re-attaching host to a new view container. */
+  refreshAfterAttach(): void {
+    try {
+      this.webglAddon?.clearTextureAtlas?.();
+    } catch { /* ignore if WebGL context lost */ }
+    this._fitAndSyncPty(true);
+    this._ensureAutowrap();
+    try {
+      if (this.xterm && typeof this.xterm.refresh === 'function') {
+        this.xterm.refresh(0, Math.max(0, (this.xterm.rows || 1) - 1));
+      }
+    } catch { /* ignore */ }
+  }
+
   /**
    * Paste text safely into the terminal using Bracketed Paste Mode (\x1b[200~ ... \x1b[201~)
    * whenever the active shell/app supports it, stripping trailing newlines in normal shell

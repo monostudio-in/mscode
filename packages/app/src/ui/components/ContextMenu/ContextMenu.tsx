@@ -461,6 +461,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
     const handleOutsideMouseDown = (e: MouseEvent) => {
       if (!isInside(e.target)) {
+        if (!overlayArmedRef.current) return;
         e.preventDefault();
         e.stopPropagation();
         closeMenu();
@@ -470,6 +471,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
     const handleOutsideContextMenu = (e: MouseEvent) => {
       if (!isInside(e.target)) {
+        if (!overlayArmedRef.current) return;
         e.preventDefault();
         e.stopPropagation();
         closeMenu();
