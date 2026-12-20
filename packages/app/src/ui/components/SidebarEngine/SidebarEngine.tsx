@@ -169,7 +169,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
       let changed = false;
       for (const s of expandedSections) {
         const isBlock = !s.title || s.title === '';
-        const shouldFill = s.id === lastExpandedId && !isBlock && s.fillHeight !== false;
+        const shouldFill = s.id === lastExpandedId && (!isBlock ? s.fillHeight !== false : s.fillHeight === true);
         const h = heightMap[s.id] ?? s.defaultHeight ?? 150;
         const isAuto = !shouldFill && (h === 'auto' || (isBlock && !s.defaultHeight));
         if (!isAuto) continue;
@@ -202,7 +202,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
     ro.observe(containerEl);
     for (const s of expandedSections) {
       const isBlock = !s.title || s.title === '';
-      const shouldFill = s.id === lastExpandedId && !isBlock && s.fillHeight !== false;
+      const shouldFill = s.id === lastExpandedId && (!isBlock ? s.fillHeight !== false : s.fillHeight === true);
       const h = heightMap[s.id] ?? s.defaultHeight ?? 150;
       if (!shouldFill && (h === 'auto' || (isBlock && !s.defaultHeight))) {
         const el = contentRefs.current[s.id];
@@ -233,7 +233,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
 
     for (const s of expandedSections) {
       const isBlock = !s.title || s.title === '';
-      const shouldFill = s.id === lastExpandedId && !isBlock && s.fillHeight !== false;
+      const shouldFill = s.id === lastExpandedId && (!isBlock ? s.fillHeight !== false : s.fillHeight === true);
       if (shouldFill) {
         fillSection = s;
         continue;
@@ -321,7 +321,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
       };
 
       const belowIsBlock = !belowSection.title || belowSection.title === '';
-      const belowShouldFill = belowSection.id === lastExpandedId && !belowIsBlock && belowSection.fillHeight !== false;
+      const belowShouldFill = belowSection.id === lastExpandedId && (!belowIsBlock ? belowSection.fillHeight !== false : belowSection.fillHeight === true);
       if (!belowShouldFill) {
         next[belowSection.id] = Math.max(belowMin, Math.round(belowOld - clampedDelta));
       }
@@ -457,7 +457,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
           const ctx: SidebarSectionContext = { height: effectiveHeight, expanded };
 
           // Check if user explicitly set fillHeight to false
-          const shouldFill = expanded && isLastExpanded && !isBlock && section.fillHeight !== false;
+          const shouldFill = expanded && isLastExpanded && (!isBlock ? section.fillHeight !== false : section.fillHeight === true);
 
           const computedMaxHeight = !shouldFill && effectiveHeight === 'auto'
             ? (section.maxHeight && autoMaxCap
