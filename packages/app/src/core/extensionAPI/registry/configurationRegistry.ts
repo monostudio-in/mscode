@@ -219,8 +219,16 @@ class ConfigurationRegistry {
         }));
       }
 
+      const resolvedType =
+        Array.isArray(raw.enum) &&
+        raw.enum.length > 0 &&
+        (!raw.type || raw.type === 'string')
+          ? 'select'
+          : raw.type;
+
       const definition: SettingDefinition = {
         ...(raw as any),
+        type: resolvedType,
         id: key,
         title, 
         category,

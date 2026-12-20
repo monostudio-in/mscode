@@ -12,6 +12,7 @@ import {
 } from '@/store/googleAuthStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { t } from '@/core/l10n';
+import { uriHandlerRegistry } from '@/core/extensionAPI/registry/uriHandlerRegistry';
 
 let listenerRegistered = false;
 const handledCallbackUrls = new Set<string>();
@@ -152,7 +153,37 @@ export async function handleAuthCallbackUrl(rawUrl: string): Promise<void> {
 }
 
 /**
- * Initializes the single deep-link listener for OAuth callbacks (`mscode://auth/callback`).
+ * Central deep-link router for `mscode://` URIs.
+ * - `mscode://auth/callback` → existing Supabase GitHub/Google PKCE/Implicit flow (unchanged)
+ * - `mscode://auth/ext/<extensionId>/...` or `mscode://ext/<extensionId>/...` → extension URI handler registry
+ */
+export async function routeDeepLinkUrl(
+  rawUrl: string,
+  wakeUp?: (activationEvent: string) => Promise<void> | void,
+): Promise<'supabase' | 'extension' | 'ignored'> {
+  if (!rawUrl || typeof rawUrl !== 'string') return 'ignored';
+
+  if (rawUrl.includes('mscode://auth/callback')) {
+    await handleAuthCallbackUrl(rawUrl);
+    return 'supabase';
+  }
+
+  const extResult = uriHandlerRegistry.dispatch(rawUrl, wakeUp);
+  if (extResult.handled) {
+    return 'extension';
+  }
+
+  return 'ignored';
+}
+
+function wakeUpExtensionForUri(activationEvent: string): void {
+  import('@/features/extensions/store/extensionStore')
+    .then(({ useExtensionStore }) => useExtensionStore.getState().wakeUpByEvent(activationEvent))
+    .catch(() => {});
+}
+
+/**
+ * Initializes the single deep-link listener for OAuth callbacks and extension URI handlers.
  * Safe to invoke multiple times — registers once per app lifecycle to avoid duplicate PKCE exchanges.
  */
 export const setupAuthDeepLinkListener = () => {
@@ -164,22 +195,24 @@ export const setupAuthDeepLinkListener = () => {
   }
 
   App.addListener('appUrlOpen', async (event) => {
-    if (event?.url && event.url.includes('mscode://auth/callback')) {
-      await handleAuthCallbackUrl(event.url);
+    if (event?.url) {
+      await routeDeepLinkUrl(event.url, wakeUpExtensionForUri);
     }
   });
 
   // Handle cold-start deep links if the app was killed while OAuth was in Chrome Custom Tab
   App.getLaunchUrl()
     .then((launch) => {
-      if (launch?.url && launch.url.includes('mscode://auth/callback')) {
-        void handleAuthCallbackUrl(launch.url);
+      if (launch?.url) {
+        void routeDeepLinkUrl(launch.url, wakeUpExtensionForUri);
       }
     })
     .catch(() => {});
 
-  // If user cancels the Custom Tab manually without completing login, clear the spinner
+  // If user cancels the Custom Tab manually without completing login, clear spinners
+  // and notify any extensions waiting on external auth.
   Browser.addListener('browserFinished', () => {
+    uriHandlerRegistry.emitBrowserFinished();
     setTimeout(() => {
       const ghState = useGithubAuthStore.getState();
       if (ghState.isAuthenticating && !ghState.isAuthenticated) {

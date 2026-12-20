@@ -1,5 +1,12 @@
 package com.editor.mscode;
 
+import android.content.ContentResolver;
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+
+import com.editor.mscode.storage.SafUriResolver;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -7,9 +14,11 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -129,29 +138,71 @@ public class NativeSearchPlugin extends Plugin {
                 int[] totalMatches = new int[]{0};
                 boolean[] truncated = new boolean[]{false};
 
-                File rootDir = new File(basePath);
-                String normalizedBase = rootDir.getAbsolutePath().replace('\\', '/');
-                if (normalizedBase.endsWith("/") && normalizedBase.length() > 1) {
-                    normalizedBase = normalizedBase.substring(0, normalizedBase.length() - 1);
-                }
+                if (basePath.startsWith("content://")) {
+                    Context ctx = getContext();
+                    if (ctx != null) {
+                        Uri rootUri = Uri.parse(basePath);
+                        Uri treeUri = SafUriResolver.findTreeUri(ctx, rootUri);
+                        if (treeUri == null) {
+                            treeUri = rootUri;
+                        }
+                        String rootDocId = null;
+                        String uriPath = rootUri.getPath();
+                        if (uriPath != null && uriPath.contains("/document/")) {
+                            rootDocId = SafUriResolver.extractDocumentId(rootUri);
+                        } else if (DocumentsContract.isTreeUri(rootUri)) {
+                            rootDocId = DocumentsContract.getTreeDocumentId(rootUri);
+                        } else {
+                            rootDocId = SafUriResolver.extractDocumentId(rootUri);
+                            if (rootDocId == null && DocumentsContract.isTreeUri(treeUri)) {
+                                rootDocId = DocumentsContract.getTreeDocumentId(treeUri);
+                            }
+                        }
+                        if (rootDocId != null) {
+                            searchSafRecursive(
+                                    ctx.getContentResolver(),
+                                    treeUri,
+                                    rootDocId,
+                                    "",
+                                    pattern,
+                                    results,
+                                    ignoreDirs,
+                                    ignoreExts,
+                                    includeGlobs,
+                                    excludeGlobs,
+                                    skipDotNames,
+                                    maxMatches,
+                                    totalMatches,
+                                    truncated,
+                                    myRunId
+                            );
+                        }
+                    }
+                } else {
+                    File rootDir = new File(basePath);
+                    String normalizedBase = rootDir.getAbsolutePath().replace('\\', '/');
+                    if (normalizedBase.endsWith("/") && normalizedBase.length() > 1) {
+                        normalizedBase = normalizedBase.substring(0, normalizedBase.length() - 1);
+                    }
 
-                if (rootDir.exists() && rootDir.isDirectory()) {
-                    searchRecursive(
-                            rootDir,
-                            basePath,
-                            normalizedBase,
-                            pattern,
-                            results,
-                            ignoreDirs,
-                            ignoreExts,
-                            includeGlobs,
-                            excludeGlobs,
-                            skipDotNames,
-                            maxMatches,
-                            totalMatches,
-                            truncated,
-                            myRunId
-                    );
+                    if (rootDir.exists() && rootDir.isDirectory()) {
+                        searchRecursive(
+                                rootDir,
+                                basePath,
+                                normalizedBase,
+                                pattern,
+                                results,
+                                ignoreDirs,
+                                ignoreExts,
+                                includeGlobs,
+                                excludeGlobs,
+                                skipDotNames,
+                                maxMatches,
+                                totalMatches,
+                                truncated,
+                                myRunId
+                        );
+                    }
                 }
 
                 if (activeSearchId.get() != myRunId) {
@@ -177,6 +228,230 @@ public class NativeSearchPlugin extends Plugin {
         cancelled.put("totalMatches", 0);
         cancelled.put("cancelled", true);
         call.resolve(cancelled);
+    }
+
+    private void searchSafRecursive(
+            ContentResolver resolver,
+            Uri treeUri,
+            String dirDocId,
+            String relDir,
+            Pattern pattern,
+            JSArray results,
+            Set<String> ignoreDirs,
+            List<String> ignoreExts,
+            List<GlobFilter> includeGlobs,
+            List<GlobFilter> excludeGlobs,
+            boolean skipDotNames,
+            int maxMatches,
+            int[] totalMatches,
+            boolean[] truncated,
+            long myRunId
+    ) {
+        if (activeSearchId.get() != myRunId) return;
+        if (totalMatches[0] >= maxMatches) {
+            truncated[0] = true;
+            return;
+        }
+
+        Uri childrenUri;
+        try {
+            childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId);
+        } catch (Exception ignored) {
+            return;
+        }
+
+        String[] projection = new String[] {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE
+        };
+
+        List<String[]> childDirs = new ArrayList<>();
+        List<Object[]> childFiles = new ArrayList<>();
+
+        Cursor cursor = null;
+        try {
+            cursor = resolver.query(childrenUri, projection, null, null, null);
+            if (cursor == null) return;
+            int idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+            int sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
+
+            while (cursor.moveToNext()) {
+                if (activeSearchId.get() != myRunId) return;
+                String childDocId = idIdx >= 0 ? cursor.getString(idIdx) : null;
+                String displayName = nameIdx >= 0 ? cursor.getString(nameIdx) : null;
+                if (childDocId == null || displayName == null || displayName.isEmpty()) continue;
+
+                if (skipDotNames && displayName.startsWith(".")) continue;
+
+                String mime = mimeIdx >= 0 ? cursor.getString(mimeIdx) : null;
+                boolean isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
+                String childRel = relDir.isEmpty() ? displayName : (relDir + "/" + displayName);
+
+                if (isDir) {
+                    if (ignoreDirs.contains(displayName)) continue;
+                    if (matchesAnyGlob(childRel, displayName, excludeGlobs)) continue;
+                    childDirs.add(new String[] { childDocId, childRel });
+                } else {
+                    long size = (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) ? cursor.getLong(sizeIdx) : -1L;
+                    if (size > MAX_FILE_BYTES) continue;
+                    childFiles.add(new Object[] { childDocId, displayName, childRel });
+                }
+            }
+        } catch (Exception ignored) {
+            return;
+        } finally {
+            if (cursor != null) {
+                try {
+                    cursor.close();
+                } catch (Exception ignored) {}
+            }
+        }
+
+        // Process files in this directory before recursing deeper
+        for (Object[] entry : childFiles) {
+            if (activeSearchId.get() != myRunId) return;
+            if (totalMatches[0] >= maxMatches) {
+                truncated[0] = true;
+                return;
+            }
+            String childDocId = (String) entry[0];
+            String fileName = (String) entry[1];
+            String relPath = (String) entry[2];
+            Uri childUri;
+            try {
+                childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childDocId);
+            } catch (Exception ignored) {
+                continue;
+            }
+            searchInSafFile(
+                    resolver,
+                    childUri,
+                    fileName,
+                    relDir,
+                    relPath,
+                    pattern,
+                    results,
+                    ignoreExts,
+                    includeGlobs,
+                    excludeGlobs,
+                    maxMatches,
+                    totalMatches,
+                    truncated,
+                    myRunId
+            );
+        }
+
+        for (String[] dirEntry : childDirs) {
+            if (activeSearchId.get() != myRunId) return;
+            if (totalMatches[0] >= maxMatches) {
+                truncated[0] = true;
+                return;
+            }
+            searchSafRecursive(
+                    resolver,
+                    treeUri,
+                    dirEntry[0],
+                    dirEntry[1],
+                    pattern,
+                    results,
+                    ignoreDirs,
+                    ignoreExts,
+                    includeGlobs,
+                    excludeGlobs,
+                    skipDotNames,
+                    maxMatches,
+                    totalMatches,
+                    truncated,
+                    myRunId
+            );
+        }
+    }
+
+    private void searchInSafFile(
+            ContentResolver resolver,
+            Uri fileUri,
+            String fileName,
+            String relDir,
+            String relPath,
+            Pattern pattern,
+            JSArray results,
+            List<String> ignoreExts,
+            List<GlobFilter> includeGlobs,
+            List<GlobFilter> excludeGlobs,
+            int maxMatches,
+            int[] totalMatches,
+            boolean[] truncated,
+            long myRunId
+    ) {
+        if (activeSearchId.get() != myRunId) return;
+
+        String lowerName = fileName.toLowerCase();
+        for (String ext : ignoreExts) {
+            if (lowerName.endsWith(ext)) return;
+        }
+        if (matchesAnyGlob(relPath, fileName, excludeGlobs)) return;
+        if (!includeGlobs.isEmpty() && !matchesAnyGlob(relPath, fileName, includeGlobs)) return;
+
+        try (InputStream rawIn = resolver.openInputStream(fileUri)) {
+            if (rawIn == null) return;
+            BufferedInputStream bis = new BufferedInputStream(rawIn, 8192);
+            bis.mark(512);
+            byte[] probe = new byte[512];
+            int read = bis.read(probe);
+            for (int i = 0; i < read; i++) {
+                if (probe[i] == 0) return;
+            }
+            bis.reset();
+
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(bis, StandardCharsets.UTF_8))) {
+                String line;
+                int lineNumber = 1;
+                JSArray fileMatches = new JSArray();
+
+                while ((line = reader.readLine()) != null) {
+                    if (activeSearchId.get() != myRunId) return;
+
+                    Matcher matcher = pattern.matcher(line);
+                    while (matcher.find()) {
+                        JSObject match = new JSObject();
+                        match.put("id", UUID.randomUUID().toString());
+                        match.put("line", lineNumber);
+                        match.put("column", matcher.start() + 1);
+                        match.put("matchStart", matcher.start());
+                        match.put("matchLength", matcher.end() - matcher.start());
+
+                        String preview = line.length() > 150 ? line.substring(0, 150) + "..." : line;
+                        match.put("preview", preview);
+
+                        fileMatches.put(match);
+                        totalMatches[0]++;
+                        if (totalMatches[0] >= maxMatches) {
+                            truncated[0] = true;
+                            break;
+                        }
+                    }
+                    if (totalMatches[0] >= maxMatches) break;
+                    lineNumber++;
+                }
+
+                if (activeSearchId.get() != myRunId) return;
+
+                if (fileMatches.length() > 0) {
+                    JSObject fileResult = new JSObject();
+                    fileResult.put("filePath", fileUri.toString());
+                    fileResult.put("fileName", fileName);
+                    fileResult.put("dirPath", relDir.isEmpty() ? "~" : ("~/" + relDir));
+                    fileResult.put("expanded", true);
+                    fileResult.put("matches", fileMatches);
+
+                    results.put(fileResult);
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     private void searchRecursive(

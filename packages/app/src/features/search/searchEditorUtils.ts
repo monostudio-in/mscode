@@ -1,5 +1,6 @@
 // src/features/search/searchEditorUtils.ts
 import type { SearchMatch } from './store/searchStore';
+import { decodeSafDocumentPath, isSafUri } from '@/features/workspace/workspacePathResolver';
 
 export type SearchEditorUiMode = 'compact' | 'basic';
 
@@ -86,8 +87,11 @@ export function formatSearchEditorPathLabel(
   filePath: string,
   workspacePath?: string | null,
 ): string {
-  const normFile = filePath.replace(/\\/g, '/');
-  const normWs = (workspacePath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  const normFile = (isSafUri(filePath) ? decodeSafDocumentPath(filePath) : filePath).replace(/\\/g, '/');
+  const rawWs = workspacePath || '';
+  const normWs = (isSafUri(rawWs) ? decodeSafDocumentPath(rawWs) : rawWs)
+    .replace(/\\/g, '/')
+    .replace(/\/+$/, '');
   if (normWs && normFile.startsWith(`${normWs}/`)) {
     return `${normFile.slice(normWs.length + 1)}:`;
   }

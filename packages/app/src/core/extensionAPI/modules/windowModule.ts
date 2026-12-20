@@ -20,6 +20,7 @@ import { createBrowserAPI }      from './window/browserAPI';
 
 import { useTreeViewRegistry } from '../registry/treeViewRegistry';
 import type { TreeDataProvider } from '../registry/treeViewRegistry';
+import { uriHandlerRegistry, type UriHandler } from '../registry/uriHandlerRegistry';
 
 export const createWindowModule = (extId: string) => {
   const apis = [
@@ -56,7 +57,8 @@ export const createWindowModule = (extId: string) => {
         return {
           dispose: () => useTreeViewRegistry.getState().unregister(viewId),
         };
-      }
+      },
+      registerUriHandler: (handler: UriHandler) => uriHandlerRegistry.register(extId, handler),
     }
   ];
 

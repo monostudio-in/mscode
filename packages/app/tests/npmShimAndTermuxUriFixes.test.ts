@@ -181,7 +181,7 @@ describe('Android shared storage npm run dev bin shim generator', () => {
     }
   });
 
-  test('shell wrappers invoke _mscode_npm_bin_dir and SharedEnvCache stamp is bumped to v23', () => {
+  test('shell wrappers invoke _mscode_npm_bin_dir and SharedEnvCache stamp is bumped to v24', () => {
     const wrappers = readFileSync(
       resolve(appRoot, 'android/app/src/main/java/com/editor/mscode/terminal/initenv/PrefixWrappersFragment.java'),
       'utf8',
@@ -208,6 +208,114 @@ describe('Android shared storage npm run dev bin shim generator', () => {
       resolve(appRoot, 'android/app/src/main/java/com/editor/mscode/terminal/initenv/SharedEnvCache.java'),
       'utf8',
     );
-    expect(cache).toContain('s.append("v23|");');
+    expect(cache).toContain('s.append("v24|");');
   });
 });
+
+describe('Android shared storage native addon staging (NodePreloadWriter)', () => {
+  function extractPreloadScript(): string {
+    const javaSrc = readFileSync(
+      resolve(appRoot, 'android/app/src/main/java/com/editor/mscode/terminal/initenv/NodePreloadWriter.java'),
+      'utf8',
+    );
+    const match = javaSrc.match(/String script =\s*([\s\S]*?);\s*try \(FileOutputStream/);
+    expect(match).not.toBeNull();
+    const expr = match![1]!.replace(/" \+ jsEscape\(prefixPath\) \+ "/g, '');
+    return Array.from(expr.matchAll(/"((?:[^"\\]|\\.)*)"/g))
+      .map((m) => JSON.parse(`"${m[1]}"`) as string)
+      .join('');
+  }
+
+  test('preload script parses cleanly and stages .node addons and sibling .so files on linker namespace error', () => {
+    const jsScript = extractPreloadScript();
+    // Ensure valid CommonJS syntax
+    expect(() => new Function('require', 'process', 'global', 'Buffer', jsScript)).not.toThrow();
+
+    const root = mkdtempSync(join(tmpdir(), 'mscode-dlopen-test-'));
+    try {
+      const addonDir = join(root, 'pkg');
+      const stageRoot = join(root, 'stage');
+      const preloadPath = join(root, 'mscode_node_preload.cjs');
+      mkdirSync(addonDir, { recursive: true });
+      mkdirSync(stageRoot, { recursive: true });
+
+      const addonFile = join(addonDir, 'rolldown-binding.android-arm64.node');
+      const sibSo = join(addonDir, 'libhelper.so');
+      const sibSoVer = join(addonDir, 'libextra.so.1');
+      const ignoredFile = join(addonDir, 'index.js');
+
+      writeFileSync(addonFile, Buffer.from('\x7fELF-v1-addon'));
+      writeFileSync(sibSo, Buffer.from('\x7fELF-helper'));
+      writeFileSync(sibSoVer, Buffer.from('\x7fELF-extra'));
+      writeFileSync(ignoredFile, 'module.exports = {};\n');
+      writeFileSync(preloadPath, jsScript);
+
+      const driver = `
+        const assert = require('assert');
+        const fs = require('fs');
+        const path = require('path');
+        const calls = [];
+        process.dlopen = function(mod, filename, flags) {
+          calls.push({ filename, hasFlags: arguments.length >= 3, flags });
+          if (filename.startsWith(${JSON.stringify(addonDir)})) {
+            throw new Error('dlopen failed: library "' + filename + '" needed or dlopened by "/data/data/com.editor.mscode/files/usr/bin/node" is not accessible for the namespace "(default)"');
+          }
+          if (filename.includes('unrelated-fail')) {
+            throw new Error('cannot locate symbol "foo"');
+          }
+          return { loaded: filename, flags };
+        };
+        require(${JSON.stringify(preloadPath)});
+
+        // 1. Namespace error triggers read-only staging + sibling .so copy + flags preservation
+        const res1 = process.dlopen({}, ${JSON.stringify(addonFile)}, 2);
+        assert.strictEqual(calls.length, 2);
+        assert.strictEqual(calls[0].hasFlags, true);
+        assert.strictEqual(calls[0].flags, 2);
+        assert.strictEqual(calls[1].hasFlags, true);
+        assert.strictEqual(calls[1].flags, 2);
+        const stagedPath = calls[1].filename;
+        assert.ok(stagedPath.startsWith(${JSON.stringify(stageRoot)} + path.sep), 'expected staged under stageRoot');
+        assert.strictEqual(fs.statSync(stagedPath).mode & 0o777, 0o555);
+        assert.strictEqual(fs.readFileSync(stagedPath, 'utf8'), '\\x7fELF-v1-addon');
+
+        const stageDir = path.dirname(stagedPath);
+        assert.ok(fs.existsSync(path.join(stageDir, 'libhelper.so')));
+        assert.ok(fs.existsSync(path.join(stageDir, 'libextra.so.1')));
+        assert.ok(!fs.existsSync(path.join(stageDir, 'index.js')));
+
+        // 2. Cache hit avoids replacing the staged file
+        const ino1 = fs.statSync(stagedPath).ino;
+        process.dlopen({}, ${JSON.stringify(addonFile)});
+        assert.strictEqual(calls[calls.length - 1].hasFlags, false);
+        const ino2 = fs.statSync(stagedPath).ino;
+        assert.strictEqual(ino1, ino2);
+
+        // 3. Updating source replaces read-only staged file cleanly
+        fs.writeFileSync(${JSON.stringify(addonFile)}, Buffer.from('\\x7fELF-v2-updated-addon'));
+        process.dlopen({}, ${JSON.stringify(addonFile)});
+        assert.strictEqual(fs.readFileSync(stagedPath, 'utf8'), '\\x7fELF-v2-updated-addon');
+        assert.strictEqual(fs.statSync(stagedPath).mode & 0o777, 0o555);
+
+        // 4. Already-staged path is not double-staged
+        const callsBefore = calls.length;
+        process.dlopen({}, stagedPath);
+        assert.strictEqual(calls.length, callsBefore + 1);
+        assert.strictEqual(calls[calls.length - 1].filename, stagedPath);
+
+        // 5. Unrelated dlopen error passes through untouched
+        const unrelated = path.join(${JSON.stringify(root)}, 'unrelated-fail.node');
+        fs.writeFileSync(unrelated, Buffer.from('\\x7fELF-bad'));
+        assert.throws(() => process.dlopen({}, unrelated), /cannot locate symbol/);
+      `;
+
+      execFileSync(process.execPath, ['-e', driver], {
+        env: { ...process.env, MSCODE_NATIVE_ADDON_DIR: stageRoot },
+        encoding: 'utf8',
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+

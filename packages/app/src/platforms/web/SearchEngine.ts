@@ -11,6 +11,7 @@ import {
 } from '@/core/services/searchService';
 import type { SearchFileResult, SearchMatch } from '@/features/search/store/searchStore';
 import { fs } from '@/core/fileSystem';
+import { decodeSafDocumentPath, isSafUri } from '@/features/workspace/workspacePathResolver';
 
 function looksBinaryContent(content: string): boolean {
   const sampleLen = Math.min(content.length, 512);
@@ -58,10 +59,14 @@ export class WebSearchEngine implements ISearchEngine {
     let totalMatches = 0;
     let truncated = false;
 
+    const normalizedBase = (isSafUri(basePath) ? decodeSafDocumentPath(basePath) : basePath)
+      .replace(/\\/g, '/')
+      .replace(/\/+$/, '');
+
     const toRelativePath = (fullPath: string): string => {
-      const normalizedBase = basePath.replace(/\\/g, '/').replace(/\/+$/, '');
-      const normalizedFull = fullPath.replace(/\\/g, '/');
-      if (normalizedFull.startsWith(`${normalizedBase}/`)) {
+      const normalizedFull = (isSafUri(fullPath) ? decodeSafDocumentPath(fullPath) : fullPath)
+        .replace(/\\/g, '/');
+      if (normalizedBase && normalizedFull.startsWith(`${normalizedBase}/`)) {
         return normalizedFull.slice(normalizedBase.length + 1);
       }
       return normalizedFull;
@@ -142,10 +147,13 @@ export class WebSearchEngine implements ISearchEngine {
           }
 
           if (fileMatches.length > 0) {
-            const slashIdx = item.path.lastIndexOf('/');
-            let dirPath = slashIdx >= 0 ? item.path.substring(0, slashIdx) : '~';
-            dirPath = dirPath.replace(basePath, '~');
-            if (dirPath === basePath || dirPath === '') dirPath = '~';
+            const decodedItem = isSafUri(item.path) ? decodeSafDocumentPath(item.path) : item.path;
+            const slashIdx = decodedItem.lastIndexOf('/');
+            let dirPath = slashIdx >= 0 ? decodedItem.substring(0, slashIdx) : '~';
+            if (normalizedBase && dirPath.startsWith(normalizedBase)) {
+              dirPath = `~${dirPath.slice(normalizedBase.length)}`;
+            }
+            if (!dirPath || dirPath === normalizedBase) dirPath = '~';
 
             results.push({
               filePath: item.path,

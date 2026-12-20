@@ -24,6 +24,8 @@ import { createL10nModule } from './modules/l10nModule';
 import { createDebugModule } from './modules/debugModule';
 import { createSystemModule } from './modules/systemModule';
 import { createProcessesModule } from './modules/processesModule';
+import { createSecretsModule } from './modules/secretsModule';
+import { createEnvModule } from './modules/envModule';
 
 
 export interface Disposable {
@@ -211,6 +213,16 @@ export const createMSCodeAPI = (extId: string) => ({
    * Supervised process spawning, streaming I/O, port declaration & lifecycle control.
    */
   processes: createProcessesModule(extId),
+
+  /**
+   * Per-extension secret storage API (currently local XOR obfuscation; Keystore planned).
+   */
+  secrets: createSecretsModule(extId),
+
+  /**
+   * Environment helpers for opening external URLs (Custom Tab on Android) and browser finish events.
+   */
+  env: createEnvModule(extId),
 
 });
 

@@ -56,6 +56,10 @@ interface PortalPosition {
   top?: number;
   bottom?: number;
   maxHeight: number;
+  fontSize?: string;
+  fontWeight?: string;
+  fontFamily?: string;
+  lineHeight?: string;
 }
 
 /**
@@ -98,12 +102,22 @@ export const Select: React.FC<SelectProps> = ({
           ? 'top'
           : 'bottom';
 
+    const labelEl = triggerRef.current.querySelector('.ms-select-trigger-label') as HTMLElement | null;
+    const cs = window.getComputedStyle(labelEl || triggerRef.current);
+    const typography = {
+      fontSize: cs.fontSize || undefined,
+      fontWeight: cs.fontWeight || undefined,
+      fontFamily: cs.fontFamily || undefined,
+      lineHeight: cs.lineHeight || undefined,
+    };
+
     if (effectivePlacement === 'top') {
       setPortalPos({
         left,
         width,
         bottom: vh - rect.top + 4,
         maxHeight: Math.max(100, Math.min(250, spaceAbove)),
+        ...typography,
       });
     } else {
       setPortalPos({
@@ -111,6 +125,7 @@ export const Select: React.FC<SelectProps> = ({
         width,
         top: rect.bottom + 4,
         maxHeight: Math.max(100, Math.min(250, spaceBelow)),
+        ...typography,
       });
     }
   }, [portal, placement]);
@@ -159,6 +174,10 @@ export const Select: React.FC<SelectProps> = ({
               top: portalPos.top,
               bottom: portalPos.bottom,
               maxHeight: portalPos.maxHeight,
+              fontSize: portalPos.fontSize,
+              fontWeight: portalPos.fontWeight,
+              fontFamily: portalPos.fontFamily,
+              lineHeight: portalPos.lineHeight,
               zIndex: 200100,
             }
           : undefined

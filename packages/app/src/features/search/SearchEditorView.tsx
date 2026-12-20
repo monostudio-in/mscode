@@ -32,6 +32,7 @@ import { useSearchStore, type SearchFileResult } from './store/searchStore';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { t, useLocale } from '@/core/l10n';
+import { getDisplayBaseName, isSafUri } from '@/features/workspace/workspacePathResolver';
 import {
   applyHunkEditToFileContent,
   buildSearchMatchHunks,
@@ -335,7 +336,7 @@ const SearchResultMonoCell: React.FC<SearchResultMonoCellProps> = React.memo(
 
       const editor = createMonoEditor(host, {
         ...monoOpts,
-        uri: Uri.file(filePath),
+        uri: isSafUri(filePath) ? Uri.parse(filePath) : Uri.file(filePath),
         value: initialValue,
         language,
         theme: compactMode
@@ -1178,7 +1179,7 @@ export const SearchEditorView: React.FC<CustomEditorComponentProps> = ({ tabId }
   const openFileAt = useCallback(
     (filePath: string, line = 1, column = 1) => {
       useNavigationStore.getState().setNavigation(filePath, line, column);
-      const name = filePath.split(/[\\/]/).pop() || filePath;
+      const name = getDisplayBaseName(filePath, filePath);
       addTab({ id: filePath, type: 'code', title: name, filePath });
     },
     [addTab],
