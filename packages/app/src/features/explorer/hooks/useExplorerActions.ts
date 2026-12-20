@@ -38,6 +38,7 @@ import {
   normalizeFsPath,
 } from '@/features/git/core/modules/virtualGitBridge';
 import { isWorkspaceLaunchFilePath, reloadWorkspaceLaunchConfigs } from '@/features/debug/launchConfigSync';
+import { openNewTerminalAtDir } from '@/features/termis/components/terminal/core/terminalWorkspaceHelpers';
 import type { ExplorerInputSubmitOptions } from '../components/FileTree/components/ExplorerInputModal';
 
 export function useExplorerActions() {
@@ -497,6 +498,14 @@ export function useExplorerActions() {
               void handleInsert(targetParentPath);
             },
           },
+          ...(clickedFile?.isDirectory && !isVirtualGitItem ? [{
+            id: 'open-in-terminal',
+            label: t('Open in Terminal'),
+            icon: 'terminal',
+            onClick: () => {
+              void openNewTerminalAtDir(clickedFile.path, clickedFile.name);
+            },
+          }] : []),
         ]
       },
       {

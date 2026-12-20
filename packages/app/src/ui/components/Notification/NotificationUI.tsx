@@ -500,6 +500,24 @@ export const NotificationUI: React.FC = () => {
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [isCenterOpen, toggleCenter]);
 
+  // Dismiss transient floating prompt toasts marked dismissOnOutside on outside tap
+  const hasOutsideDismissToast = activeToasts.some((n) => n.dismissOnOutside);
+  useEffect(() => {
+    if (!hasOutsideDismissToast) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest('.ms-toast-container')) return;
+      const store = useNotificationStore.getState();
+      for (const n of store.notifications) {
+        if (n.isToast && n.dismissOnOutside) {
+          store.dismissToast(n.id);
+        }
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [hasOutsideDismissToast]);
+
   return (
     <>
       <div className="ms-toast-container">

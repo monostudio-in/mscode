@@ -355,6 +355,17 @@ export const terminalSection: IConfigurationSection = {
         'Enable two-finger pinch-to-zoom on the terminal font size. Disable if it conflicts with scroll gestures.',
     },
 
+    'terminal.notifyOnWorkspaceChange': {
+      title: 'Notify on Workspace Change for Active Terminal',
+      type: 'boolean',
+      subCategory: 'Interaction',
+      defaultValue: true,
+      order: 44.5,
+      tags: ['terminal', 'workspace', 'notify', 'notification', 'change', 'cwd', 'path'],
+      markdownDescription:
+        'Show a 3-second notification with **Cancel** and **Open** buttons when you switch workspaces while an active terminal is open at the old folder.',
+    },
+
     'terminal.integrated.extraKeys.enabled': {
       title: 'Extra Keys Panel',
       type: 'boolean',

@@ -41,7 +41,11 @@ export interface AppNotification {
   iconUrl?: string;
   /** Originating extension ID when triggered from the Extension Host API. */
   extensionId?: string;
-  count?: number; 
+  count?: number;
+  /** Optional custom toast auto-dismiss timeout in milliseconds (defaults to 5000). */
+  autoDismissMs?: number;
+  /** When true, dismisses this floating toast on pointerdown outside the toast stack. */
+  dismissOnOutside?: boolean;
 }
 
 interface NotificationState {
@@ -229,7 +233,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => {
           clearToastTimer(resolvedId!);
         }
 
-        armToast(resolvedId!, 5000);
+        armToast(resolvedId!, addedNotif.autoDismissMs ?? 5000);
       }
     }
 

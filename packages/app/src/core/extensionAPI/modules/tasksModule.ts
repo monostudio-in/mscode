@@ -3,6 +3,7 @@
 import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
+import { useWorkspaceFoldersStore } from '@/features/workspace/workspaceFoldersStore';
 import { requestCommandPermission } from '@/core/security/terminalCommandPermissionStore';
 import {
   hasCompletedTerminalOnboarding,
@@ -29,6 +30,14 @@ export interface TaskExecuteOptions extends DualBackendOptions {
   groupKey?: string;
 }
 
+function getLiveWorkspaceCwd(): string {
+  return (
+    useWorkspaceFoldersStore.getState().getActiveFolder()?.uri ||
+    useExplorerStore.getState().workspacePath ||
+    '/'
+  );
+}
+
 export const createTasksModule = (extId: string) => ({
   /**
    * Run a shell command.
@@ -50,7 +59,7 @@ export const createTasksModule = (extId: string) => ({
       const onData = cwdOrOnData;
       const opts = onDataOrOpts as TaskExecuteOptions;
       const channel = opts.channel ?? false;
-      const cwd = opts.cwd || '/';
+      const cwd = opts.cwd || getLiveWorkspaceCwd();
 
       let killFn: (() => void) | null = null;
       let cancelled = false;
@@ -97,7 +106,7 @@ export const createTasksModule = (extId: string) => ({
     }
 
     // ── legacy form ──────────────────────────────────────────────────────
-    const cwd = typeof cwdOrOnData === 'string' ? cwdOrOnData : '/';
+    const cwd = typeof cwdOrOnData === 'string' && cwdOrOnData ? cwdOrOnData : getLiveWorkspaceCwd();
     const onData =
       typeof cwdOrOnData === 'function'
         ? cwdOrOnData
@@ -168,7 +177,7 @@ export const createTasksModule = (extId: string) => ({
   ) => {
     const channel = options?.outputChannel ?? `Task: ${extId}`;
     useOutputStore.getState().createChannel(channel);
-    const fallbackCwd = useExplorerStore.getState().workspacePath || '/';
+    const fallbackCwd = getLiveWorkspaceCwd();
 
     let killFn: (() => void) | null = null;
     let cancelled = false;

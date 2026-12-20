@@ -11,12 +11,28 @@ import { usePaletteStore } from '@/store/paletteStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { checkForAlpineUpdate } from '@/features/termis/components/terminal/proot/alpineUpdateService';
 import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
+import {
+  initTerminalWorkspaceChangeWatcher,
+  openNewTerminalAtDir,
+  resolveCommandPaletteTerminalDir,
+} from '@/features/termis/components/terminal/core/terminalWorkspaceHelpers';
 
 const openTermisView = (view: TermisView, location: TermisLocation | 'auto' = 'auto'): void => {
   useTermisStore.getState().openTermis(view, location);
 };
 
 export function registerTermisActions(): void {
+  initTerminalWorkspaceChangeWatcher();
+
+  commands.registerCommand(
+    'terminal.openInTerminal',
+    (explicitDir?: string) => {
+      const targetDir = resolveCommandPaletteTerminalDir(explicitDir);
+      void openNewTerminalAtDir(targetDir);
+    },
+    { title: 'Terminal: Open in Terminal', category: 'Terminal', icon: 'terminal' },
+  );
+
   commands.registerCommand(
     'termis.open.terminal',
     (location?: TermisLocation | 'auto') => openTermisView('terminal', location ?? 'auto'),
