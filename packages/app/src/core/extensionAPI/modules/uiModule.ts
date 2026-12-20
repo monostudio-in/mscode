@@ -9,6 +9,7 @@ import { Modal }       from '@/ui/components/Modal/Modal';
 import { Select }      from '@/ui/components/Select/Select';
 import { RichText }    from '@/ui/components/RichText/RichText';
 import { ColorPicker } from '@/ui/components/ColorPicker/ColorPicker';
+import { SuggestPalette } from '@/ui/components/SuggestPalette/SuggestPalette';
 
 
 export const createUIModule = (_extId: string) => ({
@@ -83,6 +84,12 @@ export const createUIModule = (_extId: string) => ({
      * Supports Hex, RGB/RGBA, and HSL/HSLA formats in popover or inline mode.
      */
     ColorPicker,
+
+    /**
+     * Reusable MonoEditor-style floating suggestion palette for slash commands,
+     * mentions, and inline input completions.
+     */
+    SuggestPalette,
     
   }
 });

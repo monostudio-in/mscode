@@ -417,7 +417,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {panelDef.header && (
+      {panelDef.header && !panelDef.hideHeader && (
         <SidebarHeader
           title={panelDef.header.title}
           rightActions={
@@ -469,6 +469,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
                     : undefined)
             : undefined;
 
+          const disableOuterScroll = section.scrollBody === false;
           const contentArea = (
             <div
               ref={(el) => { contentRefs.current[section.id] = el; }}
@@ -476,15 +477,22 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
                 flex: shouldFill ? '1 1 0%' : (isBlock ? undefined : '1 1 auto'),
                 minHeight: 0,
                 height: shouldFill ? '100%' : (effectiveHeight === 'auto' || (isBlock && !section.defaultHeight) ? 'auto' : `${effectiveHeight}px`),
-                maxHeight: computedMaxHeight,
-                overflowY: (isBlock && !shouldFill && effectiveHeight === 'auto') ? 'visible' : 'auto',
-                overflowX: section.scrollX ? 'auto' : 'hidden',
-                touchAction: 'pan-x pan-y',
+                maxHeight: disableOuterScroll && shouldFill ? '100%' : computedMaxHeight,
+                overflowY: disableOuterScroll ? 'hidden' : ((isBlock && !shouldFill && effectiveHeight === 'auto') ? 'visible' : 'auto'),
+                overflowX: disableOuterScroll ? 'hidden' : (section.scrollX ? 'auto' : 'hidden'),
+                touchAction: disableOuterScroll ? undefined : 'pan-x pan-y',
+                display: disableOuterScroll ? 'flex' : undefined,
+                flexDirection: disableOuterScroll ? 'column' : undefined,
               }}
             >
               <div style={{
                 ...(section.scrollX ? { minWidth: '100%' } : {}),
-                flex: 1, display: 'flex', flexDirection: 'column', minHeight: '100%'
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                minHeight: disableOuterScroll ? 0 : '100%',
+                height: disableOuterScroll ? '100%' : undefined,
+                overflow: disableOuterScroll ? 'hidden' : undefined,
               }}>
                 {resolveContent(section.content, ctx)}
               </div>

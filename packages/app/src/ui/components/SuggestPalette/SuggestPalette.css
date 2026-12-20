@@ -1,0 +1,137 @@
+/* Reusable MonoEditor-style suggestion palette shared across core UI and extensions. */
+
+.ms-suggest-palette {
+  position: fixed;
+  z-index: 200080;
+  background: var(--ms-bg-side, #252526);
+  border: 1px solid var(--ms-menu-border, var(--ms-border-light, rgba(255, 255, 255, 0.14)));
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--ms-font-ui, sans-serif);
+  animation: ms-suggest-palette-pop 120ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ms-suggest-palette-list {
+  max-height: 224px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 3px 0;
+}
+
+.ms-suggest-palette-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+  color: var(--ms-text-main, #cccccc);
+  cursor: pointer;
+  user-select: none;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ms-suggest-palette-row:active {
+  background: var(--ms-icon-hover-bg, rgba(255, 255, 255, 0.08));
+}
+
+.ms-suggest-palette-row.is-focused {
+  background: color-mix(in srgb, var(--ms-accent, #007acc) 24%, transparent);
+  color: var(--ms-text-bright, var(--ms-text-main, #ffffff));
+}
+
+.ms-suggest-palette-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ms-text-faded, #858585);
+}
+
+.ms-suggest-palette-row.is-focused .ms-suggest-palette-icon {
+  color: var(--ms-accent, #007acc);
+}
+
+.ms-suggest-palette-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.ms-suggest-palette-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.ms-suggest-palette-match {
+  color: var(--ms-accent, #007acc);
+  font-weight: 700;
+}
+
+.ms-suggest-palette-desc {
+  font-size: 10.5px;
+  color: var(--ms-text-faded, #858585);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.ms-suggest-palette-detail {
+  font-size: 10px;
+  color: var(--ms-text-faded, #858585);
+  opacity: 0.85;
+  flex-shrink: 0;
+  margin-inline-start: 4px;
+}
+
+.ms-suggest-palette-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 9px;
+  font-size: 10.5px;
+  color: var(--ms-text-faded, #858585);
+  background: color-mix(in srgb, var(--ms-bg-main, #1e1e1e) 55%, var(--ms-bg-side, #252526));
+  border-top: 1px solid var(--ms-border-light, rgba(255, 255, 255, 0.12));
+}
+
+.ms-suggest-palette-footer > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-suggest-palette-count {
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+@keyframes ms-suggest-palette-pop {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

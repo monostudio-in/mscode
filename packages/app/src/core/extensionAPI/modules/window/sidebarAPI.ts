@@ -59,6 +59,14 @@ export const createSidebarAPI = (extId: string) => ({
       sidebarRegistry.setSectionVisibility(activityBarId, sectionId, visible);
     },
 
+    setHeaderVisible: (activityBarId: string, visible: boolean): void => {
+      sidebarRegistry.setHeaderVisible(activityBarId, visible);
+    },
+
+    getHeaderVisible: (activityBarId: string): boolean => {
+      return sidebarRegistry.getHeaderVisible(activityBarId);
+    },
+
     // ════════════════════════════════════════════════════════════════════════
     // 2. ACTION INJECTION
     // ════════════════════════════════════════════════════════════════════════

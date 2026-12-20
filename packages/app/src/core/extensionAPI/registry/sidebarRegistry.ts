@@ -40,6 +40,8 @@ export interface SidebarSectionDef {
 
   // ── Scroll ────────────────────────────────────────────────────────────────
   scrollX?: boolean;           // @default false
+  /** When false, disables outer SidebarEngine body scrolling so the section can manage fixed header/footer + inner scroll. */
+  scrollBody?: boolean;        // @default true
 
   // ── Sticky ────────────────────────────────────────────────────────────────
   sticky?:       boolean;
@@ -84,6 +86,8 @@ export interface SidebarPanelHeader {
 export interface SidebarPanelDef {
   activityBarId: string;
   header?:       SidebarPanelHeader;
+  /** When true, hides the top SidebarHeader bar (toggleable via window.sidebar.setHeaderVisible). */
+  hideHeader?:   boolean;
   sections:      SidebarSectionDef[];
 }
 
@@ -172,6 +176,21 @@ class SidebarRegistry {
 
   setSectionVisibility(activityBarId: string, sectionId: string, visible: boolean): void {
     this.updateSection(activityBarId, sectionId, { hidden: !visible });
+  }
+
+  setHeaderVisible(activityBarId: string, visible: boolean): void {
+    const panel = this.panels.get(activityBarId);
+    if (!panel) return;
+    const hideHeader = !visible;
+    if (Boolean(panel.hideHeader) === hideHeader) return;
+    this.panels.set(activityBarId, { ...panel, hideHeader });
+    this._notify();
+  }
+
+  getHeaderVisible(activityBarId: string): boolean {
+    const panel = this.panels.get(activityBarId);
+    if (!panel) return true;
+    return !panel.hideHeader;
   }
 
   getPanel(activityBarId: string): SidebarPanelDef | undefined {
