@@ -806,6 +806,12 @@
   background: var(--ms-icon-hover-bg);
 }
 
+.ms-filepicker-tab-add.is-active {
+  opacity: 1;
+  color: var(--ms-accent);
+  background: color-mix(in srgb, var(--ms-accent) 14%, transparent);
+}
+
 /* ── Multi-Select Batch Action Bar ── */
 .ms-filepicker-selection-bar {
   flex-shrink: 0;
@@ -941,6 +947,24 @@
 
 .ms-filepicker-pager-neighbor--right {
   left: 100%;
+}
+
+.ms-filepicker-snapshot-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ms-filepicker-snapshot-host > .ms-filepicker-pager-page {
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .ms-filepicker-neighbor-header {

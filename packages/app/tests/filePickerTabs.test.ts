@@ -111,7 +111,16 @@ describe('closeFilePickerTab', () => {
   test('falls back to left neighbor when closing active last tab', () => {
     const next = closeFilePickerTab({ tabs: [t1, t2], activeTabId: 't2' }, 't2');
     expect(next.tabs.map((t) => t.id)).toEqual(['t1']);
+    expect(next.tabs[0].number).toBe(1);
     expect(next.activeTabId).toBe('t1');
+  });
+
+  test('renumbers sole remaining tab to Tab 1 when closing the other tab', () => {
+    const next = closeFilePickerTab({ tabs: [t1, t2], activeTabId: 't2' }, 't1');
+    expect(next.tabs.map((t) => t.id)).toEqual(['t2']);
+    expect(next.tabs[0].number).toBe(1);
+    expect(getTabDisplayLabel(next.tabs[0])).toBe('Tab 1');
+    expect(next.activeTabId).toBe('t2');
   });
 
   test('returns to root (null activeTabId) when closing last remaining tab', () => {
@@ -138,12 +147,12 @@ describe('pager mapping and visibility flags', () => {
   });
 
   test('controls tab bar and right-edge peek button visibility', () => {
-    expect(shouldShowFilePickerTabBar(EMPTY_FILE_PICKER_TABS)).toBe(false);
+    expect(shouldShowFilePickerTabBar(EMPTY_FILE_PICKER_TABS)).toBe(true);
     expect(shouldShowTabPeekButton(EMPTY_FILE_PICKER_TABS)).toBe(false);
 
-    // Home screen with open tab: tab bar hidden, peek hint shown.
+    // Home screen with open tab: tab bar stays visible, peek hint shown.
     const homeWithTab: FilePickerTabsSnapshot = { tabs: [t1], activeTabId: null };
-    expect(shouldShowFilePickerTabBar(homeWithTab)).toBe(false);
+    expect(shouldShowFilePickerTabBar(homeWithTab)).toBe(true);
     expect(shouldShowTabPeekButton(homeWithTab)).toBe(true);
 
     // Inside active tab: tab bar shown, peek hint hidden.

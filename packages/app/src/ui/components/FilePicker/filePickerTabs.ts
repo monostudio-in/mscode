@@ -145,14 +145,19 @@ export function closeFilePickerTab(
     return { tabs: [], activeTabId: null };
   }
 
+  const normalizedTabs =
+    nextTabs.length === 1 && nextTabs[0].number !== 1
+      ? [{ ...nextTabs[0], number: 1 }]
+      : nextTabs;
+
   if (snapshot.activeTabId !== tabId) {
-    return { tabs: nextTabs, activeTabId: snapshot.activeTabId };
+    return { tabs: normalizedTabs, activeTabId: snapshot.activeTabId };
   }
 
   // Prefer the neighbor to the right, otherwise the one to the left.
-  const nextActive = nextTabs[idx] ?? nextTabs[idx - 1] ?? null;
+  const nextActive = normalizedTabs[idx] ?? normalizedTabs[idx - 1] ?? null;
   return {
-    tabs: nextTabs,
+    tabs: normalizedTabs,
     activeTabId: nextActive ? nextActive.id : null,
   };
 }
@@ -183,9 +188,9 @@ export function shouldShowTabPeekButton(snapshot: FilePickerTabsSnapshot): boole
   return snapshot.activeTabId === null && snapshot.tabs.length >= 1;
 }
 
-/** Tab bar is visible strictly when viewing inside a storage tab (never on Storage/Recent root). */
-export function shouldShowFilePickerTabBar(snapshot: FilePickerTabsSnapshot): boolean {
-  return snapshot.activeTabId !== null && snapshot.tabs.length > 0;
+/** Tab bar is always visible in FilePicker (showing `Tab 1` even when only a single tab or root view is open). */
+export function shouldShowFilePickerTabBar(_snapshot: FilePickerTabsSnapshot): boolean {
+  return true;
 }
 
 /** Applies rubber-band resistance at outer pager edges (index 0 pulling right, last index pulling left). */

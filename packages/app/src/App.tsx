@@ -108,7 +108,7 @@ function useStickyOpen(isOpen: boolean): boolean {
   return mounted || isOpen;
 }
 
-const PRELOAD_FILES_TIMEOUT_MS = 600;
+const PRELOAD_FILES_TIMEOUT_MS = 220;
 
 /**
  * Startup Lifecycle Phase: Preloads user-defined code snippets across all localized languages.
@@ -213,6 +213,9 @@ const App = () => {
         }
 
         reportBootStep(18, 'Loading settings...', 'settings-start');
+        const trustTask = initWorkspaceTrust().catch((e) => {
+          console.error('[App] initWorkspaceTrust failed:', e);
+        });
         try {
           await initSettings();
         } catch (e) {
@@ -220,18 +223,14 @@ const App = () => {
         }
         recordBootMark('settings-ready');
 
-        // Phase B: Workspace + Trust + Layered `.mscode/settings.json`
+        // Phase B: Workspace + Layered `.mscode/settings.json` (trust already running in parallel)
         reportBootStep(32, 'Loading workspace...', 'workspace-start');
         try {
           await initWorkspace();
         } catch (e) {
           console.error('[App] initWorkspace failed:', e);
         }
-        try {
-          await initWorkspaceTrust();
-        } catch (e) {
-          console.error('[App] initWorkspaceTrust failed:', e);
-        }
+        await trustTask;
         workspacePath = useExplorerStore.getState().workspacePath;
 
         try {
@@ -333,14 +332,13 @@ const App = () => {
         bootstrapActivity();
         bootstrapAction();
 
-        // Phase F: Hydrate view states & tabs (Safe Mode keeps original ordering/recovery)
+        // Phase F: Hydrate view states & tabs (parallelized in normal boot; Safe Mode keeps original ordering/recovery)
         reportBootStep(86, shouldEnterSafeMode ? 'Recovering unsaved edits...' : 'Loading editor tabs...', 'tabs-start');
         if (shouldEnterSafeMode) {
           await initViewStates(workspacePath);
           await applySafeMode(workspacePath, earlyReason ?? 'shortcut');
         } else {
-          await initViewStates(workspacePath);
-          await initTabs(workspacePath);
+          await Promise.all([initViewStates(workspacePath), initTabs(workspacePath)]);
         }
         recordBootMark('tabs-ready');
 

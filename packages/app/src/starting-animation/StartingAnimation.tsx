@@ -16,8 +16,8 @@ import {
 import { finalizeBootReport, recordBootMark } from '@/core/diagnostics/bootTrace';
 import './startingAnimation.css';
 
-export const FAST_FORWARD_MS = 300;
-export const FAST_FORWARD_HOLD_MS = 120;
+export const FAST_FORWARD_MS = 140;
+export const FAST_FORWARD_HOLD_MS = 30;
 
 export interface StartingAnimationProps {
   /** 'startup' (custom non-looping choreography), 'short-loop', or 'long-loop' */
@@ -202,7 +202,7 @@ const StartingAnimationInner: React.FC<StartingAnimationProps> = ({
         finalizeBootReport();
       }
       onFinished?.();
-    }, 340);
+    }, 175);
     return () => window.clearTimeout(unmountTimer);
   }, [exiting, onFinished, contained, variant]);
 
