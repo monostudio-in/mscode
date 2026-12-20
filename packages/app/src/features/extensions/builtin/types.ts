@@ -19,6 +19,6 @@ export interface BuiltinExtensionEntry {
   iconUrl: string;
   jsonFiles: Record<string, any>;
   textFiles: Record<string, string>;
-  activate: (context: BuiltinExtensionContext, api: any) => void | Promise<void>;
+  activate: (context: BuiltinExtensionContext, api: any) => any | Promise<any>;
   deactivate?: () => void | Promise<void>;
 }

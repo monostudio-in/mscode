@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { haptic } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useSidebarStore }   from "@/store/sidebarStore";
-
+import { useSecondarySidebarStore } from "@/store/secondarySidebarStore";
 import { useActivityBarStore } from '@/store/activityBarStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import type { ActivityBarItem } from '@/core/extensionAPI/registry/activityBarRegistry';
@@ -45,6 +45,10 @@ export const ActivityBar: React.FC = () => {
     toggleMenu,
     clickActivityIcon,
   } = useSidebarStore();
+  const secondaryIsOpen = useSecondarySidebarStore((s) => s.isOpen);
+  const secondaryActivePanel = useSecondarySidebarStore((s) => s.activePanel);
+  const secondaryLocations = useSecondarySidebarStore((s) => s.locations);
+  const toggleSecondaryPanel = useSecondarySidebarStore((s) => s.togglePanel);
   
   const {
     topItems,
@@ -89,14 +93,24 @@ export const ActivityBar: React.FC = () => {
 
     // Toggle sidebar panel if supported
     if (item.openSidebarContent) {
-      clickActivityIcon(item.id);
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('ms-trigger-activation', { detail: `onView:${item.id}` }));
+      }
+      if (secondaryLocations[item.id] === 'right') {
+        toggleSecondaryPanel(item.id);
+      } else {
+        clickActivityIcon(item.id);
+      }
     }
   };
 
-  const isActive = (item: ActivityBarItem) =>
-    item.openSidebarContent === true &&
-    activePanel === item.id &&
-    sidebarState === 'expanded';
+  const isActive = (item: ActivityBarItem) => {
+    if (item.openSidebarContent !== true) return false;
+    if (secondaryLocations[item.id] === 'right') {
+      return secondaryIsOpen && secondaryActivePanel === item.id;
+    }
+    return activePanel === item.id && sidebarState === 'expanded';
+  };
 
   const visibleTopItems = topItems.filter(item => contextKeyService.evaluate(item.when));
   const visibleBottomItems = bottomItems.filter(item => contextKeyService.evaluate(item.when));

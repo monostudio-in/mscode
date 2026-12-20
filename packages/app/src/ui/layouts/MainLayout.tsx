@@ -10,6 +10,7 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useBackButtonStore } from '@/store/backButtonStore';
 
 import { Sidebar } from './components/SideBar/Sidebar';
+import { SecondarySidebar } from './components/SideBar/SecondarySidebar';
 import { TopBar } from './components/TopBar/TopBar';
 
 import { ContextMenuHost } from '@/ui/components/ContextMenu';
@@ -428,6 +429,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
         </div>
         {!hideTabsChrome && termisIsOpen && termisLocation === 'right' && <TermisPanel mode="panel" />}
         {!hideTabsChrome && <PhoneDebugSheet dockSlot="right" />}
+        {!hideTabsChrome && <SecondarySidebar isLargeScreen={isLargeScreen} />}
       </div>
 
         {/* Right edge Status Bars (primary and/or split) */}

@@ -35,6 +35,29 @@ export const createCommandsModule = (_extId: string) => {
     hasCommand: (id: string): boolean => {
       return commands.hasCommand(id);
     },
+
+    /**
+     * Lists registered commands with optional case-insensitive search filtering.
+     */
+    getCommands: (query?: string): CommandMeta[] => {
+      const all = commands.getAllCommands();
+      const q = (query || '').trim().toLowerCase();
+      const filtered = q
+        ? all.filter((cmd) => {
+            const hay = `${cmd.id} ${cmd.title || ''} ${cmd.category || ''} ${cmd.description || ''}`.toLowerCase();
+            return hay.includes(q);
+          })
+        : all;
+      return filtered.map(({ id, title, description, category, icon, shortcut, when }) => ({
+        id,
+        title,
+        description,
+        category,
+        icon,
+        shortcut,
+        when,
+      }));
+    },
   };
 };
 

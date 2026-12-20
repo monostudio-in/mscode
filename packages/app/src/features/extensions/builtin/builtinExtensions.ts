@@ -15,6 +15,7 @@ import {
   type OptionalHtmlCssBuiltinBundle,
 } from 'virtual:optional-builtin-extensions';
 import { BUILTIN_LANGUAGE_PACKS } from './languagePacks';
+import { createMonoAiBuiltinEntry } from '@/features/monoAi/extension';
 
 export const BUILTIN_STORE_PREFIX = 'builtin://';
 
@@ -602,6 +603,7 @@ function createHtmlCssBuiltinEntry(bundle: OptionalHtmlCssBuiltinBundle): Builti
 export const BUILTIN_EXTENSIONS: BuiltinExtensionEntry[] = [
   ...(OPTIONAL_TS_BUILTIN ? [createTsBuiltinEntry(OPTIONAL_TS_BUILTIN)] : []),
   ...(OPTIONAL_HTML_CSS_BUILTIN ? [createHtmlCssBuiltinEntry(OPTIONAL_HTML_CSS_BUILTIN)] : []),
+  createMonoAiBuiltinEntry(),
   ...BUILTIN_LANGUAGE_PACKS,
 ];
 

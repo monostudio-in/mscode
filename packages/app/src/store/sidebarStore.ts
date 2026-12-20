@@ -132,6 +132,17 @@ interface SidebarStoreState {
   saveToStorage: () => Promise<void>; 
 }
 
+/**
+ * Resolves the sidebar visibility to restore on app launch.
+ * An expanded drawer is intentionally downgraded to icon-only (`'collapsed'`)
+ * so the workspace starts clean on restart, while `'collapsed'`, `'hidden'`,
+ * `activePanel`, `width`, and `lastActiveState` remain persisted.
+ */
+export function resolveStartupSidebarState(saved?: SidebarState | null): SidebarState {
+  if (saved === 'hidden') return 'hidden';
+  return 'collapsed';
+}
+
 const initialSnapshot = readSidebarSnapshot();
 
 function hasExplicitSidebarWidthSetting(): boolean {
@@ -168,8 +179,8 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
   // ────────────────────────────────────────────────────────
   // INITIAL STATE
   // ────────────────────────────────────────────────────────
-  state: initialSnapshot?.state || 'expanded',
-  lastActiveState: initialSnapshot?.lastActiveState || 'expanded',
+  state: resolveStartupSidebarState(initialSnapshot?.state),
+  lastActiveState: initialSnapshot?.lastActiveState || 'collapsed',
   activePanel: normalizePanelId(initialSnapshot?.activePanel),
   width: resolveInitialSidebarWidth(initialSnapshot?.width),
   initialized: false,
@@ -262,14 +273,15 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
       if (globalState && globalState.sidebarState) {
         const savedWidth = globalState.sidebarState.width;
         const resolved: SidebarSnapshot = {
-          state: globalState.sidebarState.state || 'expanded',
-          lastActiveState: globalState.sidebarState.lastActiveState || 'expanded',
+          state: resolveStartupSidebarState(globalState.sidebarState.state),
+          lastActiveState: globalState.sidebarState.lastActiveState || 'collapsed',
           activePanel: normalizePanelId(globalState.sidebarState.activePanel),
           width: resolveInitialSidebarWidth(savedWidth),
         };
         set({ ...resolved, initialized: true });
         writeSidebarSnapshot(resolved);
         if (
+          resolved.state === 'expanded' &&
           resolved.activePanel &&
           typeof window !== 'undefined' &&
           typeof window.dispatchEvent === 'function'

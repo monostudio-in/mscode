@@ -41,6 +41,7 @@ interface ActiveExtension {
   extensionId: string;
   extensionPath: string;
   manifest?: any;
+  exports?: any;
   deactivate: (() => void | Promise<void>) | undefined;
 }
 
@@ -174,9 +175,18 @@ export const ExtensionHost = {
               manifestJSON: builtin.manifest,
             },
           };
-          activeMap.set(extId, { ...context, manifest: builtin.manifest, deactivate: builtin.deactivate });
+          const entry: ActiveExtension = {
+            ...context,
+            manifest: builtin.manifest,
+            exports: undefined,
+            deactivate: builtin.deactivate,
+          };
+          activeMap.set(extId, entry);
           try {
-            await builtin.activate(context, mscodeAPI);
+            const exported = await builtin.activate(context, mscodeAPI);
+            if (exported !== undefined) {
+              entry.exports = exported;
+            }
           } catch (activationError) {
             activeMap.delete(extId);
             unregisterExtensionPermissions(extId);
@@ -265,14 +275,18 @@ export const ExtensionHost = {
           },
         };
 
-        activeMap.set(extId, { ...context, manifest, deactivate });
+        const entry: ActiveExtension = { ...context, manifest, exports: undefined, deactivate };
+        activeMap.set(extId, entry);
 
         if (activate) {
           try {
-            await (activate as (ctx: unknown, api?: unknown) => void | Promise<void>)(
+            const exported = await (activate as (ctx: unknown, api?: unknown) => any)(
               context,
               mscodeAPI,
             );
+            if (exported !== undefined) {
+              entry.exports = exported;
+            }
           } catch (activationError) {
             activeMap.delete(extId);
             useExtensionModalStore.getState().closeByExtension(extId);
@@ -405,4 +419,5 @@ export const ExtensionHost = {
 
   isActive: (extId: string): boolean => activeMap.has(extId),
   getExtensionManifest: (extId: string): any => activeMap.get(extId)?.manifest,
+  getExtensionExports: (extId: string): any => activeMap.get(extId)?.exports,
 };

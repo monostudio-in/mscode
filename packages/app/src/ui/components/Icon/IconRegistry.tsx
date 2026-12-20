@@ -62,7 +62,7 @@ export type IconName =
   | 'new-file' | 'new-folder' | 'filter'
   | 'arrow-left' | 'arrow-up' | 'arrow-down' | 'arrow-right'
   | 'file' | 'folder' | 'folder-android' | 'folder-active' | 'folder-linux'
-  | 'info' | 'keyboard' | 'undo' | 'redo' | 'save';
+  | 'info' | 'keyboard' | 'undo' | 'redo' | 'save' | 'sparkle';
 
 export interface IconProps {
   /**

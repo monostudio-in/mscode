@@ -5,6 +5,7 @@ import type { SidebarPanelDef, SidebarSectionDef } from '../../registry/sidebarR
 import type { MenuItem } from '@/store/menuStore';
 import { useMenuStore }  from '@/store/menuStore';
 import { useSidebarStore, type SidebarState } from '@/store/sidebarStore';
+import { useSecondarySidebarStore, type ViewLocation } from '@/store/secondarySidebarStore';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 
 // ─── Public API ───────────────────────────────────────────────────────────────
@@ -122,5 +123,55 @@ export const createSidebarAPI = (extId: string) => ({
     ): { dispose: () => void } => ({
       dispose: msEvents.on('onDidChangeSidebarWidth', handler),
     }),
+
+    // ════════════════════════════════════════════════════════════════════════
+    // 5. SECONDARY (RIGHT) SIDEBAR & MOVABLE PLACEMENT
+    // ════════════════════════════════════════════════════════════════════════
+
+    getLocation: (panelId: string, fallback: ViewLocation = 'left'): ViewLocation =>
+      useSecondarySidebarStore.getState().getPanelLocation(panelId, fallback),
+
+    setLocation: (panelId: string, location: ViewLocation, openNow = true): void => {
+      const sec = useSecondarySidebarStore.getState();
+      const prim = useSidebarStore.getState();
+      sec.setPanelLocation(panelId, location);
+      if (location === 'right') {
+        if (prim.activePanel === panelId && prim.state === 'expanded') {
+          prim.setState('collapsed');
+        }
+        if (openNow) sec.openPanel(panelId);
+      } else {
+        if (sec.activePanel === panelId && sec.isOpen) {
+          sec.close();
+        }
+        if (openNow) {
+          prim.clickActivityIcon(panelId);
+          if (useSidebarStore.getState().state !== 'expanded') {
+            useSidebarStore.getState().setState('expanded');
+          }
+        }
+      }
+    },
+
+    secondary: {
+      get isOpen(): boolean {
+        return useSecondarySidebarStore.getState().isOpen;
+      },
+      get activePanel(): string | null {
+        return useSecondarySidebarStore.getState().activePanel;
+      },
+      openPanel: (panelId: string): void => {
+        useSecondarySidebarStore.getState().openPanel(panelId);
+      },
+      close: (): void => {
+        useSecondarySidebarStore.getState().close();
+      },
+      togglePanel: (panelId: string): void => {
+        useSecondarySidebarStore.getState().togglePanel(panelId);
+      },
+      setWidth: (width: number): void => {
+        useSecondarySidebarStore.getState().setWidth(width);
+      },
+    },
   },
 });

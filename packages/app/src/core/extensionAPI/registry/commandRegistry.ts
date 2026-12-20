@@ -12,6 +12,8 @@ export interface CommandMeta {
 
   title?: string;
 
+  description?: string;
+
   category?: string;
 
   icon?: string;
@@ -98,11 +100,12 @@ class CommandRegistry {
       id = rest.id;
       fn = execute;
       m  = {
-        title:    rest.title,
-        category: rest.category,
-        icon:     rest.icon,
-        shortcut: rest.shortcut,
-        when:     rest.when,
+        title:       rest.title,
+        description: rest.description,
+        category:    rest.category,
+        icon:        rest.icon,
+        shortcut:    rest.shortcut,
+        when:        rest.when,
       };
     }
 
@@ -189,12 +192,13 @@ class CommandRegistry {
           if (!visible) return;
         }
         list.push({
-          id:       cmd.id,
-          title:    cmd.title,
-          category: cmd.category,
-          icon:     cmd.icon,
-          shortcut: cmd.shortcut,
-          when:     cmd.when,
+          id:          cmd.id,
+          title:       cmd.title,
+          description: cmd.description,
+          category:    cmd.category,
+          icon:        cmd.icon,
+          shortcut:    cmd.shortcut,
+          when:        cmd.when,
         });
       }
     });

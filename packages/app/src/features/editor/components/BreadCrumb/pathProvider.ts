@@ -11,6 +11,15 @@ import {
   isSafUri,
 } from '@/features/workspace/workspacePathResolver';
 
+/**
+ * Strips the internal uniqueness timestamp from untitled buffer ids
+ * (e.g. `untitled-1-1797732837414` -> `untitled-1`) for human-facing breadcrumbs.
+ */
+export function formatBreadcrumbDisplayLabel(label: string): string {
+  if (!label) return label;
+  return label.replace(/^(untitled-\d+)-\d{10,}(?=$|\.)/i, '$1');
+}
+
 function normalizeDisplayPath(p: string): string {
   if (!p) return '';
   return decodeSafDocumentPath(p);
@@ -113,7 +122,7 @@ export function createAppBreadcrumbsPathProvider(fallbackFilePath: string): IBre
           {
             id: `path:${raw}`,
             kind: 'file',
-            label: getDisplayBaseName(raw, fullPath),
+            label: formatBreadcrumbDisplayLabel(getDisplayBaseName(raw, fullPath)),
             uri: raw,
             path: raw,
             isDirectory: false,
@@ -133,7 +142,7 @@ export function createAppBreadcrumbsPathProvider(fallbackFilePath: string): IBre
         items.push({
           id: `path:${itemPath}`,
           kind: isLast ? 'file' : 'folder',
-          label: seg,
+          label: isLast ? formatBreadcrumbDisplayLabel(seg) : seg,
           uri: itemPath,
           path: itemPath,
           isDirectory: !isLast,

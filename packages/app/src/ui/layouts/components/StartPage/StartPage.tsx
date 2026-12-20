@@ -45,6 +45,35 @@ const itemVariants: Variants = {
 };
 
 export const StartPage: React.FC = () => {
+  const lastTapRef = React.useRef<number>(0);
+
+  const openUntitledFile = React.useCallback(() => {
+    commands.executeCommand('workbench.action.files.newUntitledFile');
+  }, []);
+
+  const handleSurfaceDoubleClick = React.useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement)?.closest('button')) return;
+      openUntitledFile();
+    },
+    [openUntitledFile],
+  );
+
+  const handleSurfaceTouchEnd = React.useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement)?.closest('button')) return;
+      const now = Date.now();
+      if (now - lastTapRef.current < 320 && now - lastTapRef.current > 0) {
+        lastTapRef.current = 0;
+        e.preventDefault();
+        openUntitledFile();
+      } else {
+        lastTapRef.current = now;
+      }
+    },
+    [openUntitledFile],
+  );
+
   const shortcuts: ShortcutItem[] = [
     {
       label: 'Create a new file',
@@ -65,6 +94,12 @@ export const StartPage: React.FC = () => {
       onClick: () => commands.executeCommand('workbench.action.files.openFolder'),
     },
     {
+      label: 'Open Terminal',
+      action: 'Ctrl + `',
+      keys: ['Ctrl', '`'],
+      onClick: () => commands.executeCommand('termis.open.terminal'),
+    },
+    {
       label: 'Open Settings',
       action: 'Ctrl + ,',
       keys: ['Ctrl', ','],
@@ -74,6 +109,8 @@ export const StartPage: React.FC = () => {
 
   return (
     <div
+      onDoubleClick={handleSurfaceDoubleClick}
+      onTouchEnd={handleSurfaceTouchEnd}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -83,7 +120,7 @@ export const StartPage: React.FC = () => {
         width: '100%',
         gap: '32px',
         userSelect: 'none',
-        pointerEvents: 'none',
+        pointerEvents: 'auto',
       }}
     >
       {/* Faded Logo */}
@@ -95,6 +132,7 @@ export const StartPage: React.FC = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
+          pointerEvents: 'none',
         }}
       >
         <img

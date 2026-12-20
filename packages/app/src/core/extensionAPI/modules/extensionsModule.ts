@@ -21,6 +21,8 @@ export interface ExtensionInfo {
   readonly isActive: boolean;
   /** The full manifest object parsed from `manifest.json`. */
   readonly manifestJSON: any;
+  /** Optional public API object returned from the extension's `activate()` hook. */
+  readonly exports?: any;
 }
 
 /**
@@ -48,7 +50,8 @@ export const createExtensionsModule = (_callerExtId: string) => {
           name: ext.name,
           version: ext.version,
           isActive: ExtensionHost.isActive(ext.id),
-          manifestJSON: ext
+          manifestJSON: ext,
+          exports: ExtensionHost.getExtensionExports(ext.id),
         }));
     },
 
@@ -74,7 +77,8 @@ export const createExtensionsModule = (_callerExtId: string) => {
             name: manifest.name || extensionId,
             version: manifest.version || '0.0.0',
             isActive: true,
-            manifestJSON: manifest
+            manifestJSON: manifest,
+            exports: ExtensionHost.getExtensionExports(extensionId),
           };
         }
       }
@@ -90,7 +94,8 @@ export const createExtensionsModule = (_callerExtId: string) => {
         name: ext.name,
         version: ext.version,
         isActive: ExtensionHost.isActive(ext.id),
-        manifestJSON: ext
+        manifestJSON: ext,
+        exports: ExtensionHost.getExtensionExports(ext.id),
       };
     },
 
