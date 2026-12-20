@@ -17,7 +17,7 @@ import { finalizeBootReport, recordBootMark } from '@/core/diagnostics/bootTrace
 import './startingAnimation.css';
 
 export const FAST_FORWARD_MS = 140;
-export const FAST_FORWARD_HOLD_MS = 30;
+export const FAST_FORWARD_HOLD_MS = 140;
 
 export interface StartingAnimationProps {
   /** 'startup' (custom non-looping choreography), 'short-loop', or 'long-loop' */

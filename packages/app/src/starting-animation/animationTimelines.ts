@@ -69,33 +69,29 @@ export interface SceneState {
 }
 
 /**
- * Modified startup sequence duration (16.26s total, non-looping):
- *   0..380ms      (380ms)  : small drop (`short-drop`)
- *   380..840ms    (460ms)  : deeper drop (`long-drop`)
- *   840..1480ms   (640ms)  : high rise & drop (`high-drop`)
- *   1480..1800ms  (320ms)  : immediately stands into center pillar | (`ball-stretch`)
- *   1800..2320ms  (520ms)  : unfolds into M (`wings-unfold`)
- *   2320..10320ms (8000ms) : holds steady at M (`m-hold` — full 8 seconds)
- *   10320..10740ms(420ms)  : M folds into | (`wings-fold`)
- *   10740..11020ms(280ms)  : | collapses into ball (`pillar-collapse`)
- *   11020..15420ms(4400ms) : ball bounces 10 times (`ball-bounces`)
- *   15420..15740ms(320ms)  : ball rises into | (`ball-stretch`)
- *   15740..16260ms(520ms)  : unfolds into permanent final M (`wings-unfold` -> `final-m-hold`)
+ * Modified startup sequence duration (15.20s total, non-looping):
+ *   0..540ms      (540ms)  : single big ball jump (`high-drop`)
+ *   540..840ms    (300ms)  : immediately stands into center pillar | (`ball-stretch`)
+ *   840..1260ms   (420ms)  : unfolds into M (`wings-unfold`)
+ *   1260..9260ms  (8000ms) : holds steady at M (`m-hold` — full 8 seconds)
+ *   9260..9680ms  (420ms)  : M folds into | (`wings-fold`)
+ *   9680..9960ms  (280ms)  : | collapses into ball (`pillar-collapse`)
+ *   9960..14360ms (4400ms) : ball bounces 10 times (`ball-bounces`)
+ *   14360..14680ms(320ms)  : ball rises into | (`ball-stretch`)
+ *   14680..15200ms(520ms)  : unfolds into permanent final M (`wings-unfold` -> `final-m-hold`)
  */
-export const DEFAULT_STARTUP_DURATION_MS = 16260;
+export const DEFAULT_STARTUP_DURATION_MS = 15200;
 export const STARTUP_M_HOLD_DURATION_MS = 8000;
 export const STARTUP_BOUNCE_COUNT = 10;
 
-const T_SHORT_DROP_END = 380 / DEFAULT_STARTUP_DURATION_MS;
-const T_LONG_DROP_END = 840 / DEFAULT_STARTUP_DURATION_MS;
-const T_HIGH_DROP_END = 1480 / DEFAULT_STARTUP_DURATION_MS;
-const T_PILLAR_UP_END = 1800 / DEFAULT_STARTUP_DURATION_MS;
-const T_INITIAL_UNFOLD_END = 2320 / DEFAULT_STARTUP_DURATION_MS;
-const T_HOLD_8S_END = 10320 / DEFAULT_STARTUP_DURATION_MS;
-const T_FOLD_END = 10740 / DEFAULT_STARTUP_DURATION_MS;
-const T_COLLAPSE_END = 11020 / DEFAULT_STARTUP_DURATION_MS;
-const T_BOUNCES_END = 15420 / DEFAULT_STARTUP_DURATION_MS;
-const T_FINAL_PILLAR_END = 15740 / DEFAULT_STARTUP_DURATION_MS;
+const T_HIGH_DROP_END = 540 / DEFAULT_STARTUP_DURATION_MS;
+const T_PILLAR_UP_END = 840 / DEFAULT_STARTUP_DURATION_MS;
+const T_INITIAL_UNFOLD_END = 1260 / DEFAULT_STARTUP_DURATION_MS;
+const T_HOLD_8S_END = 9260 / DEFAULT_STARTUP_DURATION_MS;
+const T_FOLD_END = 9680 / DEFAULT_STARTUP_DURATION_MS;
+const T_COLLAPSE_END = 9960 / DEFAULT_STARTUP_DURATION_MS;
+const T_BOUNCES_END = 14360 / DEFAULT_STARTUP_DURATION_MS;
+const T_FINAL_PILLAR_END = 14680 / DEFAULT_STARTUP_DURATION_MS;
 
 export const STARTUP_INITIAL_M_PROGRESS = T_INITIAL_UNFOLD_END;
 export const STARTUP_HOLD_END_PROGRESS = T_HOLD_8S_END;
@@ -336,36 +332,22 @@ function computeConstrainedLeftPendulum(angleDeg: number) {
 }
 
 /**
- * CUSTOM MONO STUDIO STARTING ANIMATION (16.26s non-looping timeline):
- * 1. Small initial drop (`short-drop`: 22px)
- * 2. Slightly bigger second drop (`long-drop`: 50px)
- * 3. High rise & drop (`high-drop`: 118px) -> immediately rises into vertical bar `|` -> unfolds to `M`
- * 4. Holds stably at `M` for 8 full seconds (`m-hold`)
- * 5. Folds `M` -> collapses into ball -> ball bounces 10 times (`ball-bounces`)
- * 6. Rises into `|` -> unfolds back into `M` and remains statically settled forever (`final-m-hold`, no loop)
+ * CUSTOM MONO STUDIO STARTING ANIMATION (15.20s non-looping timeline):
+ * 1. Single big ball jump (`high-drop`: 118px) -> immediately rises into vertical bar `|` -> unfolds to `M`
+ * 2. Holds stably at `M` for 8 full seconds (`m-hold`)
+ * 3. Folds `M` -> collapses into ball -> ball bounces 10 times (`ball-bounces`)
+ * 4. Rises into `|` -> unfolds back into `M` and remains statically settled forever (`final-m-hold`, no loop)
  */
 export function computeFinalStartupScene(rawT: number): SceneState {
   const t = clamp01(rawT);
 
-  // Beat 1: Small initial drop (height 22px)
-  if (t < T_SHORT_DROP_END) {
-    const u = invLerp(0, T_SHORT_DROP_END, t);
-    return buildBallScene('short-drop', 'Small initial drop', computeSingleBounce(u, 22, 0.14));
-  }
-
-  // Beat 2: Deeper second drop (height 50px)
-  if (t < T_LONG_DROP_END) {
-    const u = invLerp(T_SHORT_DROP_END, T_LONG_DROP_END, t);
-    return buildBallScene('long-drop', 'Deeper second drop', computeSingleBounce(u, 50, 0.18));
-  }
-
-  // Beat 3: High rise + drop (height 118px)
+  // Beat 1: Single big jump (height 118px)
   if (t < T_HIGH_DROP_END) {
-    const u = invLerp(T_LONG_DROP_END, T_HIGH_DROP_END, t);
-    return buildBallScene('high-drop', 'High rise drop', computeSingleBounce(u, 118, 0.22));
+    const u = invLerp(0, T_HIGH_DROP_END, t);
+    return buildBallScene('high-drop', 'Big ball jump', computeSingleBounce(u, 118, 0.22));
   }
 
-  // Beat 4: Rebounds straight from the high drop into center vertical bar |
+  // Beat 2: Rebounds straight from the big jump into center vertical bar |
   if (t < T_PILLAR_UP_END) {
     const u = invLerp(T_HIGH_DROP_END, T_PILLAR_UP_END, t);
     return buildPillarStretchScene(u, 'Rises into center pillar');

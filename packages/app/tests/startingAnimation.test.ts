@@ -18,7 +18,7 @@ import {
 import { StartingAnimation } from '@/starting-animation/StartingAnimation';
 
 describe('Mono Studio custom startup animation timeline', () => {
-  it('progresses from small drop -> deeper drop -> high drop -> center bar | -> initial M', () => {
+  it('progresses from single big ball jump -> center bar | -> initial M', () => {
     const samplePeakMinY = (tStart: number, tEnd: number) => {
       let minY = Infinity;
       const phases = new Set<string>();
@@ -33,27 +33,18 @@ describe('Mono Studio custom startup animation timeline', () => {
       return { minY, phases: Array.from(phases) };
     };
 
-    const shortBeat = samplePeakMinY(0.001, 370 / DEFAULT_STARTUP_DURATION_MS);
-    const longBeat = samplePeakMinY(390 / DEFAULT_STARTUP_DURATION_MS, 830 / DEFAULT_STARTUP_DURATION_MS);
-    const highBeat = samplePeakMinY(850 / DEFAULT_STARTUP_DURATION_MS, 1470 / DEFAULT_STARTUP_DURATION_MS);
+    const bigJumpBeat = samplePeakMinY(0.001, 530 / DEFAULT_STARTUP_DURATION_MS);
+    expect(bigJumpBeat.phases).toEqual(['high-drop']);
+    expect(bigJumpBeat.minY).toBeLessThan(100);
 
-    expect(shortBeat.phases).toEqual(['short-drop']);
-    expect(longBeat.phases).toEqual(['long-drop']);
-    expect(highBeat.phases).toEqual(['high-drop']);
-
-    // Lower pivotY means higher jump height: short < long < high
-    expect(shortBeat.minY).toBeGreaterThan(longBeat.minY);
-    expect(longBeat.minY).toBeGreaterThan(highBeat.minY);
-    expect(highBeat.minY).toBeLessThan(100);
-
-    // Immediately stands into vertical bar | after high drop
-    const pillarScene = computeFinalStartupScene(1640 / DEFAULT_STARTUP_DURATION_MS);
+    // Immediately stands into vertical bar | after the single big jump
+    const pillarScene = computeFinalStartupScene(690 / DEFAULT_STARTUP_DURATION_MS);
     expect(pillarScene.phase).toBe('ball-stretch');
     expect(pillarScene.centerPillar.visible).toBe(true);
     expect(pillarScene.centerPillar.topY).toBeLessThan(pillarScene.centerPillar.bottomY);
 
     // Unfolds into Mono Studio M
-    const unfoldScene = computeFinalStartupScene(2060 / DEFAULT_STARTUP_DURATION_MS);
+    const unfoldScene = computeFinalStartupScene(1050 / DEFAULT_STARTUP_DURATION_MS);
     expect(unfoldScene.phase).toBe('wings-unfold');
     expect(unfoldScene.leftPillar.visible).toBe(true);
     expect(unfoldScene.rightPillar.visible).toBe(true);
