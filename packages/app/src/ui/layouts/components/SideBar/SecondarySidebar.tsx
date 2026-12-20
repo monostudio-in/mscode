@@ -12,14 +12,16 @@ import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth } from '@/store
 
 interface SecondarySidebarProps {
   isLargeScreen?: boolean;
+  side?: 'left' | 'right';
 }
 
-export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({ isLargeScreen }) => {
+export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({ isLargeScreen, side = 'right' }) => {
   const isOpen = useSecondarySidebarStore((s) => s.isOpen);
   const activePanel = useSecondarySidebarStore((s) => s.activePanel);
   const width = useSecondarySidebarStore((s) => s.width);
   const close = useSecondarySidebarStore((s) => s.close);
   const setWidth = useSecondarySidebarStore((s) => s.setWidth);
+  const isLeft = side === 'left';
 
   const subscribe = useCallback((cb: () => void) => sidebarRegistry.subscribe(cb), []);
   const getSnapshot = useCallback(
@@ -45,7 +47,8 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({ isLargeScree
     const maxW = Math.max(240, Math.min(SIDEBAR_MAX_WIDTH, window.innerWidth - 180));
     let latestW = startW;
     const onMove = (ev: PointerEvent) => {
-      latestW = Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxW, Math.round(startW + (startX - ev.clientX))));
+      const delta = isLeft ? ev.clientX - startX : startX - ev.clientX;
+      latestW = Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxW, Math.round(startW + delta)));
       setWidth(latestW);
     };
     const onUp = () => {
@@ -61,6 +64,11 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({ isLargeScree
   const renderedWidth = isLargeScreen
     ? clampSidebarWidth(width)
     : Math.min(clampSidebarWidth(width), typeof window !== 'undefined' ? Math.max(280, Math.round(window.innerWidth * 0.92)) : 340);
+
+  const mobileOffX = isLeft ? -renderedWidth : renderedWidth;
+  const borderStyle = isLeft
+    ? { borderRight: '1px solid var(--ms-border, rgba(255,255,255,0.08))' }
+    : { borderLeft: '1px solid var(--ms-border, rgba(255,255,255,0.08))' };
 
   return (
     <AnimatePresence>
@@ -84,9 +92,9 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({ isLargeScree
           )}
           <motion.aside
             key="secondary-sidebar-pane"
-            initial={isLargeScreen ? { width: 0, opacity: 0.85 } : { x: renderedWidth }}
+            initial={isLargeScreen ? { width: 0, opacity: 0.85 } : { x: mobileOffX }}
             animate={isLargeScreen ? { width: renderedWidth, opacity: 1 } : { x: 0 }}
-            exit={isLargeScreen ? { width: 0, opacity: 0.85 } : { x: renderedWidth }}
+            exit={isLargeScreen ? { width: 0, opacity: 0.85 } : { x: mobileOffX }}
             transition={{ type: 'spring', damping: 30, stiffness: 420, mass: 0.5 }}
             aria-label={panelDef.header?.title || activePanel || 'Secondary Sidebar'}
             style={
@@ -98,21 +106,21 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({ isLargeScree
                     display: 'flex',
                     flexDirection: 'column',
                     backgroundColor: 'var(--ms-bg-side)',
-                    borderLeft: '1px solid var(--ms-border, rgba(255,255,255,0.08))',
+                    ...borderStyle,
                     overflow: 'hidden',
                     zIndex: 5,
                   }
                 : {
                     position: 'fixed',
                     top: 0,
-                    right: 0,
+                    ...(isLeft ? { left: 0 } : { right: 0 }),
                     bottom: 0,
                     width: `${renderedWidth}px`,
                     maxWidth: '94vw',
                     display: 'flex',
                     flexDirection: 'column',
                     backgroundColor: 'var(--ms-bg-side)',
-                    borderLeft: '1px solid var(--ms-border, rgba(255,255,255,0.08))',
+                    ...borderStyle,
                     overflow: 'hidden',
                     zIndex: 100002,
                   }
@@ -123,7 +131,7 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({ isLargeScree
                 onPointerDown={handleResizeDown}
                 style={{
                   position: 'absolute',
-                  left: -2,
+                  ...(isLeft ? { right: -2 } : { left: -2 }),
                   top: 0,
                   bottom: 0,
                   width: '4px',

@@ -20,6 +20,8 @@ export interface SelectOption {
   rightIcon?: React.ReactNode;
   /** Determines if the individual option is interactive */
   disabled?: boolean;
+  /** Renders the option label with strikethrough styling (e.g. overridden by another setting) */
+  strikethrough?: boolean;
 }
 
 /**
@@ -200,7 +202,7 @@ export const Select: React.FC<SelectProps> = ({
           {opt.leftIcon && <span className="ms-select-icon">{opt.leftIcon}</span>}
 
           <span
-            className="ms-select-option-label"
+            className={`ms-select-option-label${opt.strikethrough ? ' strikethrough' : ''}`}
             title={opt.label}
             style={{ maxWidth: wrapOptions ? 'none' : opt.description ? '80%' : '100%' }}
           >
@@ -257,7 +259,10 @@ export const Select: React.FC<SelectProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
           {selectedOption?.leftIcon && <span className="ms-select-icon">{selectedOption.leftIcon}</span>}
-          <span className="ms-select-trigger-label" title={selectedOption?.label}>
+          <span
+            className={`ms-select-trigger-label${selectedOption?.strikethrough ? ' strikethrough' : ''}`}
+            title={selectedOption?.label}
+          >
             {selectedOption?.label}
           </span>
         </div>

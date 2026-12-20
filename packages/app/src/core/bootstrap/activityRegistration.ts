@@ -24,6 +24,7 @@ import { bootstrapDebug }       from '@/features/debug/debugBootstrap';
 import { useGithubAuthStore }   from '@/store/githubAuthStore';
 import { ENABLE_GOOGLE_ACCOUNT_MENU, useGoogleAuthStore } from '@/store/googleAuthStore';
 import { t }                    from '@/core/l10n';
+import { computeActivityBarPopupOrigin } from '@/ui/layouts/components/ActivityBar/activityBarLayout';
 
 export function bootstrapActivity() {
   const { registerItem } = useActivityBarStore.getState();
@@ -63,18 +64,67 @@ export function bootstrapActivity() {
 
 // ─── Account Handler (Context Menu) ──────────────────────────────────────────
 
+function resolveActivityBarAnchor(e: MouseEvent | undefined, activityId: string) {
+  const targetNode = e?.target;
+  const targetEl =
+    targetNode instanceof Element
+      ? targetNode
+      : targetNode instanceof Node
+        ? targetNode.parentElement
+        : null;
+
+  let triggerEl: Element | null = targetEl?.closest('.action-icon') ?? null;
+
+  if (!triggerEl && e?.currentTarget instanceof Element && e.currentTarget.matches('.action-icon')) {
+    triggerEl = e.currentTarget;
+  }
+
+  if (!triggerEl && typeof document !== 'undefined') {
+    const candidates = document.querySelectorAll(`.action-icon[data-activity-id="${activityId}"]`);
+    for (const el of candidates) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        triggerEl = el;
+        break;
+      }
+    }
+  }
+
+  const rawAnchor = rectToMenuAnchor(triggerEl?.getBoundingClientRect());
+  const anchorRect = rawAnchor && rawAnchor.width > 0 && rawAnchor.height > 0 ? rawAnchor : undefined;
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+
+  const fallbackX = typeof e?.clientX === 'number' && Number.isFinite(e.clientX) ? e.clientX : 60;
+  const fallbackY = typeof e?.clientY === 'number' && Number.isFinite(e.clientY) ? e.clientY : vh - 150;
+
+  const origin = computeActivityBarPopupOrigin(
+    anchorRect ?? { left: fallbackX, width: 0, top: fallbackY, height: 0 },
+    vw,
+    vh,
+  );
+
+  const x = anchorRect
+    ? origin.endsWith('right')
+      ? anchorRect.right
+      : anchorRect.left
+    : fallbackX;
+  const y = anchorRect
+    ? origin.startsWith('top')
+      ? anchorRect.top
+      : anchorRect.bottom
+    : fallbackY;
+
+  return { anchorRect, x, y, origin };
+}
+
 function _handleAccountClick(e?: MouseEvent) {
-  const triggerEl =
-    (e?.currentTarget instanceof Element ? e.currentTarget : null) ??
-    (e?.target instanceof Element ? e.target.closest('.action-icon') : null);
-  const anchorRect = rectToMenuAnchor(triggerEl?.getBoundingClientRect());
-  const x = anchorRect?.left ?? e?.clientX ?? 60;
-  const y = anchorRect?.bottom ?? e?.clientY ?? window.innerHeight - 150;
+  const { anchorRect, x, y, origin } = resolveActivityBarAnchor(e, 'github-account');
 
   const { isAuthenticated, user, signInWithGitHub } = useGithubAuthStore.getState();
   const isGitHubSession = isAuthenticated && user && (!user.provider || user.provider === 'github');
 
-  // Activity-bar bottom items → grow upward from bottom-left
   if (isGitHubSession) {
     const displayLabel = user.login || user.name || user.email || 'Account';
     useMenuStore.getState().openMenu('activitybar/account', x, y, [
@@ -83,7 +133,7 @@ function _handleAccountClick(e?: MouseEvent) {
       { id: 'acc-manage', label: t('Manage Trusted Extensions'), icon: 'shield', onClick: () => _manageTrustedExtensions() },
       { type: 'separator', id: 'sep2' },
       { id: 'acc-logout', label: t('Sign Out'), icon: 'sign-out', onClick: () => commands.executeCommand('github.signOut') }
-    ], 'bottom-left', { anchorRect });
+    ], origin, { anchorRect });
   } else {
     const items = [
       { id: 'acc-login-github', label: t('Sign in with GitHub'), icon: 'github', onClick: () => signInWithGitHub() },
@@ -96,7 +146,7 @@ function _handleAccountClick(e?: MouseEvent) {
         onClick: () => useGoogleAuthStore.getState().signInWithGoogle(),
       });
     }
-    useMenuStore.getState().openMenu('activitybar/account', x, y, items, 'bottom-left', { anchorRect });
+    useMenuStore.getState().openMenu('activitybar/account', x, y, items, origin, { anchorRect });
   }
 }
 
@@ -140,15 +190,9 @@ function _manageTrustedExtensions() {
 
 
 function _handleSettingsClick(e?: MouseEvent) {
-  const triggerEl =
-    (e?.currentTarget instanceof Element ? e.currentTarget : null) ??
-    (e?.target instanceof Element ? e.target.closest('.action-icon') : null);
-  const anchorRect = rectToMenuAnchor(triggerEl?.getBoundingClientRect());
-  const x = anchorRect?.left ?? e?.clientX ?? 60;
-  const y = anchorRect?.bottom ?? e?.clientY ?? window.innerHeight - 150;
+  const { anchorRect, x, y, origin } = resolveActivityBarAnchor(e, 'settings-btn');
 
-  // Settings sits at bottom of activity bar → open with bottom-left scale origin
-  useMenuStore.getState().openMenu('activitybar/settings', x, y, undefined, 'bottom-left', { anchorRect });
+  useMenuStore.getState().openMenu('activitybar/settings', x, y, undefined, origin, { anchorRect });
 }
 
 // ─── Usage examples ───────────────────────────────────────────────────────────

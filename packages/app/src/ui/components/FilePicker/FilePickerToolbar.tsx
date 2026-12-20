@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Icon } from '../Icon/IconRegistry';
 import { InputAction } from '../InputBox/InputBox';
 import { rectToMenuAnchor, useMenuStore, type MenuAnchorRect, type MenuItem } from '@/store/menuStore';
+import type { BookmarkFolder } from '@/store/recentStore';
 import { t, useLocale } from '@/core/l10n';
 
 /** Decode SAF / normal paths for display — last `maxSegments` parts only. */
@@ -53,12 +54,15 @@ interface ToolbarProps {
   totalCount: number;
   onSelectAll: () => void;
   onClearSelection: () => void;
-  /** Mark mode active — show Cancel mark. */
+  /** Mark mode active (selection bar handles batch actions below toolbar). */
   markMode?: boolean;
   onCancelMark?: () => void;
-  /** Compress selected items (mark mode). */
-  onCompress?: () => void;
-  /** Max icons before overflow into ⋮ menu (default 4). */
+  /** Bookmarks rendered as a star icon opening mscode-menu (hidden when empty). */
+  bookmarks?: BookmarkFolder[];
+  showBookmarksButton?: boolean;
+  onNavigateBookmark?: (path: string) => void;
+  onRemoveBookmark?: (path: string) => void;
+  /** Max regular icons before overflow into ⋮ menu (default 3). */
   maxOverflow?: number;
 }
 
@@ -89,10 +93,11 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
   totalCount,
   onSelectAll,
   onClearSelection,
-  markMode = false,
-  onCancelMark,
-  onCompress,
-  maxOverflow = 4,
+  bookmarks = [],
+  showBookmarksButton = true,
+  onNavigateBookmark,
+  onRemoveBookmark,
+  maxOverflow = 3,
 }) => {
   const locale = useLocale();
   const openMenu = useMenuStore((s) => s.openMenuDirect);
@@ -153,45 +158,59 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
 
   /**
    * Open sort as a flat menu of the children themselves.
-   * Menu engine: leaf items use onClick (no children) so a click runs the action.
-   * Parent+children pattern is used when Sort sits inside the overflow ⋮ menu.
    */
   const openSortMenu = (e?: React.MouseEvent | React.SyntheticEvent) => {
     e?.stopPropagation?.();
     const { x, y, anchorRect } = anchorFromEvent(e);
-    // Pass children as top-level items — each is a leaf with onClick
     openMenu(x, y, sortChildren, 'top-left', { anchorRect });
+  };
+
+  /**
+   * Open saved bookmarks inside the global mscode-menu.
+   */
+  const openBookmarksMenu = (e?: React.MouseEvent | React.SyntheticEvent) => {
+    e?.stopPropagation?.();
+    if (!bookmarks.length) return;
+    const { x, y, anchorRect } = anchorFromEvent(e);
+    const items: MenuItem[] = bookmarks.map((bm, idx) => ({
+      id: `fp-bm-${idx}`,
+      label: bm.name,
+      description: formatPickerPath(bm.path, 2),
+      icon: 'star',
+      checked: currentPath === bm.path,
+      onClick: () => onNavigateBookmark?.(bm.path),
+    }));
+
+    if (onRemoveBookmark) {
+      const currentBm = bookmarks.find((b) => b.path === currentPath);
+      items.push({ type: 'separator', id: 'fp-bm-sep' });
+      if (currentBm) {
+        items.push({
+          id: 'fp-bm-remove-current',
+          label: t('Remove Bookmark'),
+          icon: 'trash',
+          onClick: () => onRemoveBookmark(currentBm.path),
+        });
+      } else {
+        items.push({
+          id: 'fp-bm-manage-remove',
+          label: t('Remove Bookmark'),
+          icon: 'trash',
+          children: bookmarks.map((bm, idx) => ({
+            id: `fp-bm-rm-${idx}`,
+            label: bm.name,
+            icon: 'close',
+            onClick: () => onRemoveBookmark(bm.path),
+          })),
+        });
+      }
+    }
+
+    openMenu(x, y, items, 'top-right', { anchorRect });
   };
 
   const actions: ActionDef[] = useMemo(() => {
     const list: ActionDef[] = [];
-    if (markMode && onCancelMark) {
-      list.push({
-        id: 'cancel-mark',
-        icon: 'close',
-        title: t('Cancel mark'),
-        onClick: () => onCancelMark(),
-        show: true,
-      });
-    }
-    if (markMode && onCompress && selectedCount > 0) {
-      list.push({
-        id: 'compress',
-        icon: 'file-zip',
-        title: t('Compress…'),
-        onClick: () => onCompress(),
-        show: true,
-      });
-    }
-    if (currentPath === 'ROOT' && onAddStorage) {
-      list.push({
-        id: 'add-storage',
-        icon: 'root-folder-opened',
-        title: t('Add Storage'),
-        onClick: () => onAddStorage(),
-        show: true,
-      });
-    }
     if (allowCreate && currentPath !== 'ROOT') {
       list.push(
         {
@@ -245,38 +264,26 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
         },
       );
     }
-    list.push({
-      id: 'refresh',
-      icon: 'refresh',
-      title: t('Refresh'),
-      onClick: () => onRefresh(),
-      show: true,
-    });
     return list.filter((a) => a.show);
   }, [
     locale,
     currentPath,
     allowCreate,
-    onAddStorage,
     selectedCount,
     totalCount,
     showHidden,
     sortMode,
-    markMode,
-    onCompress,
   ]);
 
-  // Primary icons (maxOverflow) + overflow ⋮ for the rest
-  // Keep refresh always visible at the end of primary when possible
   const primary = actions.slice(0, maxOverflow);
   const overflow = actions.slice(maxOverflow);
+  const hasVisibleBookmarksBtn = Boolean(showBookmarksButton && bookmarks.length > 0);
 
   const openOverflow = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!overflow.length) return;
     const { x, y, anchorRect } = anchorFromEvent(e);
     const items: MenuItem[] = overflow.map((a) => {
-      // Sort → parent with children (submenu). Do NOT put onClick on parent.
       if (a.id === 'sort') {
         return {
           id: 'sort',
@@ -318,7 +325,7 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
           {breadcrumb}
         </div>
 
-        <div className="ms-filepicker-toolbar-actions" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}>
+        <div className="ms-filepicker-toolbar-actions" style={{ display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 }}>
           {primary.map((a) => (
             <div key={a.id} title={a.title} style={{ display: 'inline-flex' }}>
               <InputAction
@@ -327,6 +334,29 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
               />
             </div>
           ))}
+          {/* Pinned order: Bookmark (star, only when bookmarks exist) → Open Document (Add Storage) → Refresh */}
+          {hasVisibleBookmarksBtn && (
+            <div title={t('Bookmarks')} style={{ display: 'inline-flex' }}>
+              <InputAction
+                icon={<Icon name="star" size={18} color="#dcb67a" />}
+                onClick={(e) => openBookmarksMenu(e as any)}
+              />
+            </div>
+          )}
+          {currentPath === 'ROOT' && onAddStorage && (
+            <div title={t('Add Storage')} style={{ display: 'inline-flex' }}>
+              <InputAction
+                icon={<Icon name="root-folder-opened" size={18} />}
+                onClick={() => onAddStorage()}
+              />
+            </div>
+          )}
+          <div title={t('Refresh')} style={{ display: 'inline-flex' }}>
+            <InputAction
+              icon={<Icon name="refresh" size={18} />}
+              onClick={() => onRefresh()}
+            />
+          </div>
           {overflow.length > 0 && (
             <div title={t('More')} style={{ display: 'inline-flex' }}>
               <InputAction

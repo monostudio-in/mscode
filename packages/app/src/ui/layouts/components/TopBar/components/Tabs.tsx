@@ -549,20 +549,37 @@ export const Tabs: React.FC<TabsProps> = ({
 
       const hamburgerEl = header.querySelector('.hamburger-menu') as HTMLElement | null;
       const topTitleEl = header.querySelector('.toptitle-container') as HTMLElement | null;
+      const isHamburgerRight = header.getAttribute('data-hamburger-side') === 'right';
       const hamburgerRect = hamburgerEl?.getBoundingClientRect();
       const topTitleRect = topTitleEl?.getBoundingClientRect();
 
-      const hasLeadingControl = Boolean(
+      const hasHamburgerControl = Boolean(
         hamburgerEl &&
           hamburgerRect &&
           hamburgerRect.width > 1 &&
           getComputedStyle(hamburgerEl).visibility !== 'hidden',
       );
-      const hasTrailingControl = Boolean(topTitleEl && topTitleRect && topTitleRect.width > 1);
+      const hasLeadingControl = !isHamburgerRight && hasHamburgerControl;
+      const hasTopTitleControl = Boolean(topTitleEl && topTitleRect && topTitleRect.width > 1);
+      const hasTrailingControl = hasTopTitleControl || (isHamburgerRight && hasHamburgerControl);
 
       const firstRect = firstTab.getBoundingClientRect();
       const lastRect = lastTab.getBoundingClientRect();
       const isRtl = getComputedStyle(el).direction === 'rtl';
+
+      const trailingEdgeStartLtr = isHamburgerRight
+        ? Math.min(
+            hasTopTitleControl ? topTitleRect!.left : Infinity,
+            hasHamburgerControl ? hamburgerRect!.left : Infinity,
+          )
+        : (topTitleRect?.left ?? 0);
+
+      const trailingEdgeStartRtl = isHamburgerRight
+        ? Math.min(
+            hasTopTitleControl ? -topTitleRect!.right : Infinity,
+            hasHamburgerControl ? -hamburgerRect!.right : Infinity,
+          )
+        : -(topTitleRect?.right ?? 0);
 
       return computeTabControlOverlap(
         isRtl
@@ -570,7 +587,7 @@ export const Tabs: React.FC<TabsProps> = ({
               firstTabStart: -firstRect.right,
               lastTabEnd: -lastRect.left,
               leadingEnd: -(hamburgerRect?.left ?? 0),
-              trailingStart: -(topTitleRect?.right ?? 0),
+              trailingStart: Number.isFinite(trailingEdgeStartRtl) ? trailingEdgeStartRtl : 0,
               hasLeadingControl,
               hasTrailingControl,
             }
@@ -578,7 +595,7 @@ export const Tabs: React.FC<TabsProps> = ({
               firstTabStart: firstRect.left,
               lastTabEnd: lastRect.right,
               leadingEnd: hamburgerRect?.right ?? 0,
-              trailingStart: topTitleRect?.left ?? 0,
+              trailingStart: Number.isFinite(trailingEdgeStartLtr) ? trailingEdgeStartLtr : 0,
               hasLeadingControl,
               hasTrailingControl,
             },

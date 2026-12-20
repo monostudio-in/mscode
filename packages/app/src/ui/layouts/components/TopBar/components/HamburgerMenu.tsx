@@ -5,12 +5,20 @@ import { haptic } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useSidebarStore, shouldReserveTopBarHamburgerSpace } from '@/store/sidebarStore';
 import { useDeviceStore } from '@/features/workbench/deviceStore';
+import {
+  type ActivityBarPosition,
+  ACTIVITY_BAR_DEFAULT_ICON_SIZE,
+  resolveHamburgerIconSize,
+} from '../../ActivityBar/activityBarLayout';
 
 export interface HamburgerMenuProps {
   activityWidth?: number;
   isLargeScreen?: boolean;
   allowSpacerAnim?: boolean;
   forceHidden?: boolean;
+  side?: ActivityBarPosition;
+  suppressExpandedReserve?: boolean;
+  iconSize?: number;
 }
 
 export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
@@ -18,17 +26,26 @@ export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
   isLargeScreen,
   allowSpacerAnim = true,
   forceHidden = false,
+  side = 'left',
+  suppressExpandedReserve = false,
+  iconSize = ACTIVITY_BAR_DEFAULT_ICON_SIZE,
 }) => {
   const { state: sidebarState, toggleMenu } = useSidebarStore();
   const viewportSizeClass = useDeviceStore((s) => s.viewportSizeClass);
   const resolvedIsLargeScreen = isLargeScreen ?? viewportSizeClass !== 'compact';
   const isVisible = sidebarState === 'hidden' && !forceHidden;
-  const reserveSpace = shouldReserveTopBarHamburgerSpace(sidebarState, resolvedIsLargeScreen);
+  const reserveSpace = shouldReserveTopBarHamburgerSpace(
+    sidebarState,
+    resolvedIsLargeScreen,
+    suppressExpandedReserve,
+  );
+  const hamburgerIconSize = resolveHamburgerIconSize(iconSize);
 
   return (
     <motion.div
-      className="hamburger-menu"
+      className={`hamburger-menu${side === 'right' ? ' hamburger-menu--right' : ''}`}
       aria-hidden={!isVisible}
+      data-side={side}
       data-reserve-space={reserveSpace ? 'true' : 'false'}
       initial={false}
       animate={{
@@ -69,7 +86,7 @@ export const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
         }
         style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
       >
-        <Icon name="menu" size={20} />
+        <Icon name="menu" size={hamburgerIconSize} />
       </motion.span>
     </motion.div>
   );

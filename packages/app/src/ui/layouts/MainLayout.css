@@ -18,12 +18,25 @@
 
 .ms-editor-layout {
   display: flex;
+  flex-direction: column;
   flex: 1;
   width: 100%;
   height: 100%;
   min-height: 0;
   min-width: 0;
   background: var(--ms-bg-main);
+  overflow: hidden;
+  overflow: clip;
+}
+
+.ms-editor-layout-row {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
   overflow: hidden;
   overflow: clip;
 }
@@ -51,6 +64,56 @@
   background: var(--ms-bg-side);
 }
 
+.sidebar-activity-slot--standalone {
+  z-index: 6;
+}
+
+.activity-bar-horizontal-slot {
+  width: 100%;
+  height: var(--ms-activity-width, 44px);
+  min-height: 0;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: min(var(--ms-activity-radius, 0px), 4px) min(var(--ms-activity-radius, 0px), 6px);
+  background: var(--ms-bg-side);
+  overflow: hidden;
+  opacity: 1;
+  z-index: 100002;
+  transition:
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-top 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-bottom 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease,
+    border-color 180ms ease;
+}
+
+.activity-bar-horizontal-slot--top {
+  justify-content: flex-end;
+  border-bottom: 1px solid var(--ms-border-light);
+}
+
+.activity-bar-horizontal-slot--bottom {
+  justify-content: flex-start;
+  border-top: 1px solid var(--ms-border-light);
+}
+
+.activity-bar-horizontal-slot--hidden {
+  height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+  border-color: transparent;
+  pointer-events: none;
+}
+
+.activity-bar-horizontal-slot--inside {
+  flex-shrink: 0;
+  z-index: 2;
+  transition: none;
+}
+
 .activity-bar {
   width: 100%;
   height: 100%;
@@ -64,6 +127,14 @@
   overflow-y: hidden;
 }
 
+.activity-bar.activity-bar--horizontal {
+  flex-direction: row;
+  align-items: center;
+  flex: 0 0 var(--ms-activity-width, 44px);
+  height: var(--ms-activity-width, 44px);
+  overflow: hidden;
+}
+
 .activity-bar-middle,
 .activity-bar-bottom {
   display: flex;
@@ -73,6 +144,59 @@
   gap: var(--ms-activity-gap, 0px);
 }
 
+.activity-bar-middle.activity-bar-middle--horizontal {
+  flex-direction: row;
+  align-items: center;
+  width: auto;
+  height: 100%;
+  min-width: 0;
+  gap: var(--ms-activity-gap, 0px);
+  -webkit-overflow-scrolling: touch;
+}
+
+.activity-bar-middle.activity-bar-middle--horizontal::-webkit-scrollbar,
+.activity-bar-h-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.activity-bar-h-scroll {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.activity-bar-h-inner {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 100%;
+  gap: var(--ms-activity-gap, 0px);
+  flex-shrink: 0;
+}
+
+.activity-bar-h-scroll--align-end > .activity-bar-h-inner {
+  margin-inline-start: auto;
+}
+
+.activity-bar-h-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 100%;
+  gap: var(--ms-activity-gap, 0px);
+  flex-shrink: 0;
+}
+
+.activity-bar-h-spacer {
+  flex: 1 0 8px;
+}
+
 /* Sidebar Panel */
 .sidebar-panel {
   width: 300px;
@@ -80,6 +204,11 @@
   border-inline-end: 1px solid var(--ms-border-light);
   display: flex;
   flex-direction: column;
+}
+
+.sidebar-panel.sidebar-panel--right {
+  border-inline-end: none;
+  border-inline-start: 1px solid var(--ms-border-light);
 }
 
 /* Sidebar Header */
@@ -119,6 +248,16 @@
   -webkit-tap-highlight-color: transparent;
   transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;
 }
+
+.activity-bar.activity-bar--horizontal .action-icon {
+  padding: 0 12px;
+  width: auto;
+  min-width: var(--ms-activity-width, 44px);
+  height: 100%;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
 .action-icon:active {
   transform: scale(1.12);
 }
@@ -237,6 +376,15 @@
 }
 .activity-bar .hamburger-menu:active {
   background: var(--ms-activity-hover); 
+}
+
+/* Override width: 100% when Activity Bar is horizontal (top / bottom / split) */
+.activity-bar.activity-bar--horizontal .hamburger-menu {
+  width: var(--ms-activity-width, 44px);
+  min-width: var(--ms-activity-width, 44px);
+  max-width: var(--ms-activity-width, 44px);
+  height: 100%;
+  flex: 0 0 var(--ms-activity-width, 44px);
 }
 
 /* when inside Top Bar (Sidebar - Hidden ) */

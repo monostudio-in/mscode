@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Modal } from '../Modal/Modal';
 import { useFilePickerStore } from '@/store/filePickerStore';
+import { useFilePickerTabStore } from '@/store/filePickerTabStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useMenuStore } from '@/store/menuStore'; 
 import { useRecentStore } from '@/store/recentStore';
@@ -10,10 +11,11 @@ import { useBackButtonStore } from '@/store/backButtonStore';
 import { fs } from '@/core/fileSystem';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
 import { Icon } from '../Icon/IconRegistry'; 
+import { FileIcon } from '../FileIcon/DefaultIconTheme';
 import { installMsxtExtensionWithFeedback, isMsxtFile } from '@/features/extensions/services/msxtIconService';
 import { findMatchingFilterIndexForFileName } from '@/features/editor/utils/untitledLanguageAutoDetect';
 
-import { FilePickerToolbar, type SortMode } from './FilePickerToolbar';
+import { FilePickerToolbar, formatPickerPath, type SortMode } from './FilePickerToolbar';
 import {
   FilePickerList,
   type InlineEditState,
@@ -23,15 +25,30 @@ import {
 } from './FilePickerList';
 import { FilePickerFooter } from './FilePickerFooter';
 import { folderMetaCache } from './filePickerMeta';
+import {
+  SWIPE_AXIS_LOCK_PX,
+  applyPagerEdgeResistance,
+  getBasenameFromPath,
+  getTabDisplayLabel,
+  getTabIdForPagerIndex,
+  getTabPagerIndex,
+  resolveSwipeTargetIndex,
+  shouldShowFilePickerTabBar,
+  shouldShowTabPeekButton,
+  type FilePickerTab,
+} from './filePickerTabs';
 import './FilePicker.css';
 import { CompressModal } from './compress';
 import type { CompressSource } from './compress';
 import { Button } from '../Button/Button';
 import { t, useLocale } from '@/core/l10n';
 
+type ClipboardEntry = { path: string; name: string; isCut: boolean };
+
 type PickerDialogState =
   | { kind: 'notice'; title: string; message: string }
   | { kind: 'confirm-delete'; item: FileStat }
+  | { kind: 'confirm-delete-multi'; items: Array<{ path: string; name: string }> }
   | { kind: 'rename-storage'; item: FileStat; value: string }
   | null;
 
@@ -89,7 +106,18 @@ export const FilePickerModal: React.FC = () => {
   const { openMenu } = useMenuStore(); 
   
   //  BOOKMARKS & RECENT STATE
-  const { bookmarks, recentWorkspaces } = useRecentStore(); 
+  const { bookmarks, recentWorkspaces } = useRecentStore();
+
+  //  GLOBALLY PERSISTED FILEPICKER TABS
+  const fpTabs = useFilePickerTabStore((s) => s.tabs);
+  const activeTabId = useFilePickerTabStore((s) => s.activeTabId);
+  const loadFpTabs = useFilePickerTabStore((s) => s.loadTabs);
+  const openPathInNewTab = useFilePickerTabStore((s) => s.openPathInNewTab);
+  const ensureTabForPath = useFilePickerTabStore((s) => s.ensureTabForPath);
+  const setActiveFpTab = useFilePickerTabStore((s) => s.setActiveTab);
+  const updateTabLocation = useFilePickerTabStore((s) => s.updateTabLocation);
+  const closeFpTab = useFilePickerTabStore((s) => s.closeTab);
+  const saveTabScroll = useFilePickerTabStore((s) => s.saveTabScroll);
 
   // State
   const [currentPath, setCurrentPath] = useState<string>('ROOT');
@@ -103,7 +131,7 @@ export const FilePickerModal: React.FC = () => {
   const [fileNameInput, setFileNameInput] = useState('');
   const [activeFilterIndex, setActiveFilterIndex] = useState(0);
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
-  const [clipboard, setClipboard] = useState<{ path: string, name: string, isCut: boolean } | null>(null);
+  const [clipboard, setClipboard] = useState<ClipboardEntry[] | null>(null);
 
   /** Navigation stack — reliable back for content:// SAF paths */
   const [navStack, setNavStack] = useState<string[]>(['ROOT']);
@@ -114,20 +142,39 @@ export const FilePickerModal: React.FC = () => {
   const [compressOpen, setCompressOpen] = useState(false);
   const [compressSources, setCompressSources] = useState<CompressSource[]>([]);
   const [dialogState, setDialogState] = useState<PickerDialogState>(null);
+  const [isPeeking, setIsPeeking] = useState(false);
 
-  // Scroll & back-navigation memory + metadata refresh state
+  // Scroll & back-navigation memory + metadata refresh state + tab swipe refs
   const listRef = useRef<FilePickerListHandle>(null);
   const scrollPositionsRef = useRef<Map<string, number>>(new Map());
+  const dirCacheRef = useRef<Map<string, FileStat[]>>(new Map());
   const safUriByPathRef = useRef<Map<string, string>>(new Map());
   const scrollNonceRef = useRef(0);
   const navSeqRef = useRef(0);
   const readGenRef = useRef(0);
   const backHandlerRef = useRef<() => boolean>(() => false);
+  const pagerViewportRef = useRef<HTMLDivElement>(null);
+  const pagerTrackRef = useRef<HTMLDivElement>(null);
+  const peekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const swipeSnapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const justSwipedUntilRef = useRef(0);
+  const swipeRef = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastT: number;
+    v: number;
+    dx: number;
+    locked: boolean;
+    cancelled: boolean;
+  } | null>(null);
   const [lastReturnedPath, setLastReturnedPath] = useState<string | null>(null);
   const [pendingScrollTop, setPendingScrollTop] = useState<{ path: string; top: number; nonce: number } | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [navTransition, setNavTransition] = useState<FilePickerNavTransition>({ dir: 'none', seq: 0 });
   const [outgoingPage, setOutgoingPage] = useState<FilePickerOutgoingPage | null>(null);
+  const [, setDirCacheTick] = useState(0);
 
   const scheduleScroll = useCallback((path: string, top: number) => {
     scrollNonceRef.current += 1;
@@ -142,22 +189,47 @@ export const FilePickerModal: React.FC = () => {
     setOutgoingPage(null);
   }, []);
 
+  // Load globally persisted FilePicker tabs on mount
+  useEffect(() => {
+    void loadFpTabs();
+  }, [loadFpTabs]);
+
+  // Helper to reset view cleanly to a specific tab or Home (`null`)
+  const applyTabView = useCallback(
+    (tab: FilePickerTab | null, scrollOverride?: number) => {
+      setOutgoingPage(null);
+      setNavTransition({ dir: 'none', seq: 0 });
+      setLastReturnedPath(null);
+      setInlineEdit(null);
+      setSearchQuery('');
+      setSelectedPaths(new Set());
+      if (options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
+        setMarkMode(false);
+      }
+
+      if (!tab) {
+        setCurrentPath('ROOT');
+        setNavStack(['ROOT']);
+        scheduleScroll('ROOT', scrollOverride ?? 0);
+        return;
+      }
+
+      const savedScroll =
+        scrollOverride !== undefined
+          ? scrollOverride
+          : tab.scrollByPath?.[tab.path] ?? scrollPositionsRef.current.get(tab.path) ?? 0;
+      setCurrentPath(tab.path);
+      setNavStack(tab.navStack.length > 0 ? tab.navStack : ['ROOT', tab.path]);
+      scheduleScroll(tab.path, savedScroll);
+    },
+    [options?.mode, scheduleScroll],
+  );
+
   // ── 1. Init & Reset ──
   useEffect(() => {
     if (isOpen && options) {
-      const saved = rememberLastDirectory ? readSavedLastDir() : null;
-      const start = saved?.path || options.defaultPath || 'ROOT';
-      const initialStack = saved?.path
-        ? saved.stack
-        : start === 'ROOT'
-          ? ['ROOT']
-          : ['ROOT', start];
       scrollPositionsRef.current.clear();
-      setLastReturnedPath(null);
-      setNavTransition({ dir: 'none', seq: 0 });
-      setOutgoingPage(null);
-      setCurrentPath(start);
-      setNavStack(initialStack);
+      setIsPeeking(false);
       setShowHidden(Boolean(defaultShowHidden));
       setFileNameInput(options.defaultName || '');
       setSelectedPaths(new Set());
@@ -172,26 +244,60 @@ export const FilePickerModal: React.FC = () => {
       setDialogState(null);
       setRootView('storage');
       setSearchQuery('');
-      scheduleScroll(start, 0);
-      // multiFile/multiFolder: start in mark mode so user can multi-select items across folders.
       setMarkMode(options.mode === 'multiFile' || options.mode === 'multiFolder');
+
+      const tabState = useFilePickerTabStore.getState();
+      if (options.defaultPath && options.defaultPath !== 'ROOT') {
+        const targetTab = tabState.ensureTabForPath(options.defaultPath);
+        applyTabView(targetTab, 0);
+      } else if (!rememberLastDirectory) {
+        tabState.setActiveTab(null);
+        applyTabView(null, 0);
+      } else if (tabState.activeTabId) {
+        const active = tabState.tabs.find((tb) => tb.id === tabState.activeTabId) ?? null;
+        if (active) {
+          applyTabView(active);
+        } else {
+          tabState.setActiveTab(null);
+          applyTabView(null, 0);
+        }
+      } else {
+        // Check legacy lastDir only when no global tabs have been created yet
+        const legacySaved = tabState.tabs.length === 0 ? readSavedLastDir() : null;
+        if (legacySaved?.path) {
+          const migrated = tabState.openPathInNewTab(legacySaved.path, legacySaved.stack);
+          applyTabView(migrated, 0);
+        } else {
+          applyTabView(null, 0);
+        }
+      }
     } else if (!isOpen) {
       setDialogState(null);
       setOutgoingPage(null);
       setNavTransition({ dir: 'none', seq: 0 });
-      // Release cached folder stats & scroll history after exit animation completes
+      setIsPeeking(false);
+      if (peekTimerRef.current) {
+        clearTimeout(peekTimerRef.current);
+        peekTimerRef.current = null;
+      }
+      if (swipeSnapTimerRef.current) {
+        clearTimeout(swipeSnapTimerRef.current);
+        swipeSnapTimerRef.current = null;
+      }
       const t = setTimeout(() => {
         scrollPositionsRef.current.clear();
         folderMetaCache.clear();
       }, 260);
       return () => clearTimeout(t);
     }
-  }, [isOpen, options, rememberLastDirectory, defaultShowHidden, scheduleScroll]);
+  }, [isOpen, options, rememberLastDirectory, defaultShowHidden, applyTabView]);
 
-  // Persist last visited directory so the File Picker reopens in the same location by default
+  // Keep legacy lastDir synced for compatibility when inside a tab
   useEffect(() => {
     if (!isOpen || !rememberLastDirectory) return;
-    saveLastDir(currentPath, navStack);
+    if (currentPath !== 'ROOT') {
+      saveLastDir(currentPath, navStack);
+    }
   }, [isOpen, rememberLastDirectory, currentPath, navStack]);
 
 
@@ -370,7 +476,9 @@ export const FilePickerModal: React.FC = () => {
         fs.readDir(currentPath)
           .then((res) => {
             if (readGenRef.current !== gen) return;
-            setAllItems(res || []);
+            const list = res || [];
+            dirCacheRef.current.set(currentPath, list);
+            setAllItems(list);
             setLoadedPath(currentPath);
           })
           .catch((err) => {
@@ -383,6 +491,37 @@ export const FilePickerModal: React.FC = () => {
     },
     [currentPath],
   );
+
+  // Prefetch neighbor tab contents so swipe/peek previews display real items smoothly
+  useEffect(() => {
+    if (!isOpen || fpTabs.length === 0) return;
+    const pagerIndex = getTabPagerIndex({ tabs: fpTabs, activeTabId });
+    const neighborPaths: string[] = [];
+    const leftId = getTabIdForPagerIndex(fpTabs, pagerIndex - 1);
+    const rightId = getTabIdForPagerIndex(fpTabs, pagerIndex + 1);
+    for (const id of [leftId, rightId]) {
+      const tb = id ? fpTabs.find((x) => x.id === id) : null;
+      if (tb && tb.path !== 'ROOT' && !dirCacheRef.current.has(tb.path)) {
+        neighborPaths.push(tb.path);
+      }
+    }
+    if (neighborPaths.length === 0) return;
+    let cancelled = false;
+    for (const p of neighborPaths) {
+      fs.readDir(p)
+        .then((res) => {
+          if (cancelled) return;
+          dirCacheRef.current.set(p, res || []);
+          setDirCacheTick((v) => v + 1);
+        })
+        .catch(() => {
+          /* ignore prefetch error */
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, fpTabs, activeTabId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -477,12 +616,17 @@ export const FilePickerModal: React.FC = () => {
   const navigateTo = (path: string, mode: 'push' | 'replace' | 'reset' = 'push') => {
     // Remember current folder's scroll position before leaving it
     if (path !== currentPath) {
-      scrollPositionsRef.current.set(currentPath, listRef.current?.getScrollTop() ?? 0);
+      const currentScroll = listRef.current?.getScrollTop() ?? 0;
+      scrollPositionsRef.current.set(currentPath, currentScroll);
+      if (activeTabId && currentPath !== 'ROOT') {
+        saveTabScroll(activeTabId, currentPath, currentScroll);
+      }
       beginPageTransition(path === 'ROOT' ? 'back' : 'forward');
     }
     setLastReturnedPath(null);
 
     if (path === 'ROOT') {
+      setActiveFpTab(null);
       setNavStack(['ROOT']);
       setCurrentPath('ROOT');
       setSearchQuery('');
@@ -491,20 +635,31 @@ export const FilePickerModal: React.FC = () => {
       scheduleScroll('ROOT', 0);
       return;
     }
+
     setSearchQuery('');
-    if (mode === 'reset') {
-      setNavStack(['ROOT', path]);
-    } else if (mode === 'replace') {
-      setNavStack((s) => {
-        const next = s.length ? [...s.slice(0, -1), path] : ['ROOT', path];
-        return next;
-      });
-    } else {
-      setNavStack((s) => {
-        if (s[s.length - 1] === path) return s;
-        return [...s, path];
-      });
+
+    // Entering any storage/recent/bookmark from Home (`+`) creates a new Tab (`Tab 1`, `Tab 2`, ...)
+    if (!activeTabId) {
+      const newStack = ['ROOT', path];
+      const newTab = openPathInNewTab(path, newStack);
+      setNavStack(newTab.navStack);
+      listRef.current?.setScrollTop(0);
+      setCurrentPath(path);
+      scheduleScroll(path, 0);
+      return;
     }
+
+    let nextStack: string[];
+    if (mode === 'reset') {
+      nextStack = ['ROOT', path];
+    } else if (mode === 'replace') {
+      nextStack = navStack.length ? [...navStack.slice(0, -1), path] : ['ROOT', path];
+    } else {
+      nextStack = navStack[navStack.length - 1] === path ? navStack : [...navStack, path];
+    }
+
+    setNavStack(nextStack);
+    updateTabLocation(activeTabId, path, nextStack);
     // Always start at top (scrollTop = 0) when entering a subfolder
     listRef.current?.setScrollTop(0);
     setCurrentPath(path);
@@ -513,17 +668,94 @@ export const FilePickerModal: React.FC = () => {
 
   const navigateBackToParent = (parentPath: string, nextStack: string[]) => {
     const exitedPath = currentPath;
+    if (activeTabId && currentPath !== 'ROOT') {
+      saveTabScroll(activeTabId, currentPath, listRef.current?.getScrollTop() ?? 0);
+    }
+    if (parentPath === 'ROOT') {
+      // Keep the current tab open in the background when going up to Storage/Recent root
+      if (parentPath !== currentPath) {
+        beginPageTransition('back');
+      }
+      setActiveFpTab(null);
+      setLastReturnedPath(null);
+      setNavStack(['ROOT']);
+      setCurrentPath('ROOT');
+      setSearchQuery('');
+      setSelectedPaths(new Set());
+      if (options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
+        setMarkMode(false);
+      }
+      scheduleScroll('ROOT', 0);
+      return;
+    }
+
     if (parentPath !== currentPath) {
       beginPageTransition('back');
     }
     const savedScroll = scrollPositionsRef.current.get(parentPath) ?? 0;
     setLastReturnedPath(exitedPath);
     setNavStack(nextStack);
+    if (activeTabId) {
+      updateTabLocation(activeTabId, parentPath, nextStack);
+    }
     setCurrentPath(parentPath);
     setSearchQuery('');
     setSelectedPaths(new Set());
     scheduleScroll(parentPath, savedScroll);
   };
+
+  // Switch between Home (index 0) and open tabs (1..N)
+  const switchToTabId = useCallback(
+    (nextTabId: string | null) => {
+      if (activeTabId && currentPath !== 'ROOT') {
+        const sc = listRef.current?.getScrollTop() ?? 0;
+        scrollPositionsRef.current.set(currentPath, sc);
+        saveTabScroll(activeTabId, currentPath, sc);
+      }
+      const tabState = useFilePickerTabStore.getState();
+      if (nextTabId === null) {
+        tabState.setActiveTab(null);
+        applyTabView(null, 0);
+        return;
+      }
+      const targetTab = tabState.tabs.find((tb) => tb.id === nextTabId) ?? null;
+      tabState.setActiveTab(targetTab ? targetTab.id : null);
+      applyTabView(targetTab);
+    },
+    [activeTabId, currentPath, saveTabScroll, applyTabView],
+  );
+
+  const handleCloseTab = useCallback(
+    (tabId: string) => {
+      const closingActive = tabId === activeTabId;
+      closeFpTab(tabId);
+      if (closingActive) {
+        const after = useFilePickerTabStore.getState();
+        const nextTab = after.activeTabId
+          ? after.tabs.find((tb) => tb.id === after.activeTabId) ?? null
+          : null;
+        applyTabView(nextTab);
+      }
+    },
+    [activeTabId, closeFpTab, applyTabView],
+  );
+
+  // Teasing double-peek bounce animation on the right-edge `>` circle button (never switches tabs!)
+  const triggerPeekHint = useCallback(() => {
+    if (fpTabs.length === 0) return;
+    if (peekTimerRef.current) {
+      clearTimeout(peekTimerRef.current);
+      peekTimerRef.current = null;
+    }
+    setIsPeeking(false);
+    requestAnimationFrame(() => {
+      setIsPeeking(true);
+      peekTimerRef.current = setTimeout(() => {
+        peekTimerRef.current = null;
+        setIsPeeking(false);
+      }, 960);
+    });
+  }, [fpTabs.length]);
 
   const handleGoUp = () => {
     if (currentPath === 'ROOT') return;
@@ -583,6 +815,7 @@ export const FilePickerModal: React.FC = () => {
 
   const handleItemClick = (item: FileStat) => {
     if (!isOpen || !options) return;
+    if (Date.now() < justSwipedUntilRef.current) return;
     if (options.mode === 'multiFile') {
       // Folders: navigate in (keep existing marks). Files: toggle mark.
       if (item.isDirectory) {
@@ -730,13 +963,19 @@ export const FilePickerModal: React.FC = () => {
     }
 
     if (!item) {
+      const pasteLabel =
+        clipboard && clipboard.length > 1
+          ? t('Paste ({0} items)', clipboard.length)
+          : t('Paste');
       openMenu('filepicker/bg', e.clientX, e.clientY, [
         { id: 'nf', label: 'New File', icon: 'new-file', onClick: () => setInlineEdit({ isNew: true, isFolder: false, initialName: 'NewFile.txt', targetPath: currentPath }) },
         { id: 'nd', label: 'New Folder', icon: 'new-folder', onClick: () => setInlineEdit({ isNew: true, isFolder: true, initialName: 'NewFolder', targetPath: currentPath }) },
         { type: 'separator', id: 's1' },
-        { id: 'p', label: 'Paste', icon: 'folder', disabled: !clipboard, onClick: () => doPaste(currentPath) }
+        { id: 'p', label: pasteLabel, icon: 'folder', disabled: !clipboard || clipboard.length === 0, onClick: () => void doPaste(currentPath) }
       ]);
     } else {
+      const isItemMarked = selectedPaths.has(item.path);
+      const batchTargets = isItemMarked && selectedPaths.size > 1 ? getSelectedItemsForBatch() : null;
       const itemsMenu: any[] = [];
       if (!item.isDirectory && isMsxtFile(item.name)) {
         itemsMenu.push({
@@ -764,7 +1003,7 @@ export const FilePickerModal: React.FC = () => {
         }
       }
       const canCompress = markMode && selectedPaths.size > 0;
-      const isItemMarked = selectedPaths.has(item.path);
+      const multiCount = batchTargets ? batchTargets.length : 0;
 
       itemsMenu.push(
         { id: 'mark-this', label: isItemMarked ? 'Unmark this' : 'Mark this', icon: 'check', onClick: () => {
@@ -772,7 +1011,7 @@ export const FilePickerModal: React.FC = () => {
             const next = new Set(prev);
             if (next.has(item.path)) {
               next.delete(item.path);
-              if (next.size === 0 && options?.mode !== 'multiFile') {
+              if (next.size === 0 && options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
                 setMarkMode(false);
               }
             } else {
@@ -788,7 +1027,7 @@ export const FilePickerModal: React.FC = () => {
         }},
         {
           id: 'compress',
-          label: 'Compress…',
+          label: canCompress && selectedPaths.size > 1 ? `Compress (${selectedPaths.size} items)…` : 'Compress…',
           icon: 'file-zip',
           disabled: !canCompress,
           onClick: () => {
@@ -801,12 +1040,32 @@ export const FilePickerModal: React.FC = () => {
           },
         },
         { type: 'separator', id: 's-mark' },
-        { id: 'c', label: 'Copy', icon: 'files', onClick: () => setClipboard({ path: item.path, name: item.name, isCut: false }) },
-        { id: 'x', label: 'Cut', icon: 'close', onClick: () => setClipboard({ path: item.path, name: item.name, isCut: true }) },
+        {
+          id: 'c',
+          label: batchTargets ? `Copy (${multiCount} items)` : 'Copy',
+          icon: 'copy',
+          onClick: () =>
+            setClipboard(
+              batchTargets
+                ? batchTargets.map((tItem) => ({ path: tItem.path, name: tItem.name, isCut: false }))
+                : [{ path: item.path, name: item.name, isCut: false }],
+            ),
+        },
+        {
+          id: 'x',
+          label: batchTargets ? `Cut (${multiCount} items)` : 'Cut',
+          icon: 'arrow-right',
+          onClick: () =>
+            setClipboard(
+              batchTargets
+                ? batchTargets.map((tItem) => ({ path: tItem.path, name: tItem.name, isCut: true }))
+                : [{ path: item.path, name: item.name, isCut: true }],
+            ),
+        },
         { type: 'separator', id: 's2' },
       );
-      // Open With — files only (not folders)
-      if (!item.isDirectory) {
+      // Open With — single file only
+      if (!item.isDirectory && !batchTargets) {
         itemsMenu.push({
           id: 'open-with',
           label: 'Open With…',
@@ -814,30 +1073,114 @@ export const FilePickerModal: React.FC = () => {
           onClick: () => void openWithExternal(item),
         });
       }
-      itemsMenu.push(
-        { id: 'r', label: 'Rename', icon: 'edit', onClick: () => setInlineEdit({ isNew: false, isFolder: item.isDirectory, initialName: item.name, targetPath: item.path }) },
-        { id: 'd', label: 'Delete', icon: 'trash', onClick: () => setDialogState({ kind: 'confirm-delete', item }) }
-      );
+      if (!batchTargets) {
+        itemsMenu.push({
+          id: 'r',
+          label: 'Rename',
+          icon: 'edit',
+          onClick: () => setInlineEdit({ isNew: false, isFolder: item.isDirectory, initialName: item.name, targetPath: item.path }),
+        });
+      }
+      itemsMenu.push({
+        id: 'd',
+        label: batchTargets ? `Delete (${multiCount} items)` : 'Delete',
+        icon: 'trash',
+        onClick: () => {
+          if (batchTargets) {
+            setDialogState({ kind: 'confirm-delete-multi', items: batchTargets });
+          } else {
+            setDialogState({ kind: 'confirm-delete', item });
+          }
+        },
+      });
       openMenu('filepicker/item', e.clientX, e.clientY, itemsMenu);
     }
   };
 
-  const doPaste = async (targetFolder: string) => {
-    if (!clipboard) return;
-    const newPath = `${targetFolder}/${clipboard.name}`;
-    try {
-      if (clipboard.isCut) { 
-        await fs.rename(clipboard.path, newPath); 
-        setClipboard(null); 
-      } else { 
-        await (fs as any).copy(clipboard.path, newPath); 
+  const getSelectedItemsForBatch = useCallback((): Array<{ path: string; name: string }> => {
+    const byPath = new Map<string, FileStat>();
+    for (const it of allItems) {
+      byPath.set(it.path, it);
+    }
+    const result: Array<{ path: string; name: string }> = [];
+    selectedPaths.forEach((p) => {
+      const matched = byPath.get(p);
+      result.push({
+        path: p,
+        name: matched?.name || getBasenameFromPath(p) || p,
+      });
+    });
+    return result;
+  }, [allItems, selectedPaths]);
+
+  const handleBatchCopy = useCallback(
+    (isCut: boolean) => {
+      const targets = getSelectedItemsForBatch();
+      if (targets.length === 0) return;
+      setClipboard(targets.map((tItem) => ({ path: tItem.path, name: tItem.name, isCut })));
+      if (options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
+        setMarkMode(false);
+        setSelectedPaths(new Set());
       }
-      refreshFiles();
-    } catch {
+      setDialogState({
+        kind: 'notice',
+        title: isCut ? t('Cut') : t('Copy'),
+        message:
+          targets.length === 1
+            ? t('"{0}" ready to paste.', targets[0]!.name)
+            : t('{0} items ready to paste.', targets.length),
+      });
+    },
+    [getSelectedItemsForBatch, options?.mode],
+  );
+
+  const handleBatchDeleteRequest = useCallback(() => {
+    const targets = getSelectedItemsForBatch();
+    if (targets.length === 0) return;
+    if (targets.length === 1) {
+      const found = allItems.find((i) => i.path === targets[0]!.path);
+      if (found) {
+        setDialogState({ kind: 'confirm-delete', item: found });
+        return;
+      }
+    }
+    setDialogState({ kind: 'confirm-delete-multi', items: targets });
+  }, [getSelectedItemsForBatch, allItems]);
+
+  const doPaste = async (targetFolder: string) => {
+    if (!clipboard || clipboard.length === 0) return;
+    const entries = [...clipboard];
+    const hasCut = entries.some((entry) => entry.isCut);
+    const failed: string[] = [];
+
+    for (const entry of entries) {
+      const newPath = `${targetFolder}/${entry.name}`;
+      try {
+        if (entry.isCut) {
+          await fs.rename(entry.path, newPath);
+        } else {
+          await (fs as any).copy(entry.path, newPath);
+        }
+      } catch {
+        failed.push(entry.name);
+      }
+    }
+
+    if (hasCut && failed.length === 0) {
+      setClipboard(null);
+    } else if (hasCut && failed.length > 0) {
+      setClipboard(entries.filter((entry) => failed.includes(entry.name)));
+    }
+    refreshFiles(true);
+
+    if (failed.length > 0) {
       setDialogState({
         kind: 'notice',
         title: t('Paste'),
-        message: t('Paste failed!'),
+        message:
+          failed.length === entries.length
+            ? t('Paste failed!')
+            : t('Failed to paste: {0}', failed.join(', ')),
       });
     }
   };
@@ -862,8 +1205,59 @@ export const FilePickerModal: React.FC = () => {
 
   const handleDeleteConfirm = async (item: FileStat) => {
     setDialogState(null);
-    await fs.delete(item.path);
-    refreshFiles();
+    try {
+      await fs.delete(item.path);
+      setSelectedPaths((prev) => {
+        if (!prev.has(item.path)) return prev;
+        const next = new Set(prev);
+        next.delete(item.path);
+        if (next.size === 0 && options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
+          setMarkMode(false);
+        }
+        return next;
+      });
+    } catch (e) {
+      console.error('[FilePicker] delete failed', item.path, e);
+      setDialogState({
+        kind: 'notice',
+        title: t('Delete'),
+        message: t('Failed to delete "{0}".', item.name),
+      });
+    }
+    refreshFiles(true);
+  };
+
+  const handleDeleteMultiConfirm = async (items: Array<{ path: string; name: string }>) => {
+    setDialogState(null);
+    const failed: string[] = [];
+    const deletedPaths = new Set<string>();
+    for (const item of items) {
+      try {
+        await fs.delete(item.path);
+        deletedPaths.add(item.path);
+      } catch (e) {
+        console.error('[FilePicker] batch delete failed', item.path, e);
+        failed.push(item.name);
+      }
+    }
+
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      deletedPaths.forEach((p) => next.delete(p));
+      if (next.size === 0 && options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
+        setMarkMode(false);
+      }
+      return next;
+    });
+    refreshFiles(true);
+
+    if (failed.length > 0) {
+      setDialogState({
+        kind: 'notice',
+        title: t('Delete'),
+        message: t('Failed to delete: {0}', failed.join(', ')),
+      });
+    }
   };
 
   // ── 8. Smart Save As Extension <-> Format Sync ──
@@ -976,6 +1370,199 @@ export const FilePickerModal: React.FC = () => {
     isConfirmDisabled = !hasRequired;
   }
 
+  // Pager indices: 0 = Home (Storage / Recent), 1..N = open tabs
+  const tabsSnapshot = { tabs: fpTabs, activeTabId };
+  const showTabBar = shouldShowFilePickerTabBar(tabsSnapshot);
+  const showPeekBtn = shouldShowTabPeekButton(tabsSnapshot);
+  const pagerIndex = getTabPagerIndex(tabsSnapshot);
+  const totalPages = fpTabs.length + 1;
+
+  const leftNeighborId = pagerIndex > 0 ? getTabIdForPagerIndex(fpTabs, pagerIndex - 1) : undefined;
+  const rightNeighborId =
+    pagerIndex < totalPages - 1 ? getTabIdForPagerIndex(fpTabs, pagerIndex + 1) : undefined;
+
+  const leftNeighborTab =
+    leftNeighborId && leftNeighborId !== null ? fpTabs.find((tb) => tb.id === leftNeighborId) ?? null : null;
+  const rightNeighborTab =
+    rightNeighborId && rightNeighborId !== null ? fpTabs.find((tb) => tb.id === rightNeighborId) ?? null : null;
+
+  const renderNeighborPane = (
+    side: 'left' | 'right',
+    isHomeNeighbor: boolean,
+    tab: FilePickerTab | null,
+  ) => {
+    if (isHomeNeighbor) {
+      const previewItems = rootView === 'storage' ? rootStorages : recentWorkspaces.map((w) => ({
+        name: w.name,
+        path: w.path,
+        isDirectory: true,
+      } as FileStat));
+      return (
+        <div
+          className={`ms-filepicker-pager-neighbor ms-filepicker-pager-neighbor--${side}`}
+          aria-hidden="true"
+        >
+          <div className="ms-filepicker-neighbor-header">
+            <Icon name="root-folder-opened" size={14} color="#dcb67a" />
+            <span>{t('Storage Locations')}</span>
+          </div>
+          <div className="ms-filepicker-neighbor-list">
+            {previewItems.slice(0, 14).map((it) => (
+              <div key={it.path} className="ms-filepicker-neighbor-row">
+                <Icon name="folder-android" size={18} color="#dcb67a" />
+                <span>{t(it.name)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (!tab) return null;
+    const cached = dirCacheRef.current.get(tab.path) ?? [];
+    return (
+      <div
+        className={`ms-filepicker-pager-neighbor ms-filepicker-pager-neighbor--${side}`}
+        aria-hidden="true"
+      >
+        <div className="ms-filepicker-neighbor-list">
+          {cached.length > 0 ? (
+            cached.slice(0, 14).map((it) => (
+              <div key={it.path} className="ms-filepicker-neighbor-row">
+                <FileIcon name={it.name} isDir={it.isDirectory} filePath={it.path} />
+                <span>{it.name}</span>
+              </div>
+            ))
+          ) : (
+            <div className="ms-filepicker-neighbor-row" style={{ opacity: 0.55 }}>
+              {formatPickerPath(tab.path, 3)}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  // GPU-accelerated Android ViewPager swipe handlers
+  const handlePagerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (totalPages <= 1 || inlineEdit || dialogState) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(
+        'button, input, textarea, .ms-filepicker-inline-edit, .ms-filepicker-peek-hint-btn, .ms-filepicker-root-tabs',
+      )
+    ) {
+      return;
+    }
+    if (swipeSnapTimerRef.current) {
+      clearTimeout(swipeSnapTimerRef.current);
+      swipeSnapTimerRef.current = null;
+    }
+    swipeRef.current = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastT: e.timeStamp,
+      v: 0,
+      dx: 0,
+      locked: false,
+      cancelled: false,
+    };
+  };
+
+  const handlePagerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = swipeRef.current;
+    if (!s || s.id !== e.pointerId || s.cancelled) return;
+    const rawDx = e.clientX - s.startX;
+    const rawDy = e.clientY - s.startY;
+
+    if (!s.locked) {
+      if (Math.abs(rawDx) < SWIPE_AXIS_LOCK_PX && Math.abs(rawDy) < SWIPE_AXIS_LOCK_PX) {
+        return;
+      }
+      if (Math.abs(rawDy) > Math.abs(rawDx) * 1.15) {
+        s.cancelled = true;
+        return;
+      }
+      if (Math.abs(rawDx) >= SWIPE_AXIS_LOCK_PX) {
+        s.locked = true;
+        setIsPeeking(false);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+
+    const dt = Math.max(1, e.timeStamp - s.lastT);
+    s.v = (e.clientX - s.lastX) / dt;
+    s.lastX = e.clientX;
+    s.lastT = e.timeStamp;
+    s.dx = rawDx;
+
+    const resisted = applyPagerEdgeResistance(rawDx, pagerIndex, totalPages);
+    const trackEl = pagerTrackRef.current;
+    if (trackEl) {
+      trackEl.style.transition = 'none';
+      trackEl.style.transform = `translate3d(${resisted}px, 0, 0)`;
+    }
+  };
+
+  const finishPagerSwipe = (e: React.PointerEvent<HTMLDivElement>, forceCancel = false) => {
+    const s = swipeRef.current;
+    swipeRef.current = null;
+    if (!s || s.id !== e.pointerId || !s.locked) return;
+
+    const trackEl = pagerTrackRef.current;
+    const viewportW = pagerViewportRef.current?.clientWidth || window.innerWidth || 360;
+    const targetIdx = forceCancel
+      ? pagerIndex
+      : resolveSwipeTargetIndex(pagerIndex, totalPages, s.dx, s.v, viewportW);
+
+    justSwipedUntilRef.current = Date.now() + 180;
+
+    if (!trackEl) {
+      if (targetIdx !== pagerIndex) {
+        switchToTabId(getTabIdForPagerIndex(fpTabs, targetIdx));
+      }
+      return;
+    }
+
+    trackEl.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+    if (targetIdx === pagerIndex) {
+      trackEl.style.transform = 'translate3d(0, 0, 0)';
+      swipeSnapTimerRef.current = setTimeout(() => {
+        swipeSnapTimerRef.current = null;
+        if (pagerTrackRef.current) {
+          pagerTrackRef.current.style.transition = '';
+          pagerTrackRef.current.style.transform = '';
+        }
+      }, 270);
+      return;
+    }
+
+    const slideX = targetIdx > pagerIndex ? -viewportW : viewportW;
+    trackEl.style.transform = `translate3d(${slideX}px, 0, 0)`;
+    const targetTabId = getTabIdForPagerIndex(fpTabs, targetIdx);
+    swipeSnapTimerRef.current = setTimeout(() => {
+      swipeSnapTimerRef.current = null;
+      if (pagerTrackRef.current) {
+        pagerTrackRef.current.style.transition = 'none';
+        pagerTrackRef.current.style.transform = 'translate3d(0, 0, 0)';
+      }
+      switchToTabId(targetTabId);
+      requestAnimationFrame(() => {
+        if (pagerTrackRef.current) {
+          pagerTrackRef.current.style.transition = '';
+          pagerTrackRef.current.style.transform = '';
+        }
+      });
+    }, 250);
+  };
+
   return (
     <>
       <Modal 
@@ -987,7 +1574,7 @@ export const FilePickerModal: React.FC = () => {
     >
       <div className="ms-filepicker-layout" style={{ position: 'relative' }}>
         
-        {/* TOP TOOLBAR */}
+        {/* TOP TOOLBAR (Pinned trailing order: Bookmark star menu [when bookmarks exist] → Open Document → Refresh) */}
         <FilePickerToolbar
           currentPath={currentPath}
           allowCreate={activeOptions.mode !== 'file'}
@@ -1007,106 +1594,137 @@ export const FilePickerModal: React.FC = () => {
           totalCount={visibleItems.length}
           onSelectAll={() => { setMarkMode(true); setSelectedPaths(new Set(visibleItems.map((i) => i.path))); }}
           onClearSelection={() => { setSelectedPaths(new Set()); setMarkMode(false); }}
-          maxOverflow={4}
+          maxOverflow={3}
           markMode={markMode}
           onCancelMark={() => {
             setMarkMode(false);
             setSelectedPaths(new Set());
           }}
-          onCompress={() => {
-            const srcs: CompressSource[] = visibleItems
-              .filter((i) => selectedPaths.has(i.path))
-              .map((i) => ({ path: i.path, name: i.name, isDirectory: i.isDirectory }));
-            if (!srcs.length) return;
-            setCompressSources(srcs);
-            setCompressOpen(true);
-          }}
+          bookmarks={bookmarks}
+          showBookmarksButton={Boolean(showBookmarksBar)}
+          onNavigateBookmark={(bmPath) => navigateTo(bmPath, 'reset')}
+          onRemoveBookmark={(bmPath) => void useRecentStore.getState().removeBookmark(bmPath)}
         />
 
-        {/* BOOKMARKS BAR */}
-        {showBookmarksBar && bookmarks.length > 0 && (
-          <div className="ms-filepicker-bookmarks-bar">
-            <div className="ms-filepicker-bookmarks">
-              {bookmarks.map((bm, idx) => {
-                const openBookmarkMenu = (x: number, y: number) => {
-                  openMenu(
-                    'filepicker/bookmark-chip',
-                    x,
-                    y,
-                    [
-                      {
-                        options: [
-                          {
-                            id: 'remove-bm-chip',
-                            label: t('Remove Bookmark'),
-                            icon: 'close',
-                            onClick: () => useRecentStore.getState().removeBookmark(bm.path),
-                          },
-                        ],
-                      },
-                    ],
-                  );
-                };
-                let lpTimer: ReturnType<typeof setTimeout> | null = null;
-                let lpTriggered = false;
-                let startX = 0;
-                let startY = 0;
-                return (
-                  <div
-                    key={idx}
-                    onClick={() => {
-                      if (lpTriggered) {
-                        lpTriggered = false;
-                        return;
-                      }
-                      navigateTo(bm.path, 'reset');
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      openBookmarkMenu(e.clientX, e.clientY);
-                    }}
-                    onTouchStart={(e) => {
-                      if (e.touches.length !== 1) return;
-                      const touch = e.touches[0]!;
-                      startX = touch.clientX;
-                      startY = touch.clientY;
-                      lpTriggered = false;
-                      if (lpTimer) clearTimeout(lpTimer);
-                      lpTimer = setTimeout(() => {
-                        lpTriggered = true;
-                        openBookmarkMenu(startX, startY);
-                      }, 460);
-                    }}
-                    onTouchMove={(e) => {
-                      if (!lpTimer || e.touches.length !== 1) return;
-                      const touch = e.touches[0]!;
-                      if (Math.hypot(touch.clientX - startX, touch.clientY - startY) > 10) {
-                        clearTimeout(lpTimer);
-                        lpTimer = null;
-                      }
-                    }}
-                    onTouchEnd={() => {
-                      if (lpTimer) {
-                        clearTimeout(lpTimer);
-                        lpTimer = null;
-                      }
-                    }}
-                    onTouchCancel={() => {
-                      if (lpTimer) {
-                        clearTimeout(lpTimer);
-                        lpTimer = null;
-                      }
-                    }}
-                    className={`ms-filepicker-bookmark-chip${currentPath === bm.path ? ' is-active' : ''}`}
-                    title={bm.path}
-                  >
-                    <Icon name="star" size={12} color="#dcb67a" />
-                    <span>{bm.name}</span>
-                  </div>
-                );
-              })}
+        {/* MULTI-SELECT BATCH ACTION BAR (Delete, Copy, Cut, Compress, Select All, Cancel) */}
+        {markMode && selectedPaths.size > 0 && currentPath !== 'ROOT' && (
+          <div className="ms-filepicker-selection-bar">
+            <span className="ms-filepicker-selection-count">
+              {t('{0} selected', selectedPaths.size)}
+            </span>
+            <div className="ms-filepicker-selection-actions">
+              <button
+                type="button"
+                className="ms-filepicker-sel-btn"
+                title={t('Copy')}
+                onClick={() => handleBatchCopy(false)}
+              >
+                <Icon name="copy" size={15} />
+              </button>
+              <button
+                type="button"
+                className="ms-filepicker-sel-btn"
+                title={t('Cut')}
+                onClick={() => handleBatchCopy(true)}
+              >
+                <Icon name="arrow-right" size={15} />
+              </button>
+              <button
+                type="button"
+                className="ms-filepicker-sel-btn"
+                title={t('Compress…')}
+                onClick={() => {
+                  const srcs: CompressSource[] = visibleItems
+                    .filter((i) => selectedPaths.has(i.path))
+                    .map((i) => ({ path: i.path, name: i.name, isDirectory: i.isDirectory }));
+                  if (!srcs.length) return;
+                  setCompressSources(srcs);
+                  setCompressOpen(true);
+                }}
+              >
+                <Icon name="file-zip" size={15} />
+              </button>
+              <button
+                type="button"
+                className="ms-filepicker-sel-btn ms-filepicker-sel-btn--danger"
+                title={t('Delete')}
+                onClick={handleBatchDeleteRequest}
+              >
+                <Icon name="trash" size={15} />
+              </button>
+              <button
+                type="button"
+                className="ms-filepicker-sel-btn"
+                title={selectedPaths.size === visibleItems.length ? t('Clear selection') : t('Select all')}
+                onClick={() => {
+                  if (selectedPaths.size === visibleItems.length) {
+                    setSelectedPaths(new Set());
+                    if (options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
+                      setMarkMode(false);
+                    }
+                  } else {
+                    setSelectedPaths(new Set(visibleItems.map((i) => i.path)));
+                  }
+                }}
+              >
+                <Icon name="checklist" size={15} />
+              </button>
+              <button
+                type="button"
+                className="ms-filepicker-sel-btn"
+                title={t('Cancel')}
+                onClick={() => {
+                  setSelectedPaths(new Set());
+                  setMarkMode(false);
+                }}
+              >
+                <Icon name="close" size={15} />
+              </button>
             </div>
+          </div>
+        )}
+
+        {/* GLOBAL FILEPICKER TABS BAR (hidden on Storage & Recent root; visible inside any tab) */}
+        {showTabBar && (
+          <div className="ms-filepicker-tabs-bar" role="tablist" aria-label={t('File Picker Tabs')}>
+            {fpTabs.map((tab) => {
+              const isTabActive = tab.id === activeTabId;
+              return (
+                <div
+                  key={tab.id}
+                  role="tab"
+                  aria-selected={isTabActive}
+                  title={tab.path}
+                  className={`ms-filepicker-tab${isTabActive ? ' is-active' : ''}`}
+                  onClick={() => {
+                    if (!isTabActive) switchToTabId(tab.id);
+                  }}
+                >
+                  <span className="ms-filepicker-tab-label">{getTabDisplayLabel(tab)}</span>
+                  <button
+                    type="button"
+                    className="ms-filepicker-tab-close"
+                    aria-label={t('Close {0}', getTabDisplayLabel(tab))}
+                    title={t('Close')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCloseTab(tab.id);
+                    }}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="ms-filepicker-tab-add"
+              title={t('New Tab')}
+              aria-label={t('New Tab')}
+              onClick={() => switchToTabId(null)}
+            >
+              <Icon name="add" size={15} />
+            </button>
           </div>
         )}
 
@@ -1130,53 +1748,92 @@ export const FilePickerModal: React.FC = () => {
           </div>
         )}
 
-        {/* MAIN LIST */}
-        <FilePickerList 
-          ref={listRef}
-          items={visibleItems}
-          currentPath={currentPath}
-          itemsLoadedPath={loadedPath}
-          isStorageRootView={currentPath === 'ROOT' && rootView === 'storage'}
-          displayOptions={{
-            showFileSize: Boolean(showFileSize),
-            showTimestamps: Boolean(showTimestamps),
-            showFolderCounts: Boolean(showFolderCounts),
-            showFolderSize: Boolean(showFolderSize),
-          }}
-          mode={activeOptions.mode}
-          selectedPaths={selectedPaths}
-          disabledPaths={activeOptions.disabledPaths}
-          disabledBadge={activeOptions.disabledBadge}
-          lastReturnedPath={lastReturnedPath}
-          refreshVersion={refreshVersion}
-          pendingScrollTop={pendingScrollTop}
-          onScrollRestored={handleScrollRestored}
-          navTransition={navTransition}
-          outgoingPage={outgoingPage}
-          onNavTransitionEnd={handleNavTransitionEnd}
-          inlineEdit={inlineEdit}
-          onItemClick={handleItemClick}
-          onItemDoubleClick={handleItemDoubleClick}
-          onContextMenu={handleContextMenu}
-          markMode={markMode}
-          onToggleSelect={(item) => {
-            setSelectedPaths((prev) => {
-              const next = new Set(prev);
-              if (next.has(item.path)) {
-                next.delete(item.path);
-                if (next.size === 0 && options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
-                  setMarkMode(false);
-                }
-              } else {
-                setMarkMode(true);
-                next.add(item.path);
-              }
-              return next;
-            });
-          }}
-          onInlineEditSubmit={handleInlineSubmit}
-          onInlineEditCancel={() => setInlineEdit(null)}
-        />
+        {/* ANDROID-LIKE GPU HORIZONTAL TAB PAGER VIEWPORT */}
+        <div
+          ref={pagerViewportRef}
+          className="ms-filepicker-pager-viewport"
+          onPointerDown={handlePagerPointerDown}
+          onPointerMove={handlePagerPointerMove}
+          onPointerUp={(e) => finishPagerSwipe(e, false)}
+          onPointerCancel={(e) => finishPagerSwipe(e, true)}
+        >
+          <div
+            ref={pagerTrackRef}
+            className={`ms-filepicker-pager-track${isPeeking ? ' is-peeking' : ''}`}
+          >
+            {/* Left neighbor preview (Home when on Tab 1, or previous tab) */}
+            {pagerIndex > 0 && renderNeighborPane('left', leftNeighborId === null, leftNeighborTab)}
+
+            {/* Active page list */}
+            <div className="ms-filepicker-pager-page">
+              <FilePickerList 
+                ref={listRef}
+                items={visibleItems}
+                currentPath={currentPath}
+                itemsLoadedPath={loadedPath}
+                isStorageRootView={currentPath === 'ROOT' && rootView === 'storage'}
+                displayOptions={{
+                  showFileSize: Boolean(showFileSize),
+                  showTimestamps: Boolean(showTimestamps),
+                  showFolderCounts: Boolean(showFolderCounts),
+                  showFolderSize: Boolean(showFolderSize),
+                }}
+                mode={activeOptions.mode}
+                selectedPaths={selectedPaths}
+                disabledPaths={activeOptions.disabledPaths}
+                disabledBadge={activeOptions.disabledBadge}
+                lastReturnedPath={lastReturnedPath}
+                refreshVersion={refreshVersion}
+                pendingScrollTop={pendingScrollTop}
+                onScrollRestored={handleScrollRestored}
+                navTransition={navTransition}
+                outgoingPage={outgoingPage}
+                onNavTransitionEnd={handleNavTransitionEnd}
+                inlineEdit={inlineEdit}
+                onItemClick={handleItemClick}
+                onItemDoubleClick={handleItemDoubleClick}
+                onContextMenu={handleContextMenu}
+                markMode={markMode}
+                onToggleSelect={(item) => {
+                  setSelectedPaths((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(item.path)) {
+                      next.delete(item.path);
+                      if (next.size === 0 && options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
+                        setMarkMode(false);
+                      }
+                    } else {
+                      setMarkMode(true);
+                      next.add(item.path);
+                    }
+                    return next;
+                  });
+                }}
+                onInlineEditSubmit={handleInlineSubmit}
+                onInlineEditCancel={() => setInlineEdit(null)}
+              />
+            </div>
+
+            {/* Right neighbor preview (Tab 1 when on Home, or next tab) */}
+            {pagerIndex < totalPages - 1 && renderNeighborPane('right', false, rightNeighborTab)}
+          </div>
+
+          {/* Right-edge `>` Circle Swipe Hint Button (only on Storage/Recent when ≥1 tab exists) */}
+          {showPeekBtn && (
+            <button
+              type="button"
+              className={`ms-filepicker-peek-hint-btn${isPeeking ? ' is-peeking' : ''}`}
+              aria-label={t('Swipe left to return to open tabs')}
+              title={t('Swipe left to open tabs')}
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerPeekHint();
+              }}
+            >
+              <Icon name="chevron-right" size={20} />
+            </button>
+          )}
+        </div>
 
         {/* FOOTER */}
         <FilePickerFooter 
@@ -1224,6 +1881,33 @@ export const FilePickerModal: React.FC = () => {
                     </Button>
                     <Button variant="type1" onClick={() => void handleDeleteConfirm(dialogState.item)}>
                       {t('Delete')}
+                    </Button>
+                  </div>
+                </>
+              )}
+
+              {dialogState.kind === 'confirm-delete-multi' && (
+                <>
+                  <div className="ms-filepicker-dialog-title">{t('Delete Selected')}</div>
+                  <div className="ms-filepicker-dialog-message">
+                    {t('Delete {0} selected items?', dialogState.items.length)}
+                    <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--ms-text-faded)' }}>
+                      {dialogState.items
+                        .slice(0, 4)
+                        .map((i) => i.name)
+                        .join(', ')}
+                      {dialogState.items.length > 4 ? ` +${dialogState.items.length - 4}` : ''}
+                    </div>
+                  </div>
+                  <div className="ms-filepicker-dialog-actions">
+                    <Button variant="type2" onClick={() => setDialogState(null)}>
+                      {t('Cancel')}
+                    </Button>
+                    <Button
+                      variant="type1"
+                      onClick={() => void handleDeleteMultiConfirm(dialogState.items)}
+                    >
+                      {t('Delete ({0})', dialogState.items.length)}
                     </Button>
                   </div>
                 </>

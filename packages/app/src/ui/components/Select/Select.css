@@ -179,3 +179,21 @@
   flex: 1 1 100%; 
   margin-top: 2px;
 }
+
+.ms-select-container.disabled,
+.ms-select-trigger.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ms-select-option.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ms-select-option-label.strikethrough,
+.ms-select-trigger-label.strikethrough {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  opacity: 0.65;
+}

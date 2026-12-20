@@ -9,6 +9,16 @@ import {
   getDefaultSidebarWidth,
   MOBILE_VIEWPORT_BREAKPOINT,
 } from './sidebarWidth';
+import {
+  isActivityBarInsideSidebar,
+  normalizeActivityBarYAxisPosition,
+} from '@/ui/layouts/components/ActivityBar/activityBarLayout';
+
+function isIconOnlySidebarDisabledBySettings(): boolean {
+  const settings = useSettingsStore.getState().settings;
+  const yAxis = normalizeActivityBarYAxisPosition(settings['workbench.activityBar.yAxisPosition']);
+  return isActivityBarInsideSidebar(yAxis, settings['workbench.activityBar.insideSidebar']);
+}
 
 /**
  * Structural layout operational modes representing the visibility of the primary sidebar container.
@@ -30,9 +40,10 @@ export type SidebarState = 'expanded' | 'collapsed' | 'hidden';
 export function shouldReserveTopBarHamburgerSpace(
   sidebarState: SidebarState,
   isLargeScreen: boolean,
+  suppressExpandedReserve = false,
 ): boolean {
   if (sidebarState === 'hidden') return true;
-  if (sidebarState === 'expanded' && !isLargeScreen) return true;
+  if (sidebarState === 'expanded' && !isLargeScreen && !suppressExpandedReserve) return true;
   return false;
 }
 
@@ -140,6 +151,7 @@ interface SidebarStoreState {
  */
 export function resolveStartupSidebarState(saved?: SidebarState | null): SidebarState {
   if (saved === 'hidden') return 'hidden';
+  if (isIconOnlySidebarDisabledBySettings()) return 'hidden';
   return 'collapsed';
 }
 
@@ -193,21 +205,35 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
     const { state, lastActiveState } = get();
     // Intercept active workbench profile configurations
     const actionPreference = useSettingsStore.getState().settings['workbench.sidebar.hamburgerAction'] || 'toggle-remember';
+    const iconOnlyDisabled = isIconOnlySidebarDisabledBySettings();
     
     let newState: SidebarState = 'hidden';
 
     // Mono calculation maps for Hamburger layout queries
     if (state === 'hidden') {
-      if (actionPreference === 'toggle-expanded') newState = 'expanded';
-      else if (actionPreference === 'toggle-collapsed') newState = 'collapsed';
-      else newState = lastActiveState; 
+      if (iconOnlyDisabled) {
+        newState = 'expanded';
+      } else if (actionPreference === 'toggle-expanded') {
+        newState = 'expanded';
+      } else if (actionPreference === 'toggle-collapsed') {
+        newState = 'collapsed';
+      } else {
+        newState = lastActiveState;
+      }
     } else {
       newState = 'hidden';
     }
 
+    const nextLastActiveState: 'expanded' | 'collapsed' =
+      newState !== 'hidden'
+        ? newState
+        : iconOnlyDisabled
+          ? 'expanded'
+          : lastActiveState;
+
     set({ 
       state: newState, 
-      lastActiveState: newState !== 'hidden' ? newState : lastActiveState 
+      lastActiveState: nextLastActiveState,
     });
 
     // Dispatch status payloads downstream to listening extension modules
@@ -218,11 +244,16 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
   clickActivityIcon: (panel) => {
     const normalizedPanel = normalizePanelId(panel);
     const { activePanel, state } = get();
+    const iconOnlyDisabled = isIconOnlySidebarDisabledBySettings();
 
     if (activePanel === normalizedPanel) {
       // Toggle structure dynamically when clicking matching tracking nodes
-      const newState = state === 'expanded' ? 'collapsed' : 'expanded';
-      set({ state: newState, lastActiveState: newState });
+      const newState: SidebarState =
+        state === 'expanded' ? (iconOnlyDisabled ? 'hidden' : 'collapsed') : 'expanded';
+      set({
+        state: newState,
+        lastActiveState: newState === 'hidden' ? 'expanded' : newState,
+      });
       
       msEvents.emit('onDidChangeSidebarState', newState);
     } else {
@@ -238,13 +269,17 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
   },
 
   setState: (newState) => {
+    const iconOnlyDisabled = isIconOnlySidebarDisabledBySettings();
+    const effectiveState: SidebarState =
+      newState === 'collapsed' && iconOnlyDisabled ? 'hidden' : newState;
     const { state } = get();
-    if (state !== newState) { 
+    if (state !== effectiveState) { 
       set((prev) => ({ 
-        state: newState,
-        lastActiveState: newState === 'expanded' ? 'expanded' : prev.lastActiveState 
+        state: effectiveState,
+        lastActiveState:
+          effectiveState === 'expanded' || iconOnlyDisabled ? 'expanded' : prev.lastActiveState,
       }));
-      msEvents.emit('onDidChangeSidebarState', newState);
+      msEvents.emit('onDidChangeSidebarState', effectiveState);
       void get().saveToStorage();
     }
   },
@@ -320,9 +355,26 @@ export const useSidebarStore = create<SidebarStoreState>((set, get) => ({
 useSettingsStore.subscribe((state, prevState) => {
   const nextRaw = state.settings['workbench.sidebar.width'];
   const prevRaw = prevState.settings['workbench.sidebar.width'];
-  if (nextRaw === prevRaw) return;
-  const clamped = clampSidebarWidth(nextRaw);
-  if (useSidebarStore.getState().width !== clamped) {
-    useSidebarStore.getState().setWidth(clamped, { syncSetting: false });
+  if (nextRaw !== prevRaw) {
+    const clamped = clampSidebarWidth(nextRaw);
+    if (useSidebarStore.getState().width !== clamped) {
+      useSidebarStore.getState().setWidth(clamped, { syncSetting: false });
+    }
+  }
+
+  const nextYAxis = normalizeActivityBarYAxisPosition(state.settings['workbench.activityBar.yAxisPosition']);
+  const prevYAxis = normalizeActivityBarYAxisPosition(prevState.settings['workbench.activityBar.yAxisPosition']);
+  const nextInside = state.settings['workbench.activityBar.insideSidebar'];
+  const prevInside = prevState.settings['workbench.activityBar.insideSidebar'];
+  if (nextYAxis !== prevYAxis || nextInside !== prevInside) {
+    if (isActivityBarInsideSidebar(nextYAxis, nextInside)) {
+      const sb = useSidebarStore.getState();
+      if (sb.state === 'collapsed') {
+        sb.setState('hidden');
+      } else if (sb.lastActiveState === 'collapsed') {
+        useSidebarStore.setState({ lastActiveState: 'expanded' });
+        void sb.saveToStorage();
+      }
+    }
   }
 });

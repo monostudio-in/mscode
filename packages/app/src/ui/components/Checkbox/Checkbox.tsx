@@ -6,15 +6,23 @@ interface CheckboxProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label?: string;
+  disabled?: boolean;
 }
 
-export const Checkbox: React.FC<CheckboxProps> = ({ checked, onChange, label }) => (
-  <label className="ms-checkbox-wrapper">
-    <input 
-      type="checkbox" 
+export const Checkbox: React.FC<CheckboxProps> = ({ checked, onChange, label, disabled = false }) => (
+  <label
+    className={`ms-checkbox-wrapper${disabled ? ' ms-checkbox-wrapper--disabled' : ''}`}
+    aria-disabled={disabled || undefined}
+  >
+    <input
+      type="checkbox"
       className="ms-checkbox-input"
-      checked={checked} 
-      onChange={(e) => onChange(e.target.checked)} 
+      checked={checked}
+      disabled={disabled}
+      onChange={(e) => {
+        if (disabled) return;
+        onChange(e.target.checked);
+      }}
     />
     <div className="ms-checkbox-box">
       {checked && <Icon name="check" size={14} color="var(--ms-text-bright)" />}

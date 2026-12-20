@@ -93,6 +93,33 @@
   opacity: 0.65;
 }
 
+.ms-settings-item--faded .ms-settings-item-title {
+  opacity: 0.55;
+}
+
+.ms-settings-item--faded > div:not(.ms-settings-linked-note) {
+  opacity: 0.62;
+}
+
+.ms-settings-linked-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ms-text-faded);
+  font-style: italic;
+  opacity: 0.95;
+}
+
+.ms-settings-linked-note-icon {
+  margin-top: 2px;
+  min-width: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* Live numeric visual previews (lineHeight / tabSize) */
 .ms-setting-live-svg-card {
   display: inline-flex;

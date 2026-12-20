@@ -11,6 +11,18 @@ import { useBackButtonStore } from '@/store/backButtonStore';
 
 import { Sidebar } from './components/SideBar/Sidebar';
 import { SecondarySidebar } from './components/SideBar/SecondarySidebar';
+import { ActivityBar } from './components/ActivityBar/ActivityBar';
+import {
+  getActivityBarHorizontalLayout,
+  isActivityBarHorizontal,
+  isActivityBarInsideSidebar,
+  normalizeActivityBarPosition,
+  normalizeActivityBarYAxisPosition,
+  normalizeSidebarPosition,
+  resolveActivityBarIconSize,
+  resolveActivityBarSize,
+  shouldDockActivityBarSeparately,
+} from './components/ActivityBar/activityBarLayout';
 import { TopBar } from './components/TopBar/TopBar';
 
 import { ContextMenuHost } from '@/ui/components/ContextMenu';
@@ -57,7 +69,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const { state: sidebarState, setState: setSidebarState, width: panelWidth, initialized: sidebarInitialized } = useSidebarStore();
 
   const closeMenu = useMenuStore((s) => s.closeMenu);
-  const { settings } = useSettingsStore();
+  const { settings, userOverrides, workspaceOverrides } = useSettingsStore();
   const activeThemeId = useThemeStore((s) => s.activeThemeId);
   const termisIsOpen = useTermisStore((s) => s.isOpen);
   const termisLocation = useTermisStore((s) => s.location);
@@ -101,22 +113,134 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const statusBarSplit = normalizeStatusBarSplit(settings['workbench.statusBar.split']);
   const topBarPosition: 'top' | 'bottom' = settings['workbench.topBar.position'] === 'bottom' ? 'bottom' : 'top';
 
+  const sidebarPosition = normalizeSidebarPosition(settings['workbench.sidebar.position']);
+  const activityBarPosition = normalizeActivityBarPosition(settings['workbench.activityBar.position']);
+  const activityBarYAxis = normalizeActivityBarYAxisPosition(settings['workbench.activityBar.yAxisPosition']);
+  const activityBarIconSize = resolveActivityBarIconSize(settings['workbench.activityBar.iconSize']);
+  const hasExplicitActivityBarWidth =
+    Object.prototype.hasOwnProperty.call(workspaceOverrides, 'workbench.activityBar.width') ||
+    Object.prototype.hasOwnProperty.call(userOverrides, 'workbench.activityBar.width');
+  const configuredActivityBarSize = resolveActivityBarSize(settings['workbench.activityBar.width']);
+
+  const horizontalActivityBar = isActivityBarHorizontal(activityBarYAxis);
+  const insideSidebar = isActivityBarInsideSidebar(
+    activityBarYAxis,
+    settings['workbench.activityBar.insideSidebar'],
+  );
+  const renderOuterHorizontalActivityBar = horizontalActivityBar && !insideSidebar;
+  const horizontalSlots = getActivityBarHorizontalLayout(activityBarYAxis);
+  const separateActivityRail = shouldDockActivityBarSeparately(
+    sidebarPosition,
+    activityBarPosition,
+    activityBarYAxis,
+  );
+  const embedActivityBar = !horizontalActivityBar && !separateActivityRail;
+
   const isLargeScreen = viewportSizeClass !== 'compact';
 
   // Framer Motion drag controllers
   const dragControls = useDragControls();
-  const activityWidth = React.useMemo(() => {
+  const themeActivityWidth = React.useMemo(() => {
     if (typeof document === 'undefined') return 44;
     const raw = getComputedStyle(document.documentElement).getPropertyValue('--ms-activity-width').trim();
     const parsed = parseFloat(raw);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 44;
   }, [activeThemeId, currentTheme]);
-  const SIDEBAR_WIDTH = activityWidth + clampSidebarWidth(panelWidth); // Dynamic calculation based on current state variables
+  const activityWidth = hasExplicitActivityBarWidth ? configuredActivityBarSize : themeActivityWidth;
+  const clampedPanelW = clampSidebarWidth(panelWidth);
+  const SIDEBAR_WIDTH = (embedActivityBar ? activityWidth : 0) + clampedPanelW;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (hasExplicitActivityBarWidth) {
+      document.documentElement.style.setProperty('--ms-activity-width', `${configuredActivityBarSize}px`);
+    } else {
+      document.documentElement.style.removeProperty('--ms-activity-width');
+    }
+  }, [hasExplicitActivityBarWidth, configuredActivityBarSize]);
+
+  const sidebarSpacerTargetWidth = (() => {
+    if (sidebarState === 'hidden') return 0;
+    if (sidebarState === 'collapsed') return embedActivityBar ? activityWidth : 0;
+    return isLargeScreen ? SIDEBAR_WIDTH : 0;
+  })();
+
+  const [allowSidebarSpacerAnim, setAllowSidebarSpacerAnim] = useState(false);
+  useEffect(() => {
+    if (!sidebarInitialized) return;
+    const raf = requestAnimationFrame(() => setAllowSidebarSpacerAnim(true));
+    return () => cancelAnimationFrame(raf);
+  }, [sidebarInitialized]);
+
+  const topActivitySlotRef = React.useRef<HTMLDivElement>(null);
+  const bottomActivitySlotRef = React.useRef<HTMLDivElement>(null);
+  const dragClearRafRef = React.useRef<number | null>(null);
+
+  const syncHorizontalActivitySlots = React.useCallback(
+    (progress: number | null) => {
+      if (dragClearRafRef.current != null) {
+        cancelAnimationFrame(dragClearRafRef.current);
+        dragClearRafRef.current = null;
+      }
+      const slots = [topActivitySlotRef.current, bottomActivitySlotRef.current].filter(
+        (el): el is HTMLDivElement => Boolean(el),
+      );
+      if (slots.length === 0) return;
+
+      if (progress === null) {
+        // Release after React commits the new sidebarState class so the bar
+        // transitions smoothly from the current finger position to its target.
+        dragClearRafRef.current = requestAnimationFrame(() => {
+          dragClearRafRef.current = null;
+          for (const el of slots) {
+            el.style.transition = '';
+            el.style.height = '';
+            el.style.paddingTop = '';
+            el.style.paddingBottom = '';
+            el.style.opacity = '';
+            el.style.borderColor = '';
+          }
+        });
+        return;
+      }
+
+      const clamped = Math.max(0, Math.min(1, progress));
+      const h = Math.round(activityWidth * clamped);
+      const pad = clamped > 0.05 ? '' : '0px';
+      const opacity = Math.min(1, clamped * 1.35).toFixed(3);
+      for (const el of slots) {
+        el.style.transition = 'none';
+        el.style.height = `${h}px`;
+        el.style.paddingTop = pad;
+        el.style.paddingBottom = pad;
+        el.style.opacity = opacity;
+        el.style.borderColor = clamped > 0.05 ? '' : 'transparent';
+      }
+    },
+    [activityWidth],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (dragClearRafRef.current != null) {
+        cancelAnimationFrame(dragClearRafRef.current);
+      }
+    };
+  }, []);
+
+  const topBarProps = {
+    activityWidth,
+    isLargeScreen,
+    allowSpacerAnim: allowSidebarSpacerAnim,
+    hamburgerSide: activityBarPosition,
+    suppressExpandedHamburgerReserve: !embedActivityBar,
+    iconSize: activityBarIconSize,
+  };
 
   const handleEditorClick = () => {
     if (sidebarState === 'expanded') {
       if (clickOutsideAction === 'hide') setSidebarState('hidden');
-      else if (clickOutsideAction === 'collapse') setSidebarState('collapsed');
+      else if (clickOutsideAction === 'collapse') setSidebarState(insideSidebar ? 'hidden' : 'collapsed');
     }
   };
 
@@ -168,13 +292,6 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
       })
       .catch(() => {});
   }, [browserFullscreen, hideStatusBarInBrowserFs]);
-
-  const [allowSidebarSpacerAnim, setAllowSidebarSpacerAnim] = useState(false);
-  useEffect(() => {
-    if (!sidebarInitialized) return;
-    const raf = requestAnimationFrame(() => setAllowSidebarSpacerAnim(true));
-    return () => cancelAnimationFrame(raf);
-  }, [sidebarInitialized]);
 
   // Mono Command Events (keystrokes themselves go exclusively through keybindingManager)
   useEffect(() => {
@@ -283,20 +400,76 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
         {!hideStatusBarChrome && statusBarPosition === 'left' && <StatusBar role="primary" edge="left" />}
         {!hideStatusBarChrome && statusBarSplit === 'left' && <StatusBar role="split" edge="left" />}
 
-        <div className="ms-editor-layout" onClick={closeMenu} style={{ position: 'relative' }}>
-        
-        {/* Pass drag configurations through to the Sidebar sub-tree component */}
-        {!hideTabsChrome && <Sidebar dragControls={dragControls} isLargeScreen={isLargeScreen} />}
+        <div
+          className="ms-editor-layout"
+          onClick={closeMenu}
+          data-sidebar-position={sidebarPosition}
+          data-activitybar-position={activityBarPosition}
+          data-activitybar-yaxis={activityBarYAxis}
+          style={{ position: 'relative' }}
+        >
+        {/* Horizontal TOP Activity Bar (stays mounted for smooth gesture reveal) */}
+        {!hideTabsChrome && renderOuterHorizontalActivityBar && horizontalSlots.top !== 'none' && (
+          <div
+            ref={topActivitySlotRef}
+            aria-hidden={sidebarState === 'hidden'}
+            className={`activity-bar-horizontal-slot activity-bar-horizontal-slot--top${sidebarState === 'hidden' ? ' activity-bar-horizontal-slot--hidden' : ''}`}
+          >
+            <ActivityBar
+              orientation="horizontal"
+              slot={horizontalSlots.top}
+              position={activityBarPosition}
+              edge="top"
+              showHamburger={horizontalSlots.hamburgerSlot === 'top'}
+              reverseSecondary={horizontalSlots.reverseSecondary}
+              iconSize={activityBarIconSize}
+            />
+          </div>
+        )}
 
-        {!hideTabsChrome && (
-          <motion.div
-            initial={false}
-            animate={{ 
-              width: sidebarState === 'hidden' ? 0 : (sidebarState === 'collapsed' ? activityWidth : (isLargeScreen ? SIDEBAR_WIDTH : 0)) 
-            }}
-            transition={allowSidebarSpacerAnim ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } : { duration: 0 }}
-            style={{ flexShrink: 0, height: '100%' }}
-          />
+        <div className="ms-editor-layout-row">
+        {/* Standalone vertical LEFT Activity Bar when opposite from right sidebar */}
+        {!hideTabsChrome && separateActivityRail && activityBarPosition === 'left' && sidebarState !== 'hidden' && (
+          <div
+            className="sidebar-activity-slot sidebar-activity-slot--standalone"
+            style={{ width: `${activityWidth}px`, minWidth: `${activityWidth}px` }}
+          >
+            <ActivityBar
+              orientation="vertical"
+              position="left"
+              edge="left"
+              iconSize={activityBarIconSize}
+            />
+          </div>
+        )}
+
+        {/* Primary Sidebar on LEFT */}
+        {!hideTabsChrome && sidebarPosition === 'left' && (
+          <>
+            <Sidebar
+              dragControls={dragControls}
+              isLargeScreen={isLargeScreen}
+              position="left"
+              activityBarPosition={activityBarPosition}
+              embedActivityBar={embedActivityBar}
+              insideSidebarHorizontal={insideSidebar}
+              activityBarYAxis={activityBarYAxis}
+              activityWidth={activityWidth}
+              iconSize={activityBarIconSize}
+              onEdgePullProgress={renderOuterHorizontalActivityBar ? syncHorizontalActivitySlots : undefined}
+            />
+            <motion.div
+              initial={false}
+              animate={{ width: sidebarSpacerTargetWidth }}
+              transition={allowSidebarSpacerAnim ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } : { duration: 0 }}
+              style={{ flexShrink: 0, height: '100%' }}
+            />
+          </>
+        )}
+
+        {/* Secondary Sidebar on LEFT when primary sidebar is on right */}
+        {!hideTabsChrome && sidebarPosition === 'right' && (
+          <SecondarySidebar isLargeScreen={isLargeScreen} side="left" />
         )}
 
         {!hideTabsChrome && termisIsOpen && termisLocation === 'left' && <TermisPanel mode="panel" />}
@@ -304,12 +477,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
 
         <div className="content-area" style={{ position: 'relative', zIndex: 1 }} onClick={handleEditorClick}>
           {!hideTabsChrome && topBarPosition === 'top' && (
-            <TopBar
-              position="top"
-              activityWidth={activityWidth}
-              isLargeScreen={isLargeScreen}
-              allowSpacerAnim={allowSidebarSpacerAnim}
-            />
+            <TopBar position="top" {...topBarProps} />
           )}
           <DebugToolbar dockedSlot />
           {safeModeActive && !safeModeBannerDismissed && (
@@ -419,17 +587,73 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
           {!hideTabsChrome && <PhoneDebugSheet dockSlot="bottom" />}
           {!hideTabsChrome && <QuickKeyboardBar />}
           {!hideTabsChrome && topBarPosition === 'bottom' && (
-            <TopBar
-              position="bottom"
-              activityWidth={activityWidth}
-              isLargeScreen={isLargeScreen}
-              allowSpacerAnim={allowSidebarSpacerAnim}
-            />
+            <TopBar position="bottom" {...topBarProps} />
           )}
         </div>
         {!hideTabsChrome && termisIsOpen && termisLocation === 'right' && <TermisPanel mode="panel" />}
         {!hideTabsChrome && <PhoneDebugSheet dockSlot="right" />}
-        {!hideTabsChrome && <SecondarySidebar isLargeScreen={isLargeScreen} />}
+        {!hideTabsChrome && sidebarPosition === 'left' && (
+          <SecondarySidebar isLargeScreen={isLargeScreen} side="right" />
+        )}
+
+        {/* Primary Sidebar on RIGHT */}
+        {!hideTabsChrome && sidebarPosition === 'right' && (
+          <>
+            <motion.div
+              initial={false}
+              animate={{ width: sidebarSpacerTargetWidth }}
+              transition={allowSidebarSpacerAnim ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } : { duration: 0 }}
+              style={{ flexShrink: 0, height: '100%' }}
+            />
+            <Sidebar
+              dragControls={dragControls}
+              isLargeScreen={isLargeScreen}
+              position="right"
+              activityBarPosition={activityBarPosition}
+              embedActivityBar={embedActivityBar}
+              insideSidebarHorizontal={insideSidebar}
+              activityBarYAxis={activityBarYAxis}
+              activityWidth={activityWidth}
+              iconSize={activityBarIconSize}
+              onEdgePullProgress={renderOuterHorizontalActivityBar ? syncHorizontalActivitySlots : undefined}
+            />
+          </>
+        )}
+
+        {/* Standalone vertical RIGHT Activity Bar when opposite from left sidebar */}
+        {!hideTabsChrome && separateActivityRail && activityBarPosition === 'right' && sidebarState !== 'hidden' && (
+          <div
+            className="sidebar-activity-slot sidebar-activity-slot--standalone"
+            style={{ width: `${activityWidth}px`, minWidth: `${activityWidth}px` }}
+          >
+            <ActivityBar
+              orientation="vertical"
+              position="right"
+              edge="right"
+              iconSize={activityBarIconSize}
+            />
+          </div>
+        )}
+        </div>
+
+        {/* Horizontal BOTTOM Activity Bar (stays mounted for smooth gesture reveal) */}
+        {!hideTabsChrome && renderOuterHorizontalActivityBar && horizontalSlots.bottom !== 'none' && (
+          <div
+            ref={bottomActivitySlotRef}
+            aria-hidden={sidebarState === 'hidden'}
+            className={`activity-bar-horizontal-slot activity-bar-horizontal-slot--bottom${sidebarState === 'hidden' ? ' activity-bar-horizontal-slot--hidden' : ''}`}
+          >
+            <ActivityBar
+              orientation="horizontal"
+              slot={horizontalSlots.bottom}
+              position={activityBarPosition}
+              edge="bottom"
+              showHamburger={horizontalSlots.hamburgerSlot === 'bottom'}
+              reverseSecondary={horizontalSlots.reverseSecondary}
+              iconSize={activityBarIconSize}
+            />
+          </div>
+        )}
       </div>
 
         {/* Right edge Status Bars (primary and/or split) */}

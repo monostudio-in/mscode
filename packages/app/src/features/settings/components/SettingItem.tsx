@@ -42,6 +42,11 @@ import {
   WordWrapColumnLivePreview,
 } from './SettingVisualPreviews';
 import { AnalyticsStorageControl } from './AnalyticsStorageControl';
+import {
+  isActivityBarHorizontal,
+  isActivityBarInsideSidebar,
+  normalizeActivityBarYAxisPosition,
+} from '@/ui/layouts/components/ActivityBar/activityBarLayout';
 import './SettingItem.css';
 
 interface ArrayEditorProps {
@@ -211,6 +216,34 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
       ),
     );
 
+    const needsActivityBarLayoutLink =
+      setting.id === 'workbench.activityBar.insideSidebar' ||
+      setting.id === 'workbench.sidebar.hamburgerAction';
+    const linkedActivityBarYAxis = useSettingsStore(
+      useCallback(
+        (state) =>
+          needsActivityBarLayoutLink
+            ? normalizeActivityBarYAxisPosition(state.settings['workbench.activityBar.yAxisPosition'])
+            : 'side',
+        [needsActivityBarLayoutLink],
+      ),
+    );
+    const linkedInsideSidebarRaw = useSettingsStore(
+      useCallback(
+        (state) =>
+          setting.id === 'workbench.sidebar.hamburgerAction'
+            ? state.settings['workbench.activityBar.insideSidebar']
+            : false,
+        [setting.id],
+      ),
+    );
+    const isInsideSidebarUnavailable =
+      setting.id === 'workbench.activityBar.insideSidebar' &&
+      !isActivityBarHorizontal(linkedActivityBarYAxis);
+    const isHamburgerIconOnlyDisabled =
+      setting.id === 'workbench.sidebar.hamburgerAction' &&
+      isActivityBarInsideSidebar(linkedActivityBarYAxis, linkedInsideSidebarRaw);
+
     const rawDescription = setting.markdownDescription || setting.description || '';
     const localizedRawDescription = useMemo(() => {
       void localeKey;
@@ -271,6 +304,8 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
       image?: string;
       description?: string;
       markdownDescription?: string;
+      disabled?: boolean;
+      strikethrough?: boolean;
     }
 
     const selectOptions = useMemo((): SelectOptionItem[] => {
@@ -309,6 +344,20 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         []
       );
     }, [setting, localeKey]);
+
+    const resolvedSelectOptions = useMemo((): SelectOptionItem[] => {
+      if (!isHamburgerIconOnlyDisabled) return selectOptions;
+      return selectOptions.map((opt) =>
+        String(opt.value) === 'toggle-collapsed'
+          ? {
+              ...opt,
+              disabled: true,
+              strikethrough: true,
+              description: t('Disabled by Show Activity Bar Inside Sidebar'),
+            }
+          : opt,
+      );
+    }, [isHamburgerIconOnlyDisabled, selectOptions]);
 
     const openContextMenu = useCallback(
       (x: number, y: number) => {
@@ -567,7 +616,11 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
               {liveWidgetPreview}
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                 <div style={{ paddingTop: '2px' }}>
-                  <Checkbox checked={!!value} onChange={handleChange} />
+                  <Checkbox
+                    checked={!!value}
+                    onChange={handleChange}
+                    disabled={isInsideSidebarUnavailable}
+                  />
                 </div>
                 <div
                   style={{
@@ -580,6 +633,19 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                   <RichText text={displayDescription} onLinkClick={handleLinkClick} enableCodeCopy />
                 </div>
               </div>
+              {isInsideSidebarUnavailable && (
+                <div className="ms-settings-linked-note">
+                  <span className="ms-settings-linked-note-icon">
+                    <Icon name="info" size={13} />
+                  </span>
+                  <RichText
+                    text={t(
+                      'Unavailable in vertical side mode. Change #workbench.activityBar.yAxisPosition# to top, bottom, or split to enable this option.',
+                    )}
+                    onLinkClick={handleLinkClick}
+                  />
+                </div>
+              )}
             </div>
           );
         case 'image_select_option':
@@ -660,7 +726,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
               </div>
             );
           }
-          const stringSelectOptions = selectOptions.map((opt) => ({
+          const stringSelectOptions = resolvedSelectOptions.map((opt) => ({
             ...opt,
             value: String(opt.value),
           }));
@@ -689,6 +755,19 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                   </div>
                 )}
               </div>
+              {isHamburgerIconOnlyDisabled && (
+                <div className="ms-settings-linked-note">
+                  <span className="ms-settings-linked-note-icon">
+                    <Icon name="info" size={13} />
+                  </span>
+                  <RichText
+                    text={t(
+                      '`Icon only & Hide` is disabled because #workbench.activityBar.insideSidebar# is turned on.',
+                    )}
+                    onLinkClick={handleLinkClick}
+                  />
+                </div>
+              )}
             </div>
           );
         }
@@ -981,12 +1060,13 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
 
     const status = setting.supportStatus;
     const statusClass = status === 'not-available' ? ' ms-settings-item--not-available' : '';
+    const fadedClass = isInsideSidebarUnavailable ? ' ms-settings-item--faded' : '';
 
     return (
       <div
         ref={rootRef}
         id={`setting-${setting.id}`}
-        className={`ms-settings-item ms-touch-item${highlighted ? ' ms-settings-item--flash' : ''}${statusClass}`}
+        className={`ms-settings-item ms-touch-item${highlighted ? ' ms-settings-item--flash' : ''}${statusClass}${fadedClass}`}
         onContextMenu={onContextMenu}
         onTouchStart={onTouchStart}
         onTouchEnd={clearLongPress}

@@ -27,3 +27,8 @@
   outline: 1px solid var(--ms-input-focus-border);
   outline-offset: 2px;
 }
+.ms-checkbox-wrapper--disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  pointer-events: none;
+}

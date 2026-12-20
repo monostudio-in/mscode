@@ -7,6 +7,7 @@ import { HamburgerMenu } from './components/HamburgerMenu';
 import { Tabs } from './components/Tabs';
 import { TopTitle } from './components/TopTitle';
 import type { TabControlOverlap } from './tabScrollAutoHide';
+import type { ActivityBarPosition } from '../ActivityBar/activityBarLayout';
 import './TopBar.css';
 
 export interface TopBarProps {
@@ -14,6 +15,9 @@ export interface TopBarProps {
   activityWidth?: number;
   isLargeScreen?: boolean;
   allowSpacerAnim?: boolean;
+  hamburgerSide?: ActivityBarPosition;
+  suppressExpandedHamburgerReserve?: boolean;
+  iconSize?: number;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -21,6 +25,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   activityWidth = 44,
   isLargeScreen,
   allowSpacerAnim = true,
+  hamburgerSide = 'left',
+  suppressExpandedHamburgerReserve = false,
+  iconSize,
 }) => {
   const sidebarState = useSidebarStore((s) => s.state);
   const viewportSizeClass = useDeviceStore((s) => s.viewportSizeClass);
@@ -29,6 +36,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   );
   const resolvedIsLargeScreen = isLargeScreen ?? viewportSizeClass !== 'compact';
   const mobileAutoHideEnabled = !resolvedIsLargeScreen && Boolean(hideSettingEnabled);
+  const isHamburgerRight = hamburgerSide === 'right';
 
   const [hiddenControls, setHiddenControls] = useState<TabControlOverlap>({
     leading: false,
@@ -74,11 +82,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   const effectiveLeadingHidden = mobileAutoHideEnabled && hiddenControls.leading;
   const effectiveTrailingHidden = mobileAutoHideEnabled && hiddenControls.trailing;
   const effectiveControlsHidden = effectiveLeadingHidden || effectiveTrailingHidden;
-  const reserveHamburgerSpace = shouldReserveTopBarHamburgerSpace(sidebarState, resolvedIsLargeScreen);
+  const reserveHamburgerSpace = shouldReserveTopBarHamburgerSpace(
+    sidebarState,
+    resolvedIsLargeScreen,
+    suppressExpandedHamburgerReserve,
+  );
 
   const topBarClassName = [
     'top-bar',
     position === 'bottom' ? 'top-bar--bottom' : '',
+    isHamburgerRight ? 'top-bar--hamburger-right' : '',
     mobileAutoHideEnabled ? 'top-bar--mobile-autohide' : '',
     effectiveControlsHidden ? 'top-bar--controls-hidden' : '',
     effectiveLeadingHidden ? 'top-bar--leading-hidden' : '',
@@ -87,32 +100,44 @@ export const TopBar: React.FC<TopBarProps> = ({
     .filter(Boolean)
     .join(' ');
 
+  const hamburgerNode = (
+    <HamburgerMenu
+      activityWidth={activityWidth}
+      isLargeScreen={resolvedIsLargeScreen}
+      allowSpacerAnim={allowSpacerAnim}
+      forceHidden={isHamburgerRight ? effectiveTrailingHidden : effectiveLeadingHidden}
+      side={hamburgerSide}
+      suppressExpandedReserve={suppressExpandedHamburgerReserve}
+      iconSize={iconSize}
+    />
+  );
+
   return (
     <header
       ref={headerRef}
       className={topBarClassName}
       data-position={position}
+      data-hamburger-side={hamburgerSide}
       data-hamburger-space={reserveHamburgerSpace ? 'true' : 'false'}
       data-controls-hidden={effectiveControlsHidden ? 'true' : 'false'}
       data-leading-hidden={effectiveLeadingHidden ? 'true' : 'false'}
       data-trailing-hidden={effectiveTrailingHidden ? 'true' : 'false'}
       style={
         {
-          '--ms-topbar-leading-inset': reserveHamburgerSpace ? `${activityWidth}px` : '0px',
+          '--ms-topbar-leading-inset':
+            !isHamburgerRight && reserveHamburgerSpace ? `${activityWidth}px` : '0px',
+          '--ms-topbar-hamburger-end-inset':
+            isHamburgerRight && reserveHamburgerSpace ? `${activityWidth}px` : '0px',
         } as React.CSSProperties
       }
     >
-      <HamburgerMenu
-        activityWidth={activityWidth}
-        isLargeScreen={resolvedIsLargeScreen}
-        allowSpacerAnim={allowSpacerAnim}
-        forceHidden={effectiveLeadingHidden}
-      />
+      {!isHamburgerRight && hamburgerNode}
       <Tabs
         autoHideControlsOnScroll={mobileAutoHideEnabled}
         onAutoHideControlsChange={handleTabScrollHideChange}
       />
       <TopTitle />
+      {isHamburgerRight && hamburgerNode}
     </header>
   );
 };

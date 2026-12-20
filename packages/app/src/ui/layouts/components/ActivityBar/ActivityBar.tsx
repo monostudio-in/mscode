@@ -3,14 +3,34 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { haptic } from '@mono/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
-import { useSidebarStore }   from "@/store/sidebarStore";
-import { useSecondarySidebarStore } from "@/store/secondarySidebarStore";
+import { useSidebarStore } from '@/store/sidebarStore';
+import { useSecondarySidebarStore } from '@/store/secondarySidebarStore';
 import { useActivityBarStore } from '@/store/activityBarStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import type { ActivityBarItem } from '@/core/extensionAPI/registry/activityBarRegistry';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import { t, useLocale } from '@/core/l10n';
-// import { useTabStore } from '@/store/tabStore';
+import {
+  type ActivityBarHorizontalSlot,
+  type ActivityBarPosition,
+  normalizeHamburgerOnOpen,
+  resolveActivityBarIconSize,
+  resolveHamburgerIconSize,
+  shouldShowActivityBarHamburger,
+} from './activityBarLayout';
+
+let extensionsInitTriggered = false;
+
+export interface ActivityBarProps {
+  orientation?: 'vertical' | 'horizontal';
+  slot?: ActivityBarHorizontalSlot | 'full';
+  position?: ActivityBarPosition;
+  edge?: 'left' | 'right' | 'top' | 'bottom';
+  showHamburger?: boolean;
+  reverseSecondary?: boolean;
+  iconSize?: number;
+}
 
 // ─── Single Icon Button ───────────────────────────────────────────────────────
 
@@ -18,26 +38,36 @@ const ActivityIcon: React.FC<{
   item: ActivityBarItem;
   isActive: boolean;
   isPopping: boolean;
+  iconSize: number;
   onPress: (
     item: ActivityBarItem,
-    e: React.MouseEvent<HTMLDivElement>
+    e: React.MouseEvent<HTMLDivElement>,
   ) => void;
-}> = ({ item, isActive, isPopping, onPress }) => (
+}> = ({ item, isActive, isPopping, iconSize, onPress }) => (
   <div
     className={`action-icon${isActive ? ' active' : ''}${isPopping ? ' ms-icon-pop' : ''}`}
+    data-activity-id={item.id}
     title={item.label ? t(item.label) : undefined}
     onClick={(e) => {
       e.stopPropagation();
       onPress(item, e);
     }}
   >
-    <Icon name={item.icon as any} />
+    <Icon name={item.icon as any} size={iconSize} />
   </div>
 );
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export const ActivityBar: React.FC = () => {
+export const ActivityBar: React.FC<ActivityBarProps> = ({
+  orientation = 'vertical',
+  slot = 'full',
+  position = 'left',
+  edge,
+  showHamburger = true,
+  reverseSecondary = false,
+  iconSize: iconSizeProp,
+}) => {
   useLocale();
   const {
     state: sidebarState,
@@ -49,7 +79,15 @@ export const ActivityBar: React.FC = () => {
   const secondaryActivePanel = useSecondarySidebarStore((s) => s.activePanel);
   const secondaryLocations = useSecondarySidebarStore((s) => s.locations);
   const toggleSecondaryPanel = useSecondarySidebarStore((s) => s.togglePanel);
-  
+
+  const rawIconSize = useSettingsStore((s) => s.settings['workbench.activityBar.iconSize']);
+  const rawHamburgerOnOpen = useSettingsStore((s) => s.settings['workbench.sidebar.hamburgerOnOpen']);
+  const resolvedIconSize = iconSizeProp ?? resolveActivityBarIconSize(rawIconSize);
+  const resolvedHamburgerIconSize = resolveHamburgerIconSize(resolvedIconSize);
+  const hamburgerOnOpen = normalizeHamburgerOnOpen(rawHamburgerOnOpen);
+  const renderHamburger =
+    showHamburger && shouldShowActivityBarHamburger(sidebarState, hamburgerOnOpen);
+
   const {
     topItems,
     bottomItems,
@@ -78,13 +116,16 @@ export const ActivityBar: React.FC = () => {
   useEffect(() => {
     refreshItems();
 
-    // One time extension bootstrap
-    useExtensionStore.getState().initExtensions();
+    // One-time extension bootstrap even when split horizontal bars mount twice
+    if (!extensionsInitTriggered) {
+      extensionsInitTriggered = true;
+      useExtensionStore.getState().initExtensions();
+    }
   }, [refreshItems]);
 
   const handlePress = (
     item: ActivityBarItem,
-    e: React.MouseEvent<HTMLDivElement>
+    e: React.MouseEvent<HTMLDivElement>,
   ) => {
     haptic('light');
     triggerPop(item.id);
@@ -112,12 +153,113 @@ export const ActivityBar: React.FC = () => {
     return activePanel === item.id && sidebarState === 'expanded';
   };
 
-  const visibleTopItems = topItems.filter(item => contextKeyService.evaluate(item.when));
-  const visibleBottomItems = bottomItems.filter(item => contextKeyService.evaluate(item.when));
+  const visibleTopItems = topItems.filter((item) => contextKeyService.evaluate(item.when));
+  const rawBottomItems = bottomItems.filter((item) => contextKeyService.evaluate(item.when));
+  const visibleBottomItems = reverseSecondary ? [...rawBottomItems].reverse() : rawBottomItems;
+
+  const hamburgerButton = renderHamburger ? (
+    <div
+      className={`hamburger-menu${popKey === '__menu__' ? ' ms-icon-pop' : ''}`}
+      title={t('Toggle Sidebar')}
+      onClick={(e) => {
+        e.stopPropagation();
+        haptic('light');
+        triggerPop('__menu__');
+        toggleMenu();
+      }}
+      style={{ flexShrink: 0 }}
+    >
+      <Icon name="menu" size={resolvedHamburgerIconSize} />
+    </div>
+  ) : null;
+
+  if (orientation === 'horizontal') {
+    const isRight = position === 'right';
+    const isSecondaryOnly = slot === 'secondary';
+    const isPrimaryOnly = slot === 'primary';
+    const effectiveEdge = edge ?? 'top';
+
+    const primaryNodes = visibleTopItems.map((item) => (
+      <ActivityIcon
+        key={item.id}
+        item={item}
+        isActive={isActive(item)}
+        isPopping={popKey === item.id}
+        iconSize={resolvedIconSize}
+        onPress={handlePress}
+      />
+    ));
+
+    const secondaryNodes = visibleBottomItems.map((item) => (
+      <ActivityIcon
+        key={item.id}
+        item={item}
+        isActive={isActive(item)}
+        isPopping={popKey === item.id}
+        iconSize={resolvedIconSize}
+        onPress={handlePress}
+      />
+    ));
+
+    if (isSecondaryOnly) {
+      return (
+        <div
+          className={`activity-bar activity-bar--horizontal activity-bar--${effectiveEdge} activity-bar--secondary`}
+          data-position={position}
+          data-edge={effectiveEdge}
+          style={{ userSelect: 'none' }}
+        >
+          <div className={`activity-bar-h-scroll${isRight ? ' activity-bar-h-scroll--align-end' : ''}`}>
+            <div className="activity-bar-h-inner">
+              {secondaryNodes}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className={`activity-bar activity-bar--horizontal activity-bar--${effectiveEdge}`}
+        data-position={position}
+        data-edge={effectiveEdge}
+        style={{ userSelect: 'none' }}
+      >
+        {!isRight && hamburgerButton}
+
+        <div
+          className={`activity-bar-middle activity-bar-middle--horizontal${isRight && isPrimaryOnly ? ' activity-bar-h-scroll--align-end' : ''}`}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            overflowX: 'auto',
+            overflowY: 'hidden',
+            scrollbarWidth: 'none',
+          }}
+        >
+          {isPrimaryOnly ? (
+            <div className="activity-bar-h-inner">{primaryNodes}</div>
+          ) : (
+            <>
+              <div className="activity-bar-h-group">{primaryNodes}</div>
+              <div className="activity-bar-h-spacer" />
+              <div className="activity-bar-h-group activity-bar-h-group--secondary">
+                {secondaryNodes}
+              </div>
+            </>
+          )}
+        </div>
+
+        {isRight && hamburgerButton}
+      </div>
+    );
+  }
 
   return (
     <div
       className="activity-bar"
+      data-position={position}
+      data-edge={edge ?? position}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -126,18 +268,7 @@ export const ActivityBar: React.FC = () => {
       }}
     >
       {/* Hamburger */}
-      <div
-        className={`hamburger-menu${popKey === '__menu__' ? ' ms-icon-pop' : ''}`}
-        title={t('Toggle Sidebar')}
-        onClick={() => {
-          haptic('light');
-          triggerPop('__menu__');
-          toggleMenu();
-        }}
-        style={{ flexShrink: 0 }}
-      >
-        <Icon name="menu" size={20} />
-      </div>
+      {hamburgerButton}
 
       {/* TOP items */}
       <div
@@ -155,6 +286,7 @@ export const ActivityBar: React.FC = () => {
             item={item}
             isActive={isActive(item)}
             isPopping={popKey === item.id}
+            iconSize={resolvedIconSize}
             onPress={handlePress}
           />
         ))}
@@ -176,6 +308,7 @@ export const ActivityBar: React.FC = () => {
             item={item}
             isActive={isActive(item)}
             isPopping={popKey === item.id}
+            iconSize={resolvedIconSize}
             onPress={handlePress}
           />
         ))}

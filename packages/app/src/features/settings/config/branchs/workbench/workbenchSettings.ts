@@ -398,7 +398,8 @@ export const workbenchSection: IConfigurationSection = {
       subCategory: 'Sidebar',
       type: 'select',
       defaultValue: 'toggle-remember',
-      markdownDescription: 'Controls how the sidebar toggles when clicking the hamburger menu.',
+      markdownDescription:
+        'Controls how the sidebar toggles when clicking the hamburger menu.\n\n> **Note:** `Icon only & Hide` is disabled when `#workbench.activityBar.insideSidebar#` is enabled in a horizontal Activity Bar mode.',
       options: [
         { label: 'Remember state & Hide', value: 'toggle-remember' },
         { label: 'Expanded & Hide', value: 'toggle-expanded' },
@@ -427,6 +428,38 @@ export const workbenchSection: IConfigurationSection = {
       markdownDescription: 'Keep an overlay on the editor when the sidebar is expanded.'
     },
 
+    'workbench.sidebar.position': {
+      title: 'Sidebar Position',
+      subCategory: 'Sidebar',
+      type: 'select',
+      defaultValue: 'left',
+      enum: ['left', 'right'],
+      enumItemLabels: ['Left (Default)', 'Right'],
+      enumDescriptions: [
+        'Dock the primary sidebar on the left side of the workbench.',
+        'Dock the primary sidebar on the right side of the workbench.',
+      ],
+      tags: ['sidebar', 'position', 'left', 'right', 'layout', 'workbench'],
+      markdownDescription:
+        'Controls whether the primary sidebar opens from the left or right edge of the workbench.',
+    },
+
+    'workbench.sidebar.hamburgerOnOpen': {
+      title: 'Hamburger Menu on Open Sidebar',
+      subCategory: 'Sidebar',
+      type: 'select',
+      defaultValue: 'show',
+      enum: ['show', 'hide'],
+      enumItemLabels: ['Show (Default)', 'Hide'],
+      enumDescriptions: [
+        'Keep the hamburger menu button visible while the sidebar is open.',
+        'Hide the hamburger menu button while the sidebar is open (still shown when collapsed or hidden).',
+      ],
+      tags: ['sidebar', 'hamburger', 'menu', 'visibility', 'open', 'hide', 'show'],
+      markdownDescription:
+        'Controls whether the hamburger menu icon remains visible in the Activity Bar when the sidebar is expanded.',
+    },
+
     'workbench.sidebar.resizeControl': {
       title: 'Sidebar Resize Control',
       subCategory: 'Sidebar',
@@ -445,6 +478,87 @@ export const workbenchSection: IConfigurationSection = {
           description: 'Drag the thin divider handle between expanded sections.'
         }
       ]
+    },
+
+    // --- Activity Bar ---
+    'workbench.activityBar.position': {
+      title: 'Activity Bar Position',
+      subCategory: 'Activity Bar',
+      type: 'select',
+      defaultValue: 'left',
+      enum: ['left', 'right'],
+      enumItemLabels: ['Left (Default)', 'Right'],
+      enumDescriptions: [
+        'Place the Activity Bar and hamburger menu on the left side.',
+        'Place the Activity Bar and hamburger menu on the right side.',
+      ],
+      order: 1,
+      tags: ['activityBar', 'position', 'left', 'right', 'hamburger', 'layout', 'workbench'],
+      markdownDescription:
+        'Controls whether the Activity Bar sits on the left or right side. The hamburger menu automatically moves to match this side in both Activity Bar and Top Bar.',
+    },
+
+    'workbench.activityBar.yAxisPosition': {
+      title: 'Activity Bar Y-Axis Position',
+      subCategory: 'Activity Bar',
+      type: 'select',
+      defaultValue: 'side',
+      enum: ['side', 'split-top-bottom', 'split-bottom-top', 'top', 'bottom'],
+      enumItemLabels: [
+        'Vertical Side (Default)',
+        'Split: Top & Bottom (1 2)',
+        'Split: Bottom to Top (2 1)',
+        'Keep at Top (No Split)',
+        'Keep at Bottom (No Split)',
+      ],
+      enumDescriptions: [
+        'Classic vertical rail along the left or right edge of the sidebar.',
+        'Show primary items (Files, Search, Git…) horizontally at the top and bottom items (Accounts, Settings: 1 2) horizontally at the bottom.',
+        'Show bottom items (Settings, Accounts: 2 1) horizontally at the top and primary items horizontally at the bottom.',
+        'Keep all Activity Bar items together horizontally at the top (no split).',
+        'Keep all Activity Bar items together horizontally at the bottom (no split).',
+      ],
+      order: 2,
+      tags: ['activityBar', 'yaxis', 'top', 'bottom', 'split', 'horizontal', 'vertical', 'layout'],
+      markdownDescription:
+        'Moves the Activity Bar horizontally to the top and/or bottom instead of the side of the sidebar. Overflowing items scroll horizontally.',
+    },
+
+    'workbench.activityBar.insideSidebar': {
+      title: 'Show Activity Bar Inside Sidebar',
+      subCategory: 'Activity Bar',
+      type: 'boolean',
+      defaultValue: false,
+      order: 2.5,
+      tags: ['activityBar', 'sidebar', 'inside', 'embed', 'horizontal', 'top', 'bottom', 'space', 'hamburger'],
+      markdownDescription:
+        'Show horizontal Activity Bar icons inside the sidebar drawer so they take no extra space when the sidebar is closed. Only available when `#workbench.activityBar.yAxisPosition#` is set to top, bottom, or split. Enabling this disables the `Icon only & Hide` option in `#workbench.sidebar.hamburgerAction#`.',
+    },
+
+    'workbench.activityBar.width': {
+      title: 'Activity Bar Width (px)',
+      subCategory: 'Activity Bar',
+      type: 'number',
+      defaultValue: 44,
+      minimum: 28,
+      maximum: 72,
+      order: 3,
+      tags: ['activityBar', 'width', 'height', 'thickness', 'size', 'layout'],
+      markdownDescription:
+        'Controls the Activity Bar width in pixels when vertical (`28`–`72`, default `44`). When placed at the top or bottom, this value is used internally as its height.',
+    },
+
+    'workbench.activityBar.iconSize': {
+      title: 'Activity Bar Icon Size (px)',
+      subCategory: 'Activity Bar',
+      type: 'number',
+      defaultValue: 16,
+      minimum: 12,
+      maximum: 32,
+      order: 4,
+      tags: ['activityBar', 'icon', 'size', 'scale'],
+      markdownDescription:
+        'Controls the size of icons inside the Activity Bar in pixels (`12`–`32`, default `16`).',
     },
     // ── Quick Keyboard (Mobile) ──────────────────────────────────────────────
     'workbench.editor.quickKeyboard.singleRowKeys': {
@@ -992,13 +1106,13 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
     markdownDescription: 'Calculate and display folder sizes next to folder counts. Turn off on very large storage trees for faster browsing.',
   },
   'workbench.filePicker.showBookmarksBar': {
-    title: 'Show Bookmarks Bar',
+    title: 'Show Bookmarks Button',
     subCategory: 'File Picker',
     type: 'boolean',
     defaultValue: true,
     order: 7,
-    tags: ['filePicker', 'bookmarks'],
-    markdownDescription: 'Show the horizontal quick-access bookmarks strip inside the File Picker.',
+    tags: ['filePicker', 'bookmarks', 'star'],
+    markdownDescription: 'Show the quick-access bookmark star button in the File Picker top toolbar when at least one bookmark exists.',
   },
   'workbench.filePicker.showRecentTab': {
     title: 'Show Recent Tab',
