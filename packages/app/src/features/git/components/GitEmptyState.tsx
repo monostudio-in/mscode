@@ -7,6 +7,10 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { t, useLocale } from '@/core/l10n';
 import { useGitStore } from '../store/gitStore';
+import {
+  getDisplayBaseName,
+  isGitSupportedPath,
+} from '@/features/workspace/workspacePathResolver';
 
 export const GitEmptyState: React.FC = () => {
   useLocale();
@@ -59,8 +63,41 @@ export const GitEmptyState: React.FC = () => {
     );
   }
 
+  if (!isGitSupportedPath(workspacePath)) {
+    const folderLabel = getDisplayBaseName(workspacePath, 'Termux / SAF');
+    return (
+      <div style={{
+        padding: '24px 16px',
+        textAlign: 'center',
+        color: 'var(--ms-text-faded)',
+        flex: 1,
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'center',
+      }}>
+        <Icon name="git-branch" size={56} style={{ opacity: 0.15, marginBottom: '20px' }} />
+        <p style={{ fontSize: '13px', marginBottom: '12px', lineHeight: 1.5, color: 'var(--ms-text-bright)' }}>
+          {t('Source Control is not supported directly on Termux/SAF storage ("{0}").', folderLabel)}
+        </p>
+        <p style={{ fontSize: '12px', marginBottom: '20px', lineHeight: 1.5 }}>
+          {t('Open a folder on device storage or app storage to use Git features.')}
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', maxWidth: '240px' }}>
+          <Button
+            variant="type1"
+            fullWidth
+            onClick={() => commands.executeCommand('workbench.action.files.openFolder')}
+          >
+            {t('Open Folder')}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   const parentName = detectedParentRepoPath
-    ? (detectedParentRepoPath.split('/').pop() || detectedParentRepoPath)
+    ? getDisplayBaseName(detectedParentRepoPath, detectedParentRepoPath)
     : null;
 
   return (

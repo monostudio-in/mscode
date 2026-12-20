@@ -6,6 +6,7 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { t, useLocale } from '@/core/l10n';
 import { useGitStore } from './store/gitStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { getDisplayBaseName } from '@/features/workspace/workspacePathResolver';
 
 import { getChangesActions } from './menu/actions';
 import type { MenuItem } from '@/store/menuStore';
@@ -77,7 +78,7 @@ export function bootstrapGitPanel() {
     }
 
     const parentRepoName = isParentRepo && activeRepoRoot
-      ? (activeRepoRoot.split('/').pop() || activeRepoRoot)
+      ? getDisplayBaseName(activeRepoRoot, activeRepoRoot)
       : null;
     const headerTitle = parentRepoName
       ? `Source Control: ${parentRepoName} (parent)`

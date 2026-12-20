@@ -19,6 +19,10 @@ import {
 } from '../_helpers';
 import type { GitState, StatusSlice, GitRepository } from '../../types';
 import { t } from '@/core/l10n';
+import {
+  getDisplayBaseName,
+  isGitSupportedPath,
+} from '@/features/workspace/workspacePathResolver';
 
 const PARENT_CONFIRM_STORAGE_KEY = 'git.parentRepositoryConfirmation';
 type ParentConfirmationChoice = 'always' | 'never';
@@ -118,7 +122,7 @@ async function inspectRepoBrief(
   } catch {
     // no upstream configured
   }
-  const name = repoPath.split('/').pop() || repoPath;
+  const name = getDisplayBaseName(repoPath, repoPath);
   return {
     id: repoPath,
     name,
@@ -213,6 +217,13 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
     };
 
     if (!workspacePath || !assertNative('refresh')) {
+      clearGitState();
+      return;
+    }
+
+    // SAF content:// (e.g. Termux) and foreign app-private paths cannot run native git CLI.
+    // Bailing out here prevents falling back to $TMPDIR and showing bogus repo changes.
+    if (!isGitSupportedPath(workspacePath)) {
       clearGitState();
       return;
     }
@@ -393,7 +404,7 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       const resolvedAhead = ahead || currentBranchObj?.ahead || 0;
       const resolvedBehind = behind || currentBranchObj?.behind || 0;
 
-      const repoName = activeRepoRoot.split('/').pop() || activeRepoRoot;
+      const repoName = getDisplayBaseName(activeRepoRoot, activeRepoRoot);
       const repositories: GitRepository[] = await Promise.all(
         candidateRepos.map(async (entry) => {
           if (entry.path === activeRepoRoot) {

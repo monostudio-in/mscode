@@ -29,6 +29,7 @@ import {
   uniqueDestPath,
 } from '../utils/explorerOperations';
 import { copyTextToClipboard, toRelativePath } from '../utils/explorerTreeCopy';
+import { getDisplayBaseName } from '@/features/workspace/workspacePathResolver';
 import { t, tn } from '@/core/l10n';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { matchesHtmlPreviewExtension } from '@/features/browser/utils/urlUtils';
@@ -220,7 +221,7 @@ export function useExplorerActions() {
 
     for (const src of picked) {
       if (cancelled) break;
-      const name = src.split('/').filter(Boolean).pop() || 'item';
+      const name = getDisplayBaseName(src, 'item');
       try {
         const destPath = await uniqueDestPath(targetParentPath, name);
         if (typeof (fs as any).copy === 'function') {

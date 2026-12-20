@@ -109,6 +109,105 @@ function isForeignAppDataPath(rawPath: string): boolean {
   );
 }
 
+/** True when `input` is an Android Storage Access Framework `content://` URI. */
+export function isSafUri(input: string | null | undefined): boolean {
+  return typeof input === 'string' && input.trim().startsWith('content://');
+}
+
+/**
+ * True when native Git CLI can safely execute directly against `input`.
+ * Returns false for empty strings, SAF `content://` URIs (e.g. Termux), and
+ * foreign app-private POSIX paths that MS Code cannot access directly.
+ */
+export function isGitSupportedPath(input: string | null | undefined): boolean {
+  if (!input) return false;
+  const trimmed = input.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('content://')) return false;
+  if (isForeignAppDataPath(trimmed)) return false;
+  return true;
+}
+
+/** Decode percent-encoded URI segments up to `maxPasses` times without throwing. */
+function decodeUriRepeatedly(raw: string, maxPasses = 3): string {
+  let out = raw;
+  for (let i = 0; i < maxPasses; i++) {
+    try {
+      const next = decodeURIComponent(out);
+      if (next === out) break;
+      out = next;
+    } catch {
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Decode any path or SAF URI (`content://.../tree/...` or `.../document/...`,
+ * including Termux `%2Fdata%2Fdata%2Fcom.termux...` URIs and bare percent-encoded
+ * strings) into a clean human-readable POSIX path for UI display, naming, and breadcrumbs.
+ *
+ * NOTE: Do NOT use this for filesystem I/O on foreign app storage — keep using
+ * `resolveSafToPathIfAccessible()` (which preserves `content://` for Termux).
+ */
+export function decodeSafDocumentPath(input: string | null | undefined): string {
+  if (!input) return '';
+  let out = input.trim();
+  if (!out) return '';
+
+  if (/^file:\/\//i.test(out)) {
+    out = decodeUriRepeatedly(out.replace(/^file:\/\//i, ''));
+  }
+
+  if (out.startsWith('content://')) {
+    const docMatch = out.match(/\/document\/([^?#]+)/);
+    const treeMatch = out.match(/\/tree\/([^/?#]+)/);
+    const encoded = docMatch?.[1] ?? treeMatch?.[1] ?? '';
+    if (encoded) {
+      const decoded = decodeUriRepeatedly(encoded);
+      if (decoded.startsWith('primary:')) {
+        const rel = decoded.slice('primary:'.length).replace(/^\/+/, '');
+        out = rel ? `/storage/emulated/0/${rel}` : '/storage/emulated/0';
+      } else if (decoded.startsWith('raw:')) {
+        out = decoded.slice(4);
+      } else if (/^[A-Fa-f0-9-]+:/.test(decoded)) {
+        const idx = decoded.indexOf(':');
+        const vol = decoded.slice(0, idx);
+        const rel = decoded.slice(idx + 1).replace(/^\/+/, '');
+        out = rel ? `/storage/${vol}/${rel}` : `/storage/${vol}`;
+      } else if (decoded.startsWith('/')) {
+        out = decoded;
+      } else if (decoded.includes(':')) {
+        const idx = decoded.indexOf(':');
+        const rel = decoded.slice(idx + 1).replace(/^\/+/, '');
+        out = rel ? `/${rel}` : decoded;
+      } else {
+        out = decoded;
+      }
+    }
+  } else if (/%2[fF]|%252[fF]|%3[aA]|%20/.test(out)) {
+    out = decodeUriRepeatedly(out);
+  }
+
+  const normalized = out.replace(/\\/g, '/').replace(/\/+/g, '/');
+  if (normalized.length > 1) {
+    return normalized.replace(/\/+$/, '');
+  }
+  return normalized;
+}
+
+/**
+ * Extract a clean display file/folder base name from any POSIX path, `file://` URI,
+ * SAF `content://` URI (including Termux `%2Fdata%2Fdata%2Fcom.termux...`), or encoded segment.
+ */
+export function getDisplayBaseName(input: string | null | undefined, fallback = ''): string {
+  const decoded = decodeSafDocumentPath(input);
+  if (!decoded) return fallback;
+  const segs = decoded.split('/').filter(Boolean);
+  return segs.length > 0 ? segs[segs.length - 1]! : fallback;
+}
+
 /**
  * Decode SAF `content://.../tree/...` or `.../document/...` URIs to a real path
  * when accessible (e.g. `primary:Code` -> `/storage/emulated/0/Code`).
@@ -119,16 +218,7 @@ export function resolveSafToPathIfAccessible(uri: string): string | null {
   try {
     const match = uri.match(/\/(?:tree|document)\/([^?#]+)/);
     if (!match) return null;
-    let docId = match[1]!;
-    for (let i = 0; i < 2; i++) {
-      try {
-        const next = decodeURIComponent(docId);
-        if (next === docId) break;
-        docId = next;
-      } catch {
-        break;
-      }
-    }
+    const docId = decodeUriRepeatedly(match[1]!, 2);
     if (docId.startsWith('primary:')) {
       const rel = docId.slice('primary:'.length).replace(/^\/+/, '');
       return rel ? `/storage/emulated/0/${rel}` : '/storage/emulated/0';
@@ -163,12 +253,7 @@ export function normalizeWorkspaceUri(input: string): string {
   if (!input) return '';
   let raw = input.trim();
   if (/^file:\/\//i.test(raw)) {
-    raw = raw.replace(/^file:\/\//i, '');
-    try {
-      raw = decodeURIComponent(raw);
-    } catch {
-      /* keep raw */
-    }
+    raw = decodeUriRepeatedly(raw.replace(/^file:\/\//i, ''), 2);
   }
 
   if (raw.startsWith('content://')) {
@@ -202,22 +287,9 @@ function toComparisonKey(input: string): string {
 export function deriveFolderName(uri: string): string {
   const normalized = normalizeWorkspaceUri(uri);
   if (normalized.startsWith('content://')) {
-    const m = normalized.match(/\/tree\/([^?#]+)/);
-    if (m) {
-      let decoded = m[1]!;
-      try {
-        decoded = decodeURIComponent(decoded);
-      } catch {
-        /* ignore */
-      }
-      const afterColon = decoded.includes(':') ? decoded.split(':').pop() || decoded : decoded;
-      const tail = afterColon.split('/').filter(Boolean).pop();
-      if (tail) return tail;
-    }
-    return 'SAF Folder';
+    return getDisplayBaseName(normalized, 'SAF Folder');
   }
-  const segs = normalized.split('/').filter(Boolean);
-  return segs.length > 0 ? segs[segs.length - 1]! : 'PROJECT';
+  return getDisplayBaseName(normalized, 'PROJECT');
 }
 
 /**

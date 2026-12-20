@@ -28,73 +28,21 @@ import {
   normalizePath,
 } from '../../utils/explorerTreeCopy';
 import { isSelectableExplorerPath } from '../../utils/explorerTargetPath';
+import {
+  decodeSafDocumentPath,
+  getDisplayBaseName,
+} from '@/features/workspace/workspacePathResolver';
 
 import './FileTree.css';
-
-function decodeSafPath(rawPath: string): string {
-  let out = rawPath;
-  if (out.startsWith('content://')) {
-    const docMatch = out.match(/\/document\/([^?#]+)/);
-    const treeMatch = out.match(/\/tree\/([^/?#]+)/);
-    const encoded = docMatch?.[1] ?? treeMatch?.[1] ?? '';
-    if (encoded) {
-      let decoded = encoded;
-      for (let i = 0; i < 2; i++) {
-        try {
-          const next = decodeURIComponent(decoded);
-          if (next === decoded) break;
-          decoded = next;
-        } catch {
-          break;
-        }
-      }
-      if (decoded.startsWith('primary:')) {
-        const rel = decoded.slice('primary:'.length);
-        out = rel ? `/storage/emulated/0/${rel}` : '/storage/emulated/0';
-      } else if (decoded.startsWith('raw:')) {
-        out = decoded.slice(4);
-      } else if (/^[A-Fa-f0-9-]+:/.test(decoded)) {
-        const idx = decoded.indexOf(':');
-        const vol = decoded.slice(0, idx);
-        const rel = decoded.slice(idx + 1);
-        out = rel ? `/storage/${vol}/${rel}` : `/storage/${vol}`;
-      } else {
-        out = decoded;
-      }
-    }
-  } else if (out.includes('%2F') || out.includes('%2f')) {
-    try {
-      out = decodeURIComponent(out);
-    } catch {
-      /* ignore */
-    }
-  }
-  return out;
-}
 
 function formatWorkspaceHeader(
   workspacePath: string | null,
   workspaceName: string | null,
 ): { folderName: string; pathHint: string } {
-  const decoded = workspacePath ? decodeSafPath(workspacePath) : '';
+  const decoded = workspacePath ? decodeSafDocumentPath(workspacePath) : '';
   const segments = decoded.split('/').filter(Boolean);
 
-  const rawNameClean = (() => {
-    if (!workspaceName) return '';
-    let n = workspaceName;
-    if (n.includes('%2F') || n.includes('%2f')) {
-      try {
-        n = decodeURIComponent(n);
-      } catch {
-        /* ignore */
-      }
-    }
-    if (n.includes('/')) {
-      return n.split('/').filter(Boolean).pop() || n;
-    }
-    return n;
-  })();
-
+  const rawNameClean = workspaceName ? getDisplayBaseName(workspaceName, workspaceName) : '';
   const folderName = segments.length > 0 ? segments[segments.length - 1]! : rawNameClean || 'PROJECT';
 
   let pathHint = '';

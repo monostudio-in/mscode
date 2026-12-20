@@ -420,6 +420,29 @@ export class AndroidFileSystem implements IFileSystem {
    * Recursively duplicates files or directories across external or internal `ms-storage://` storage.
    */
   async copy(fromPath: string, toPath: string): Promise<void> {
+    if (fromPath.startsWith('content://')) {
+      if (toPath.startsWith('content://')) {
+        // Copying SAF -> SAF: read content and write directly (single-file fallback).
+        const data = await this.readFile(fromPath);
+        await this.writeFile(toPath, data);
+        return;
+      }
+      const { registerPlugin } = await import('@capacitor/core');
+      const SafStorage = registerPlugin<{
+        copyUriToPath: (opts: { uri: string; destPath: string; recursive?: boolean }) => Promise<{ ok: boolean; path?: string }>;
+      }>('SafStorage');
+      let destPath = this.getFullPath(toPath);
+      if (this.isInternal(toPath)) {
+        const uriRes = await Filesystem.getUri({
+          path: this.getInternalPath(toPath),
+          directory: Directory.Data,
+        });
+        destPath = decodeURIComponent(uriRes.uri.replace(/^file:\/\//i, ''));
+      }
+      await SafStorage.copyUriToPath({ uri: fromPath, destPath, recursive: true });
+      return;
+    }
+
     const fromOpts = this.buildLocationOptions(fromPath);
     const toOpts = this.buildLocationOptions(toPath);
     const stat = await Filesystem.stat(fromOpts);

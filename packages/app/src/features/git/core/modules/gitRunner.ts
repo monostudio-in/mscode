@@ -21,6 +21,7 @@ import {
   type VirtualGitMigrationMode,
 } from './virtualGitMigration';
 import { requestLargeGitMigrationChoice } from '../../store/virtualGitPromptStore';
+import { isGitSupportedPath } from '@/features/workspace/workspacePathResolver';
 
 export type GitExecMode = 'native' | 'proot';
 
@@ -196,6 +197,9 @@ export async function runPassive(
   command: string,
   cwd: string,
 ): Promise<{ exitCode: number; output: string }> {
+  if (cwd && cwd !== '/' && !isGitSupportedPath(cwd)) {
+    return { exitCode: 128, output: 'Git is not available for Termux/SAF storage URIs.' };
+  }
   const preferred = gitExecMode();
   const safeCwd = getSafeCwd(cwd);
   let output = '';
@@ -441,6 +445,9 @@ export function getSafeCwd(cwd: string): string {
 }
 
 export async function runShellOutput(command: string, cwd = '/'): Promise<{ exitCode: number; output: string }> {
+  if (cwd && cwd !== '/' && !isGitSupportedPath(cwd)) {
+    return { exitCode: 128, output: 'Shell commands are not available for Termux/SAF storage URIs.' };
+  }
   let output = '';
   const safeCwd = cwd === '/' ? '/' : getSafeCwd(cwd);
   const execMode = getActiveGitExecMode();
@@ -1011,6 +1018,9 @@ export async function run(
   hideLog = false,
   allowVirtualRetry = true,
 ): Promise<string> {
+  if (cwd && cwd !== '/' && !isGitSupportedPath(cwd)) {
+    throw new Error('Git is not available directly on Termux/SAF storage folders. Open a folder on device or app storage instead.');
+  }
   const myEpoch = gitAbortEpoch;
   const execMode = await ensureGitInstalled();
   if (myEpoch !== gitAbortEpoch) {

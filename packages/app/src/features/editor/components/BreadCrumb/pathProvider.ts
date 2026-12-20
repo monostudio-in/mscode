@@ -5,18 +5,58 @@ import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useTabStore } from '@/store/tabStore';
 import { detectMediaMode } from '@/core/media/mediaKinds';
 import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
+import {
+  decodeSafDocumentPath,
+  getDisplayBaseName,
+  isSafUri,
+} from '@/features/workspace/workspacePathResolver';
 
-function normalizePath(p: string): string {
+function normalizeDisplayPath(p: string): string {
   if (!p) return '';
-  const stripped = p.startsWith('file://') ? p.slice(7) : p;
-  return stripped.replace(/\\/g, '/').replace(/\/+$/, '') || '/';
+  return decodeSafDocumentPath(p);
 }
 
 function parentDirOf(p: string): string {
-  const norm = normalizePath(p);
+  if (!p) return '/';
+  if (isSafUri(p)) {
+    const docMatch = p.match(/^(content:\/\/[^?#]*\/document\/)([^?#]+)(.*)$/);
+    if (docMatch) {
+      const prefix = docMatch[1]!;
+      const encoded = docMatch[2]!;
+      const suffix = docMatch[3] ?? '';
+      let decoded = encoded;
+      for (let i = 0; i < 3; i++) {
+        try {
+          const next = decodeURIComponent(decoded);
+          if (next === decoded) break;
+          decoded = next;
+        } catch {
+          break;
+        }
+      }
+      const trimmed = decoded.length > 1 ? decoded.replace(/\/+$/, '') : decoded;
+      const slash = trimmed.lastIndexOf('/');
+      if (slash > 0) {
+        return `${prefix}${encodeURIComponent(trimmed.slice(0, slash))}${suffix}`;
+      }
+      const treeMatch = p.match(/^(content:\/\/[^?#]*\/tree\/[^/?#]+)/);
+      if (treeMatch) return treeMatch[1]!;
+    }
+    return p;
+  }
+  const norm = normalizeDisplayPath(p);
   const idx = norm.lastIndexOf('/');
   if (idx <= 0) return '/';
   return norm.slice(0, idx);
+}
+
+function buildSafAncestorUri(rawUri: string, decodedFullPath: string, decodedTargetPath: string): string {
+  const docMatch = rawUri.match(/^(content:\/\/[^?#]*\/document\/)([^?#]+)(.*)$/);
+  if (!docMatch) return decodedTargetPath;
+  const prefix = docMatch[1]!;
+  const suffix = docMatch[3] ?? '';
+  if (decodedTargetPath === decodedFullPath) return rawUri;
+  return `${prefix}${encodeURIComponent(decodedTargetPath)}${suffix}`;
 }
 
 /** Reads sorted directory children (folders first, then files alphabetically) as breadcrumb items. */
@@ -31,7 +71,7 @@ export async function readBreadcrumbDirectory(dirPath: string): Promise<IBreadcr
     return sorted.map((entry) => ({
       id: `path:${entry.path}`,
       kind: entry.isDirectory ? 'folder' : 'file',
-      label: entry.name,
+      label: getDisplayBaseName(entry.name || entry.path, entry.name),
       uri: entry.path,
       path: entry.path,
       isDirectory: entry.isDirectory,
@@ -49,11 +89,13 @@ export function createAppBreadcrumbsPathProvider(fallbackFilePath: string): IBre
   return {
     getPath(uri: string): IBreadcrumbItem[] {
       const raw = uri && !uri.startsWith('inmemory:') ? uri : fallbackFilePath;
-      const fullPath = normalizePath(raw);
+      if (!raw) return [];
+      const rawIsSaf = isSafUri(raw);
+      const fullPath = normalizeDisplayPath(raw);
       if (!fullPath) return [];
 
       const wsRootRaw = useExplorerStore.getState().workspacePath;
-      const wsRoot = wsRootRaw ? normalizePath(wsRootRaw) : '';
+      const wsRoot = wsRootRaw ? normalizeDisplayPath(wsRootRaw) : '';
 
       let relPath = fullPath;
       let prefixBase = '';
@@ -69,11 +111,11 @@ export function createAppBreadcrumbsPathProvider(fallbackFilePath: string): IBre
       if (parts.length === 0) {
         return [
           {
-            id: `path:${fullPath}`,
+            id: `path:${raw}`,
             kind: 'file',
-            label: fullPath,
-            uri: fullPath,
-            path: fullPath,
+            label: getDisplayBaseName(raw, fullPath),
+            uri: raw,
+            path: raw,
             isDirectory: false,
           },
         ];
@@ -85,12 +127,15 @@ export function createAppBreadcrumbsPathProvider(fallbackFilePath: string): IBre
         const seg = parts[i]!;
         accum = accum ? `${accum}/${seg}` : `/${seg}`;
         const isLast = i === parts.length - 1;
+        const itemPath = rawIsSaf
+          ? buildSafAncestorUri(raw, fullPath, accum)
+          : accum;
         items.push({
-          id: `path:${accum}`,
+          id: `path:${itemPath}`,
           kind: isLast ? 'file' : 'folder',
           label: seg,
-          uri: accum,
-          path: accum,
+          uri: itemPath,
+          path: itemPath,
           isDirectory: !isLast,
         });
       }
@@ -114,7 +159,7 @@ export function createAppBreadcrumbsPathProvider(fallbackFilePath: string): IBre
       useTabStore.getState().addTab({
         id: path,
         type: 'code',
-        title: item.label || path.split('/').pop() || path,
+        title: item.label || getDisplayBaseName(path, path),
         filePath: path,
         ...(hideChrome ? { showStatusBar: false, showBreadcrumb: false } : {}),
       });

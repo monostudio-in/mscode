@@ -61,6 +61,7 @@ public class SharedEnvBuilder {
 
         BashEnvWriter.write(prefix, safePrefix, safeToybox, safeLib, bins);
         NodePreloadWriter.write(prefix);
+        NpmBinShimWriter.write(prefix);
         PkgShellFragment.append(sb);
 
         if (includeSessionBits) {

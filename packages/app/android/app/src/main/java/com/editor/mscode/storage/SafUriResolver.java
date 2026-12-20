@@ -22,9 +22,25 @@ public final class SafUriResolver {
     public static String extractDisplayName(Uri treeUri) {
         String name = treeUri != null ? treeUri.getLastPathSegment() : null;
         if (name == null || name.isEmpty()) return "Storage";
+        for (int i = 0; i < 3; i++) {
+            try {
+                String next = URLDecoder.decode(name, "UTF-8");
+                if (next.equals(name)) break;
+                name = next;
+            } catch (Exception ignored) {
+                break;
+            }
+        }
         int colon = name.lastIndexOf(':');
         if (colon >= 0 && colon < name.length() - 1) {
             name = name.substring(colon + 1);
+        }
+        while (name.length() > 1 && name.endsWith("/")) {
+            name = name.substring(0, name.length() - 1);
+        }
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0 && slash < name.length() - 1) {
+            name = name.substring(slash + 1);
         }
         return name.isEmpty() ? "Storage" : name;
     }
