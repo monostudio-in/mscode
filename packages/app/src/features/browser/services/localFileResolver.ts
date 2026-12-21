@@ -325,12 +325,27 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
       send('wheelZoom', { deltaY: ev.deltaY, clientX: ev.clientX, clientY: ev.clientY });
     }
   }, { passive: false, capture: true });
+  window.addEventListener('gesturestart', function(ev) {
+    if (ev.cancelable) ev.preventDefault();
+  }, { passive: false, capture: true });
+  window.addEventListener('gesturechange', function(ev) {
+    if (ev.cancelable) ev.preventDefault();
+  }, { passive: false, capture: true });
+  function ensurePinchTouchAction() {
+    try {
+      var docEl = document.documentElement;
+      if (docEl && window.getComputedStyle(docEl).touchAction === 'auto') {
+        docEl.style.touchAction = 'pan-x pan-y';
+      }
+    } catch (e) {}
+  }
+  ensurePinchTouchAction();
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function() { emitMeta(); send('domSnapshot', { tree: snapshotDom(document.documentElement, 0) }); });
+    document.addEventListener('DOMContentLoaded', function() { ensurePinchTouchAction(); emitMeta(); send('domSnapshot', { tree: snapshotDom(document.documentElement, 0) }); });
   } else {
     emitMeta();
   }
-  window.addEventListener('load', function() { emitMeta(); send('loaded', { title: document.title || '' }); });
+  window.addEventListener('load', function() { ensurePinchTouchAction(); emitMeta(); send('loaded', { title: document.title || '' }); });
 })();
 </script>`;
 }

@@ -73,9 +73,13 @@ public final class EditorWebViewConfigurator {
         }
 
         try {
-            webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            WebSettings ws = webView.getSettings();
+            ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            ws.setSupportZoom(false);
+            ws.setBuiltInZoomControls(false);
+            ws.setDisplayZoomControls(false);
         } catch (Exception e) {
-            Log.w("MsWebViewShell", "mixedContent", e);
+            Log.w("MsWebViewShell", "webSettings", e);
         }
 
         // GPU layer for smoother CSS transform scroll / handles

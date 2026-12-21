@@ -91,7 +91,7 @@ function getDefaultTermisLocation(): TermisLocation {
   if (typeof pref === 'string' && VALID_LOCATIONS.has(pref)) {
     return pref as TermisLocation;
   }
-  return 'tab';
+  return 'bottom-floating';
 }
 
 interface TermisState {
@@ -127,7 +127,7 @@ interface TermisState {
   setPanelWidth: (width: number) => void;
   setActiveView: (view: TermisView) => void;
 
-  /** Open Termis in a specific location or 'auto' (reads `termis.defaultLocation` setting, default 'tab'). */
+  /** Open Termis in a specific location or 'auto' (reads `termis.defaultLocation` setting, default 'bottom-floating'). */
   openTermis: (view?: TermisView, targetLocation?: TermisLocation | 'auto') => void;
   openInTab: (view?: TermisView) => void;
   openInBottomFloating: (view?: TermisView) => void;

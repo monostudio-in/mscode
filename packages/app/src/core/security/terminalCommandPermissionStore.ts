@@ -163,7 +163,7 @@ export function readAskSensitiveCommands(): boolean {
   } catch {
     /* ignore */
   }
-  return true;
+  return false;
 }
 
 export function writeAskSensitiveCommands(ask: boolean): void {

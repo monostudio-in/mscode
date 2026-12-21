@@ -2,7 +2,7 @@
 // Slide-in Template Detail page: Terminal radio, Setup progress, Location picker,
 // Project Name modal with live availability check, Suggested extensions, optional Vite toggle.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectSourceMode, TemplateDefinition, TemplateRuntime, TemplateSetupRun } from '../types';
 import {
   DEFAULT_MS_PROJECTS_PATH,
@@ -15,9 +15,11 @@ import {
 import {
   listExistingFolderNames,
   resolveMsProjectsRoot,
+  retryFailedTemplateExtensions,
   runTemplateSetup,
 } from '../templateSetupService';
 import { useFilePickerStore } from '@/store/filePickerStore';
+import { useNotificationStore } from '@/store/notificationStore';
 import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Checkbox } from '@/ui/components/Checkbox/Checkbox';
@@ -62,6 +64,17 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
   const [isRunning, setIsRunning] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [liveRun, setLiveRun] = useState<TemplateSetupRun | null>(null);
+  const [extFinishState, setExtFinishState] = useState<'none' | 'done' | 'partial-fail'>('none');
+  const mountedRef = useRef(true);
+  const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (autoCloseTimerRef.current) clearTimeout(autoCloseTimerRef.current);
+    };
+  }, []);
 
   const markTouched = useCallback(() => setUserTouchedControl(true), []);
 
@@ -146,6 +159,7 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
   };
 
   const handleToggleExt = (key: string) => {
+    if (isRunning) return;
     markTouched();
     setSelectedExtIds((prev) =>
       prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
@@ -167,6 +181,10 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
 
   const handleStartSetup = async () => {
     if (isRunning) return;
+    if (extFinishState === 'partial-fail') {
+      onCompleted();
+      return;
+    }
     const valid = validateProjectName(projectName, existingNames);
     if (!valid.valid) {
       setSetupError(valid.message ? t(valid.message) : t('Invalid project name'));
@@ -175,8 +193,10 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
     }
 
     setSetupError(null);
+    setExtFinishState('none');
     setIsRunning(true);
 
+    let latestRun: TemplateSetupRun | null = null;
     const res = await runTemplateSetup({
       template,
       projectName: projectName.trim(),
@@ -188,22 +208,93 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
       selectedExtensionIds: selectedExtIds,
       openFolderAfterCreate,
       isAutoFlow: !userTouchedControl,
-      onRunUpdate: (nextRun) => setLiveRun(nextRun),
+      onRunUpdate: (nextRun) => {
+        latestRun = nextRun;
+        if (mountedRef.current) setLiveRun(nextRun);
+      },
     });
 
+    if (!mountedRef.current) return;
     setIsRunning(false);
+
     if (res.ok) {
-      onCompleted();
+      const currentRun = latestRun as TemplateSetupRun | null;
+      const tasks = currentRun?.extensionTasks ?? [];
+      const anyFailed = tasks.some((task) => task.status === 'failed');
+      if (anyFailed) {
+        setExtFinishState('partial-fail');
+        setSetupError(t('Some extensions failed to install. Retry below or continue to your project.'));
+      } else if (tasks.length > 0) {
+        setExtFinishState('done');
+        autoCloseTimerRef.current = setTimeout(() => {
+          if (mountedRef.current) onCompleted();
+        }, 700);
+      } else {
+        onCompleted();
+      }
     } else if (res.error && res.error !== t('Cancelled')) {
       setSetupError(res.error);
     }
   };
 
-  const fabLabel = isRunning
-    ? t('Setting up…')
-    : userTouchedControl
-      ? t('Create')
-      : t('Auto setup');
+  const handleRetryExtensions = async () => {
+    if (isRunning) return;
+    setSetupError(null);
+    setIsRunning(true);
+    const updated = await retryFailedTemplateExtensions({
+      onRunUpdate: (nextRun) => {
+        if (mountedRef.current) setLiveRun(nextRun);
+      },
+    });
+    if (!mountedRef.current) return;
+    setIsRunning(false);
+    if (updated && updated.extensionTasks.some((task) => task.status === 'failed')) {
+      setExtFinishState('partial-fail');
+      setSetupError(t('Some extensions failed to install. Retry below or continue to your project.'));
+    } else {
+      setExtFinishState('done');
+      autoCloseTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) onCompleted();
+      }, 650);
+    }
+  };
+
+  const handleContinueInBackground = () => {
+    const remaining = liveRun?.extensionTasks.filter((tk) => tk.status === 'pending' || tk.status === 'running').length ?? 0;
+    if (remaining > 0) {
+      useNotificationStore.getState().addNotification({
+        type: 'info',
+        title: t('Installing extensions'),
+        message: t('{0} extension(s) are still installing in the background.', remaining),
+        source: 'Templates',
+      });
+    }
+    onCompleted();
+  };
+
+  const extTasks = useMemo(() => liveRun?.extensionTasks ?? [], [liveRun?.extensionTasks]);
+  const extDoneCount = extTasks.filter((tk) => tk.status === 'done').length;
+  const extFailedCount = extTasks.filter((tk) => tk.status === 'failed').length;
+  const isInstallingExtensions = isRunning && liveRun?.stage === 'stageB' && extTasks.length > 0;
+  const extStatusByKey = useMemo(() => {
+    const map = new Map<string, TemplateSetupRun['extensionTasks'][number]>();
+    for (const tk of extTasks) {
+      map.set(formatExtensionKey(tk.ref), tk);
+    }
+    return map;
+  }, [extTasks]);
+
+  const fabLabel = isInstallingExtensions
+    ? t('Installing extensions ({0}/{1})…', Math.min(extDoneCount + extFailedCount + 1, extTasks.length), extTasks.length)
+    : isRunning
+      ? t('Setting up…')
+      : extFinishState === 'done'
+        ? t('Ready!')
+        : extFinishState === 'partial-fail'
+          ? t('Open project')
+          : userTouchedControl
+            ? t('Create')
+            : t('Auto setup');
 
   const terminalStepStatus = liveRun?.steps.terminal.status;
   const setupComplete = terminalCompleted && (!liveRun || terminalStepStatus === 'done');
@@ -320,7 +411,7 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
                 ? t('Runtime is configured and ready for projects.')
                 : t('Automatically prepares the selected terminal when creating your project.')}
             </div>
-            {liveRun && liveRun.logs.length > 0 && (isRunning || setupError) && (
+            {liveRun && liveRun.logs.length > 0 && (isRunning || isInstallingExtensions || setupError || extFinishState === 'done') && (
               <div className="ms-tpl-log-box" role="log">
                 {liveRun.logs.map((line, i) => (
                   <div
@@ -403,33 +494,77 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
               <Icon name="extensions" size={16} />
             </div>
             <div className="ms-tpl-row-content">
-              <div className="ms-tpl-row-title">{t('Suggested extensions')}</div>
+              <div className="ms-tpl-row-title" style={{ justifyContent: 'space-between' }}>
+                <span>{t('Suggested extensions')}</span>
+                {isInstallingExtensions ? (
+                  <span className="ms-tpl-ext-status ms-tpl-ext-status--running">
+                    <span className="ms-tpl-ring ms-tpl-ring--sm" />
+                    {t('Installing {0}/{1}…', Math.min(extDoneCount + extFailedCount + 1, extTasks.length), extTasks.length)}
+                  </span>
+                ) : extFinishState === 'done' && extTasks.length > 0 ? (
+                  <span className="ms-tpl-ok-note">✓ {t('Installed ({0}/{1})', extDoneCount, extTasks.length)}</span>
+                ) : extFinishState === 'partial-fail' ? (
+                  <span className="ms-tpl-err-note">{t('{0} failed', extFailedCount)}</span>
+                ) : null}
+              </div>
               <div className="ms-tpl-row-desc">
-                {t('Installs in the background after the main file opens.')}
+                {t('Selected extensions install right after your project opens with live progress.')}
               </div>
               {template.extensions.map((ext) => {
                 const key = formatExtensionKey(ext);
                 const checked = selectedExtIds.includes(key);
+                const task = extStatusByKey.get(key);
                 return (
                   <div
                     key={key}
-                    className="ms-tpl-ext-row"
+                    className={`ms-tpl-ext-row${isRunning ? ' ms-tpl-ext-row--locked' : ''}`}
                     onClick={() => handleToggleExt(key)}
                   >
                     <div style={{ paddingTop: '2px' }}>
-                      <Checkbox checked={checked} onChange={() => handleToggleExt(key)} />
+                      <Checkbox checked={checked} disabled={isRunning} onChange={() => handleToggleExt(key)} />
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                        {ext.name || ext.id}
+                      <div style={{ fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                        <span>{ext.name || ext.id}</span>
+                        {task && task.status === 'pending' && (
+                          <span className="ms-tpl-ext-status">{t('Queued')}</span>
+                        )}
+                        {task && task.status === 'running' && (
+                          <span className="ms-tpl-ext-status ms-tpl-ext-status--running">
+                            <span className="ms-tpl-ring ms-tpl-ring--sm" />
+                            {task.retries > 0 ? t('Retrying…') : t('Installing…')}
+                          </span>
+                        )}
+                        {task && task.status === 'done' && (
+                          <span className="ms-tpl-ok-note">✓ {t('Installed')}</span>
+                        )}
+                        {task && task.status === 'failed' && (
+                          <span className="ms-tpl-err-note">{t('Failed')}</span>
+                        )}
                       </div>
                       {ext.detail && (
                         <div className="ms-tpl-row-desc">{t(ext.detail)}</div>
+                      )}
+                      {task && task.status === 'failed' && task.error && (
+                        <div className="ms-tpl-err-note" style={{ marginTop: '2px' }}>
+                          {task.error}
+                        </div>
                       )}
                     </div>
                   </div>
                 );
               })}
+              {extFinishState === 'partial-fail' && !isRunning && (
+                <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    className="ms-tpl-btn"
+                    onClick={() => void handleRetryExtensions()}
+                  >
+                    {t('Retry failed')}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -498,25 +633,36 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
         )}
       </div>
 
-      {/* Floating bottom-right CTA */}
-      <button
-        type="button"
-        className="ms-tpl-fab"
-        disabled={isRunning}
-        onClick={() => void handleStartSetup()}
-      >
-        {isRunning ? (
-          <>
-            <span className="ms-tpl-ring" style={{ width: 16, height: 16, borderTopColor: '#fff', borderColor: 'rgba(255,255,255,0.35)' }} />
-            <span>{fabLabel}</span>
-          </>
-        ) : (
-          <>
-            <Icon name={userTouchedControl ? 'check' : 'zap'} size={16} color="#ffffff" />
-            <span>{fabLabel}</span>
-          </>
+      {/* Floating bottom-right CTA (+ optional background continue while installing extensions) */}
+      <div className="ms-tpl-fab-group">
+        {isInstallingExtensions && (
+          <button
+            type="button"
+            className="ms-tpl-btn"
+            onClick={handleContinueInBackground}
+          >
+            {t('Continue in background')}
+          </button>
         )}
-      </button>
+        <button
+          type="button"
+          className="ms-tpl-fab"
+          disabled={isRunning || extFinishState === 'done'}
+          onClick={() => void handleStartSetup()}
+        >
+          {isRunning ? (
+            <>
+              <span className="ms-tpl-ring" style={{ width: 16, height: 16, borderTopColor: '#fff', borderColor: 'rgba(255,255,255,0.35)' }} />
+              <span>{fabLabel}</span>
+            </>
+          ) : (
+            <>
+              <Icon name={extFinishState === 'done' || userTouchedControl ? 'check' : 'zap'} size={16} color="#ffffff" />
+              <span>{fabLabel}</span>
+            </>
+          )}
+        </button>
+      </div>
 
       {/* Project Name Modal */}
       {nameModalOpen && (

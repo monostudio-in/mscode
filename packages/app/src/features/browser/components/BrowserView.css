@@ -13,6 +13,7 @@
   position: relative;
   overflow: hidden;
   user-select: none;
+  touch-action: pan-x pan-y;
 }
 
 .ms-browser-root.is-fullscreen {
@@ -430,6 +431,8 @@
   display: flex;
   flex-direction: column;
   overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
   background-color: var(--ms-bg-main);
 }
 
@@ -497,6 +500,7 @@
   height: 100%;
   border: none;
   display: block;
+  touch-action: pan-x pan-y;
   background-color: #ffffff;
 }
 

@@ -18,7 +18,7 @@ export const terminalSection: IConfigurationSection = {
       defaultValue: 'bottom-floating',
       order: 0,
       tags: ['terminal', 'termis', 'layout', 'bottom', 'top', 'left', 'right', 'floating', 'dock', 'panel', 'tablet', 'desktop'],
-      enum: ['tab', 'bottom-floating', 'bottom', 'top', 'left', 'right'],
+      enum: ['bottom-floating', 'tab', 'bottom', 'top', 'left', 'right'],
       enumItemLabels: [
         'Bottom Floating (default)',
         'Editor Tab',
@@ -575,23 +575,23 @@ export const terminalSection: IConfigurationSection = {
       title: 'Sensitive Command Prompt',
       subCategory: 'Terminal & Security',
       type: 'image_select_option',
-      defaultValue: true,
+      defaultValue: false,
       order: 70,
       tags: ['terminal', 'security', 'permission', 'background', 'commands', 'safety'],
       options: [
         {
-          value: true,
-          label: 'Ask Always (Recommended)',
-          description: 'Show a confirmation modal with risk badge and command docs before running moderate/critical background commands.',
+          value: false,
+          label: 'Always Allow (Default)',
+          description: 'Execute background commands from tasks, extensions, and installers without prompting. You can enable prompts anytime for extra security.',
         },
         {
-          value: false,
-          label: 'Always Allow (Advanced)',
-          description: 'Execute background commands from tasks, extensions, and installers without prompting.',
+          value: true,
+          label: 'Ask Before Sensitive Commands',
+          description: 'Show a confirmation modal with risk badge and command docs before running moderate/critical background commands.',
         },
       ],
       markdownDescription:
-        'Controls whether MS Code asks for explicit confirmation before running sensitive background shell commands triggered by **tasks, extensions, or runtime installers**.',
+        'Controls whether MS Code asks for explicit confirmation before running sensitive background shell commands triggered by **tasks, extensions, or runtime installers**. Defaults to **Always Allow** for a smoother onboarding experience; enable anytime for extra security.',
     },
 
     'terminal.security.clearSessionPermissions': {

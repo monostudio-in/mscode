@@ -131,6 +131,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   const topNavBeforeDeviceRef = useRef<boolean | null>(null);
   const [scrubPreviewDims, setScrubPreviewDims] = useState<{ width: number; height: number } | null>(null);
 
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const slotRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
@@ -615,9 +616,149 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
     if (browserWsTab) tabStore.closeTab(browserWsTab.id);
   }, [isOverlay, setFullscreen, setOverlay]);
 
+  const isInternalTab = activeTab ? isInternalBrowserUrl(activeTab.url) || Boolean(activeTab.errorPage) : true;
+  const hasActiveTab = Boolean(activeTab);
+
+  // Keep latest zoom/gesture values in a ref for native non-passive touch/wheel listeners
+  const stageGestureCtxRef = useRef({
+    pinchZoomEnabled,
+    isInternal: isInternalTab,
+    zoom: activeTab?.zoom ?? 100,
+    deviceEnabled: Boolean(activeTab?.deviceMode.enabled),
+    deviceZoom: activeTab?.deviceMode.deviceZoom ?? 100,
+    applyZoomWithFocus,
+  });
+  useEffect(() => {
+    stageGestureCtxRef.current = {
+      pinchZoomEnabled,
+      isInternal: isInternalTab,
+      zoom: activeTab?.zoom ?? 100,
+      deviceEnabled: Boolean(activeTab?.deviceMode.enabled),
+      deviceZoom: activeTab?.deviceMode.deviceZoom ?? 100,
+      applyZoomWithFocus,
+    };
+  }, [pinchZoomEnabled, isInternalTab, activeTab?.zoom, activeTab?.deviceMode.enabled, activeTab?.deviceMode.deviceZoom, applyZoomWithFocus]);
+
+  useEffect(() => {
+    if (!hasActiveTab) return;
+    const root = rootRef.current;
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const isPointInsidePage = (clientX: number, clientY: number): boolean => {
+      const slot = slotRef.current;
+      if (!slot) return false;
+      const r = slot.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+    };
+
+    const getTouchDistance = (t0: Touch, t1: Touch): number => {
+      const useScreen =
+        Number.isFinite(t0.screenX) &&
+        Number.isFinite(t1.screenX) &&
+        Number.isFinite(t0.screenY) &&
+        Number.isFinite(t1.screenY);
+      const dx = (useScreen ? t0.screenX : t0.clientX) - (useScreen ? t1.screenX : t1.clientX);
+      const dy = (useScreen ? t0.screenY : t0.clientY) - (useScreen ? t1.screenY : t1.clientY);
+      return Math.hypot(dx, dy);
+    };
+
+    const onStageTouchStart = (e: TouchEvent) => {
+      const ctx = stageGestureCtxRef.current;
+      if (e.touches.length !== 2) {
+        if (e.touches.length > 2) pinchStateRef.current = null;
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      if (!ctx.pinchZoomEnabled || ctx.isInternal) {
+        pinchStateRef.current = null;
+        return;
+      }
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      if (!isPointInsidePage(t0.clientX, t0.clientY) || !isPointInsidePage(t1.clientX, t1.clientY)) {
+        pinchStateRef.current = null;
+        return;
+      }
+      const rect = stage.getBoundingClientRect();
+      const midClientX = (t0.clientX + t1.clientX) / 2;
+      const midClientY = (t0.clientY + t1.clientY) / 2;
+      pinchStateRef.current = {
+        dist: getTouchDistance(t0, t1),
+        midX: midClientX - rect.left,
+        midY: midClientY - rect.top,
+      };
+    };
+
+    const onStageTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      if (e.cancelable) e.preventDefault();
+      const ctx = stageGestureCtxRef.current;
+      if (!ctx.pinchZoomEnabled || ctx.isInternal || !pinchStateRef.current) return;
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dist = getTouchDistance(t0, t1);
+      const rect = stage.getBoundingClientRect();
+      const midClientX = (t0.clientX + t1.clientX) / 2;
+      const midClientY = (t0.clientY + t1.clientY) / 2;
+      const vpX = midClientX - rect.left;
+      const vpY = midClientY - rect.top;
+
+      const rawFactor = pinchStateRef.current.dist > 0 ? dist / pinchStateRef.current.dist : 1;
+      const factor = Math.max(0.75, Math.min(1.35, rawFactor));
+      if (Math.abs(factor - 1) >= 0.02) {
+        const curZoom = ctx.deviceEnabled ? ctx.deviceZoom : ctx.zoom;
+        ctx.applyZoomWithFocus(curZoom * factor, vpX, vpY);
+        pinchStateRef.current = { dist, midX: vpX, midY: vpY };
+      }
+    };
+
+    const onStageTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchStateRef.current = null;
+      }
+    };
+
+    const onStageWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      const ctx = stageGestureCtxRef.current;
+      if (e.cancelable) e.preventDefault();
+      if (!ctx.pinchZoomEnabled || ctx.isInternal) return;
+      if (!isPointInsidePage(e.clientX, e.clientY)) return;
+      const rect = stage.getBoundingClientRect();
+      const vpX = e.clientX - rect.left;
+      const vpY = e.clientY - rect.top;
+      const curZoom = ctx.deviceEnabled ? ctx.deviceZoom : ctx.zoom;
+      const factor = Math.exp(-e.deltaY * 0.0025);
+      ctx.applyZoomWithFocus(curZoom * factor, vpX, vpY);
+    };
+
+    const onRootTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2 && e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    stage.addEventListener('touchstart', onStageTouchStart, { passive: false });
+    stage.addEventListener('touchmove', onStageTouchMove, { passive: false });
+    stage.addEventListener('touchend', onStageTouchEnd, { passive: true });
+    stage.addEventListener('touchcancel', onStageTouchEnd, { passive: true });
+    stage.addEventListener('wheel', onStageWheel, { passive: false });
+    root?.addEventListener('touchmove', onRootTouchMove, { passive: false });
+
+    return () => {
+      stage.removeEventListener('touchstart', onStageTouchStart);
+      stage.removeEventListener('touchmove', onStageTouchMove);
+      stage.removeEventListener('touchend', onStageTouchEnd);
+      stage.removeEventListener('touchcancel', onStageTouchEnd);
+      stage.removeEventListener('wheel', onStageWheel);
+      root?.removeEventListener('touchmove', onRootTouchMove);
+    };
+  }, [hasActiveTab]);
+
   if (!activeTab) return null;
 
-  const isInternal = isInternalBrowserUrl(activeTab.url) || Boolean(activeTab.errorPage);
+  const isInternal = isInternalTab;
   const deviceEnabled = activeTab.deviceMode.enabled;
   const effectiveTopNavOpen = topNavOpen && !deviceEnabled;
 
@@ -640,6 +781,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
 
   return (
     <div
+      ref={rootRef}
       className={`ms-browser-root ${fullscreen && !isOverlay ? 'is-fullscreen' : ''}`}
       onFocus={() => contextKeyService.setContext('browserFocus', true)}
       onBlur={() => contextKeyService.setContext('browserFocus', false)}
@@ -812,73 +954,25 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
       <div
         ref={stageRef}
         className={`ms-browser-stage ${deviceEnabled && !isInternal ? 'is-device-mode' : ''}`}
-        onWheel={(e) => {
-          if (!pinchZoomEnabled || (!e.ctrlKey && !e.metaKey) || isInternal) return;
-          e.preventDefault();
-          const rect = stageRef.current?.getBoundingClientRect();
-          const vpX = rect ? e.clientX - rect.left : undefined;
-          const vpY = rect ? e.clientY - rect.top : undefined;
-          const curZoom = activeTab.deviceMode.enabled
-            ? (activeTab.deviceMode.deviceZoom ?? 100)
-            : activeTab.zoom;
-          const factor = Math.exp(-e.deltaY * 0.0025);
-          applyZoomWithFocus(curZoom * factor, vpX, vpY);
-        }}
-        onTouchStart={(e) => {
-          if (e.touches.length === 2 && pinchZoomEnabled) {
-            const t0 = e.touches[0];
-            const t1 = e.touches[1];
-            const useScreen =
-              Number.isFinite(t0.screenX) &&
-              Number.isFinite(t1.screenX) &&
-              Number.isFinite(t0.screenY) &&
-              Number.isFinite(t1.screenY);
-            const dx = (useScreen ? t0.screenX : t0.clientX) - (useScreen ? t1.screenX : t1.clientX);
-            const dy = (useScreen ? t0.screenY : t0.clientY) - (useScreen ? t1.screenY : t1.clientY);
-            const rect = stageRef.current?.getBoundingClientRect();
-            const midClientX = (t0.clientX + t1.clientX) / 2;
-            const midClientY = (t0.clientY + t1.clientY) / 2;
-            pinchStateRef.current = {
-              dist: Math.hypot(dx, dy),
-              midX: rect ? midClientX - rect.left : midClientX,
-              midY: rect ? midClientY - rect.top : midClientY,
-            };
-          }
-        }}
-        onTouchMove={(e) => {
-          if (!pinchZoomEnabled || e.touches.length !== 2 || !pinchStateRef.current) return;
-          const t0 = e.touches[0];
-          const t1 = e.touches[1];
-          const useScreen =
-            Number.isFinite(t0.screenX) &&
-            Number.isFinite(t1.screenX) &&
-            Number.isFinite(t0.screenY) &&
-            Number.isFinite(t1.screenY);
-          const dx = (useScreen ? t0.screenX : t0.clientX) - (useScreen ? t1.screenX : t1.clientX);
-          const dy = (useScreen ? t0.screenY : t0.clientY) - (useScreen ? t1.screenY : t1.clientY);
-          const dist = Math.hypot(dx, dy);
-          const rect = stageRef.current?.getBoundingClientRect();
-          const midClientX = (t0.clientX + t1.clientX) / 2;
-          const midClientY = (t0.clientY + t1.clientY) / 2;
-          const vpX = rect ? midClientX - rect.left : midClientX;
-          const vpY = rect ? midClientY - rect.top : midClientY;
-
-          const rawFactor = pinchStateRef.current.dist > 0 ? dist / pinchStateRef.current.dist : 1;
-          const factor = Math.max(0.75, Math.min(1.35, rawFactor));
-          if (Math.abs(factor - 1) >= 0.02) {
-            const curZoom = activeTab.deviceMode.enabled
-              ? (activeTab.deviceMode.deviceZoom ?? 100)
-              : activeTab.zoom;
-            applyZoomWithFocus(curZoom * factor, vpX, vpY);
-            pinchStateRef.current = { dist, midX: vpX, midY: vpY };
-          }
-        }}
         onTouchEnd={(e) => {
           if (e.touches.length < 2) {
             pinchStateRef.current = null;
           }
           if (doubleTapZoomEnabled && !isInternal && e.touches.length === 0 && e.changedTouches.length === 1) {
             const touch = e.changedTouches[0];
+            const slotRect = slotRef.current?.getBoundingClientRect();
+            const insidePage =
+              slotRect &&
+              slotRect.width > 0 &&
+              slotRect.height > 0 &&
+              touch.clientX >= slotRect.left &&
+              touch.clientX <= slotRect.right &&
+              touch.clientY >= slotRect.top &&
+              touch.clientY <= slotRect.bottom;
+            if (!insidePage) {
+              stageLastTapRef.current = null;
+              return;
+            }
             const now = Date.now();
             const prev = stageLastTapRef.current;
             if (prev && now - prev.time <= 300 && Math.hypot(touch.clientX - prev.x, touch.clientY - prev.y) <= 32) {
@@ -892,9 +986,6 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
               stageLastTapRef.current = { time: now, x: touch.clientX, y: touch.clientY };
             }
           }
-        }}
-        onTouchCancel={() => {
-          pinchStateRef.current = null;
         }}
       >
         {isInternal ? (

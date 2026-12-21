@@ -275,7 +275,11 @@ function emitExtensionSummaryNotification(run: TemplateSetupRun): void {
 async function runStageBExtensions(
   initialRun: TemplateSetupRun,
   signal?: AbortSignal,
-): Promise<void> {
+  callbacks?: {
+    onRunUpdate?: (run: TemplateSetupRun) => void;
+    pushLog?: (line: string) => void;
+  },
+): Promise<TemplateSetupRun> {
   let run: TemplateSetupRun = {
     ...initialRun,
     stage: 'stageB',
@@ -287,29 +291,48 @@ async function runStageBExtensions(
       },
     },
   };
-  useTemplateStore.getState().setActiveSetupRun(run);
+  const emitRun = (next: TemplateSetupRun) => {
+    run = next;
+    useTemplateStore.getState().setActiveSetupRun(next);
+    callbacks?.onRunUpdate?.(next);
+  };
+  const log = (line: string) => {
+    if (callbacks?.pushLog) {
+      callbacks.pushLog(line);
+      return;
+    }
+    emitRun({ ...run, logs: appendLogLine(run.logs, line, 6) });
+  };
+
+  emitRun(run);
 
   const extStore = useExtensionStore.getState();
+  const total = run.extensionTasks.length;
 
-  for (let i = 0; i < run.extensionTasks.length; i++) {
-    if (signal?.aborted) return;
+  for (let i = 0; i < total; i++) {
+    if (signal?.aborted) return run;
     const task = run.extensionTasks[i]!;
     if (task.status === 'done' || task.status === 'skipped') continue;
 
+    const extName = task.ref.name || task.ref.id;
     let succeeded = false;
     let lastError = '';
     const maxAttempts = 3;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      if (signal?.aborted) return;
+      if (signal?.aborted) return run;
 
       const updatedTasks = run.extensionTasks.map((item, idx) =>
         idx === i
           ? { ...item, status: 'running' as const, retries: attempt - 1, progress: 20 * attempt }
           : item,
       );
-      run = { ...run, extensionTasks: updatedTasks };
-      useTemplateStore.getState().setActiveSetupRun(run);
+      emitRun({ ...run, extensionTasks: updatedTasks });
+      if (attempt === 1) {
+        log(t('Installing {0} ({1}/{2})…', extName, i + 1, total));
+      } else {
+        log(t('Retrying {0} ({1}/{2})…', extName, attempt, maxAttempts));
+      }
 
       const candidateKey = formatExtensionKey(task.ref);
       const res = await extStore.installFromId(candidateKey);
@@ -320,8 +343,8 @@ async function runStageBExtensions(
             ? { ...item, status: 'done' as const, resolvedId: res.id, progress: 100, error: undefined }
             : item,
         );
-        run = { ...run, extensionTasks: doneTasks };
-        useTemplateStore.getState().setActiveSetupRun(run);
+        emitRun({ ...run, extensionTasks: doneTasks });
+        log(t('Installed {0}.', extName));
         break;
       }
 
@@ -337,13 +360,13 @@ async function runStageBExtensions(
           ? { ...item, status: 'failed' as const, error: lastError, retries: maxAttempts }
           : item,
       );
-      run = { ...run, extensionTasks: failTasks };
-      useTemplateStore.getState().setActiveSetupRun(run);
+      emitRun({ ...run, extensionTasks: failTasks });
+      log(t('Failed to install {0}: {1}', extName, lastError));
     }
   }
 
   const anyFailed = run.extensionTasks.some((task) => task.status === 'failed');
-  run = {
+  emitRun({
     ...run,
     stage: anyFailed ? 'failed' : 'done',
     steps: {
@@ -354,18 +377,20 @@ async function runStageBExtensions(
         error: anyFailed ? t('Some extensions failed to install') : undefined,
       },
     },
-  };
-  useTemplateStore.getState().setActiveSetupRun(run);
+  });
   emitExtensionSummaryNotification(run);
+  return run;
 }
 
-export async function retryFailedTemplateExtensions(): Promise<void> {
+export async function retryFailedTemplateExtensions(callbacks?: {
+  onRunUpdate?: (run: TemplateSetupRun) => void;
+}): Promise<TemplateSetupRun | null> {
   const current = useTemplateStore.getState().activeSetupRun;
-  if (!current) return;
+  if (!current) return null;
   const resetTasks = current.extensionTasks.map((task) =>
     task.status === 'failed' ? { ...task, status: 'pending' as const, error: undefined } : task,
   );
-  await runStageBExtensions({ ...current, extensionTasks: resetTasks });
+  return runStageBExtensions({ ...current, extensionTasks: resetTasks }, undefined, callbacks);
 }
 
 export async function runTemplateSetup(
@@ -504,24 +529,28 @@ export async function runTemplateSetup(
     });
     updateStep('open', { status: 'done' });
 
-    // Release blocking UI state before Stage B runs in background!
-    isSetupRunning = false;
-    activeSetupAbort = null;
-
-    // Show Preferences once after manual flow if not seen yet
-    if (!options.isAutoFlow && !useTemplateStore.getState().preferencesShown) {
-      useTemplateStore.getState().setPreferencesOpen(true);
-    }
-
-    // Stage B: background post-open extension installation (never blocks UI)
+    // Stage B: install selected extensions with live progress before completing setup
     if (run.extensionTasks.length > 0) {
-      setTimeout(() => {
-        void runStageBExtensions(run);
-      }, 250);
+      run = await runStageBExtensions(run, signal, {
+        onRunUpdate: (nextRun) => {
+          run = nextRun;
+          options.onRunUpdate?.(nextRun);
+        },
+        pushLog,
+      });
     } else {
       run = { ...run, stage: 'done' };
       useTemplateStore.getState().setActiveSetupRun(run);
+      options.onRunUpdate?.(run);
       emitExtensionSummaryNotification(run);
+    }
+
+    isSetupRunning = false;
+    activeSetupAbort = null;
+
+    // Show Preferences once after manual flow if not seen yet (after extensions finish so progress is never covered)
+    if (!options.isAutoFlow && !useTemplateStore.getState().preferencesShown) {
+      useTemplateStore.getState().setPreferencesOpen(true);
     }
 
     return { ok: true, projectPath: fullPath };
