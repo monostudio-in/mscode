@@ -226,27 +226,59 @@ export const ExtensionHost = {
           }
         }
 
-        // Auto-inject companion CSS if present
+        // Auto-inject declared manifest styles (`style` / `styles`) and companion `.css` if present
         if (typeof document !== 'undefined' && document.head?.appendChild) {
-          try {
-            const cssPath = scriptPath.replace(/\.(?:[mc]?js|jsx)$/, '.css');
-            const cssContent = await fs.readFile(cssPath);
+          const cssCandidates: string[] = [];
+          const seenCss = new Set<string>();
+          const pushCandidate = (candidatePath: string) => {
+            const norm = candidatePath.trim();
+            if (!norm || seenCss.has(norm)) return;
+            seenCss.add(norm);
+            cssCandidates.push(norm);
+          };
 
-            if (cssContent) {
-              const styleId = `ms-ext-css-${extId}`;
-              const existing = document.getElementById(styleId);
-              if (existing) {
-                existing.textContent = cssContent;
-              } else {
-                const styleElement = document.createElement('style');
-                styleElement.id = styleId;
-                styleElement.textContent = cssContent;
-                document.head.appendChild(styleElement);
+          const declaredStyle = manifest.style;
+          if (typeof declaredStyle === 'string' && declaredStyle.trim()) {
+            pushCandidate(`${extensionPath}/${declaredStyle.replace(/^\.\//, '').replace(/^\/+/, '')}`);
+          }
+          if (Array.isArray(manifest.styles)) {
+            for (const entry of manifest.styles) {
+              if (typeof entry === 'string' && entry.trim()) {
+                pushCandidate(`${extensionPath}/${entry.replace(/^\.\//, '').replace(/^\/+/, '')}`);
               }
-              logHost(`🎨 Auto-injected CSS for: ${extId}`);
             }
-          } catch {
-            // Not all extensions have a companion CSS file
+          }
+          pushCandidate(scriptPath.replace(/\.(?:[mc]?js|jsx)$/, '.css'));
+
+          const cssChunks: string[] = [];
+          for (const cssPath of cssCandidates) {
+            try {
+              const cssContent = await fs.readFile(cssPath);
+              if (cssContent && cssContent.trim()) {
+                cssChunks.push(cssContent);
+              }
+            } catch {
+              // Optional stylesheet not present
+            }
+          }
+
+          if (cssChunks.length > 0) {
+            const combinedCss = cssChunks.join('\n');
+            const styleId = `ms-ext-css-${extId}`;
+            const existing = document.getElementById(styleId);
+            if (existing) {
+              existing.textContent = combinedCss;
+              if (!existing.getAttribute('data-mscode-ext')) {
+                existing.setAttribute('data-mscode-ext', extId);
+              }
+            } else {
+              const styleElement = document.createElement('style');
+              styleElement.id = styleId;
+              styleElement.setAttribute('data-mscode-ext', extId);
+              styleElement.textContent = combinedCss;
+              document.head.appendChild(styleElement);
+            }
+            logHost(`🎨 Auto-injected CSS for: ${extId} (${cssChunks.length} file${cssChunks.length > 1 ? 's' : ''})`);
           }
         }
 
