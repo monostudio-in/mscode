@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { MonoLogoAnimation } from './MonoLogoAnimation';
+import {
+  ELASTIC_SNAP_DURATION_MS,
+  ELASTIC_SNAP_SETTLE_PROGRESS,
+  MonoLogoAnimation,
+} from './MonoLogoAnimation';
 import {
   DEFAULT_LONG_LOOP_DURATION_MS,
   DEFAULT_SHORT_LOOP_DURATION_MS,
-  DEFAULT_STARTUP_DURATION_MS,
-  STARTUP_INITIAL_M_PROGRESS,
   type AnimationVariant,
   type ScenePhaseId,
 } from './animationTimelines';
@@ -115,7 +117,7 @@ const StartingAnimationInner: React.FC<StartingAnimationProps> = ({
       ? DEFAULT_LONG_LOOP_DURATION_MS
       : variant === 'short-loop'
         ? DEFAULT_SHORT_LOOP_DURATION_MS
-        : DEFAULT_STARTUP_DURATION_MS);
+        : ELASTIC_SNAP_DURATION_MS);
 
   const handleInitialMSettled = useCallback(() => {
     setInitialMSettled(true);
@@ -285,7 +287,7 @@ const StartingAnimationInner: React.FC<StartingAnimationProps> = ({
           scrubProgress={scrubProgress}
           fastForward={
             !contained && !keepOpen && !isScrubbing && variant === 'startup' && appReady && !initialMSettled && !animationDone
-              ? { target: STARTUP_INITIAL_M_PROGRESS, durationMs: FAST_FORWARD_MS }
+              ? { target: ELASTIC_SNAP_SETTLE_PROGRESS, durationMs: FAST_FORWARD_MS }
               : null
           }
           theme={resolvedTheme}

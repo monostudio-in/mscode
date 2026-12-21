@@ -3,13 +3,17 @@ import { Capacitor } from '@capacitor/core';
 
 import { recordBootMark } from './core/diagnostics/bootTrace';
 
-type PreviewMode = 'chooser' | 'editor' | 'website';
+type PreviewMode = 'chooser' | 'editor' | 'website' | 'splash';
 
 const LazyApp = lazy(() =>
   import('./App.tsx').then((mod) => {
     recordBootMark('app-chunk-loaded');
     return mod;
   }),
+);
+
+const LazyStartingAnimation = lazy(() =>
+  import('./starting-animation').then((mod) => ({ default: mod.StartingAnimation })),
 );
 
 function readInitialMode(): PreviewMode {
@@ -19,7 +23,7 @@ function readInitialMode(): PreviewMode {
   try {
     const params = new URLSearchParams(window.location.search);
     const mode = params.get('mode');
-    if (mode === 'editor' || mode === 'website') {
+    if (mode === 'editor' || mode === 'website' || mode === 'splash') {
       return mode;
     }
   } catch {
@@ -69,10 +73,77 @@ export const PreviewLauncher: React.FC = () => {
     return () => window.removeEventListener('popstate', onPopState);
   }, [isNative]);
 
+  const [splashReplayKey, setSplashReplayKey] = useState(0);
+
   const selectMode = (next: PreviewMode) => {
     setMode(next);
     updateUrlMode(next);
   };
+
+  if (!isNative && mode === 'splash') {
+    return (
+      <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <Suspense
+          fallback={<div aria-hidden="true" style={{ flex: 1, background: '#1e1e1e' }} />}
+        >
+          <LazyStartingAnimation
+            variant="startup"
+            theme="auto"
+            appReady={false}
+            progress={62}
+            loadingLabel="Loading components..."
+            keepOpen
+            replayKey={splashReplayKey}
+            onCloseFullscreen={() => selectMode('chooser')}
+          />
+        </Suspense>
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '22px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 2147483001,
+            display: 'flex',
+            gap: '8px',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setSplashReplayKey((k) => k + 1)}
+            style={{
+              background: '#20a6ef',
+              border: 'none',
+              color: '#ffffff',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            Replay Splash
+          </button>
+          <button
+            type="button"
+            onClick={() => selectMode('editor')}
+            style={{
+              background: 'rgba(255,255,255,0.1)',
+              border: '1px solid rgba(255,255,255,0.2)',
+              color: '#f4f4f5',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            Open Editor →
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (isNative || mode === 'editor') {
     return (
@@ -432,6 +503,25 @@ export const PreviewLauncher: React.FC = () => {
             >
               Open Documentation Site →
             </div>
+          </button>
+        </div>
+
+        <div style={{ textAlign: 'center', marginTop: '20px' }}>
+          <button
+            type="button"
+            onClick={() => selectMode('splash')}
+            style={{
+              background: 'rgba(32, 165, 239, 0.12)',
+              border: '1px solid rgba(36, 184, 255, 0.35)',
+              color: '#7dd3fc',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+            }}
+          >
+            Preview Starting Animation →
           </button>
         </div>
       </div>

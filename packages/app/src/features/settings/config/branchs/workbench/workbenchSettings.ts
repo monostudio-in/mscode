@@ -1545,6 +1545,21 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       tags: ['tabs', 'gap', 'spacing', 'layout'],
       markdownDescription: 'Controls the horizontal gap (in pixels) between editor tabs in the top tab bar.'
     },
+    'workbench.editor.tabOverviewStyle': {
+      title: 'Tab Pull-Down Style',
+      subCategory: 'Tab Management',
+      type: 'select',
+      defaultValue: 'wrap',
+      enum: ['wrap', 'rope'],
+      enumItemLabels: ['Wrap Grid (Default)', 'Rope Physics Tree'],
+      enumDescriptions: [
+        'Pulling down on the tab bar opens the wrapped grid of all open tabs.',
+        'Pulling down on the tab bar drags tabs out on invisible branching ropes with real-world gravity, momentum, and snap-back retraction.',
+      ],
+      tags: ['tabs', 'pull', 'overview', 'wrap', 'rope', 'physics'],
+      markdownDescription:
+        'Choose what happens when you slide the top editor tab bar downward. Defaults to `wrap` (classic wrapped grid). Switch to `rope` for realistic invisible-rope tree physics.',
+    },
     'workbench.editor.closeOverviewOnClick': {
       title: 'Close Tab Overview on Click',
       subCategory: 'Tab Management',
@@ -1715,6 +1730,18 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       defaultValue: true,
       tags: ['extensions', 'layout', 'split'],
       markdownDescription: 'Allows extensions calling `mscode.window.layout.setEditorLayout()` to split or arrange editor groups (still clamped safely to screen size limits).',
+    },
+
+    // --- Start Page ---
+    'workbench.startPage.floatingIcons': {
+      title: 'Floating Gravity Icons',
+      subCategory: 'Start Page',
+      type: 'boolean',
+      defaultValue: false,
+      order: 1,
+      tags: ['startPage', 'welcome', 'icons', 'floating', 'gravity', 'physics', 'animation'],
+      markdownDescription:
+        'Show only the bare Start Page shortcut icons floating freely with gentle independent random gravity toward any boundary angle (each icon resets randomly every 15 to 30 seconds). Grab and throw icons with momentum to bounce off the edges; hover or hold to reveal the `(i)` label tooltip. Disabled by default to keep the static layout.',
     },
 
   }

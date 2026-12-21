@@ -1,7 +1,7 @@
 // src/features/explorer/hooks/useExplorerActions.ts
 
 import { useTabStore } from '@/store/tabStore';
-import { useMenuStore, type MenuItem } from '@/store/menuStore';
+import { useMenuStore, type MenuGroup, type MenuItem } from '@/store/menuStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { fs } from '@/core/fileSystem';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
@@ -21,6 +21,7 @@ import { useCompareModalStore } from '@/features/compare/compareModalStore';
 import {
   copySelectedRelativePaths,
   copySelectedTree,
+  copySelectedTreeAsMarkdown,
   deletePathsWithConfirmation,
   moveOrCopyPaths,
   pasteClipboardItems,
@@ -316,16 +317,29 @@ export function useExplorerActions() {
       },
       { id: 'lp-sep-1', type: 'separator' },
       {
-        id: 'lp-copy-paths',
-        label: 'Copy Path(s)',
+        id: 'lp-copy-path-menu',
+        label: 'Copy Path',
         icon: 'link',
-        onClick: () => void copySelectedRelativePaths(),
-      },
-      {
-        id: 'lp-copy-tree',
-        label: 'Copy Tree',
-        icon: 'list-tree',
-        onClick: () => void copySelectedTree(),
+        children: [
+          {
+            id: 'lp-copy-paths',
+            label: 'Copy Relative Path(s)',
+            icon: 'link',
+            onClick: () => void copySelectedRelativePaths(),
+          },
+          {
+            id: 'lp-copy-tree',
+            label: 'Copy Tree',
+            icon: 'list-tree',
+            onClick: () => void copySelectedTree(),
+          },
+          {
+            id: 'lp-copy-tree-md',
+            label: 'Copy Tree as Markdown',
+            icon: 'markdown',
+            onClick: () => void copySelectedTreeAsMarkdown(),
+          },
+        ],
       },
       {
         id: 'lp-delete',
@@ -352,6 +366,7 @@ export function useExplorerActions() {
     y: number,
     clickedFile?: FileStat,
     clickedParentPath: string = workspacePath || '/',
+    extraGroups?: MenuGroup[],
   ) => {
     if (!workspacePath) return;
 
@@ -533,9 +548,17 @@ export function useExplorerActions() {
       },
       {
         options: clickedFile && !isRoot ? [
-          { id: 'copypath', label: 'Copy Path',          icon: 'link',      onClick: () => void handleCopyPath(clickedFile.path) },
-          { id: 'copyrel',  label: 'Copy Relative Path', icon: 'link',      onClick: () => void handleCopyRelativePath(clickedFile.path) },
-          { id: 'copytree', label: 'Copy Tree',          icon: 'list-tree', onClick: () => void copySelectedTree([clickedFile.path]) },
+          {
+            id: 'copy-path-menu',
+            label: 'Copy Path',
+            icon: 'link',
+            children: [
+              { id: 'copypath',    label: 'Copy Path',             icon: 'link',      onClick: () => void handleCopyPath(clickedFile.path) },
+              { id: 'copyrel',     label: 'Copy Relative Path',    icon: 'link',      onClick: () => void handleCopyRelativePath(clickedFile.path) },
+              { id: 'copytree',    label: 'Copy Tree',             icon: 'list-tree', onClick: () => void copySelectedTree([clickedFile.path]) },
+              { id: 'copytree-md', label: 'Copy Tree as Markdown', icon: 'markdown',  onClick: () => void copySelectedTreeAsMarkdown([clickedFile.path]) },
+            ],
+          },
           ...(useGitStore.getState().isGitRepo ? [{
             id: 'add-to-gitignore',
             label: 'Add to .gitignore',
@@ -588,7 +611,8 @@ export function useExplorerActions() {
           ...(!isVirtualGitRoot ? [{ id: 'ren', label: 'Rename...', icon: 'edit', shortcut: 'F2', onClick: () => setInlineAction({ type: 'rename', targetPath: clickedFile.path, parentPath: clickedParentPath, initialValue: clickedFile.name, isDirectory: clickedFile.isDirectory }) }] : []),
           { id: 'del', label: 'Delete Permanently',  icon: 'trash', shortcut: 'Del', onClick: () => handleDelete(clickedFile.path) },
         ] : [])
-      }
+      },
+      ...(extraGroups && extraGroups.length > 0 ? extraGroups : []),
     ]);
   };
 
@@ -618,6 +642,16 @@ export function useExplorerActions() {
     openNormalContextMenu(e.clientX, e.clientY, clickedFile, clickedParentPath);
   };
 
+  const openContextMenuWithExtras = (
+    x: number,
+    y: number,
+    clickedFile: FileStat | undefined,
+    clickedParentPath: string = workspacePath || '/',
+    extraGroups?: MenuGroup[],
+  ) => {
+    openNormalContextMenu(x, y, clickedFile, clickedParentPath, extraGroups);
+  };
+
   return {
     handleFileClick, 
     handleDelete, 
@@ -625,5 +659,6 @@ export function useExplorerActions() {
     handleContextMenu,
     handleLongPress,
     handleDropMoveOrCopy,
+    openContextMenuWithExtras,
   };
 }

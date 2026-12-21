@@ -1,0 +1,107 @@
+/* Scoped styles for Rope Physics Tree tab pull-down overlay.
+ * Ropes are intentionally invisible by default — pure tactile physics feel. */
+
+.ms-rope-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  overflow: hidden;
+  overflow: clip;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ms-rope-overlay.is-retracting {
+  background: transparent;
+  pointer-events: none;
+}
+
+.ms-rope-node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform, opacity;
+  transform-origin: 50% 0%;
+  touch-action: none;
+  cursor: grab;
+  z-index: 2;
+}
+
+.ms-rope-node.is-dragging {
+  cursor: grabbing;
+  z-index: 6;
+}
+
+.ms-rope-node.is-active {
+  z-index: 3;
+}
+
+.ms-rope-tab-pill {
+  box-sizing: border-box;
+  height: 34px;
+  min-width: 96px;
+  max-width: 164px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-tab-inactive-bg);
+  color: var(--ms-text-main);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+  font-family: var(--ms-font-ui, system-ui, -apple-system, sans-serif);
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: auto;
+  transition: box-shadow 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+
+.ms-rope-node.is-active .ms-rope-tab-pill {
+  background: var(--ms-tab-active-bg);
+  color: var(--ms-text-main);
+  border-color: var(--ms-border-light, var(--ms-border));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+.ms-rope-node.is-dragging .ms-rope-tab-pill {
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.38);
+}
+
+.ms-rope-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-rope-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: -3px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  opacity: 0.65;
+  cursor: pointer;
+}
+
+.ms-rope-tab-close:hover,
+.ms-rope-tab-close:active {
+  opacity: 1;
+  background: var(--ms-icon-hover-bg, rgba(255, 255, 255, 0.12));
+}
+
+.ms-rope-dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ms-text-main);
+  flex-shrink: 0;
+}

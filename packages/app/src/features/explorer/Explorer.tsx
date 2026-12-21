@@ -9,7 +9,7 @@ import { useWorkspaceFoldersStore } from '@/features/workspace/workspaceFoldersS
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { contextKeyService }    from '@/core/keybindings/contextKeyService';
 import { useTreeViewRegistry }  from '@/core/extensionAPI/registry/treeViewRegistry';
-import { onDidChangeLocale, t, useLocale } from '@/core/l10n';
+import { onDidChangeLocale, t } from '@/core/l10n';
 
 import { FileTree }             from './components/FileTree/FileTree';
 import { SymbolsPanel }         from './components/Symbols/SymbolsPanel';
@@ -196,7 +196,7 @@ export function bootstrapExplorer() {
                   id: 'timeline',
                   order: 4,
                 },
-                { type: 'separator', id: 'explorer-toggler-sep-1', order: 5 } 
+                { type: 'separator', id: 'explorer-toggler-sep-1', order: 6 } 
               ]
             }
           ]

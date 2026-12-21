@@ -92,10 +92,26 @@
   </head>
   <body style="user-select:none;margin:0;">
     <div id="ms-boot-splash" style="position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:20px;padding:24px;box-sizing:border-box;background:#1e1e1e;color:#e4e4e7;">
-      <svg width="156" height="137" viewBox="-24 0 288 252" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:block;overflow:visible;">
-        <g transform="translate(120, 202) scale(0.948, 1.08)">
-          <circle cx="0" cy="0" r="21" fill="#0076de" />
-        </g>
+      <svg width="156" height="156" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:block;overflow:visible;">
+        <defs>
+          <linearGradient id="ms-boot-front" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#22ADF0" />
+            <stop offset="52%" stop-color="#20A6EF" />
+            <stop offset="100%" stop-color="#1B9DF0" />
+          </linearGradient>
+          <linearGradient id="ms-boot-inner" x1="0" y1="0" x2="1" y2="0.15">
+            <stop offset="0%" stop-color="#0072B6" />
+            <stop offset="22%" stop-color="#0076BA" />
+            <stop offset="50%" stop-color="#0074B8" />
+            <stop offset="78%" stop-color="#0076BA" />
+            <stop offset="100%" stop-color="#0072B6" />
+          </linearGradient>
+        </defs>
+        <path d="M 132 83 Q 138 67 148 69 Q 198 122 234.9 169.5 Q 253.9 193.5 272.9 169.5 Q 310 122 359.8 69 Q 369.8 67 375.8 83 L 385.8 172 Q 318 226 270.9 268.2 Q 253.9 288.2 236.9 268.2 Q 190 226 122 172 Z" fill="url(#ms-boot-inner)" />
+        <path d="M 64.4 124 Q 64.4 112 74.9 107 L 130 70.5 Q 135.3 68.2 137.5 74.5 C 137.5 190, 137.5 330, 137.5 444.5 Q 137.5 452.2 129 449.5 L 74.9 421 Q 64.4 416 64.4 404 C 64.4 330, 64.4 190, 64.4 124 Z" fill="url(#ms-boot-front)" />
+        <path d="M 443.4 124 Q 443.4 112 432.9 107 L 377.6 70.5 Q 372.3 68.2 370.1 74.5 C 370.1 190, 370.1 330, 370.1 444.5 Q 370.1 452.2 378.6 449.5 L 432.9 421 Q 443.4 416 443.4 404 C 443.4 330, 443.4 190, 443.4 124 Z" fill="url(#ms-boot-front)" />
+        <path d="M 126 75 Q 138 64.5 151.5 71.5" fill="none" stroke="#22ADF0" stroke-width="4.8" stroke-linecap="round" />
+        <path d="M 381.8 75 Q 369.8 64.5 356.3 71.5" fill="none" stroke="#22ADF0" stroke-width="4.8" stroke-linecap="round" />
       </svg>
       <div style="height:67px;" aria-hidden="true"></div>
     </div>

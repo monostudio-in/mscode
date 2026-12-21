@@ -438,3 +438,51 @@ export async function copySelectedTree(explicitPaths?: string[]): Promise<void> 
     expanded.truncated ? 'warning' : 'success',
   );
 }
+
+/** Copy the selected file/folder tree formatted as a Markdown fenced code block. */
+export async function copySelectedTreeAsMarkdown(explicitPaths?: string[]): Promise<void> {
+  const { selectedPaths, workspacePath, workspaceName, loadedDirEntries } =
+    useExplorerStore.getState();
+  const paths = explicitPaths ?? selectedPaths;
+  if (paths.length === 0) return;
+
+  const initialDirLookup: Record<string, boolean> = {};
+  for (const entries of Object.values(loadedDirEntries)) {
+    for (const entry of entries) {
+      initialDirLookup[normalizePath(entry.path)] = entry.isDirectory;
+    }
+  }
+
+  const expanded = await collectRecursiveTreePaths(
+    paths,
+    initialDirLookup,
+    async (dirPath) => {
+      const entries = await fs.readDir(dirPath);
+      return entries.map((e) => ({ path: e.path, isDirectory: e.isDirectory }));
+    },
+    {
+      isDirectoryFallback: async (targetPath) => {
+        if (typeof fs.stat !== 'function') return false;
+        const st = await fs.stat(targetPath);
+        return Boolean(st?.isDirectory);
+      },
+    },
+  );
+
+  const treeText = buildSelectedTree(
+    expanded.paths,
+    workspacePath,
+    workspaceName,
+    expanded.dirLookup,
+  );
+  if (!treeText) return;
+
+  await copyTextToClipboard(`\`\`\`text\n${treeText}\n\`\`\``);
+  showQuickToast(
+    t('Copied Markdown Tree'),
+    expanded.truncated
+      ? t('Copied tree as Markdown (truncated at 2,000 entries).')
+      : t('Copied tree structure as Markdown.'),
+    expanded.truncated ? 'warning' : 'success',
+  );
+}

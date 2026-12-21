@@ -29,6 +29,7 @@ import {
   type TabControlOverlap,
   type TabScrollAutoHideController,
 } from '../tabScrollAutoHide';
+import { RopeTabsOverlay, type RopeLivePullSession } from './RopeTabsOverlay';
 
 const TabActionBtn: React.FC<{ isDirty: boolean; onClose: (e: React.MouseEvent) => void }> = ({ isDirty, onClose }) => (
   <span className="tab-action-btn" onClick={onClose}>
@@ -91,6 +92,8 @@ export const Tabs: React.FC<TabsProps> = ({
   const decorations = useDecorationStore(s => s.decorations);
 
   const closeOnClick = settings['workbench.editor.closeOverviewOnClick'] ?? true;
+  const tabOverviewStyle =
+    settings['workbench.editor.tabOverviewStyle'] === 'rope' ? 'rope' : 'wrap';
   const reappearMode = settings['workbench.editor.tabPopupReappearMode'] ?? false;
   const showTabsIcon = settings['workbench.editor.showTabsIcon'] ?? true;
   const showTabsIconOnPopup = settings['workbench.editor.showTabsIconOnPopup'] ?? true;
@@ -98,6 +101,22 @@ export const Tabs: React.FC<TabsProps> = ({
   const tabGap = Number.isFinite(tabGapRaw) ? Math.max(0, Math.min(16, tabGapRaw)) : 0;
 
   const [showOverview, setShowOverview] = useState(false);
+  const [ropeLaunch, setRopeLaunch] = useState<{
+    barTopY: number;
+    barLeftX: number;
+    barWidth: number;
+    initialPullIndex: number;
+    initialPullOffsetY: number;
+  }>({
+    barTopY: 44,
+    barLeftX: 8,
+    barWidth: 360,
+    initialPullIndex: 0,
+    initialPullOffsetY: 80,
+  });
+  const activeRopePullRef = useRef<RopeLivePullSession | null>(null);
+  const ropeTouchCleanupRef = useRef<(() => void) | null>(null);
+  const ropeStartTimeRef = useRef(0);
   /** Peek mode triggered by long-pressing a tab in the Tab Overview popup. */
   const [peekState, setPeekState] = useState<{ peekTabId: string; returnTabId: string } | null>(null);
   const [isDesktop, setIsDesktop] = useState(window.innerWidth >= 768);
@@ -394,6 +413,7 @@ export const Tabs: React.FC<TabsProps> = ({
     touchDragActiveRef.current = false;
     startXRef.current = e.clientX;
     startYRef.current = e.clientY;
+    ropeStartTimeRef.current = e.timeStamp;
     didDragRef.current = false;
     setBlockContainerDrag(true);
 
@@ -412,6 +432,104 @@ export const Tabs: React.FC<TabsProps> = ({
     const dy = e.clientY - startYRef.current;
 
     if (!draggingIdRef.current) {
+      // Continuously stream updates into an active live rope pull session
+      const activePull = activeRopePullRef.current;
+      if (activePull && activePull.active && !activePull.ended && activePull.pointerId === e.pointerId) {
+        if (!activePull.isTouch) {
+          e.preventDefault();
+          activePull.clientX = e.clientX;
+          activePull.clientY = e.clientY;
+          activePull.samples.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
+          if (activePull.samples.length > 8) activePull.samples.shift();
+        }
+        return;
+      }
+
+      // Live continuous handoff for Rope Physics Tree: pulling down gently opens
+      // the overlay immediately while Tabs.tsx keeps tracking the active pointer!
+      if (
+        tabOverviewStyle === 'rope' &&
+        !showOverview &&
+        tabs.length > 1 &&
+        dy > 10 &&
+        dy > Math.abs(dx) * 1.05
+      ) {
+        const rect = tabContainerRef.current?.getBoundingClientRect();
+        const barTopY = rect ? rect.top : 44;
+        const barLeftX = rect ? rect.left : 8;
+        const barWidth = rect ? rect.width : window.innerWidth - 16;
+        const touchedId = pendingTabIdRef.current;
+        let initialPullIndex = touchedId ? tabs.findIndex((t) => t.id === touchedId) : -1;
+        if (initialPullIndex < 0) {
+          const rel = barWidth > 0 ? Math.max(0, Math.min(1, (e.clientX - barLeftX) / barWidth)) : 0.5;
+          initialPullIndex = Math.round(rel * Math.max(0, tabs.length - 1));
+        }
+
+        clearLongPress();
+        tabPointerDownRef.current = false;
+        setBlockContainerDrag(false);
+        pendingTabIdRef.current = null;
+        didDragRef.current = true;
+
+        const isTouch = e.pointerType === 'touch';
+        const session: RopeLivePullSession = {
+          active: true,
+          ended: false,
+          pointerId: e.pointerId,
+          isTouch,
+          startX: startXRef.current,
+          startY: startYRef.current,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          samples: [
+            { x: startXRef.current, y: startYRef.current, t: ropeStartTimeRef.current || e.timeStamp - 16 },
+            { x: e.clientX, y: e.clientY, t: e.timeStamp },
+          ],
+        };
+        activeRopePullRef.current = session;
+
+        // Keep touch tracking alive synchronously with non-passive window listeners
+        // so Android WebView never cancels or drops touchend during overlay mount!
+        if (isTouch) {
+          ropeTouchCleanupRef.current?.();
+          const onRopeTouchMove = (ev: TouchEvent) => {
+            if (!session.active || session.ended || ev.touches.length === 0) return;
+            if (ev.cancelable) ev.preventDefault();
+            const pt = ev.touches[0]!;
+            session.clientX = pt.clientX;
+            session.clientY = pt.clientY;
+            session.samples.push({ x: pt.clientX, y: pt.clientY, t: ev.timeStamp });
+            if (session.samples.length > 8) session.samples.shift();
+          };
+          const onRopeTouchEnd = (ev: TouchEvent) => {
+            if (ev.type === 'touchend' && ev.touches.length > 0) return;
+            session.ended = true;
+            pointerIdRef.current = null;
+            isTouchPointerRef.current = false;
+            ropeTouchCleanupRef.current?.();
+            ropeTouchCleanupRef.current = null;
+          };
+          window.addEventListener('touchmove', onRopeTouchMove, { passive: false });
+          window.addEventListener('touchend', onRopeTouchEnd);
+          window.addEventListener('touchcancel', onRopeTouchEnd);
+          ropeTouchCleanupRef.current = () => {
+            window.removeEventListener('touchmove', onRopeTouchMove);
+            window.removeEventListener('touchend', onRopeTouchEnd);
+            window.removeEventListener('touchcancel', onRopeTouchEnd);
+          };
+        }
+
+        setRopeLaunch({
+          barTopY,
+          barLeftX,
+          barWidth,
+          initialPullIndex,
+          initialPullOffsetY: dy,
+        });
+        setShowOverview(true);
+        return;
+      }
+
       // During long-press wait:
       // Cancel on clear vertical pull (overview gesture) OR quick horizontal swipe (tab strip scroll)
       const isVerticalPull = Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.4;
@@ -446,6 +564,9 @@ export const Tabs: React.FC<TabsProps> = ({
     updateDragPosition(e.clientX, e.clientY);
   }, [
     isDesktop,
+    tabOverviewStyle,
+    showOverview,
+    tabs,
     clearLongPress,
     startDragging,
     updateDragPosition,
@@ -453,8 +574,29 @@ export const Tabs: React.FC<TabsProps> = ({
 
   const onPointerUp = useCallback((e: PointerEvent) => {
     if (pointerIdRef.current !== e.pointerId) return;
-    // Android WebView often emits pointercancel once touch starts moving freely; keep touch drag alive until touchend
+    // Android WebView often emits pointercancel once touch starts moving freely; keep touch drag/rope pull alive until touchend
+    const activePull = activeRopePullRef.current;
+    if (e.type === 'pointercancel' && activePull && activePull.active && activePull.isTouch) {
+      return;
+    }
     if (e.type === 'pointercancel' && draggingIdRef.current && touchDragActiveRef.current) {
+      return;
+    }
+    if (activePull && activePull.active && activePull.pointerId === e.pointerId) {
+      if (!activePull.isTouch) {
+        activePull.clientX = e.clientX;
+        activePull.clientY = e.clientY;
+        activePull.samples.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
+        if (activePull.samples.length > 8) activePull.samples.shift();
+      }
+      activePull.ended = true;
+      ropeTouchCleanupRef.current?.();
+      ropeTouchCleanupRef.current = null;
+      pointerIdRef.current = null;
+      pendingTabIdRef.current = null;
+      tabPointerDownRef.current = false;
+      isTouchPointerRef.current = false;
+      setBlockContainerDrag(false);
       return;
     }
     clearLongPress();
@@ -486,6 +628,8 @@ export const Tabs: React.FC<TabsProps> = ({
       stopAutoScroll();
       touchListenersCleanupRef.current?.();
       touchListenersCleanupRef.current = null;
+      ropeTouchCleanupRef.current?.();
+      ropeTouchCleanupRef.current = null;
       if (popTimerRef.current) clearTimeout(popTimerRef.current);
     };
   }, [clearLongPress, stopAutoScroll]);
@@ -757,7 +901,7 @@ export const Tabs: React.FC<TabsProps> = ({
   const containerDragEnabled = !blockContainerDrag && !draggingId;
 
   useEffect(() => {
-    if (showOverview) {
+    if (showOverview && tabOverviewStyle === 'wrap') {
       const handlerId = 'tab-overview-close-handler';
       useBackButtonStore.getState().push(handlerId, () => {
         setShowOverview(false);
@@ -767,7 +911,7 @@ export const Tabs: React.FC<TabsProps> = ({
         useBackButtonStore.getState().remove(handlerId);
       };
     }
-  }, [showOverview]);
+  }, [showOverview, tabOverviewStyle]);
 
   const exitPeekMode = useCallback(() => {
     setPeekState((current) => {
@@ -894,7 +1038,25 @@ export const Tabs: React.FC<TabsProps> = ({
       didDragRef.current = false;
       return;
     }
-    if (info.offset.y > 50 && tabs.length > 1) setShowOverview(true);
+    if (info.offset.y > 46 && tabs.length > 1) {
+      if (tabOverviewStyle === 'rope') {
+        const rect = tabContainerRef.current?.getBoundingClientRect();
+        const barTopY = rect ? rect.top : 44;
+        const barLeftX = rect ? rect.left : 8;
+        const barWidth = rect ? rect.width : window.innerWidth - 16;
+        const pointerX = typeof info.point?.x === 'number' ? info.point.x : barLeftX + barWidth / 2;
+        const rel = barWidth > 0 ? Math.max(0, Math.min(1, (pointerX - barLeftX) / barWidth)) : 0.5;
+        const initialPullIndex = Math.round(rel * Math.max(0, tabs.length - 1));
+        setRopeLaunch({
+          barTopY,
+          barLeftX,
+          barWidth,
+          initialPullIndex,
+          initialPullOffsetY: Math.max(52, info.offset.y),
+        });
+      }
+      setShowOverview(true);
+    }
   };
 
   const handleDragEndOverlay = (_e: any, info: any) => {
@@ -911,7 +1073,11 @@ export const Tabs: React.FC<TabsProps> = ({
   };
 
   const isDirty = (id: string) => viewStates[id]?.isDirty ?? false;
-  const shouldRenderPanel = showOverview && !(reappearMode && !isDesktop && isKeyboardOpen);
+  const shouldRenderRope = showOverview && tabOverviewStyle === 'rope';
+  const shouldRenderPanel =
+    showOverview &&
+    tabOverviewStyle === 'wrap' &&
+    !(reappearMode && !isDesktop && isKeyboardOpen);
 
   const handleTabClick = (tabId: string) => {
     if (didDragRef.current) {
@@ -1127,9 +1293,22 @@ export const Tabs: React.FC<TabsProps> = ({
         className={`tab-container${draggingId ? ' is-reordering' : ''}`}
         data-mono-keep-focus="true"
         data-has-gap={tabGap > 0 ? 'true' : undefined}
-        drag={containerDragEnabled && !peekTab ? 'y' : false}
+        drag={containerDragEnabled && !peekTab && tabOverviewStyle !== 'rope' ? 'y' : false}
+        onPointerDown={(e) => {
+          if (tabOverviewStyle !== 'rope' || showOverview || tabs.length <= 1) return;
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          if ((e.target as HTMLElement).closest('.tab, .tab-action-btn')) return;
+          pointerIdRef.current = e.pointerId;
+          pendingTabIdRef.current = null;
+          startXRef.current = e.clientX;
+          startYRef.current = e.clientY;
+          ropeStartTimeRef.current = e.timeStamp;
+        }}
         style={{
-          visibility: showOverview || peekTab ? 'hidden' : 'visible',
+          // Keep the touched element alive for Android WebView touch events while Rope overlay is mounted
+          visibility: shouldRenderRope ? 'visible' : (showOverview || peekTab ? 'hidden' : 'visible'),
+          opacity: shouldRenderRope ? 0 : 1,
+          pointerEvents: shouldRenderRope ? 'none' : 'auto',
           position: 'relative',
           '--ms-tab-gap': `${tabGap}px`,
         } as React.CSSProperties}
@@ -1235,7 +1414,7 @@ export const Tabs: React.FC<TabsProps> = ({
         </div>
       )}
 
-      {showOverview && (
+      {showOverview && tabOverviewStyle === 'wrap' && (
         <div className="tab-bar-overview-header" data-mono-keep-focus="true" onClick={() => !isDesktop && setShowOverview(false)}>
           <span className="tab-bar-overview-title">OPEN EDITORS</span>
           <span className="tab-bar-overview-count">{tabs.length}</span>
@@ -1397,6 +1576,42 @@ export const Tabs: React.FC<TabsProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {shouldRenderRope && (
+        <RopeTabsOverlay
+          tabs={tabs.map((tab) => ({
+            id: tab.id,
+            title: tab.title,
+            icon: tab.icon,
+            filePath: tab.filePath,
+            readOnly: tab.readOnly,
+            dirty: isDirty(tab.id),
+            decoration: tab.filePath ? decorations[tab.filePath] : null,
+          }))}
+          activeTabId={activeTabId}
+          showIcons={showTabsIconOnPopup}
+          barTopY={ropeLaunch.barTopY}
+          barLeftX={ropeLaunch.barLeftX}
+          barWidth={ropeLaunch.barWidth}
+          initialPullIndex={ropeLaunch.initialPullIndex}
+          initialPullOffsetY={ropeLaunch.initialPullOffsetY}
+          livePullRef={activeRopePullRef}
+          onSelectTab={(tabId) => {
+            setPeekState(null);
+            if (tabId !== activeTabId) {
+              triggerTabSwitchFeedback(tabId);
+            }
+            setActiveTab(tabId);
+          }}
+          onCloseTab={handleClose}
+          onDismiss={() => {
+            activeRopePullRef.current = null;
+            ropeTouchCleanupRef.current?.();
+            ropeTouchCleanupRef.current = null;
+            setShowOverview(false);
+          }}
+        />
+      )}
     </>
   );
 };
