@@ -166,6 +166,7 @@ export const registerCoreMenus = (forceRefresh = false): void => {
   
   registerMenuItems('activitybar/settings', [
     { id: 's0', label: t('Command Palette'),    icon: 'terminal', shortcut: 'Ctrl+Shift+P', onClick: () => commands.executeCommand('workbench.action.showCommands'), order: 10 },
+    { id: 's0-tpl', label: t('New Project from Template…'), icon: 'new-folder', onClick: () => commands.executeCommand('workbench.action.openTemplates'), order: 15 },
     { id: 'sep1', type: 'separator', order: 20 },
     { id: 's1', label: t('Settings'),           icon: 'settings', shortcut: 'Ctrl+,',       onClick: () => commands.executeCommand('workbench.action.openSettings'), order: 30 },
     { id: 's2', label: t('Keyboard Shortcuts'), icon: 'keyboard', shortcut: 'Ctrl+K Ctrl+S',onClick: () => commands.executeCommand('workbench.action.openGlobalKeybindings'), order: 40 },

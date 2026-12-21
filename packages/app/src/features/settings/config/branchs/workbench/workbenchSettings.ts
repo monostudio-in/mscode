@@ -143,7 +143,7 @@ export const workbenchSection: IConfigurationSection = {
       title: 'Settings Page Layout',
       subCategory: 'Appearance',
       type: 'image_select_option',
-      defaultValue: 'all',
+      defaultValue: 'paginated',
       order: 20,
       tags: ['settings', 'layout', 'menu', 'categories', 'pages'],
       markdownDescription:
@@ -431,13 +431,19 @@ export const workbenchSection: IConfigurationSection = {
     'workbench.sidebar.position': {
       title: 'Sidebar Position',
       subCategory: 'Sidebar',
-      type: 'select',
+      type: 'image_select_option',
       defaultValue: 'left',
-      enum: ['left', 'right'],
-      enumItemLabels: ['Left (Default)', 'Right'],
-      enumDescriptions: [
-        'Dock the primary sidebar on the left side of the workbench.',
-        'Dock the primary sidebar on the right side of the workbench.',
+      options: [
+        {
+          label: 'Left (Default)',
+          value: 'left',
+          description: 'Dock the primary sidebar on the left side of the workbench.',
+        },
+        {
+          label: 'Right',
+          value: 'right',
+          description: 'Dock the primary sidebar on the right side of the workbench.',
+        },
       ],
       tags: ['sidebar', 'position', 'left', 'right', 'layout', 'workbench'],
       markdownDescription:
@@ -447,13 +453,19 @@ export const workbenchSection: IConfigurationSection = {
     'workbench.sidebar.hamburgerOnOpen': {
       title: 'Hamburger Menu on Open Sidebar',
       subCategory: 'Sidebar',
-      type: 'select',
+      type: 'image_select_option',
       defaultValue: 'show',
-      enum: ['show', 'hide'],
-      enumItemLabels: ['Show (Default)', 'Hide'],
-      enumDescriptions: [
-        'Keep the hamburger menu button visible while the sidebar is open.',
-        'Hide the hamburger menu button while the sidebar is open (still shown when collapsed or hidden).',
+      options: [
+        {
+          label: 'Show (Default)',
+          value: 'show',
+          description: 'Keep the hamburger menu button visible while the sidebar is open.',
+        },
+        {
+          label: 'Hide',
+          value: 'hide',
+          description: 'Hide the hamburger menu button while the sidebar is open (still shown when collapsed or hidden).',
+        },
       ],
       tags: ['sidebar', 'hamburger', 'menu', 'visibility', 'open', 'hide', 'show'],
       markdownDescription:
@@ -484,13 +496,19 @@ export const workbenchSection: IConfigurationSection = {
     'workbench.activityBar.position': {
       title: 'Activity Bar Position',
       subCategory: 'Activity Bar',
-      type: 'select',
+      type: 'image_select_option',
       defaultValue: 'left',
-      enum: ['left', 'right'],
-      enumItemLabels: ['Left (Default)', 'Right'],
-      enumDescriptions: [
-        'Place the Activity Bar and hamburger menu on the left side.',
-        'Place the Activity Bar and hamburger menu on the right side.',
+      options: [
+        {
+          label: 'Left (Default)',
+          value: 'left',
+          description: 'Place the Activity Bar and hamburger menu on the left side.',
+        },
+        {
+          label: 'Right',
+          value: 'right',
+          description: 'Place the Activity Bar and hamburger menu on the right side.',
+        },
       ],
       order: 1,
       tags: ['activityBar', 'position', 'left', 'right', 'hamburger', 'layout', 'workbench'],
@@ -501,22 +519,34 @@ export const workbenchSection: IConfigurationSection = {
     'workbench.activityBar.yAxisPosition': {
       title: 'Activity Bar Y-Axis Position',
       subCategory: 'Activity Bar',
-      type: 'select',
+      type: 'image_select_option',
       defaultValue: 'side',
-      enum: ['side', 'split-top-bottom', 'split-bottom-top', 'top', 'bottom'],
-      enumItemLabels: [
-        'Vertical Side (Default)',
-        'Split: Top & Bottom (1 2)',
-        'Split: Bottom to Top (2 1)',
-        'Keep at Top (No Split)',
-        'Keep at Bottom (No Split)',
-      ],
-      enumDescriptions: [
-        'Classic vertical rail along the left or right edge of the sidebar.',
-        'Show primary items (Files, Search, Git…) horizontally at the top and bottom items (Accounts, Settings: 1 2) horizontally at the bottom.',
-        'Show bottom items (Settings, Accounts: 2 1) horizontally at the top and primary items horizontally at the bottom.',
-        'Keep all Activity Bar items together horizontally at the top (no split).',
-        'Keep all Activity Bar items together horizontally at the bottom (no split).',
+      options: [
+        {
+          label: 'Vertical Side (Default)',
+          value: 'side',
+          description: 'Classic vertical rail along the left or right edge of the sidebar.',
+        },
+        {
+          label: 'Split: Top & Bottom (1 2)',
+          value: 'split-top-bottom',
+          description: 'Show primary items (Files, Search, Git…) at the top and Accounts/Settings (2) at the bottom right.',
+        },
+        {
+          label: 'Split: Bottom to Top (2 1)',
+          value: 'split-bottom-top',
+          description: 'Show Accounts/Settings (2) at the top right and primary items (1) along the bottom.',
+        },
+        {
+          label: 'Keep at Top (No Split)',
+          value: 'top',
+          description: 'Keep all Activity Bar items together horizontally at the top.',
+        },
+        {
+          label: 'Keep at Bottom (No Split)',
+          value: 'bottom',
+          description: 'Keep all Activity Bar items together horizontally at the bottom.',
+        },
       ],
       order: 2,
       tags: ['activityBar', 'yaxis', 'top', 'bottom', 'split', 'horizontal', 'vertical', 'layout'],
@@ -559,6 +589,35 @@ export const workbenchSection: IConfigurationSection = {
       tags: ['activityBar', 'icon', 'size', 'scale'],
       markdownDescription:
         'Controls the size of icons inside the Activity Bar in pixels (`12`–`32`, default `16`).',
+    },
+
+    // --- Templates ---
+    'templates.startupPrompt': {
+      title: 'Template Startup Prompt',
+      subCategory: 'Templates',
+      type: 'select',
+      defaultValue: 'prompt',
+      enum: ['prompt', 'never'],
+      enumItemLabels: ['Ask on empty launch (Default)', 'Never show at startup'],
+      enumDescriptions: [
+        'Offer to start from a template when launching without a restored workspace.',
+        'Do not show the template startup prompt automatically.',
+      ],
+      order: 1,
+      tags: ['templates', 'startup', 'starter', 'prompt', 'new project'],
+      markdownDescription:
+        'Controls whether Mono Studio prompts to start from a template on launches when no workspace is restored.',
+    },
+
+    'templates.remoteUrl': {
+      title: 'Template Registry URL',
+      subCategory: 'Templates',
+      type: 'string',
+      defaultValue: 'https://cdn.jsdelivr.net/gh/monostudio-in/template-registry@main/catalog/templates.json',
+      order: 2,
+      tags: ['templates', 'registry', 'remote', 'catalog', 'url'],
+      markdownDescription:
+        'URL of the remote Starter Templates catalog JSON. Bundled HTML and Vanilla JS templates remain available offline even if this URL cannot be reached.',
     },
     // ── Quick Keyboard (Mobile) ──────────────────────────────────────────────
     'workbench.editor.quickKeyboard.singleRowKeys': {
@@ -1356,6 +1415,109 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       enumItemLabels: ['Both (Ghost Text + Completion Palette)', 'Completion Palette Only', 'Ghost Shadow Text Only'],
       tags: ['explorer', 'suggestions', 'ghost', 'palette', 'autocomplete'],
       markdownDescription: 'Controls whether Explorer name suggestions appear as inline ghost/shadow text, an editor-style completion dropdown palette, or both.',
+    },
+    'explorer.autoRefresh': {
+      title: 'Auto Refresh Explorer',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['explorer', 'refresh', 'sync', 'watch'],
+      markdownDescription: 'Automatically detect external file and folder changes in expanded visible Explorer directories without reloading unchanged folders.',
+    },
+    'explorer.autoRefresh.onFocus': {
+      title: 'Auto Refresh on App Focus',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['explorer', 'refresh', 'focus', 'resume'],
+      markdownDescription: 'Check expanded Explorer folders when returning to the app or focusing the window.',
+    },
+    'explorer.autoRefresh.pollSeconds': {
+      title: 'Auto Refresh Poll Interval (seconds)',
+      subCategory: 'Explorer',
+      type: 'number',
+      defaultValue: 8,
+      minimum: 0,
+      maximum: 120,
+      tags: ['explorer', 'refresh', 'poll', 'battery'],
+      markdownDescription: 'Lightweight background check interval while Explorer is visible and the app is in the foreground. Set to `0` to disable polling.',
+    },
+    'explorer.autoRefresh.maxVisibleDirs': {
+      title: 'Auto Refresh Max Visible Directories',
+      subCategory: 'Explorer',
+      type: 'number',
+      defaultValue: 40,
+      minimum: 5,
+      maximum: 200,
+      tags: ['explorer', 'refresh', 'performance'],
+      markdownDescription: 'Maximum number of expanded visible directories checked per auto-refresh cycle.',
+    },
+    'explorer.autoRefresh.ignoreDirs': {
+      title: 'Auto Refresh Ignore Directories',
+      subCategory: 'Explorer',
+      type: 'array',
+      defaultValue: [
+        'node_modules',
+        '.git',
+        '.next',
+        '.nuxt',
+        '.cache',
+        'dist',
+        'build',
+        'coverage',
+        '.turbo',
+        '.vite',
+        '__pycache__',
+        '.gradle',
+        '.idea',
+        'out',
+      ],
+      tags: ['explorer', 'refresh', 'ignore', 'performance'],
+      markdownDescription: 'Directory names skipped during automatic refresh and default deep filter indexing.',
+    },
+    'explorer.highlightNewItems': {
+      title: 'Highlight Newly Detected Items',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['explorer', 'refresh', 'highlight'],
+      markdownDescription: 'Briefly highlight items newly detected during an Explorer auto-refresh.',
+    },
+    'explorer.filter.deepSearch': {
+      title: 'Filter Inside Collapsed Folders',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['explorer', 'filter', 'search', 'index'],
+      markdownDescription: 'Lazily build a lightweight per-root name index when focusing or typing in the Explorer filter so files inside collapsed folders are found immediately.',
+    },
+    'explorer.filter.maxIndexedEntries': {
+      title: 'Filter Max Indexed Entries',
+      subCategory: 'Explorer',
+      type: 'number',
+      defaultValue: 50000,
+      minimum: 1000,
+      maximum: 250000,
+      tags: ['explorer', 'filter', 'index', 'performance'],
+      markdownDescription: 'Safety cap on the number of entries stored per workspace root in the Explorer deep-filter name index.',
+    },
+    'explorer.filter.includeIgnored': {
+      title: 'Filter Include Ignored Folders by Default',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: false,
+      tags: ['explorer', 'filter', 'ignore'],
+      markdownDescription: 'Include ignored directories such as `node_modules` and `dist` when building the Explorer deep filter index.',
+    },
+    'explorer.filter.debounceMs': {
+      title: 'Filter Input Debounce (ms)',
+      subCategory: 'Explorer',
+      type: 'number',
+      defaultValue: 120,
+      minimum: 0,
+      maximum: 500,
+      tags: ['explorer', 'filter', 'debounce'],
+      markdownDescription: 'Debounce delay applied while typing in the Explorer filter bar.',
     },
     
     // --- Search ---

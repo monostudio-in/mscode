@@ -2194,4 +2194,258 @@ export const TeardropHitboxLivePreview: React.FC<{
   );
 });
 
+// ─── Live Activity Bar: Inside Sidebar Preview ─────────────────────────────
 
+export const ActivityBarInsideSidebarLivePreview: React.FC<{ value: unknown }> = ({ value }) => {
+  const yAxisRaw = String(useSettingsStore((s) => s.settings['workbench.activityBar.yAxisPosition']) ?? 'side');
+  const barPos = useSettingsStore((s) => s.settings['workbench.activityBar.position']) === 'right' ? 'right' : 'left';
+  const isHorizontal = yAxisRaw !== 'side';
+  const inside = Boolean(value) && isHorizontal;
+  const isSplit = yAxisRaw === 'split-top-bottom' || yAxisRaw === 'split-bottom-top';
+  const topIsSecondary = yAxisRaw === 'split-bottom-top';
+  const showTop = yAxisRaw === 'top' || isSplit;
+  const showBottom = yAxisRaw === 'bottom' || isSplit;
+  const sideW = 104;
+  const sideX = barPos === 'right' ? 280 - sideW : 0;
+  const editorX = barPos === 'right' ? 12 : sideW + 14;
+  const stripX = inside ? sideX : 0;
+  const stripW = inside ? sideW : 280;
+
+  return (
+    <div className="ms-setting-live-svg-card" style={{ opacity: isHorizontal ? 1 : 0.65 }}>
+      <div className="ms-setting-live-meta">
+        <span>{t('Horizontal Activity Bar placement')}</span>
+        <strong>
+          {!isHorizontal
+            ? t('Vertical Side Mode')
+            : inside
+              ? t('Inside Sidebar Drawer')
+              : t('Full-Width Outer Strip')}
+        </strong>
+      </div>
+      <svg
+        viewBox="0 0 280 96"
+        style={{ width: '100%', maxWidth: '340px', height: '96px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="280" height="96" rx="6" fill={SVG_BG} stroke="var(--ms-border-light, #3a3a3a)" strokeWidth="1" />
+        {/* Sidebar drawer */}
+        <rect x={sideX} y="0" width={sideW} height="96" fill={SVG_SIDE} opacity="0.72" />
+        <line
+          x1={barPos === 'right' ? sideX : sideW}
+          y1="0"
+          x2={barPos === 'right' ? sideX : sideW}
+          y2="96"
+          stroke="var(--ms-border-light, #3a3a3a)"
+          strokeWidth="1"
+        />
+
+        {/* Explorer lines */}
+        {[34, 46, 58].map((y, idx) => (
+          <rect key={y} x={sideX + 10} y={y} width={66 - idx * 12} height="5" rx="2" fill={SVG_TEXT} opacity="0.55" />
+        ))}
+
+        {/* Editor lines */}
+        {[30, 44, 58, 72].map((y, idx) => (
+          <rect key={y} x={editorX} y={y} width={132 - (idx % 3) * 28} height="5.5" rx="2" fill={SVG_TEXT} opacity="0.45" />
+        ))}
+
+        {isHorizontal ? (
+          <>
+            {showTop && (
+              <g>
+                <rect x={stripX} y="0" width={stripW} height="20" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" />
+                <rect x={stripX + 8} y="5" width="10" height="10" rx="2" fill={topIsSecondary ? SVG_FADED : SVG_ACCENT} />
+                <rect x={stripX + 24} y="5" width="10" height="10" rx="2" fill={SVG_FADED} opacity="0.7" />
+                <rect x={stripX + 40} y="5" width="10" height="10" rx="2" fill={SVG_FADED} opacity="0.55" />
+                <circle cx={stripX + stripW - 12} cy="10" r="4" fill={SVG_ACCENT} opacity="0.9" />
+              </g>
+            )}
+            {showBottom && (
+              <g>
+                <rect x={stripX} y="76" width={stripW} height="20" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" />
+                {topIsSecondary ? (
+                  <>
+                    <rect x={stripX + 8} y="81" width="10" height="10" rx="2" fill={SVG_ACCENT} />
+                    <rect x={stripX + 24} y="81" width="10" height="10" rx="2" fill={SVG_FADED} opacity="0.7" />
+                    <rect x={stripX + 40} y="81" width="10" height="10" rx="2" fill={SVG_FADED} opacity="0.55" />
+                  </>
+                ) : (
+                  <>
+                    <circle cx={stripX + stripW - 26} cy="86" r="4" fill={SVG_FADED} opacity="0.8" />
+                    <circle cx={stripX + stripW - 12} cy="86" r="4" fill={SVG_ACCENT} opacity="0.9" />
+                  </>
+                )}
+              </g>
+            )}
+          </>
+        ) : (
+          <g>
+            <rect x={barPos === 'right' ? 256 : 0} y="0" width="24" height="96" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1" strokeDasharray="3 2" />
+            <text x="140" y="52" textAnchor="middle" fill={SVG_FADED} fontSize="10" fontFamily="monospace">
+              Switch Y-Axis to Top/Bottom/Split
+            </text>
+          </g>
+        )}
+      </svg>
+    </div>
+  );
+};
+
+// ─── Live Activity Bar: Width / Thickness Preview ──────────────────────────
+
+export const ActivityBarWidthLivePreview: React.FC<{
+  value: unknown;
+  onChange: (nextVal: number) => void;
+}> = ({ value, onChange }) => {
+  const yAxisRaw = String(useSettingsStore((s) => s.settings['workbench.activityBar.yAxisPosition']) ?? 'side');
+  const iconSizeSetting = Math.max(12, Math.min(32, Math.round(Number(useSettingsStore((s) => s.settings['workbench.activityBar.iconSize']) ?? 16))));
+  const isHorizontal = yAxisRaw !== 'side';
+  const px = Math.max(28, Math.min(72, Math.round(Number(value) || 44)));
+  const scaledThick = Math.round(20 + ((px - 28) / (72 - 28)) * 30);
+  const glyph = Math.max(10, Math.min(scaledThick - 8, Math.round(iconSizeSetting * 0.85)));
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>{isHorizontal ? t('Strip height (horizontal mode)') : t('Rail width (vertical mode)')}</span>
+        <strong>{px}px</strong>
+      </div>
+      <svg
+        viewBox="0 0 280 78"
+        style={{ width: '100%', maxWidth: '340px', height: '78px', display: 'block' }}
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="280" height="78" rx="6" fill={SVG_BG} stroke="var(--ms-border-light, #3a3a3a)" strokeWidth="1" />
+        {isHorizontal ? (
+          <>
+            <rect x="0" y="0" width="280" height={scaledThick} fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" />
+            {[0, 1, 2, 3].map((i) => (
+              <rect
+                key={i}
+                x={14 + i * (glyph + 16)}
+                y={(scaledThick - glyph) / 2}
+                width={glyph}
+                height={glyph}
+                rx={3}
+                fill={i === 0 ? SVG_ACCENT : SVG_FADED}
+                opacity={i === 0 ? 0.95 : 0.65}
+              />
+            ))}
+            <text x="268" y={scaledThick / 2 + 3.5} textAnchor="end" fill={SVG_ACCENT} fontSize="10" fontWeight="700" fontFamily="monospace">
+              {px}px
+            </text>
+          </>
+        ) : (
+          <>
+            <rect x="0" y="0" width={scaledThick} height="78" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1.2" />
+            {[0, 1, 2].map((i) => (
+              <rect
+                key={i}
+                x={(scaledThick - glyph) / 2}
+                y={10 + i * (glyph + 10)}
+                width={glyph}
+                height={glyph}
+                rx={3}
+                fill={i === 0 ? SVG_ACCENT : SVG_FADED}
+                opacity={i === 0 ? 0.95 : 0.65}
+              />
+            ))}
+            <line x1={scaledThick + 8} y1="12" x2={scaledThick + 8} y2="66" stroke={SVG_ACCENT} strokeWidth="1.2" strokeDasharray="3 2" />
+            <text x={scaledThick + 18} y="43" fill={SVG_ACCENT} fontSize="10" fontWeight="700" fontFamily="monospace">
+              ← {px}px wide
+            </text>
+          </>
+        )}
+      </svg>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+        <span style={{ fontSize: '11px', color: SVG_FADED }}>28px</span>
+        <input
+          type="range"
+          min={28}
+          max={72}
+          step={1}
+          value={px}
+          onChange={(e) => onChange(Math.max(28, Math.min(72, Number(e.target.value) || 44)))}
+          aria-label={t('Activity Bar Width (px)')}
+          style={{ flex: 1, accentColor: 'var(--ms-accent, #007acc)', cursor: 'pointer' }}
+        />
+        <span style={{ fontSize: '11px', color: SVG_FADED }}>72px</span>
+      </div>
+    </div>
+  );
+};
+
+// ─── Live Activity Bar: Icon Size Preview ──────────────────────────────────
+
+export const ActivityBarIconSizeLivePreview: React.FC<{
+  value: unknown;
+  onChange: (nextVal: number) => void;
+}> = ({ value, onChange }) => {
+  const px = Math.max(12, Math.min(32, Math.round(Number(value) || 16)));
+  const iconNames: Array<'files' | 'search' | 'source-control' | 'extensions' | 'settings'> = [
+    'files',
+    'search',
+    'source-control',
+    'extensions',
+    'settings',
+  ];
+
+  return (
+    <div className="ms-setting-live-svg-card">
+      <div className="ms-setting-live-meta">
+        <span>{t('Live icon scale')}</span>
+        <strong>{px}px</strong>
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-around',
+          minHeight: '56px',
+          padding: '8px 12px',
+          background: SVG_SIDE,
+          border: '1px solid var(--ms-border-light, #3a3a3a)',
+          borderRadius: '6px',
+        }}
+      >
+        {iconNames.map((name, idx) => (
+          <div
+            key={name}
+            style={{
+              width: `${Math.max(32, px + 14)}px`,
+              height: `${Math.max(32, px + 14)}px`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '6px',
+              background: idx === 0 ? 'rgba(0, 122, 204, 0.16)' : 'transparent',
+              borderBottom: idx === 0 ? `2px solid ${SVG_ACCENT}` : '2px solid transparent',
+              transition: 'width 120ms ease, height 120ms ease',
+            }}
+          >
+            <Icon
+              name={name}
+              size={px}
+              color={idx === 0 ? SVG_ACCENT : SVG_TEXT}
+            />
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+        <span style={{ fontSize: '11px', color: SVG_FADED }}>12px</span>
+        <input
+          type="range"
+          min={12}
+          max={32}
+          step={1}
+          value={px}
+          onChange={(e) => onChange(Math.max(12, Math.min(32, Number(e.target.value) || 16)))}
+          aria-label={t('Activity Bar Icon Size (px)')}
+          style={{ flex: 1, accentColor: 'var(--ms-accent, #007acc)', cursor: 'pointer' }}
+        />
+        <span style={{ fontSize: '11px', color: SVG_FADED }}>32px</span>
+      </div>
+    </div>
+  );
+};

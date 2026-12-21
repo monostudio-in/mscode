@@ -1521,6 +1521,220 @@ export function getSettingOptionSvg(
       );
     }
 
+    case 'workbench.activityBar.position': {
+      const isRight = val === 'right';
+      const barX = isRight ? 100 : 0;
+      const sideX = isRight ? 66 : 20;
+      const editorX = isRight ? 10 : 62;
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x={sideX} y="0" width="34" height="120" fill={SVG_SIDE} opacity="0.7" />
+          <rect x={barX} y="0" width="20" height="120" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1" strokeOpacity="0.6" />
+          {/* Hamburger */}
+          <rect x={barX + 5} y="10" width="10" height="1.6" rx="0.8" fill={SVG_BRIGHT} />
+          <rect x={barX + 5} y="14" width="10" height="1.6" rx="0.8" fill={SVG_BRIGHT} />
+          <rect x={barX + 5} y="18" width="10" height="1.6" rx="0.8" fill={SVG_BRIGHT} />
+          {/* Primary icons */}
+          <rect x={barX + 5} y="30" width="10" height="10" rx="2" fill={SVG_ACCENT} />
+          <rect x={barX + 5} y="46" width="10" height="10" rx="2" fill={SVG_FADED} opacity="0.65" />
+          <rect x={barX + 5} y="62" width="10" height="10" rx="2" fill={SVG_FADED} opacity="0.5" />
+          {/* Secondary icons */}
+          <circle cx={barX + 10} cy="94" r="4.5" fill={SVG_FADED} opacity="0.7" />
+          <circle cx={barX + 10} cy="108" r="4.5" fill={SVG_TEXT} opacity="0.75" />
+          {/* Code lines */}
+          {[26, 40, 54, 68, 82].map((y, i) => (
+            <rect key={y} x={editorX} y={y} width={44 - (i % 3) * 10} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.55" />
+          ))}
+          <text x={isRight ? 10 : 62} y="108" fill={SVG_ACCENT} fontSize="9" fontWeight="700" fontFamily="monospace">
+            {isRight ? 'RIGHT' : 'LEFT'}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'workbench.activityBar.yAxisPosition': {
+      const renderStripIcons = (y: number, kind: 'primary' | 'secondary' | 'all') => (
+        <g>
+          {/* Hamburger on left */}
+          {(kind === 'primary' || kind === 'all') && (
+            <g>
+              <rect x="6" y={y + 5} width="8" height="1.3" rx="0.6" fill={SVG_BRIGHT} />
+              <rect x="6" y={y + 8} width="8" height="1.3" rx="0.6" fill={SVG_BRIGHT} />
+              <rect x="6" y={y + 11} width="8" height="1.3" rx="0.6" fill={SVG_BRIGHT} />
+            </g>
+          )}
+          {(kind === 'primary' || kind === 'all') && (
+            <g>
+              <rect x="20" y={y + 4.5} width="9" height="9" rx="2" fill={SVG_ACCENT} />
+              <rect x="33" y={y + 4.5} width="9" height="9" rx="2" fill={SVG_FADED} opacity="0.7" />
+              <rect x="46" y={y + 4.5} width="9" height="9" rx="2" fill={SVG_FADED} opacity="0.55" />
+            </g>
+          )}
+          {(kind === 'secondary' || kind === 'all') && (
+            <g>
+              <circle cx="96" cy={y + 9} r="4" fill={SVG_FADED} opacity="0.85" />
+              <circle cx="109" cy={y + 9} r="4" fill={SVG_BRIGHT} opacity="0.9" />
+            </g>
+          )}
+          {kind === 'primary' && (
+            <text x="110" y={y + 12} textAnchor="end" fill={SVG_ACCENT} fontSize="8" fontWeight="700" fontFamily="monospace">1</text>
+          )}
+          {kind === 'secondary' && (
+            <text x="8" y={y + 12} fill={SVG_ACCENT} fontSize="8" fontWeight="700" fontFamily="monospace">2</text>
+          )}
+        </g>
+      );
+
+      if (val === 'split-top-bottom') {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <rect x="0" y="0" width="120" height="18" fill={SVG_SIDE} />
+            <line x1="0" y1="18" x2="120" y2="18" stroke={SVG_ACCENT} strokeWidth="1.2" />
+            {renderStripIcons(0, 'primary')}
+            <rect x="0" y="18" width="32" height="84" fill={SVG_SIDE} opacity="0.55" />
+            {[34, 48, 62, 76].map((y, i) => (
+              <rect key={y} x="40" y={y} width={62 - (i % 2) * 18} height="5.5" rx="1.5" fill={SVG_TEXT} opacity="0.55" />
+            ))}
+            <rect x="0" y="102" width="120" height="18" fill={SVG_SIDE} />
+            <line x1="0" y1="102" x2="120" y2="102" stroke={SVG_ACCENT} strokeWidth="1.2" />
+            {renderStripIcons(102, 'secondary')}
+          </svg>
+        );
+      }
+
+      if (val === 'split-bottom-top') {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <rect x="0" y="0" width="120" height="18" fill={SVG_SIDE} />
+            <line x1="0" y1="18" x2="120" y2="18" stroke={SVG_ACCENT} strokeWidth="1.2" />
+            {renderStripIcons(0, 'secondary')}
+            <rect x="0" y="18" width="32" height="84" fill={SVG_SIDE} opacity="0.55" />
+            {[34, 48, 62, 76].map((y, i) => (
+              <rect key={y} x="40" y={y} width={62 - (i % 2) * 18} height="5.5" rx="1.5" fill={SVG_TEXT} opacity="0.55" />
+            ))}
+            <rect x="0" y="102" width="120" height="18" fill={SVG_SIDE} />
+            <line x1="0" y1="102" x2="120" y2="102" stroke={SVG_ACCENT} strokeWidth="1.2" />
+            {renderStripIcons(102, 'primary')}
+          </svg>
+        );
+      }
+
+      if (val === 'top') {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <rect x="0" y="0" width="120" height="18" fill={SVG_SIDE} />
+            <line x1="0" y1="18" x2="120" y2="18" stroke={SVG_ACCENT} strokeWidth="1.4" />
+            {renderStripIcons(0, 'all')}
+            <rect x="0" y="18" width="32" height="102" fill={SVG_SIDE} opacity="0.55" />
+            {[38, 52, 66, 80].map((y, i) => (
+              <rect key={y} x="40" y={y} width={62 - (i % 2) * 18} height="5.5" rx="1.5" fill={SVG_TEXT} opacity="0.55" />
+            ))}
+            <text x="40" y="106" fill={SVG_ACCENT} fontSize="8.5" fontWeight="700" fontFamily="monospace">ALL TOP</text>
+          </svg>
+        );
+      }
+
+      if (val === 'bottom') {
+        return (
+          <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <rect width="120" height="120" fill={SVG_BG} />
+            <rect x="0" y="0" width="32" height="102" fill={SVG_SIDE} opacity="0.55" />
+            {[20, 34, 48, 62].map((y, i) => (
+              <rect key={y} x="40" y={y} width={62 - (i % 2) * 18} height="5.5" rx="1.5" fill={SVG_TEXT} opacity="0.55" />
+            ))}
+            <text x="40" y="88" fill={SVG_ACCENT} fontSize="8.5" fontWeight="700" fontFamily="monospace">ALL BOTTOM</text>
+            <rect x="0" y="102" width="120" height="18" fill={SVG_SIDE} />
+            <line x1="0" y1="102" x2="120" y2="102" stroke={SVG_ACCENT} strokeWidth="1.4" />
+            {renderStripIcons(102, 'all')}
+          </svg>
+        );
+      }
+
+      // Default: 'side'
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="0" y="0" width="20" height="120" fill={SVG_SIDE} stroke={SVG_ACCENT} strokeWidth="1" strokeOpacity="0.6" />
+          <rect x="20" y="0" width="32" height="120" fill={SVG_SIDE} opacity="0.55" />
+          <rect x="5" y="10" width="10" height="1.5" rx="0.7" fill={SVG_BRIGHT} />
+          <rect x="5" y="14" width="10" height="1.5" rx="0.7" fill={SVG_BRIGHT} />
+          <rect x="5" y="18" width="10" height="1.5" rx="0.7" fill={SVG_BRIGHT} />
+          <rect x="5" y="30" width="10" height="10" rx="2" fill={SVG_ACCENT} />
+          <rect x="5" y="46" width="10" height="10" rx="2" fill={SVG_FADED} opacity="0.65" />
+          <rect x="5" y="62" width="10" height="10" rx="2" fill={SVG_FADED} opacity="0.5" />
+          <circle cx="10" cy="95" r="4.2" fill={SVG_FADED} opacity="0.75" />
+          <circle cx="10" cy="109" r="4.2" fill={SVG_BRIGHT} opacity="0.85" />
+          {[26, 40, 54, 68].map((y, i) => (
+            <rect key={y} x="62" y={y} width={46 - (i % 2) * 14} height="5.5" rx="1.5" fill={SVG_TEXT} opacity="0.55" />
+          ))}
+          <text x="62" y="106" fill={SVG_ACCENT} fontSize="8.5" fontWeight="700" fontFamily="monospace">SIDE</text>
+        </svg>
+      );
+    }
+
+    case 'workbench.sidebar.position': {
+      const isRight = val === 'right';
+      const sideX = isRight ? 72 : 0;
+      const codeX = isRight ? 10 : 58;
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x={sideX} y="0" width="48" height="120" fill={SVG_SIDE} />
+          <line x1={isRight ? 72 : 48} y1="0" x2={isRight ? 72 : 48} y2="120" stroke={SVG_ACCENT} strokeWidth="1.6" />
+          <rect x={sideX + 8} y="16" width="28" height="5" rx="1.5" fill={SVG_ACCENT} opacity="0.9" />
+          <rect x={sideX + 12} y="30" width="26" height="4.5" rx="1.5" fill={SVG_TEXT} opacity="0.65" />
+          <rect x={sideX + 12} y="42" width="20" height="4.5" rx="1.5" fill={SVG_FADED} opacity="0.65" />
+          <rect x={sideX + 8} y="56" width="26" height="4.5" rx="1.5" fill={SVG_TEXT} opacity="0.55" />
+          {[24, 38, 52, 66, 80].map((y, i) => (
+            <rect key={y} x={codeX} y={y} width={48 - (i % 3) * 10} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.55" />
+          ))}
+          <text x={codeX} y="106" fill={SVG_ACCENT} fontSize="9" fontWeight="700" fontFamily="monospace">
+            {isRight ? 'RIGHT' : 'LEFT'}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'workbench.sidebar.hamburgerOnOpen': {
+      const show = val === 'show';
+      return (
+        <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+          <rect width="120" height="120" fill={SVG_BG} />
+          <rect x="0" y="0" width="22" height="120" fill={SVG_SIDE} />
+          <rect x="22" y="0" width="44" height="120" fill={SVG_SIDE} opacity="0.62" />
+          <line x1="66" y1="0" x2="66" y2="120" stroke={SVG_BORDER} strokeWidth="1" />
+          {show ? (
+            <g>
+              <rect x="3" y="6" width="16" height="16" rx="3" fill={SVG_ACCENT} opacity="0.22" stroke={SVG_ACCENT} strokeWidth="1" />
+              <rect x="6" y="10" width="10" height="1.6" rx="0.8" fill={SVG_BRIGHT} />
+              <rect x="6" y="13.5" width="10" height="1.6" rx="0.8" fill={SVG_BRIGHT} />
+              <rect x="6" y="17" width="10" height="1.6" rx="0.8" fill={SVG_BRIGHT} />
+            </g>
+          ) : (
+            <g opacity="0.22">
+              <rect x="6" y="10" width="10" height="1.6" rx="0.8" fill={SVG_FADED} strokeDasharray="2 2" />
+              <rect x="6" y="17" width="10" height="1.6" rx="0.8" fill={SVG_FADED} strokeDasharray="2 2" />
+            </g>
+          )}
+          <rect x="6" y={show ? 32 : 14} width="10" height="10" rx="2" fill={SVG_ACCENT} />
+          <rect x="6" y={show ? 48 : 30} width="10" height="10" rx="2" fill={SVG_FADED} opacity="0.65" />
+          <rect x="30" y="18" width="26" height="5" rx="1.5" fill={SVG_TEXT} opacity="0.7" />
+          <rect x="30" y="32" width="22" height="4.5" rx="1.5" fill={SVG_FADED} opacity="0.55" />
+          <rect x="30" y="46" width="28" height="4.5" rx="1.5" fill={SVG_FADED} opacity="0.55" />
+          {[28, 44, 60].map((y, i) => (
+            <rect key={y} x="76" y={y} width={34 - i * 6} height="5" rx="1.5" fill={SVG_TEXT} opacity="0.45" />
+          ))}
+          <text x="74" y="106" fill={show ? SVG_ACCENT : SVG_FADED} fontSize="8.5" fontWeight="700" fontFamily="monospace">
+            {show ? 'SHOWN' : 'HIDDEN'}
+          </text>
+        </svg>
+      );
+    }
+
     default:
       return null;
   }

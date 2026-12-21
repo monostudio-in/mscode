@@ -1,0 +1,542 @@
+// packages/app/src/features/templates/templateSetupService.ts
+// Pure state-machine setup engine for Starter Templates:
+// Stage A (blocking, pre-open): terminal check -> mkdir -> scaffold files -> trust folder -> open workspace + mainFile.
+// Stage B (background, post-open): sequential extension installs with retry x3 -> notification card -> optional post.packages.
+
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import type {
+  CreateTemplateOptions,
+  ExtensionInstallTaskState,
+  TemplateExtensionRef,
+  TemplateRuntime,
+  TemplateSetupRun,
+} from './types';
+import {
+  DEFAULT_MS_PROJECTS_PATH,
+  appendLogLine,
+  formatExtensionKey,
+  resolveProjectFolderPath,
+  trimTrailingSlash,
+} from './templateHelpers';
+import { useTemplateStore } from './templateStore';
+import { useExplorerStore } from '@/features/explorer/store/exploreStore';
+import { useTabStore } from '@/store/tabStore';
+import { useModalStore } from '@/store/modalStore';
+import { useNotificationStore } from '@/store/notificationStore';
+import { useExtensionStore } from '@/features/extensions/store/extensionStore';
+import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { setWorkspaceTrusted } from '@/core/security/workspaceTrustStore';
+import { fs } from '@/core/fileSystem';
+import { t } from '@/core/l10n';
+
+let activeSetupAbort: AbortController | null = null;
+let isSetupRunning = false;
+
+export function cancelActiveTemplateSetup(): void {
+  if (activeSetupAbort) {
+    activeSetupAbort.abort();
+    activeSetupAbort = null;
+  }
+  isSetupRunning = false;
+  const current = useTemplateStore.getState().activeSetupRun;
+  if (current && (current.stage === 'stageA' || current.stage === 'stageB')) {
+    useTemplateStore.getState().setActiveSetupRun({
+      ...current,
+      stage: 'cancelled',
+      error: t('Setup cancelled'),
+    });
+  }
+}
+
+export async function resolveMsProjectsRoot(): Promise<string> {
+  try {
+    const uriRes = await Filesystem.getUri({ directory: Directory.Data, path: '' });
+    const dataPath = uriRes.uri.replace('file://', '');
+    const projectsPath = `${trimTrailingSlash(dataPath)}/projects`;
+    try {
+      await Filesystem.stat({ path: projectsPath });
+    } catch {
+      await Filesystem.mkdir({ path: projectsPath, recursive: true });
+    }
+    return projectsPath;
+  } catch {
+    return DEFAULT_MS_PROJECTS_PATH;
+  }
+}
+
+export async function listExistingFolderNames(parentDir: string): Promise<string[]> {
+  try {
+    const entries = await fs.readDir(parentDir);
+    if (Array.isArray(entries)) {
+      return entries.map((e: any) => String(e?.name || '')).filter(Boolean);
+    }
+  } catch {
+    /* ignore */
+  }
+  try {
+    const res = await Filesystem.readdir({ path: parentDir });
+    if (Array.isArray(res?.files)) {
+      return res.files.map((f: any) => String(f?.name || '')).filter(Boolean);
+    }
+  } catch {
+    /* folder may not exist yet — that's fine */
+  }
+  return [];
+}
+
+async function ensureDirRecursive(dirPath: string): Promise<void> {
+  const clean = trimTrailingSlash(dirPath);
+  if (!clean) return;
+  try {
+    if (typeof (fs as any).mkdir === 'function') {
+      await (fs as any).mkdir(clean);
+      return;
+    }
+  } catch {
+    /* fall through to Capacitor Filesystem */
+  }
+  try {
+    await Filesystem.mkdir({ path: clean, recursive: true });
+  } catch (err: any) {
+    // Ignore "already exists" errors
+    const msg = String(err?.message || '').toLowerCase();
+    if (!msg.includes('exist')) {
+      throw err;
+    }
+  }
+}
+
+async function writeProjectFile(filePath: string, content: string): Promise<void> {
+  const lastSlash = filePath.lastIndexOf('/');
+  if (lastSlash > 0) {
+    await ensureDirRecursive(filePath.slice(0, lastSlash));
+  }
+  try {
+    await fs.writeFile(filePath, content);
+    return;
+  } catch {
+    /* fall through to Capacitor Filesystem */
+  }
+  await Filesystem.writeFile({
+    path: filePath,
+    data: content,
+    encoding: 'utf8' as any,
+    recursive: true,
+  });
+}
+
+function getTitleText(raw: string | Record<string, string>): string {
+  if (typeof raw === 'string') return raw;
+  return raw.en || Object.values(raw)[0] || 'Template';
+}
+
+export async function ensureTerminalFacade(
+  runtime: TemplateRuntime,
+  onLog: (line: string) => void,
+  signal?: AbortSignal,
+): Promise<{ ok: boolean; error?: string }> {
+  const execMode = runtime === 'native' ? 'native' : 'proot';
+  onLog(t('Checking {0} terminal runtime…', runtime === 'native' ? 'Native' : 'Alpine'));
+
+  if (signal?.aborted) return { ok: false, error: t('Cancelled') };
+
+  const onboarding = useTerminalOnboardingStore.getState();
+  if (onboarding.completed) {
+    useSettingsStore.getState().updateSetting('terminal.defaultExecMode', execMode, 'user');
+    onLog(t('{0} terminal runtime ready.', runtime === 'native' ? 'Native' : 'Alpine'));
+    return { ok: true };
+  }
+
+  onLog(t('Configuring {0} terminal defaults…', runtime === 'native' ? 'Native' : 'Alpine'));
+  onboarding.completeOnboarding(execMode);
+  await new Promise((r) => setTimeout(r, 180));
+  if (signal?.aborted) return { ok: false, error: t('Cancelled') };
+  onLog(t('{0} terminal runtime ready.', runtime === 'native' ? 'Native' : 'Alpine'));
+  return { ok: true };
+}
+
+function createInitialRun(options: CreateTemplateOptions, fullPath: string): TemplateSetupRun {
+  const selectedSet = new Set(options.selectedExtensionIds);
+  const extensionTasks: ExtensionInstallTaskState[] = options.template.extensions
+    .filter((ext) => selectedSet.has(formatExtensionKey(ext)) || selectedSet.has(ext.id))
+    .map((ext) => ({
+      ref: ext,
+      resolvedId: formatExtensionKey(ext),
+      status: 'pending',
+      progress: 0,
+      retries: 0,
+    }));
+
+  return {
+    id: `tpl-${Date.now().toString(36)}`,
+    templateId: options.template.id,
+    templateTitle: getTitleText(options.template.title),
+    projectName: options.projectName.trim(),
+    projectPath: fullPath,
+    runtime: options.runtime,
+    sourceMode: options.sourceMode,
+    viteVariant: options.viteVariant,
+    openFolderAfterCreate: options.openFolderAfterCreate,
+    isAutoFlow: options.isAutoFlow,
+    startedAt: Date.now(),
+    stage: 'stageA',
+    steps: {
+      terminal: { status: 'pending', retries: 0 },
+      mkdir: { status: 'pending', retries: 0 },
+      scaffold: { status: 'pending', retries: 0 },
+      trust: { status: 'pending', retries: 0 },
+      open: { status: 'pending', retries: 0 },
+      extensions: {
+        status: extensionTasks.length > 0 ? 'pending' : 'skipped',
+        retries: 0,
+      },
+      packages: {
+        status: options.template.post?.packages ? 'pending' : 'skipped',
+        retries: 0,
+      },
+    },
+    extensionTasks,
+    logs: [],
+  };
+}
+
+function emitExtensionSummaryNotification(run: TemplateSetupRun): void {
+  const failed = run.extensionTasks.filter((task) => task.status === 'failed');
+  const installedCount = run.extensionTasks.filter((task) => task.status === 'done').length;
+  const total = run.extensionTasks.length;
+
+  const notificationStore = useNotificationStore.getState();
+
+  if (failed.length > 0) {
+    const failedNames = failed.map((f) => f.ref.name || f.ref.id).join(', ');
+    notificationStore.addNotification({
+      type: 'warning',
+      title: t('Template setup'),
+      message: t(
+        'Installed {0}/{1} extensions. Failed: {2}',
+        installedCount,
+        total,
+        failedNames,
+      ),
+      source: 'Templates',
+      actions: [
+        {
+          label: t('Retry'),
+          onClick: () => {
+            void retryFailedTemplateExtensions();
+          },
+        },
+        {
+          label: t('Skip'),
+          onClick: () => {
+            const cur = useTemplateStore.getState().activeSetupRun;
+            if (cur) {
+              useTemplateStore.getState().setActiveSetupRun({
+                ...cur,
+                stage: 'done',
+                steps: {
+                  ...cur.steps,
+                  extensions: { ...cur.steps.extensions, status: 'skipped' },
+                },
+              });
+            }
+          },
+        },
+      ],
+    });
+    return;
+  }
+
+  const actions =
+    !run.isAutoFlow || useTemplateStore.getState().preferencesShown
+      ? undefined
+      : [
+          {
+            label: t('Choose preferences'),
+            onClick: () => {
+              useTemplateStore.getState().setPreferencesOpen(true);
+            },
+          },
+        ];
+
+  notificationStore.addNotification({
+    type: 'info',
+    title: t('Template setup complete'),
+    message:
+      total > 0
+        ? t('{0} is ready ({1} extensions installed).', run.projectName, installedCount)
+        : t('{0} is ready.', run.projectName),
+    source: 'Templates',
+    ...(actions ? { actions } : {}),
+  });
+}
+
+async function runStageBExtensions(
+  initialRun: TemplateSetupRun,
+  signal?: AbortSignal,
+): Promise<void> {
+  let run: TemplateSetupRun = {
+    ...initialRun,
+    stage: 'stageB',
+    steps: {
+      ...initialRun.steps,
+      extensions: {
+        ...initialRun.steps.extensions,
+        status: initialRun.extensionTasks.length > 0 ? 'running' : 'skipped',
+      },
+    },
+  };
+  useTemplateStore.getState().setActiveSetupRun(run);
+
+  const extStore = useExtensionStore.getState();
+
+  for (let i = 0; i < run.extensionTasks.length; i++) {
+    if (signal?.aborted) return;
+    const task = run.extensionTasks[i]!;
+    if (task.status === 'done' || task.status === 'skipped') continue;
+
+    let succeeded = false;
+    let lastError = '';
+    const maxAttempts = 3;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (signal?.aborted) return;
+
+      const updatedTasks = run.extensionTasks.map((item, idx) =>
+        idx === i
+          ? { ...item, status: 'running' as const, retries: attempt - 1, progress: 20 * attempt }
+          : item,
+      );
+      run = { ...run, extensionTasks: updatedTasks };
+      useTemplateStore.getState().setActiveSetupRun(run);
+
+      const candidateKey = formatExtensionKey(task.ref);
+      const res = await extStore.installFromId(candidateKey);
+      if (res.ok) {
+        succeeded = true;
+        const doneTasks = run.extensionTasks.map((item, idx) =>
+          idx === i
+            ? { ...item, status: 'done' as const, resolvedId: res.id, progress: 100, error: undefined }
+            : item,
+        );
+        run = { ...run, extensionTasks: doneTasks };
+        useTemplateStore.getState().setActiveSetupRun(run);
+        break;
+      }
+
+      lastError = res.error || t('Install failed');
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 800 * attempt));
+      }
+    }
+
+    if (!succeeded) {
+      const failTasks = run.extensionTasks.map((item, idx) =>
+        idx === i
+          ? { ...item, status: 'failed' as const, error: lastError, retries: maxAttempts }
+          : item,
+      );
+      run = { ...run, extensionTasks: failTasks };
+      useTemplateStore.getState().setActiveSetupRun(run);
+    }
+  }
+
+  const anyFailed = run.extensionTasks.some((task) => task.status === 'failed');
+  run = {
+    ...run,
+    stage: anyFailed ? 'failed' : 'done',
+    steps: {
+      ...run.steps,
+      extensions: {
+        status: run.extensionTasks.length === 0 ? 'skipped' : anyFailed ? 'failed' : 'done',
+        retries: 0,
+        error: anyFailed ? t('Some extensions failed to install') : undefined,
+      },
+    },
+  };
+  useTemplateStore.getState().setActiveSetupRun(run);
+  emitExtensionSummaryNotification(run);
+}
+
+export async function retryFailedTemplateExtensions(): Promise<void> {
+  const current = useTemplateStore.getState().activeSetupRun;
+  if (!current) return;
+  const resetTasks = current.extensionTasks.map((task) =>
+    task.status === 'failed' ? { ...task, status: 'pending' as const, error: undefined } : task,
+  );
+  await runStageBExtensions({ ...current, extensionTasks: resetTasks });
+}
+
+export async function runTemplateSetup(
+  options: CreateTemplateOptions,
+): Promise<{ ok: boolean; projectPath: string; error?: string }> {
+  if (isSetupRunning) {
+    return { ok: false, projectPath: '', error: t('Another template setup is already running.') };
+  }
+
+  isSetupRunning = true;
+  const controller = new AbortController();
+  activeSetupAbort = controller;
+  const signal = options.signal ?? controller.signal;
+
+  const { parentDir, fullPath } = resolveProjectFolderPath(
+    options.msProjectsRoot,
+    options.customFolderPath,
+    options.template.category,
+    options.projectName,
+  );
+
+  let run = createInitialRun(options, fullPath);
+  const pushLog = (line: string) => {
+    run = { ...run, logs: appendLogLine(run.logs, line, 6) };
+    options.onLog?.(line);
+    options.onRunUpdate?.(run);
+    useTemplateStore.getState().setActiveSetupRun(run);
+  };
+  const updateStep = (
+    key: keyof TemplateSetupRun['steps'],
+    patch: Partial<TemplateSetupRun['steps'][typeof key]>,
+  ) => {
+    run = {
+      ...run,
+      steps: {
+        ...run.steps,
+        [key]: { ...run.steps[key], ...patch },
+      },
+    };
+    options.onRunUpdate?.(run);
+    useTemplateStore.getState().setActiveSetupRun(run);
+  };
+
+  try {
+    // Check if replacing an already-open workspace
+    const currentWorkspace = useExplorerStore.getState().workspacePath;
+    if (options.openFolderAfterCreate && currentWorkspace && currentWorkspace !== fullPath) {
+      const replaceBtn = t('Replace workspace');
+      const cancelBtn = t('Cancel');
+      const choice = await useModalStore.getState().showModal({
+        title: t('Replace current workspace?'),
+        message: t(
+          'A project folder is already open. Replace it with "{0}"?',
+          options.projectName,
+        ),
+        iconName: 'folder',
+        buttons: [replaceBtn, cancelBtn],
+      });
+      if (choice !== replaceBtn) {
+        run = { ...run, stage: 'cancelled' };
+        useTemplateStore.getState().setActiveSetupRun(run);
+        return { ok: false, projectPath: fullPath, error: t('Cancelled') };
+      }
+    }
+
+    // Step 1: Terminal runtime ensure
+    updateStep('terminal', { status: 'running' });
+    const termRes = await ensureTerminalFacade(options.runtime, pushLog, signal);
+    if (!termRes.ok) {
+      updateStep('terminal', { status: 'failed', error: termRes.error });
+      throw new Error(termRes.error || t('Terminal setup failed'));
+    }
+    updateStep('terminal', { status: 'done' });
+
+    if (signal.aborted) throw new Error(t('Setup cancelled'));
+
+    // Step 2: Atomic mkdir
+    updateStep('mkdir', { status: 'running' });
+    pushLog(t('Creating folder {0}…', options.projectName));
+    await ensureDirRecursive(parentDir);
+    const existing = await listExistingFolderNames(parentDir);
+    if (existing.some((n) => n.toLowerCase() === options.projectName.trim().toLowerCase())) {
+      const msg = t('Folder already exists');
+      updateStep('mkdir', { status: 'failed', error: msg });
+      throw new Error(msg);
+    }
+    await ensureDirRecursive(fullPath);
+    updateStep('mkdir', { status: 'done' });
+
+    if (signal.aborted) throw new Error(t('Setup cancelled'));
+
+    // Step 3: Scaffold files
+    updateStep('scaffold', { status: 'running' });
+    if (options.sourceMode === 'vite' && options.template.vite?.supported) {
+      const variant = options.viteVariant || options.template.vite.template;
+      pushLog(
+        t('Scaffolding via Vite ({0}) — run `npm create vite@latest` in terminal.', variant),
+      );
+      await writeProjectFile(
+        `${fullPath}/README.md`,
+        `# ${options.projectName}\n\nRun this command inside Terminal to complete Vite scaffolding:\n\n\`\`\`bash\nnpm create vite@latest . -- --template ${variant}\nnpm install\nnpm run dev\n\`\`\`\n`,
+      );
+    } else if (options.template.files.source === 'bundled' && options.template.files.bundledFiles?.length) {
+      for (const file of options.template.files.bundledFiles) {
+        if (signal.aborted) throw new Error(t('Setup cancelled'));
+        pushLog(t('Writing {0}…', file.path));
+        await writeProjectFile(`${fullPath}/${file.path}`, file.content);
+      }
+    } else {
+      throw new Error(
+        t('Remote template package is not cached yet. Connect to the internet and try again.'),
+      );
+    }
+    updateStep('scaffold', { status: 'done' });
+
+    // Step 4: Auto-trust created project folder
+    updateStep('trust', { status: 'running' });
+    pushLog(t('Trusting project folder…'));
+    setWorkspaceTrusted(fullPath, true);
+    updateStep('trust', { status: 'done' });
+
+    // Step 5: Open workspace & main file
+    updateStep('open', { status: 'running' });
+    const mainFilePath = `${fullPath}/${options.template.mainFile}`;
+    if (options.openFolderAfterCreate) {
+      pushLog(t('Opening workspace…'));
+      useExplorerStore.getState().setWorkspace(options.projectName.trim(), fullPath);
+      useExplorerStore.getState().triggerRefresh();
+    }
+    pushLog(t('Opening {0}…', options.template.mainFile));
+    useTabStore.getState().addTab({
+      id: mainFilePath,
+      type: 'code',
+      title: options.template.mainFile.split('/').pop() || options.template.mainFile,
+      filePath: mainFilePath,
+    });
+    updateStep('open', { status: 'done' });
+
+    // Release blocking UI state before Stage B runs in background!
+    isSetupRunning = false;
+    activeSetupAbort = null;
+
+    // Show Preferences once after manual flow if not seen yet
+    if (!options.isAutoFlow && !useTemplateStore.getState().preferencesShown) {
+      useTemplateStore.getState().setPreferencesOpen(true);
+    }
+
+    // Stage B: background post-open extension installation (never blocks UI)
+    if (run.extensionTasks.length > 0) {
+      setTimeout(() => {
+        void runStageBExtensions(run);
+      }, 250);
+    } else {
+      run = { ...run, stage: 'done' };
+      useTemplateStore.getState().setActiveSetupRun(run);
+      emitExtensionSummaryNotification(run);
+    }
+
+    return { ok: true, projectPath: fullPath };
+  } catch (err: any) {
+    isSetupRunning = false;
+    activeSetupAbort = null;
+    const msg = err?.message || t('Template setup failed');
+    run = { ...run, stage: 'failed', error: msg };
+    useTemplateStore.getState().setActiveSetupRun(run);
+    options.onRunUpdate?.(run);
+    return { ok: false, projectPath: fullPath, error: msg };
+  }
+}
+
+export function getSuggestedExtensionDisplayNames(refs: TemplateExtensionRef[]): string {
+  if (!refs || refs.length === 0) return '';
+  return refs.map((r) => r.name || r.id.split('.').pop() || r.id).join(' · ');
+}

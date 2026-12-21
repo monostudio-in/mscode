@@ -6,6 +6,7 @@ import type { Extension, ExtensionFilter, ExtensionRecord, ExtensionManifest } f
 import {
   fetchExtensionRegistry,
   hydrateRemoteExtensionNls,
+  mapSlimCatalogRow,
   resolveMarketplaceExtensionSync,
 } from '../api/extensionApi';
 import { syncExtensionConfigurations } from '../services/extensionConfigSync';
@@ -37,7 +38,7 @@ import {
   hasNlsPlaceholders,
   reResolveExtensionsForLocale,
 } from '../services/extensionNls';
-import { onDidChangeLocale, t } from '@/core/l10n';
+import { getLocale, onDidChangeLocale, t } from '@/core/l10n';
 import { fs } from '@/core/fileSystem';
 import { supabase } from '@/core/server/supabaseClient';
 import { useNotificationStore } from '@/store/notificationStore';
@@ -178,6 +179,8 @@ interface ExtensionStoreState {
   fetchMarketplace: (page?: number, forceRefresh?: boolean) => Promise<void>;
   loadExtensions: () => Promise<void>;
   install: (id: string) => Promise<void>;
+  ensureExtensionLoaded: (idOrPublisherId: string) => Promise<Extension | null>;
+  installFromId: (idOrPublisherId: string) => Promise<{ ok: boolean; id: string; error?: string }>;
   cancelInstall: (id: string) => void;
   uninstall: (id: string, options?: { skipConfirm?: boolean }) => Promise<void>;
   enable: (id: string) => Promise<void>;
@@ -624,6 +627,86 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               isLoading: Object.keys(nextMap).length > 0 ? prev.isLoading : false,
             };
           });
+        },
+
+        ensureExtensionLoaded: async (idOrPublisherId: string): Promise<Extension | null> => {
+          const trimmed = String(idOrPublisherId || '').trim();
+          if (!trimmed) return null;
+
+          // Accept both `id` and `publisher.id` formats (marketplace table stores them separately).
+          const candidates = [trimmed];
+          const firstDot = trimmed.indexOf('.');
+          if (firstDot > 0 && firstDot < trimmed.length - 1) {
+            candidates.push(trimmed.slice(firstDot + 1));
+          }
+
+          const existingList = get().allExtensions;
+          for (const candidate of candidates) {
+            const found = existingList.find((e) => e.id === candidate);
+            if (found) return found;
+          }
+
+          // Fallback: query Supabase RPC `get_extension_detail` for each candidate
+          const activeLocale = getLocale();
+          for (const candidate of candidates) {
+            try {
+              const { data: rpcData } = await supabase.rpc('get_extension_detail', {
+                p_ext_id: candidate,
+              });
+              if (rpcData && typeof rpcData === 'object' && (rpcData as any).id) {
+                const mapped = mapSlimCatalogRow(rpcData, activeLocale);
+                set((prev) => {
+                  if (prev.allExtensions.some((e) => e.id === mapped.id)) return prev;
+                  return { allExtensions: [...prev.allExtensions, mapped] };
+                });
+                return mapped;
+              }
+            } catch {
+              /* try next candidate */
+            }
+          }
+
+          return null;
+        },
+
+        installFromId: async (idOrPublisherId: string) => {
+          const trimmed = String(idOrPublisherId || '').trim();
+          if (!trimmed) return { ok: false, id: '', error: t('Extension ID is required.') };
+
+          const resolved = await get().ensureExtensionLoaded(trimmed);
+          if (!resolved) {
+            return {
+              ok: false,
+              id: trimmed,
+              error: t('Extension "{0}" not found in marketplace.', trimmed),
+            };
+          }
+
+          const record = get().records[resolved.id];
+          if (
+            record &&
+            (record.state === 'installed-enabled' ||
+              record.state === 'installed-disabled' ||
+              record.state === 'installed-dev')
+          ) {
+            return { ok: true, id: resolved.id };
+          }
+
+          await get().install(resolved.id);
+          const nextRecord = get().records[resolved.id];
+          if (
+            nextRecord &&
+            (nextRecord.state === 'installed-enabled' ||
+              nextRecord.state === 'installed-disabled' ||
+              nextRecord.state === 'installed-dev')
+          ) {
+            return { ok: true, id: resolved.id };
+          }
+          return {
+            ok: false,
+            id: resolved.id,
+            error: get().error || t('Failed to install "{0}".', resolved.id),
+          };
         },
 
         install: async (id) => {

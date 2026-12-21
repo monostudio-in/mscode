@@ -1,0 +1,836 @@
+/* packages/app/src/features/templates/components/TemplatePage.css */
+/* Full-screen Starter Templates overlay — strictly uses Mono Studio theme CSS variables. */
+
+.ms-tpl-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 980;
+  display: flex;
+  flex-direction: column;
+  background: var(--ms-bg-main);
+  color: var(--ms-text-main);
+  overflow: hidden;
+  animation: ms-tpl-fade-in 180ms ease-out;
+}
+
+.ms-tpl-overlay--closing {
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+  pointer-events: none;
+}
+
+@keyframes ms-tpl-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.ms-tpl-stack {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ms-tpl-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ms-bg-main);
+  will-change: transform;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ms-tpl-screen--home-shifted {
+  transform: translate3d(-18%, 0, 0);
+}
+
+.ms-tpl-screen--detail-enter {
+  transform: translate3d(0, 0, 0);
+}
+
+.ms-tpl-screen--detail-hidden {
+  transform: translate3d(100%, 0, 0);
+  pointer-events: none;
+}
+
+/* Header & Segmented Tabs */
+.ms-tpl-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 0;
+  background: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-light);
+  min-height: 48px;
+  flex-shrink: 0;
+}
+
+.ms-tpl-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 18px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+}
+
+.ms-tpl-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 4px;
+  min-height: 44px;
+  background: transparent;
+  border: none;
+  color: var(--ms-text-faded);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 150ms ease;
+}
+
+.ms-tpl-tab--active {
+  color: var(--ms-text-bright, var(--ms-text-main));
+}
+
+.ms-tpl-tab-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--ms-accent);
+  border-radius: 2px 2px 0 0;
+}
+
+.ms-tpl-icon-btn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: var(--ms-text-main);
+  cursor: pointer;
+}
+
+.ms-tpl-icon-btn:active {
+  background: var(--ms-bg-hover, rgba(255, 255, 255, 0.08));
+}
+
+.ms-tpl-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ms-tpl-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Swipe Pager */
+.ms-tpl-pager-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.ms-tpl-refresh-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ms-tpl-morph-loader {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  padding: 5px;
+  border-radius: 50%;
+  background: var(--ms-bg-side);
+  border: 1px solid var(--ms-border-light);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.22);
+}
+
+.ms-tpl-pager-track {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  width: 200%;
+  height: 100%;
+  background: var(--ms-bg-main);
+  will-change: transform;
+}
+
+.ms-tpl-thumb-icons {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.ms-tpl-thumb-icons svg {
+  width: 48px;
+  height: 48px;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.28));
+}
+
+.ms-tpl-pager-pane {
+  width: 50%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Search & Category Chips */
+.ms-tpl-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  flex-shrink: 0;
+}
+
+.ms-tpl-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 42px;
+  border-radius: 8px;
+  background: var(--ms-bg-side);
+  border: 1px solid var(--ms-border-light);
+}
+
+.ms-tpl-search:focus-within {
+  border-color: var(--ms-accent);
+}
+
+.ms-tpl-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--ms-text-main);
+  font-size: 14px;
+}
+
+.ms-tpl-search input::placeholder {
+  color: var(--ms-text-faded);
+}
+
+.ms-tpl-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.ms-tpl-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.ms-tpl-chip {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
+  color: var(--ms-text-faded);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.ms-tpl-chip--active {
+  background: var(--ms-accent);
+  border-color: var(--ms-accent);
+  color: #ffffff;
+}
+
+/* Grid & Cards */
+.ms-tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  padding: 4px 14px 28px;
+}
+
+.ms-tpl-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  background: var(--ms-bg-side);
+  border: 1px solid var(--ms-border-light);
+  border-radius: 10px;
+  overflow: hidden;
+  padding: 0;
+  cursor: pointer;
+  color: var(--ms-text-main);
+  transition: border-color 140ms ease, transform 120ms ease;
+}
+
+.ms-tpl-card:active {
+  transform: scale(0.985);
+}
+
+.ms-tpl-card:hover {
+  border-color: var(--ms-accent);
+}
+
+.ms-tpl-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--ms-bg-main);
+}
+
+.ms-tpl-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ms-tpl-thumb-glyph {
+  font-family: var(--ms-font-mono, monospace);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+.ms-tpl-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+}
+
+.ms-tpl-card-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ms-text-bright, var(--ms-text-main));
+  line-height: 1.25;
+}
+
+.ms-tpl-card-sub {
+  font-size: 11px;
+  color: var(--ms-text-faded);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ms-tpl-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--ms-text-faded);
+}
+
+.ms-tpl-meta-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0.85;
+}
+
+/* Skeleton shimmer */
+.ms-tpl-skeleton-block {
+  position: relative;
+  background: var(--ms-border-light);
+  opacity: 0.45;
+  overflow: hidden;
+}
+
+.ms-tpl-skeleton-block::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+  animation: ms-tpl-shimmer 1.25s infinite;
+}
+
+@keyframes ms-tpl-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.ms-tpl-skeleton-line {
+  height: 10px;
+  border-radius: 4px;
+  margin-top: 6px;
+}
+
+/* Remote retry banner */
+.ms-tpl-retry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 14px 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
+  font-size: 12px;
+  color: var(--ms-text-faded);
+}
+
+.ms-tpl-retry-btn {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--ms-accent);
+  background: transparent;
+  color: var(--ms-accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Labs Placeholder */
+.ms-tpl-labs-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 32px 24px;
+  text-align: center;
+  animation: ms-tpl-fade-in 320ms ease-out;
+}
+
+.ms-tpl-labs-icon {
+  opacity: 0.35;
+  color: var(--ms-text-faded);
+}
+
+.ms-tpl-labs-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ms-text-faded);
+  max-width: 280px;
+  line-height: 1.5;
+}
+
+/* Detail Page */
+.ms-tpl-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--ms-bg-side);
+  border-bottom: 1px solid var(--ms-border-light);
+  min-height: 52px;
+  flex-shrink: 0;
+}
+
+.ms-tpl-detail-heading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.ms-tpl-detail-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ms-text-bright, var(--ms-text-main));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-tpl-detail-sub {
+  font-size: 11.5px;
+  color: var(--ms-text-faded);
+}
+
+.ms-tpl-detail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 92px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ms-tpl-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-side);
+}
+
+.ms-tpl-row-icon {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--ms-bg-main);
+  color: var(--ms-accent);
+  border: 1px solid var(--ms-border-light);
+}
+
+.ms-tpl-row-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ms-tpl-row-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ms-text-bright, var(--ms-text-main));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ms-tpl-row-desc {
+  font-size: 12px;
+  color: var(--ms-text-faded);
+  line-height: 1.4;
+}
+
+.ms-tpl-radio-option {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-main);
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.ms-tpl-radio-option--selected {
+  border-color: var(--ms-accent);
+}
+
+.ms-tpl-radio-dot {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--ms-text-faded);
+  margin-top: 2px;
+  position: relative;
+}
+
+.ms-tpl-radio-dot--checked {
+  border-color: var(--ms-accent);
+}
+
+.ms-tpl-radio-dot--checked::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--ms-accent);
+}
+
+.ms-tpl-ext-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ms-border-light);
+  cursor: pointer;
+}
+
+.ms-tpl-ext-row:first-of-type {
+  border-top: none;
+  padding-top: 2px;
+}
+
+.ms-tpl-segmented {
+  display: inline-flex;
+  border: 1px solid var(--ms-border-light);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--ms-bg-main);
+}
+
+.ms-tpl-segmented button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: none;
+  background: transparent;
+  color: var(--ms-text-faded);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ms-tpl-segmented button.active {
+  background: var(--ms-accent);
+  color: #ffffff;
+}
+
+.ms-tpl-log-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--ms-bg-main);
+  font-family: var(--ms-font-mono, monospace);
+  font-size: 11px;
+  color: var(--ms-text-faded);
+}
+
+.ms-tpl-ring {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2.5px solid var(--ms-border-light);
+  border-top-color: var(--ms-accent);
+  animation: ms-tpl-spin 0.8s linear infinite;
+}
+
+@keyframes ms-tpl-spin {
+  to { transform: rotate(360deg); }
+}
+
+.ms-tpl-path-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-main);
+  color: var(--ms-text-main);
+  font-family: var(--ms-font-mono, monospace);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  min-height: 40px;
+  word-break: break-all;
+}
+
+.ms-tpl-warn-note {
+  font-size: 11.5px;
+  color: var(--ms-warning, #e5b822);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-tpl-ok-note {
+  font-size: 11.5px;
+  color: var(--ms-success, #3fb950);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-tpl-err-note {
+  font-size: 11.5px;
+  color: var(--ms-error, #f14c4c);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Floating Bottom-Right CTA */
+.ms-tpl-fab {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 990;
+  min-height: 46px;
+  padding: 0 22px;
+  border: none;
+  border-radius: 12px;
+  background: var(--ms-accent);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.ms-tpl-fab:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+/* Modals (Project Name, Startup Prompt, Preferences) */
+.ms-tpl-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.ms-tpl-modal-card {
+  width: 100%;
+  max-width: 420px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--ms-bg-side);
+  border: 1px solid var(--ms-border-light);
+  color: var(--ms-text-main);
+  overflow: hidden;
+}
+
+.ms-tpl-modal-card--wide {
+  max-width: 560px;
+}
+
+.ms-tpl-modal-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ms-text-bright, var(--ms-text-main));
+}
+
+.ms-tpl-modal-input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-main);
+  color: var(--ms-text-main);
+  font-size: 14px;
+  font-family: var(--ms-font-mono, monospace);
+  outline: none;
+}
+
+.ms-tpl-modal-input:focus {
+  border-color: var(--ms-accent);
+}
+
+.ms-tpl-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ms-tpl-btn {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-main);
+  color: var(--ms-text-main);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ms-tpl-btn--primary {
+  border-color: var(--ms-accent);
+  background: var(--ms-accent);
+  color: #ffffff;
+}
+
+.ms-tpl-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ms-tpl-prefs-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-tpl-empty-search {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--ms-text-faded);
+  font-size: 13.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-tpl-overlay,
+  .ms-tpl-screen,
+  .ms-tpl-labs-empty {
+    animation: none;
+    transition: none;
+  }
+  .ms-tpl-skeleton-block::after,
+  .ms-tpl-ring {
+    animation: none;
+  }
+}

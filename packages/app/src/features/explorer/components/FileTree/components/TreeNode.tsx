@@ -36,14 +36,15 @@ interface TreeNodeProps {
   depth?:           number;
   openFilePaths:    Set<string>;
   openDirAncestors: Set<string>;
-  filterQuery:      string;
-  matchesFilter:    (item: FileStat) => boolean;
-  nowMs:            number;
-  onFileClick:      (file: FileStat) => void;
-  onContextMenu:    (e: React.MouseEvent, file: FileStat, parentPath: string) => void;
-  onInlineSubmit:   (val: string) => void;
-  onLongPress:      (x: number, y: number, file: FileStat, parentPath: string) => void;
-  onDropMoveOrCopy: (sourcePaths: string[], targetDirPath: string, mode: 'move' | 'copy') => void;
+  filterQuery:          string;
+  matchesFilter:        (item: FileStat) => boolean;
+  virtualExpandedDirs?: ReadonlySet<string>;
+  nowMs:                number;
+  onFileClick:          (file: FileStat) => void;
+  onContextMenu:        (e: React.MouseEvent, file: FileStat, parentPath: string) => void;
+  onInlineSubmit:       (val: string) => void;
+  onLongPress:          (x: number, y: number, file: FileStat, parentPath: string) => void;
+  onDropMoveOrCopy:     (sourcePaths: string[], targetDirPath: string, mode: 'move' | 'copy') => void;
 }
 
 // ─── Decoration Badge ─────────────────────────────────────────────────────────
@@ -126,6 +127,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   openDirAncestors,
   filterQuery,
   matchesFilter,
+  virtualExpandedDirs,
   nowMs,
   onFileClick,
   onContextMenu,
@@ -204,7 +206,10 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     : null;
 
   // ── Derived State ───────────────────────────────────────────────────────────
+  const dirPatchVersion = useExplorerStore((s) => s.dirVersionByPath[targetPath] ?? 0);
   const isOpen           = expandedFolders.includes(targetPath);
+  const isVirtuallyOpen  = Boolean(filterQuery && isDir && virtualExpandedDirs?.has(normTargetPath));
+  const effectiveOpen    = isOpen || isVirtuallyOpen;
   const isSelected       = selectedItem?.path === targetPath;
   const isMultiSelected  = selectionMode && selectedPaths.includes(targetPath);
   const canDragCurrentItem = !inlineAction && !isVirtualGitNode && (dragWithoutSelection || isMultiSelected);
@@ -241,10 +246,19 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
     if (inlineAction?.parentPath === targetPath && !isOpen) toggleFolder(targetPath, true);
   }, [inlineAction, targetPath, isOpen, toggleFolder]);
 
-  // Load children when folder is open
+  // Apply patched entries from Explorer auto-refresh without triggering a global tree reload
+  useEffect(() => {
+    if (!isDir || dirPatchVersion === 0) return;
+    const patched = useExplorerStore.getState().loadedDirStats[targetPath];
+    if (patched) {
+      setChildren(patched);
+    }
+  }, [dirPatchVersion, isDir, targetPath]);
+
+  // Load children when folder is expanded (either by user or virtually while filtering)
   useEffect(() => {
     let alive = true;
-    if (isOpen && isDir) {
+    if (effectiveOpen && isDir) {
       fs.readDir(targetPath)
         .then(data => {
           if (!alive) return;
@@ -254,7 +268,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
         .catch(console.error);
     }
     return () => { alive = false; };
-  }, [isOpen, refreshId, targetPath, isDir, registerLoadedDirStats]);
+  }, [effectiveOpen, refreshId, targetPath, isDir, registerLoadedDirStats]);
 
   // ── Drag Expand Timer Helper ────────────────────────────────────────────────
 
@@ -547,7 +561,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
 
     return (
       <Collapsible
-        expanded={isOpen}
+        expanded={effectiveOpen}
         onToggle={() => toggleFolder(targetPath, !isOpen)}
         toggleOnHeaderClick={!selectionMode}
         hideIcon={showFolderIcon}
@@ -571,7 +585,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: `${metrics.fontSize}px`, width: '100%' }}>
             {showFolderIcon && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                <FileIcon name={file.name} isDir={true} isOpen={isOpen} scale={metrics.folderScale} />
+                <FileIcon name={file.name} isDir={true} isOpen={effectiveOpen} scale={metrics.folderScale} />
               </div>
             )}
             <span
@@ -638,6 +652,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
             openDirAncestors={openDirAncestors}
             filterQuery={filterQuery}
             matchesFilter={matchesFilter}
+            virtualExpandedDirs={virtualExpandedDirs}
             nowMs={nowMs}
             onFileClick={onFileClick}
             onContextMenu={onContextMenu}

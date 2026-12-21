@@ -1,0 +1,41 @@
+{
+  "id": "html",
+  "category": "web",
+  "order": 1,
+  "isBundled": true,
+  "title": { "en": "HTML / CSS / JS" },
+  "description": { "en": "Clean starter website with responsive styles and interactive JavaScript." },
+  "tags": ["html", "css", "js", "web", "frontend", "starter", "offline"],
+  "runtimes": {
+    "recommended": "alpine",
+    "supported": ["alpine", "native"]
+  },
+  "runtimePackages": {
+    "alpine": [],
+    "native": []
+  },
+  "extensions": [
+    {
+      "publisher": "sou6900",
+      "id": "language-support.html",
+      "name": "HTML Support",
+      "detail": "Syntax highlighting, snippets, and tag completion for HTML."
+    },
+    {
+      "publisher": "sou6900",
+      "id": "liveserver",
+      "name": "Live Server",
+      "detail": "Instant local preview with live reload in Mono Browser."
+    }
+  ],
+  "mainFile": "index.html",
+  "namePrefix": "html",
+  "post": {
+    "run": { "kind": "liveserver", "value": "index.html" }
+  },
+  "estimate": {
+    "sizeMB": 0.1,
+    "minutes": 1,
+    "needsNetwork": false
+  }
+}

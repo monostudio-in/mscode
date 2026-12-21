@@ -309,7 +309,7 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
   const setActiveScope = useSettingsStore((state) => state.setActiveScope);
   const updateSetting = useSettingsStore((state) => state.updateSetting);
   const rawLayout = useSettingsStore((state) => state.settings['workbench.settings.layout']);
-  const settingsLayout: 'all' | 'paginated' = rawLayout === 'paginated' ? 'paginated' : 'all';
+  const settingsLayout: 'all' | 'paginated' = rawLayout === 'all' ? 'all' : 'paginated';
 
   const workspaceOverridesCount = useSettingsStore(
     (state) => Object.keys(state.workspaceOverrides).length,

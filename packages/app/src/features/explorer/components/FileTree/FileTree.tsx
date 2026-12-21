@@ -32,6 +32,8 @@ import {
   decodeSafDocumentPath,
   getDisplayBaseName,
 } from '@/features/workspace/workspacePathResolver';
+import { explorerSyncService } from '../../services/explorerSyncService';
+import { workspaceNameIndex } from '../../services/workspaceNameIndex';
 
 import './FileTree.css';
 
@@ -113,6 +115,11 @@ export const FileTree: React.FC = () => {
     return (st.workspacePath && st.loadedDirStats[st.workspacePath]) || [];
   });
   const [filterQuery, setFilterQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [includeIgnoredFilter, setIncludeIgnoredFilter] = useState(
+    () => Boolean(useSettingsStore.getState().settings['explorer.filter.includeIgnored']),
+  );
+  const [indexTick, setIndexTick] = useState(0);
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const rootRef = useRef<HTMLDivElement>(null);
@@ -127,6 +134,20 @@ export const FileTree: React.FC = () => {
   const showLastEdited = settings['workbench.explorer.showLastEdited'] ?? true;
   const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
   const explorerInputMode = settings['workbench.explorer.inputMode'] === 'modal' ? 'modal' : 'inline';
+  const deepSearchEnabled = settings['explorer.filter.deepSearch'] !== false;
+  const filterDebounceMs =
+    typeof settings['explorer.filter.debounceMs'] === 'number' && settings['explorer.filter.debounceMs'] >= 0
+      ? settings['explorer.filter.debounceMs']
+      : 120;
+  const maxIndexedEntries =
+    typeof settings['explorer.filter.maxIndexedEntries'] === 'number' && settings['explorer.filter.maxIndexedEntries'] > 0
+      ? settings['explorer.filter.maxIndexedEntries']
+      : 50_000;
+  const autoRefreshEnabled = settings['explorer.autoRefresh'] !== false;
+  const pollSeconds =
+    typeof settings['explorer.autoRefresh.pollSeconds'] === 'number'
+      ? settings['explorer.autoRefresh.pollSeconds']
+      : 8;
   const metrics = useMemo(() => resolveExplorerMetrics(settings), [settings]);
 
   const {
@@ -140,6 +161,9 @@ export const FileTree: React.FC = () => {
     draggingPaths, dragOverPath, dragMode, touchDragPos,
     setDragState, clearDragState,
   } = useExplorerStore();
+  const rootPatchVersion = useExplorerStore((s) =>
+    s.workspacePath ? (s.dirVersionByPath[s.workspacePath] ?? 0) : 0,
+  );
   const workspaceFolders = useWorkspaceFoldersStore((s) => s.folders);
   const multiRootEnabled = Boolean(settings['workbench.experimental.multiRootWorkspace']);
   const isMultiRoot = multiRootEnabled && workspaceFolders.length >= 2;
@@ -378,10 +402,12 @@ export const FileTree: React.FC = () => {
 
           setRootFiles(entries);
           registerLoadedDirStats(workspacePath, entries);
+          explorerSyncService.recordSignature(workspacePath, entries);
         })
         .catch(console.error);
     } else {
       useExplorerStore.getState().setVirtualGitDir(null);
+      explorerSyncService.clearSignatures();
       void Promise.resolve().then(() => {
         if (alive) setRootFiles([]);
       });
@@ -389,13 +415,122 @@ export const FileTree: React.FC = () => {
     return () => { alive = false; };
   }, [refreshId, workspacePath, registerLoadedDirStats]);
 
-  const normalizedQuery = filterQuery.trim().toLowerCase();
+  // Apply patched root entries from auto-refresh without triggering a global reload
+  useEffect(() => {
+    if (!workspacePath || rootPatchVersion === 0) return;
+    const patched = useExplorerStore.getState().loadedDirStats[workspacePath];
+    if (patched) {
+      setRootFiles(patched);
+    }
+  }, [workspacePath, rootPatchVersion]);
+
+  // Clear cached signatures & name index when switching workspaces
+  const prevWsRef = useRef<string | null>(workspacePath);
+  useEffect(() => {
+    if (prevWsRef.current !== workspacePath) {
+      explorerSyncService.clearSignatures();
+      if (prevWsRef.current) {
+        workspaceNameIndex.clear(prevWsRef.current);
+      }
+      prevWsRef.current = workspacePath;
+    }
+  }, [workspacePath]);
+
+  // Foreground lightweight auto-refresh poll (only while visible & foreground)
+  useEffect(() => {
+    if (!workspacePath || !autoRefreshEnabled || pollSeconds <= 0) return;
+    const intervalMs = Math.max(2000, Math.round(pollSeconds * 1000));
+    const id = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void explorerSyncService.revalidateActiveRoots('poll');
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [workspacePath, autoRefreshEnabled, pollSeconds]);
+
+  // Subscribe to lazy WorkspaceNameIndex progress/updates
+  useEffect(() => workspaceNameIndex.subscribe(() => setIndexTick((v) => v + 1)), []);
+
+  // Debounce Explorer filter query
+  useEffect(() => {
+    const clean = filterQuery;
+    if (!clean.trim() || filterDebounceMs <= 0) {
+      setDebouncedQuery(clean);
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedQuery(clean), filterDebounceMs);
+    return () => clearTimeout(timer);
+  }, [filterQuery, filterDebounceMs]);
+
+  const activeRoots = useMemo(() => {
+    if (isMultiRoot && workspaceFolders.length >= 2) {
+      return workspaceFolders.map((f) => f.uri);
+    }
+    return workspacePath ? [workspacePath] : [];
+  }, [isMultiRoot, workspaceFolders, workspacePath]);
+
+  const ensureDeepIndexBuilt = useCallback(
+    (forceRebuild = false) => {
+      if (!deepSearchEnabled || activeRoots.length === 0) return;
+      const ignoreDirs = useSettingsStore.getState().settings['explorer.autoRefresh.ignoreDirs'];
+      for (const root of activeRoots) {
+        workspaceNameIndex.ensureBuilt(root, {
+          includeIgnored: includeIgnoredFilter,
+          ignoreDirs,
+          maxEntries: maxIndexedEntries,
+          forceRebuild,
+        });
+      }
+    },
+    [deepSearchEnabled, activeRoots, includeIgnoredFilter, maxIndexedEntries],
+  );
+
+  // Trigger lazy index build when user types a query or toggles Include Ignored while filtering
+  useEffect(() => {
+    if (debouncedQuery.trim()) {
+      ensureDeepIndexBuilt(false);
+    }
+  }, [debouncedQuery, ensureDeepIndexBuilt]);
+
+  const normalizedQuery = debouncedQuery.trim().toLowerCase();
+
+  // Compute deep-index matches + virtual ancestor dirs across active roots (never mutating expandedFolders)
+  const deepFilterSummary = useMemo(() => {
+    // Include indexTick so memo refreshes as background crawl yields slices
+    void indexTick;
+    const matchedPaths = new Set<string>();
+    const ancestorDirs = new Set<string>();
+    let indexing = false;
+    let truncated = false;
+    let matchCount = 0;
+
+    for (const root of activeRoots) {
+      const st = workspaceNameIndex.getState(root);
+      if (st.status === 'indexing') indexing = true;
+      if (st.status === 'truncated') truncated = true;
+      if (normalizedQuery && deepSearchEnabled) {
+        const res = workspaceNameIndex.search(root, normalizedQuery, 1500);
+        matchCount += res.matchCount;
+        if (res.truncated) truncated = true;
+        for (const p of res.matchedPaths) matchedPaths.add(p);
+        for (const d of res.ancestorDirs) ancestorDirs.add(d);
+      }
+    }
+
+    return { matchedPaths, ancestorDirs, indexing, truncated, matchCount };
+  }, [activeRoots, normalizedQuery, deepSearchEnabled, indexTick]);
 
   const matchesFilter = useCallback(
     (item: FileStat): boolean => {
       if (!normalizedQuery) return true;
       if (item.name.toLowerCase().includes(normalizedQuery)) return true;
       if (item.path.toLowerCase().includes(normalizedQuery)) return true;
+
+      const normItem = normalizePath(item.path);
+      if (deepSearchEnabled) {
+        if (deepFilterSummary.matchedPaths.has(normItem)) return true;
+        if (item.isDirectory && deepFilterSummary.ancestorDirs.has(normItem)) return true;
+      }
+
       if (!item.isDirectory) return false;
 
       const visited = new Set<string>();
@@ -419,7 +554,7 @@ export const FileTree: React.FC = () => {
 
       return checkDir(item.path);
     },
-    [normalizedQuery, loadedDirEntries],
+    [normalizedQuery, loadedDirEntries, deepSearchEnabled, deepFilterSummary],
   );
 
   const visibleRootFiles = useMemo(
@@ -509,6 +644,7 @@ export const FileTree: React.FC = () => {
             filterQuery={filterQuery}
             normalizedQuery={normalizedQuery}
             matchesFilter={matchesFilter}
+            virtualExpandedDirs={deepFilterSummary.ancestorDirs}
             nowMs={nowMs}
             metrics={metrics}
             showFolderIcon={showFolderIcon}
@@ -620,6 +756,7 @@ export const FileTree: React.FC = () => {
                 openDirAncestors={openDirAncestors}
                 filterQuery={normalizedQuery}
                 matchesFilter={matchesFilter}
+                virtualExpandedDirs={deepFilterSummary.ancestorDirs}
                 nowMs={nowMs}
                 onFileClick={handleFileClick}
                 onContextMenu={handleContextMenu}
@@ -629,7 +766,7 @@ export const FileTree: React.FC = () => {
               />
             ))}
 
-            {normalizedQuery && visibleRootFiles.length === 0 && (
+            {normalizedQuery && visibleRootFiles.length === 0 && !deepFilterSummary.indexing && (
               <div className="ms-tree-filter-empty">{t('No files matching "{0}"', filterQuery.trim())}</div>
             )}
           </Collapsible>
@@ -662,34 +799,78 @@ export const FileTree: React.FC = () => {
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.stopPropagation()}
         >
-          <div className="ms-tree-filter-input-wrap">
-            <Icon name="filter" size={13} style={{ color: 'var(--ms-text-faded)', flexShrink: 0 }} />
-            <input
-              type="text"
-              className="ms-tree-filter-input"
-              placeholder={t('Filter files...')}
-              aria-label={t('Filter explorer files')}
-              value={filterQuery}
-              onChange={(e) => setFilterQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape' && filterQuery) {
-                  e.stopPropagation();
-                  setFilterQuery('');
-                }
-              }}
-            />
-            {filterQuery && (
+          {deepFilterSummary.indexing && normalizedQuery && (
+            <div className="ms-tree-filter-progress" role="progressbar" aria-label={t('Indexing workspace files')} />
+          )}
+          <div className="ms-tree-filter-row">
+            <div className="ms-tree-filter-input-wrap">
+              <Icon name="filter" size={13} style={{ color: 'var(--ms-text-faded)', flexShrink: 0 }} />
+              <input
+                type="text"
+                className="ms-tree-filter-input"
+                placeholder={t('Filter files...')}
+                aria-label={t('Filter explorer files')}
+                value={filterQuery}
+                onFocus={() => ensureDeepIndexBuilt(false)}
+                onChange={(e) => setFilterQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && filterQuery) {
+                    e.stopPropagation();
+                    setFilterQuery('');
+                  }
+                }}
+              />
+              {normalizedQuery && deepSearchEnabled && (
+                <span className="ms-tree-filter-count" aria-live="polite">
+                  {deepFilterSummary.truncated
+                    ? `${deepFilterSummary.matchCount}+`
+                    : `${deepFilterSummary.matchCount}`}
+                </span>
+              )}
+              {filterQuery && (
+                <button
+                  type="button"
+                  className="ms-tree-filter-clear"
+                  aria-label={t('Clear file filter')}
+                  title={t('Clear filter')}
+                  onClick={() => setFilterQuery('')}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              )}
+            </div>
+          </div>
+          {normalizedQuery && deepSearchEnabled && (
+            <div className="ms-tree-filter-meta">
+              <span className="ms-tree-filter-trunc">
+                {deepFilterSummary.indexing
+                  ? t('Indexing folders...')
+                  : deepFilterSummary.truncated
+                    ? t('Showing partial results (index cap reached)')
+                    : t('Includes collapsed folders')}
+              </span>
               <button
                 type="button"
-                className="ms-tree-filter-clear"
-                aria-label={t('Clear file filter')}
-                title={t('Clear filter')}
-                onClick={() => setFilterQuery('')}
+                className={`ms-tree-filter-chip${includeIgnoredFilter ? ' ms-tree-filter-chip--active' : ''}`}
+                aria-pressed={includeIgnoredFilter}
+                onClick={() => {
+                  const next = !includeIgnoredFilter;
+                  setIncludeIgnoredFilter(next);
+                  const ignoreDirs = useSettingsStore.getState().settings['explorer.autoRefresh.ignoreDirs'];
+                  for (const root of activeRoots) {
+                    workspaceNameIndex.ensureBuilt(root, {
+                      includeIgnored: next,
+                      ignoreDirs,
+                      maxEntries: maxIndexedEntries,
+                      forceRebuild: true,
+                    });
+                  }
+                }}
               >
-                <Icon name="close" size={12} />
+                {t('Include ignored')}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
       {explorerInputMode === 'modal' && inlineAction && (

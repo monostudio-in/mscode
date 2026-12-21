@@ -16,6 +16,9 @@ import { useMenuStore, type MenuItem } from '@/store/menuStore';
 import { getAvailableLocaleOptions, t, useLocale } from '@/core/l10n';
 import { getSettingOptionSvg } from './settingOptionSvgs';
 import {
+  ActivityBarIconSizeLivePreview,
+  ActivityBarInsideSidebarLivePreview,
+  ActivityBarWidthLivePreview,
   BuiltinFontFamilyPickerControl,
   CodeLensLivePreview,
   CursorSurroundingLinesLivePreview,
@@ -600,6 +603,22 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
             return (
               <TeardropHitboxLivePreview
                 activeSide="right"
+                value={value}
+                onChange={(n) => handleChange(n)}
+              />
+            );
+          case 'workbench.activityBar.insideSidebar':
+            return <ActivityBarInsideSidebarLivePreview value={value} />;
+          case 'workbench.activityBar.width':
+            return (
+              <ActivityBarWidthLivePreview
+                value={value}
+                onChange={(n) => handleChange(n)}
+              />
+            );
+          case 'workbench.activityBar.iconSize':
+            return (
+              <ActivityBarIconSizeLivePreview
                 value={value}
                 onChange={(n) => handleChange(n)}
               />

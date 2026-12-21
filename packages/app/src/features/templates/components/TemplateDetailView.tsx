@@ -1,0 +1,577 @@
+// packages/app/src/features/templates/components/TemplateDetailView.tsx
+// Slide-in Template Detail page: Terminal radio, Setup progress, Location picker,
+// Project Name modal with live availability check, Suggested extensions, optional Vite toggle.
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ProjectSourceMode, TemplateDefinition, TemplateRuntime, TemplateSetupRun } from '../types';
+import {
+  DEFAULT_MS_PROJECTS_PATH,
+  formatExtensionKey,
+  getLocalizedTemplateText,
+  resolveProjectFolderPath,
+  suggestNextProjectName,
+  validateProjectName,
+} from '../templateHelpers';
+import {
+  listExistingFolderNames,
+  resolveMsProjectsRoot,
+  runTemplateSetup,
+} from '../templateSetupService';
+import { useFilePickerStore } from '@/store/filePickerStore';
+import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
+import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Checkbox } from '@/ui/components/Checkbox/Checkbox';
+import { t, useLocale } from '@/core/l10n';
+
+interface TemplateDetailViewProps {
+  template: TemplateDefinition;
+  onBack: () => void;
+  onCompleted: () => void;
+}
+
+export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
+  template,
+  onBack,
+  onCompleted,
+}) => {
+  const locale = useLocale();
+  const title = getLocalizedTemplateText(template.title, locale);
+  const desc = getLocalizedTemplateText(template.description, locale);
+  const terminalCompleted = useTerminalOnboardingStore((s) => s.completed);
+
+  const [msProjectsRoot, setMsProjectsRoot] = useState(DEFAULT_MS_PROJECTS_PATH);
+  const [customFolderPath, setCustomFolderPath] = useState<string | null>(null);
+  const [existingNames, setExistingNames] = useState<string[]>([]);
+  const [projectName, setProjectName] = useState(`${template.namePrefix || template.id}_1`);
+  const [runtime, setRuntime] = useState<TemplateRuntime>(template.runtimes.recommended || 'alpine');
+  const [openFolderAfterCreate, setOpenFolderAfterCreate] = useState(true);
+  const [selectedExtIds, setSelectedExtIds] = useState<string[]>(() =>
+    template.extensions.map((e) => formatExtensionKey(e)),
+  );
+  const [sourceMode, setSourceMode] = useState<ProjectSourceMode>('bundled');
+  const [viteVariant, setViteVariant] = useState<string>(template.vite?.template || '');
+  const [userTouchedControl, setUserTouchedControl] = useState(false);
+
+  const [nameModalOpen, setNameModalOpen] = useState(false);
+  const [draftName, setDraftName] = useState(projectName);
+  const [availabilityChecking, setAvailabilityChecking] = useState(false);
+  const [availabilityResult, setAvailabilityResult] = useState<{ valid: boolean; message?: string }>({
+    valid: true,
+  });
+
+  const [isRunning, setIsRunning] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [liveRun, setLiveRun] = useState<TemplateSetupRun | null>(null);
+
+  const markTouched = useCallback(() => setUserTouchedControl(true), []);
+
+  // Resolve MS Projects root & existing folder names for initial auto-suggested name
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const root = await resolveMsProjectsRoot();
+      if (!active) return;
+      setMsProjectsRoot(root);
+      const { parentDir } = resolveProjectFolderPath(root, null, template.category, '');
+      const names = await listExistingFolderNames(parentDir);
+      if (!active) return;
+      setExistingNames(names);
+      const suggested = suggestNextProjectName(template.namePrefix || template.id, names);
+      setProjectName(suggested);
+      setDraftName(suggested);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [template.category, template.id, template.namePrefix]);
+
+  // Refresh existing folder names whenever custom folder changes
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const { parentDir } = resolveProjectFolderPath(
+        msProjectsRoot,
+        customFolderPath,
+        template.category,
+        '',
+      );
+      const names = await listExistingFolderNames(parentDir);
+      if (!active) return;
+      setExistingNames(names);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [customFolderPath, msProjectsRoot, template.category]);
+
+  // Debounced (250ms) live availability check inside Project Name modal
+  useEffect(() => {
+    if (!nameModalOpen) return;
+    setAvailabilityChecking(true);
+    const timer = setTimeout(() => {
+      const res = validateProjectName(draftName, existingNames);
+      setAvailabilityResult({
+        valid: res.valid,
+        message: res.message ? t(res.message) : t('Available'),
+      });
+      setAvailabilityChecking(false);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [draftName, existingNames, nameModalOpen]);
+
+  const resolvedLocation = useMemo(
+    () => resolveProjectFolderPath(msProjectsRoot, customFolderPath, template.category, projectName),
+    [msProjectsRoot, customFolderPath, template.category, projectName],
+  );
+
+  const nameValidation = useMemo(
+    () => validateProjectName(projectName, existingNames),
+    [projectName, existingNames],
+  );
+
+  const isUnsupportedRuntime = !template.runtimes.supported.includes(runtime);
+
+  const handlePickFolder = async () => {
+    markTouched();
+    const picked = await useFilePickerStore.getState().showPicker({
+      mode: 'folder',
+      title: t('Choose project location'),
+      icon: 'folder',
+      buttonText: t('Select Folder'),
+      defaultPath: customFolderPath || msProjectsRoot,
+    });
+    if (picked) {
+      setCustomFolderPath(picked);
+    }
+  };
+
+  const handleToggleExt = (key: string) => {
+    markTouched();
+    setSelectedExtIds((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  };
+
+  const handleOpenNameModal = () => {
+    setDraftName(projectName);
+    setNameModalOpen(true);
+  };
+
+  const handleSaveName = () => {
+    const res = validateProjectName(draftName, existingNames);
+    if (!res.valid) return;
+    markTouched();
+    setProjectName(draftName.trim());
+    setNameModalOpen(false);
+  };
+
+  const handleStartSetup = async () => {
+    if (isRunning) return;
+    const valid = validateProjectName(projectName, existingNames);
+    if (!valid.valid) {
+      setSetupError(valid.message ? t(valid.message) : t('Invalid project name'));
+      setNameModalOpen(true);
+      return;
+    }
+
+    setSetupError(null);
+    setIsRunning(true);
+
+    const res = await runTemplateSetup({
+      template,
+      projectName: projectName.trim(),
+      customFolderPath,
+      msProjectsRoot,
+      runtime,
+      sourceMode,
+      viteVariant: template.vite?.supported ? viteVariant || template.vite.template : undefined,
+      selectedExtensionIds: selectedExtIds,
+      openFolderAfterCreate,
+      isAutoFlow: !userTouchedControl,
+      onRunUpdate: (nextRun) => setLiveRun(nextRun),
+    });
+
+    setIsRunning(false);
+    if (res.ok) {
+      onCompleted();
+    } else if (res.error && res.error !== t('Cancelled')) {
+      setSetupError(res.error);
+    }
+  };
+
+  const fabLabel = isRunning
+    ? t('Setting up…')
+    : userTouchedControl
+      ? t('Create')
+      : t('Auto setup');
+
+  const terminalStepStatus = liveRun?.steps.terminal.status;
+  const setupComplete = terminalCompleted && (!liveRun || terminalStepStatus === 'done');
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      {/* Header */}
+      <div className="ms-tpl-detail-header">
+        <button
+          type="button"
+          className="ms-tpl-icon-btn"
+          onClick={onBack}
+          aria-label={t('Back')}
+        >
+          <Icon name="arrow-left" size={18} />
+        </button>
+        <div className="ms-tpl-detail-heading">
+          <div className="ms-tpl-detail-title">{title}</div>
+          {desc && <div className="ms-tpl-detail-sub">{desc}</div>}
+        </div>
+      </div>
+
+      {/* Scrollable Sections */}
+      <div className="ms-tpl-detail-scroll">
+        {/* 1. Terminal Runtime */}
+        <div className="ms-tpl-row">
+          <div className="ms-tpl-row-icon">
+            <Icon name="terminal" size={16} />
+          </div>
+          <div className="ms-tpl-row-content">
+            <div className="ms-tpl-row-title">
+              {t('Terminal')}
+              {terminalCompleted && (
+                <span className="ms-tpl-ok-note">✓ {t('Ready')}</span>
+              )}
+            </div>
+
+            {(['alpine', 'native'] as TemplateRuntime[]).map((rt) => {
+              const selected = runtime === rt;
+              const isRec = template.runtimes.recommended === rt;
+              const isSupported = template.runtimes.supported.includes(rt);
+              return (
+                <div
+                  key={rt}
+                  role="radio"
+                  aria-checked={selected}
+                  tabIndex={0}
+                  className={`ms-tpl-radio-option${selected ? ' ms-tpl-radio-option--selected' : ''}`}
+                  onClick={() => {
+                    markTouched();
+                    setRuntime(rt);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      markTouched();
+                      setRuntime(rt);
+                    }
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span>{rt === 'alpine' ? t('Alpine') : t('Native')}</span>
+                      {isRec && (
+                        <span style={{ fontSize: '10px', color: 'var(--ms-accent)', fontWeight: 600 }}>
+                          {t('Recommended')}
+                        </span>
+                      )}
+                      {!isSupported && (
+                        <span style={{ fontSize: '10px', color: 'var(--ms-warning, #e5b822)' }}>
+                          {t('Limited support')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="ms-tpl-row-desc" style={{ marginTop: '2px' }}>
+                      {rt === 'alpine'
+                        ? t('Recommended for beginners & web/scripting; sandboxed, small.')
+                        : t('For Dart, Java, Kotlin & advanced; faster bootstrap.')}
+                    </div>
+                  </div>
+                  <div className={`ms-tpl-radio-dot${selected ? ' ms-tpl-radio-dot--checked' : ''}`} />
+                </div>
+              );
+            })}
+
+            <div className="ms-tpl-row-desc">
+              {t('You selected {0} terminal.', runtime === 'alpine' ? t('Alpine') : t('Native'))}
+            </div>
+            {isUnsupportedRuntime && (
+              <div className="ms-tpl-warn-note">
+                <Icon name="warning" size={13} />
+                <span>{t('This template works best with {0}.', template.runtimes.recommended === 'alpine' ? t('Alpine') : t('Native'))}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 2. Setup Terminal Status */}
+        <div className="ms-tpl-row">
+          <div className="ms-tpl-row-icon">
+            <Icon name="gear" size={16} />
+          </div>
+          <div className="ms-tpl-row-content">
+            <div className="ms-tpl-row-title" style={{ justifyContent: 'space-between' }}>
+              <span>{t('Setup terminal')}</span>
+              {isRunning ? (
+                <span className="ms-tpl-ring" aria-label={t('Setting up…')} />
+              ) : setupComplete ? (
+                <span className="ms-tpl-ok-note">✓ {t('Set up complete')}</span>
+              ) : null}
+            </div>
+            <div className="ms-tpl-row-desc">
+              {setupComplete
+                ? t('Runtime is configured and ready for projects.')
+                : t('Automatically prepares the selected terminal when creating your project.')}
+            </div>
+            {liveRun && liveRun.logs.length > 0 && (isRunning || setupError) && (
+              <div className="ms-tpl-log-box" role="log">
+                {liveRun.logs.map((line, i) => (
+                  <div
+                    key={`${i}-${line}`}
+                    style={{ opacity: Math.max(0.45, (i + 1) / liveRun.logs.length) }}
+                  >
+                    {line}
+                  </div>
+                ))}
+              </div>
+            )}
+            {setupError && (
+              <div className="ms-tpl-err-note">
+                <Icon name="error" size={13} />
+                <span>{setupError}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 3. Location */}
+        <div className="ms-tpl-row">
+          <div className="ms-tpl-row-icon">
+            <Icon name="folder" size={16} />
+          </div>
+          <div className="ms-tpl-row-content">
+            <div className="ms-tpl-row-title">{t('Location')}</div>
+            <button
+              type="button"
+              className="ms-tpl-path-btn"
+              onClick={() => void handlePickFolder()}
+            >
+              <span>{resolvedLocation.displayPath}</span>
+              <Icon name="edit" size={14} />
+            </button>
+            <div
+              style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px', cursor: 'pointer' }}
+              onClick={() => {
+                markTouched();
+                setOpenFolderAfterCreate((v) => !v);
+              }}
+            >
+              <Checkbox
+                checked={openFolderAfterCreate}
+                onChange={(checked) => {
+                  markTouched();
+                  setOpenFolderAfterCreate(checked);
+                }}
+              />
+              <span className="ms-tpl-row-desc">{t('Open project folder after create')}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* 4. Project Name */}
+        <div className="ms-tpl-row">
+          <div className="ms-tpl-row-icon">
+            <Icon name="edit" size={16} />
+          </div>
+          <div className="ms-tpl-row-content">
+            <div className="ms-tpl-row-title">{t('Project name')}</div>
+            <button type="button" className="ms-tpl-path-btn" onClick={handleOpenNameModal}>
+              <span>{projectName}</span>
+              <Icon name="chevron-right" size={14} />
+            </button>
+            {nameValidation.valid ? (
+              <div className="ms-tpl-ok-note">✓ {t('Available')}</div>
+            ) : (
+              <div className="ms-tpl-warn-note">
+                ⚠ {nameValidation.message ? t(nameValidation.message) : t('Unavailable')}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 5. Suggested Extensions (NO Dependencies row) */}
+        {template.extensions.length > 0 && (
+          <div className="ms-tpl-row">
+            <div className="ms-tpl-row-icon">
+              <Icon name="extensions" size={16} />
+            </div>
+            <div className="ms-tpl-row-content">
+              <div className="ms-tpl-row-title">{t('Suggested extensions')}</div>
+              <div className="ms-tpl-row-desc">
+                {t('Installs in the background after the main file opens.')}
+              </div>
+              {template.extensions.map((ext) => {
+                const key = formatExtensionKey(ext);
+                const checked = selectedExtIds.includes(key);
+                return (
+                  <div
+                    key={key}
+                    className="ms-tpl-ext-row"
+                    onClick={() => handleToggleExt(key)}
+                  >
+                    <div style={{ paddingTop: '2px' }}>
+                      <Checkbox checked={checked} onChange={() => handleToggleExt(key)} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: '13px', fontWeight: 600 }}>
+                        {ext.name || ext.id}
+                      </div>
+                      {ext.detail && (
+                        <div className="ms-tpl-row-desc">{t(ext.detail)}</div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 6. Project Source (Vite-supported templates only) */}
+        {template.vite?.supported && (
+          <div className="ms-tpl-row">
+            <div className="ms-tpl-row-icon">
+              <Icon name="layers" size={16} />
+            </div>
+            <div className="ms-tpl-row-content">
+              <div className="ms-tpl-row-title">{t('Project source')}</div>
+              <div className="ms-tpl-segmented" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sourceMode === 'bundled'}
+                  className={sourceMode === 'bundled' ? 'active' : ''}
+                  onClick={() => {
+                    markTouched();
+                    setSourceMode('bundled');
+                  }}
+                >
+                  {t('Bundled')}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sourceMode === 'vite'}
+                  className={sourceMode === 'vite' ? 'active' : ''}
+                  onClick={() => {
+                    markTouched();
+                    setSourceMode('vite');
+                  }}
+                >
+                  {t('Via Vite')}
+                </button>
+              </div>
+              <div className="ms-tpl-row-desc">
+                {sourceMode === 'bundled'
+                  ? t('Fast pre-scaffolded starter. Opens immediately without running npm create.')
+                  : t('Scaffolds latest version via `npm create vite@latest` in terminal (requires Node & internet).')}
+              </div>
+              {sourceMode === 'vite' && template.vite.variants && template.vite.variants.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px' }}>
+                  {template.vite.variants.map((variant) => {
+                    const active = (viteVariant || template.vite?.template) === variant;
+                    return (
+                      <button
+                        key={variant}
+                        type="button"
+                        className={`ms-tpl-chip${active ? ' ms-tpl-chip--active' : ''}`}
+                        onClick={() => {
+                          markTouched();
+                          setViteVariant(variant);
+                        }}
+                      >
+                        {variant}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Floating bottom-right CTA */}
+      <button
+        type="button"
+        className="ms-tpl-fab"
+        disabled={isRunning}
+        onClick={() => void handleStartSetup()}
+      >
+        {isRunning ? (
+          <>
+            <span className="ms-tpl-ring" style={{ width: 16, height: 16, borderTopColor: '#fff', borderColor: 'rgba(255,255,255,0.35)' }} />
+            <span>{fabLabel}</span>
+          </>
+        ) : (
+          <>
+            <Icon name={userTouchedControl ? 'check' : 'zap'} size={16} color="#ffffff" />
+            <span>{fabLabel}</span>
+          </>
+        )}
+      </button>
+
+      {/* Project Name Modal */}
+      {nameModalOpen && (
+        <div
+          className="ms-tpl-modal-backdrop"
+          onClick={() => setNameModalOpen(false)}
+        >
+          <div
+            className="ms-tpl-modal-card"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Project name')}
+          >
+            <div className="ms-tpl-modal-title">{t('Project name')}</div>
+            <input
+              type="text"
+              className="ms-tpl-modal-input"
+              value={draftName}
+              placeholder={`${template.namePrefix || 'project'}_1`}
+              autoFocus
+              onChange={(e) => setDraftName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && availabilityResult.valid && !availabilityChecking) {
+                  handleSaveName();
+                }
+              }}
+            />
+            <div className={availabilityResult.valid ? 'ms-tpl-ok-note' : 'ms-tpl-warn-note'}>
+              {availabilityChecking
+                ? t('Checking availability…')
+                : availabilityResult.valid
+                  ? `✓ ${availabilityResult.message || t('Available')}`
+                  : `⚠ ${availabilityResult.message || t('Folder already exists')}`}
+            </div>
+            <div className="ms-tpl-modal-actions">
+              <button
+                type="button"
+                className="ms-tpl-btn"
+                onClick={() => setNameModalOpen(false)}
+              >
+                {t('Cancel')}
+              </button>
+              <button
+                type="button"
+                className="ms-tpl-btn ms-tpl-btn--primary"
+                disabled={availabilityChecking || !availabilityResult.valid}
+                onClick={handleSaveName}
+              >
+                {t('Save')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

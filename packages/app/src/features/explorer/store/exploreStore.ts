@@ -182,6 +182,8 @@ interface ExplorerState {
   loadedDirEntries: Record<string, Array<{ path: string; isDirectory: boolean }>>;
   /** Map of parentDirPath -> full FileStat entries preloaded during boot or Explorer read */
   loadedDirStats: Record<string, FileStat[]>;
+  /** Monotonic per-directory patch counter incremented ONLY when auto-refresh detects a diff in that dir. */
+  dirVersionByPath: Record<string, number>;
   /** File paths evicted/blocked as unregistered binary or crash-risk files (rendered with red underline in Explorer). */
   binaryWarningPaths: string[];
 
@@ -216,6 +218,7 @@ interface ExplorerState {
   setSelectedPaths: (paths: string[]) => void;
   registerLoadedDir: (parentPath: string, entries: Array<{ path: string; isDirectory: boolean }>) => void;
   registerLoadedDirStats: (parentPath: string, stats: FileStat[]) => void;
+  applyDirDiff: (parentPath: string, stats: FileStat[], removedDirPaths?: string[]) => void;
 
   // ── Binary Warning Underline Actions ──
   addBinaryWarningPath: (path: string) => void;
@@ -253,6 +256,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   selectedPaths: [],
   loadedDirEntries: {},
   loadedDirStats: {},
+  dirVersionByPath: {},
   binaryWarningPaths: [],
 
   draggingPaths: [],
@@ -315,6 +319,48 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
       [parentPath]: stats.map((d) => ({ path: d.path, isDirectory: d.isDirectory })),
     },
   })),
+
+  applyDirDiff: (parentPath, stats, removedDirPaths = []) => set((state) => {
+    const nextStats: Record<string, FileStat[]> = {
+      ...state.loadedDirStats,
+      [parentPath]: stats,
+    };
+    const nextEntries: Record<string, Array<{ path: string; isDirectory: boolean }>> = {
+      ...state.loadedDirEntries,
+      [parentPath]: stats.map((d) => ({ path: d.path, isDirectory: d.isDirectory })),
+    };
+    const nextVersions: Record<string, number> = {
+      ...state.dirVersionByPath,
+      [parentPath]: (state.dirVersionByPath[parentPath] ?? 0) + 1,
+    };
+    let nextExpanded = state.expandedFolders;
+
+    if (removedDirPaths.length > 0) {
+      const prefixes = removedDirPaths.map((p) => {
+        const clean = p.replace(/\\/g, '/').replace(/\/+$/, '');
+        return { exact: clean, prefix: `${clean}/` };
+      });
+      const isDropped = (raw: string) => {
+        const norm = raw.replace(/\\/g, '/').replace(/\/+$/, '');
+        return prefixes.some((item) => norm === item.exact || norm.startsWith(item.prefix));
+      };
+      for (const k of Object.keys(nextStats)) {
+        if (isDropped(k)) {
+          delete nextStats[k];
+          delete nextEntries[k];
+          delete nextVersions[k];
+        }
+      }
+      nextExpanded = state.expandedFolders.filter((p) => !isDropped(p));
+    }
+
+    return {
+      loadedDirStats: nextStats,
+      loadedDirEntries: nextEntries,
+      dirVersionByPath: nextVersions,
+      expandedFolders: nextExpanded,
+    };
+  }),
 
   addBinaryWarningPath: (path) => set((state) => {
     const clean = path.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -588,6 +634,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
       selectedPaths: [],
       loadedDirEntries: {},
       loadedDirStats: {},
+      dirVersionByPath: {},
       binaryWarningPaths: [],
       draggingPaths: [],
       dragOverPath: null,

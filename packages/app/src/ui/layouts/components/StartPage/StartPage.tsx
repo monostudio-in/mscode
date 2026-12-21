@@ -1,12 +1,15 @@
-// src/ui/layouts/MainLayout/components/StartPage.tsx
+// packages/app/src/ui/layouts/components/StartPage/StartPage.tsx
 import React from 'react';
 import { motion } from 'framer-motion';
 import type { Variants } from 'framer-motion';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { t, useLocale } from '@/core/l10n';
 
 interface ShortcutItem {
+  id: string;
   label: string;
-  action: string;
+  icon: string;
   keys: string[];
   onClick?: () => void;
 }
@@ -35,16 +38,17 @@ const containerVariants: Variants = {
   hidden: { opacity: 0 },
   visible: {
     opacity: 1,
-    transition: { staggerChildren: 0.08, delayChildren: 0.1 },
+    transition: { staggerChildren: 0.06, delayChildren: 0.08 },
   },
 };
 
 const itemVariants: Variants = {
-  hidden: { opacity: 0, y: 10 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.35, ease: 'easeOut' } },
+  hidden: { opacity: 0, y: 8 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.3, ease: 'easeOut' } },
 };
 
 export const StartPage: React.FC = () => {
+  useLocale();
   const lastTapRef = React.useRef<number>(0);
 
   const openUntitledFile = React.useCallback(() => {
@@ -76,34 +80,39 @@ export const StartPage: React.FC = () => {
 
   const shortcuts: ShortcutItem[] = [
     {
-      label: 'Create a new file',
-      action: 'Ctrl + N',
-      keys: ['Ctrl', 'N'],
-      onClick: () => commands.executeCommand('workbench.action.files.newUntitledFile'),
+      id: 'template',
+      label: t('Create a template'),
+      icon: 'new-folder',
+      keys: [],
+      onClick: () => commands.executeCommand('templates.open'),
     },
     {
-      label: 'Open Command Palette',
-      action: 'Ctrl + Shift + P',
+      id: 'palette',
+      label: t('Open Command Palette'),
+      icon: 'terminal-cmd',
       keys: ['Ctrl', 'Shift', 'P'],
       onClick: () => commands.executeCommand('workbench.action.showCommands'),
     },
     {
-      label: 'Open Folder',
-      action: 'Ctrl+K  Ctrl+O',
+      id: 'folder',
+      label: t('Open Folder'),
+      icon: 'folder-opened',
       keys: ['Ctrl+K', 'Ctrl+O'],
       onClick: () => commands.executeCommand('workbench.action.files.openFolder'),
     },
     {
-      label: 'Open Terminal',
-      action: 'Ctrl + `',
+      id: 'terminal',
+      label: t('Open Terminal'),
+      icon: 'terminal',
       keys: ['Ctrl', '`'],
       onClick: () => commands.executeCommand('termis.open.terminal'),
     },
     {
-      label: 'Open Settings',
-      action: 'Ctrl + ,',
+      id: 'settings',
+      label: t('Open Settings'),
+      icon: 'settings',
       keys: ['Ctrl', ','],
-      onClick: () => commands.executeCommand('workbench.action.openSettings')
+      onClick: () => commands.executeCommand('workbench.action.openSettings'),
     },
   ];
 
@@ -118,7 +127,8 @@ export const StartPage: React.FC = () => {
         justifyContent: 'center',
         height: '100%',
         width: '100%',
-        gap: '32px',
+        padding: '0 20px',
+        gap: '28px',
         userSelect: 'none',
         pointerEvents: 'auto',
       }}
@@ -127,7 +137,7 @@ export const StartPage: React.FC = () => {
       <motion.div
         initial={{ opacity: 0, scale: 0.92 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.5, ease: 'easeOut' }}
+        transition={{ duration: 0.45, ease: 'easeOut' }}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -140,8 +150,8 @@ export const StartPage: React.FC = () => {
           alt="MS Code"
           draggable={false}
           style={{
-            width: '250px',
-            height: '250px',
+            width: '220px',
+            height: '220px',
             objectFit: 'contain',
             opacity: 0.1,
             filter: 'var(--ms-logo-filter, grayscale(1))',
@@ -150,7 +160,7 @@ export const StartPage: React.FC = () => {
         />
       </motion.div>
 
-      {/* Shortcut List */}
+      {/* Shortcut List — [icon] label ... shortcut, justified 44px rows */}
       <motion.div
         variants={containerVariants}
         initial="hidden"
@@ -158,57 +168,65 @@ export const StartPage: React.FC = () => {
         style={{
           display: 'flex',
           flexDirection: 'column',
-          gap: '6px',
-          alignItems: 'flex-start',
+          gap: '2px',
+          width: '100%',
+          maxWidth: '340px',
           pointerEvents: 'auto',
         }}
       >
         {shortcuts.map((item) => (
           <motion.button
-            key={item.label}
+            key={item.id}
             variants={itemVariants}
             onClick={item.onClick}
             whileHover={{ x: 2 }}
             style={{
               display: 'flex',
               alignItems: 'center',
+              justifyContent: 'space-between',
               gap: '12px',
               background: 'transparent',
               border: 'none',
               cursor: 'pointer',
-              padding: '4px 8px',
-              borderRadius: '4px',
+              padding: '0 10px',
+              minHeight: '44px',
+              height: '44px',
+              borderRadius: '6px',
               width: '100%',
               textAlign: 'left',
+              color: 'var(--ms-text-faded)',
             }}
           >
-            {/* Label */}
-            <span
-              style={{
-                fontSize: '12px',
-                color: 'var(--ms-text-faded)',
-                fontFamily: 'var(--ms-font-ui, sans-serif)',
-                minWidth: '160px',
-                opacity: 0.7,
-                transition: 'opacity 0.15s',
-              }}
-              onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
-              onMouseLeave={e => (e.currentTarget.style.opacity = '0.7')}
-            >
-              {item.label}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <Icon name={item.icon as any} size={16} />
+              <span
+                style={{
+                  fontSize: '13px',
+                  color: 'var(--ms-text-main)',
+                  fontFamily: 'var(--ms-font-ui, sans-serif)',
+                  opacity: 0.85,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {item.label}
+              </span>
             </span>
 
-            {/* Keys */}
-            <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-              {item.keys.map((k, i) => (
-                <React.Fragment key={i}>
-                  <Key>{k}</Key>
-                  {i < item.keys.length - 1 && (
-                    <span style={{ fontSize: '10px', color: 'var(--ms-text-faded)', opacity: 0.4, margin: '0 1px' }}>+</span>
-                  )}
-                </React.Fragment>
-              ))}
-            </span>
+            {/* Right-aligned shortcut keys */}
+            {item.keys.length > 0 && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+                {item.keys.map((k, i) => (
+                  <React.Fragment key={i}>
+                    <Key>{k}</Key>
+                    {i < item.keys.length - 1 && (
+                      <span style={{ fontSize: '10px', color: 'var(--ms-text-faded)', opacity: 0.45, margin: '0 1px' }}>+</span>
+                    )}
+                  </React.Fragment>
+                ))}
+              </span>
+            )}
           </motion.button>
         ))}
       </motion.div>

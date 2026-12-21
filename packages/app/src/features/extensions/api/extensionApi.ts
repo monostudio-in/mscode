@@ -632,7 +632,7 @@ export async function hydrateRemoteExtensionNls(
   return resolveManifestNls(baseForSnapshot, chain) as unknown as Extension;
 }
 
-function mapSlimCatalogRow(ext: any, activeLocale: string): Extension {
+export function mapSlimCatalogRow(ext: any, activeLocale: string): Extension {
   const version = ext.latest_version || ext.version || '1.0.0';
   const rawMapped: Extension = {
     id: ext.id,

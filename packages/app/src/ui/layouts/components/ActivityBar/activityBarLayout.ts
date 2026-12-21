@@ -91,16 +91,26 @@ export function isActivityBarInsideSidebar(
   return isActivityBarHorizontal(yAxis) && rawInsideSidebar === true;
 }
 
+export function resolveHamburgerSide(
+  sidebarPosition: SidebarPosition,
+  activityBarPosition: ActivityBarPosition,
+  topBarPosition: 'top' | 'bottom' = 'top',
+): ActivityBarPosition {
+  return topBarPosition === 'bottom' ? sidebarPosition : activityBarPosition;
+}
+
 export function getActivityBarHorizontalLayout(
   yAxis: ActivityBarYAxisPosition,
+  topBarPosition: 'top' | 'bottom' = 'top',
 ): ActivityBarHorizontalLayout {
+  const isBottomBar = topBarPosition === 'bottom';
   switch (yAxis) {
     case 'split-top-bottom':
       return {
         top: 'primary',
         bottom: 'secondary',
         reverseSecondary: false,
-        hamburgerSlot: 'top',
+        hamburgerSlot: isBottomBar ? 'bottom' : 'top',
       };
     case 'split-bottom-top':
       return {
@@ -129,7 +139,7 @@ export function getActivityBarHorizontalLayout(
         top: 'none',
         bottom: 'none',
         reverseSecondary: false,
-        hamburgerSlot: 'top',
+        hamburgerSlot: isBottomBar ? 'bottom' : 'top',
       };
   }
 }

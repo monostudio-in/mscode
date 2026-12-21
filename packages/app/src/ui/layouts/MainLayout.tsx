@@ -21,6 +21,7 @@ import {
   normalizeSidebarPosition,
   resolveActivityBarIconSize,
   resolveActivityBarSize,
+  resolveHamburgerSide,
   shouldDockActivityBarSeparately,
 } from './components/ActivityBar/activityBarLayout';
 import { TopBar } from './components/TopBar/TopBar';
@@ -128,7 +129,8 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
     settings['workbench.activityBar.insideSidebar'],
   );
   const renderOuterHorizontalActivityBar = horizontalActivityBar && !insideSidebar;
-  const horizontalSlots = getActivityBarHorizontalLayout(activityBarYAxis);
+  const horizontalSlots = getActivityBarHorizontalLayout(activityBarYAxis, topBarPosition);
+  const hamburgerSide = resolveHamburgerSide(sidebarPosition, activityBarPosition, topBarPosition);
   const separateActivityRail = shouldDockActivityBarSeparately(
     sidebarPosition,
     activityBarPosition,
@@ -232,7 +234,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
     activityWidth,
     isLargeScreen,
     allowSpacerAnim: allowSidebarSpacerAnim,
-    hamburgerSide: activityBarPosition,
+    hamburgerSide,
     suppressExpandedHamburgerReserve: !embedActivityBar,
     iconSize: activityBarIconSize,
   };
@@ -328,13 +330,20 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   // Scan ALL open tabs for external disk changes when returning to MS Code
   // (Android app switch / WebView resume / visibility return / window focus).
   useEffect(() => {
+    const triggerExplorerFocusSync = () => {
+      void import('@/features/explorer/services/explorerSyncService').then(({ explorerSyncService }) => {
+        void explorerSyncService.revalidateActiveRoots('focus');
+      });
+    };
     const scanAll = () => {
       if (document.visibilityState === 'hidden') return;
       void scanAllOpenTabsExternalChanges('watch');
+      triggerExplorerFocusSync();
     };
     const onVis = () => {
       if (document.visibilityState === 'visible') {
         void scanAllOpenTabsExternalChanges('watch');
+        triggerExplorerFocusSync();
       }
     };
 
@@ -347,6 +356,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
       void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
         if (isActive) {
           void scanAllOpenTabsExternalChanges('watch');
+          triggerExplorerFocusSync();
         }
       })
         .then((handle) => {
@@ -421,6 +431,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
               position={activityBarPosition}
               edge="top"
               showHamburger={horizontalSlots.hamburgerSlot === 'top'}
+              hamburgerSide={hamburgerSide}
               reverseSecondary={horizontalSlots.reverseSecondary}
               iconSize={activityBarIconSize}
             />
@@ -456,6 +467,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
               activityBarYAxis={activityBarYAxis}
               activityWidth={activityWidth}
               iconSize={activityBarIconSize}
+              topBarPosition={topBarPosition}
               onEdgePullProgress={renderOuterHorizontalActivityBar ? syncHorizontalActivitySlots : undefined}
             />
             <motion.div
@@ -615,6 +627,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
               activityBarYAxis={activityBarYAxis}
               activityWidth={activityWidth}
               iconSize={activityBarIconSize}
+              topBarPosition={topBarPosition}
               onEdgePullProgress={renderOuterHorizontalActivityBar ? syncHorizontalActivitySlots : undefined}
             />
           </>
@@ -649,6 +662,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
               position={activityBarPosition}
               edge="bottom"
               showHamburger={horizontalSlots.hamburgerSlot === 'bottom'}
+              hamburgerSide={hamburgerSide}
               reverseSecondary={horizontalSlots.reverseSecondary}
               iconSize={activityBarIconSize}
             />

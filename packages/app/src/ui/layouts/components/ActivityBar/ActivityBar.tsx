@@ -15,8 +15,10 @@ import {
   type ActivityBarHorizontalSlot,
   type ActivityBarPosition,
   normalizeHamburgerOnOpen,
+  normalizeSidebarPosition,
   resolveActivityBarIconSize,
   resolveHamburgerIconSize,
+  resolveHamburgerSide,
   shouldShowActivityBarHamburger,
 } from './activityBarLayout';
 
@@ -28,6 +30,7 @@ export interface ActivityBarProps {
   position?: ActivityBarPosition;
   edge?: 'left' | 'right' | 'top' | 'bottom';
   showHamburger?: boolean;
+  hamburgerSide?: ActivityBarPosition;
   reverseSecondary?: boolean;
   iconSize?: number;
 }
@@ -65,6 +68,7 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
   position = 'left',
   edge,
   showHamburger = true,
+  hamburgerSide: hamburgerSideProp,
   reverseSecondary = false,
   iconSize: iconSizeProp,
 }) => {
@@ -82,6 +86,13 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
 
   const rawIconSize = useSettingsStore((s) => s.settings['workbench.activityBar.iconSize']);
   const rawHamburgerOnOpen = useSettingsStore((s) => s.settings['workbench.sidebar.hamburgerOnOpen']);
+  const rawTopBarPosition = useSettingsStore((s) => s.settings['workbench.topBar.position']);
+  const rawSidebarPosition = useSettingsStore((s) => s.settings['workbench.sidebar.position']);
+  const topBarPosition: 'top' | 'bottom' = rawTopBarPosition === 'bottom' ? 'bottom' : 'top';
+  const effectiveHamburgerSide =
+    hamburgerSideProp ??
+    resolveHamburgerSide(normalizeSidebarPosition(rawSidebarPosition), position, topBarPosition);
+  const isHamburgerRight = effectiveHamburgerSide === 'right';
   const resolvedIconSize = iconSizeProp ?? resolveActivityBarIconSize(rawIconSize);
   const resolvedHamburgerIconSize = resolveHamburgerIconSize(resolvedIconSize);
   const hamburgerOnOpen = normalizeHamburgerOnOpen(rawHamburgerOnOpen);
@@ -209,11 +220,15 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
           data-edge={effectiveEdge}
           style={{ userSelect: 'none' }}
         >
-          <div className={`activity-bar-h-scroll${isRight ? ' activity-bar-h-scroll--align-end' : ''}`}>
+          {!isHamburgerRight && hamburgerButton}
+
+          <div className="activity-bar-h-scroll activity-bar-h-scroll--align-end">
             <div className="activity-bar-h-inner">
               {secondaryNodes}
             </div>
           </div>
+
+          {isHamburgerRight && hamburgerButton}
         </div>
       );
     }
@@ -225,7 +240,7 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
         data-edge={effectiveEdge}
         style={{ userSelect: 'none' }}
       >
-        {!isRight && hamburgerButton}
+        {!isHamburgerRight && hamburgerButton}
 
         <div
           className={`activity-bar-middle activity-bar-middle--horizontal${isRight && isPrimaryOnly ? ' activity-bar-h-scroll--align-end' : ''}`}
@@ -250,7 +265,7 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
           )}
         </div>
 
-        {isRight && hamburgerButton}
+        {isHamburgerRight && hamburgerButton}
       </div>
     );
   }
@@ -267,8 +282,8 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
         userSelect: 'none',
       }}
     >
-      {/* Hamburger */}
-      {hamburgerButton}
+      {/* Hamburger (top when top bar is at top) */}
+      {topBarPosition === 'top' && hamburgerButton}
 
       {/* TOP items */}
       <div
@@ -313,6 +328,9 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
           />
         ))}
       </div>
+
+      {/* Hamburger (shifted to bottom when top bar is at bottom) */}
+      {topBarPosition === 'bottom' && hamburgerButton}
     </div>
   );
 };

@@ -13,6 +13,7 @@ import {
   resolveActivityBarIconSize,
   resolveActivityBarSize,
   resolveHamburgerIconSize,
+  resolveHamburgerSide,
   shouldDockActivityBarSeparately,
   shouldShowActivityBarHamburger,
 } from '../src/ui/layouts/components/ActivityBar/activityBarLayout';
@@ -126,5 +127,21 @@ describe('sidebar & activity bar layout settings', () => {
     expect(isActivityBarInsideSidebar('split-top-bottom', true)).toBe(true);
     expect(isActivityBarInsideSidebar('split-bottom-top', true)).toBe(true);
     expect(isActivityBarInsideSidebar('top', 'true')).toBe(false);
+  });
+
+  test('shifts hamburger to bottom and aligns it to active sidebar edge when topBar is at bottom', () => {
+    expect(getActivityBarHorizontalLayout('split-top-bottom', 'bottom').hamburgerSlot).toBe('bottom');
+    expect(getActivityBarHorizontalLayout('split-bottom-top', 'bottom').hamburgerSlot).toBe('bottom');
+    expect(getActivityBarHorizontalLayout('bottom', 'bottom').hamburgerSlot).toBe('bottom');
+    expect(getActivityBarHorizontalLayout('side', 'bottom').hamburgerSlot).toBe('bottom');
+    expect(getActivityBarHorizontalLayout('top', 'bottom').hamburgerSlot).toBe('top');
+
+    // When top bar is on top, follow activityBarPosition
+    expect(resolveHamburgerSide('left', 'right', 'top')).toBe('right');
+    expect(resolveHamburgerSide('right', 'left', 'top')).toBe('left');
+
+    // When top bar is on bottom, align strictly with sidebarPosition (most left / most right)
+    expect(resolveHamburgerSide('left', 'right', 'bottom')).toBe('left');
+    expect(resolveHamburgerSide('right', 'left', 'bottom')).toBe('right');
   });
 });

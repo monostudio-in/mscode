@@ -22,6 +22,7 @@ import { useCompareModalStore } from '@/features/compare/compareModalStore';
 import { useVirtualGitPromptStore } from '@/features/git/store/virtualGitPromptStore';
 import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
 import { useCommandPermissionStore } from '@/core/security/terminalCommandPermissionStore';
+import { useTemplateStore } from '@/features/templates/templateStore';
 import { useAppPaletteProviders } from '@/features/editor/hooks/registerAppPaletteProviders';
 
 import { keybindingManager } from '@/core/keybindings/keybindingManager';
@@ -72,6 +73,15 @@ import { recordBootMark } from '@/core/diagnostics/bootTrace';
 // Lazy root modals — zero boot parse cost; stay mounted after first open to preserve exit animations
 const LazyFilePickerModal = lazy(() =>
   import('@/ui/components/FilePicker/FilePickerModal').then((m) => ({ default: m.FilePickerModal })),
+);
+const LazyTemplatePageModal = lazy(() =>
+  import('@/features/templates/components/TemplatePageModal').then((m) => ({ default: m.TemplatePageModal })),
+);
+const LazyTemplateStartupModal = lazy(() =>
+  import('@/features/templates/components/TemplateStartupModal').then((m) => ({ default: m.TemplateStartupModal })),
+);
+const LazyTemplatePreferencesModal = lazy(() =>
+  import('@/features/templates/components/TemplatePreferencesModal').then((m) => ({ default: m.TemplatePreferencesModal })),
 );
 const LazyCompareModal = lazy(() =>
   import('@/features/compare/CompareModal').then((m) => ({ default: m.CompareModal })),
@@ -144,11 +154,35 @@ const App = () => {
   const virtualGitCleanupMounted = useStickyOpen(useVirtualGitPromptStore((s) => s.cleanupModalOpen));
   const termOnboardingMounted = useStickyOpen(useTerminalOnboardingStore((s) => s.isOpen));
   const termPermMounted = useStickyOpen(useCommandPermissionStore((s) => Boolean(s.activePrompt)));
+  const templatePageMounted = useStickyOpen(useTemplateStore((s) => s.isOpen));
+  const templateStartupMounted = useStickyOpen(useTemplateStore((s) => s.startupPromptOpen));
+  const templatePrefsMounted = useStickyOpen(useTemplateStore((s) => s.preferencesOpen));
 
   const [bootProgress, setBootProgress] = useState(4);
   const [loadingComponent, setLoadingComponent] = useState('Initializing workbench...');
   const [appReady, setAppReady] = useState(false);
   const [splashDone, setSplashDone] = useState(false);
+
+  // Trigger Starter Templates on first launch (full page) or empty returning launch (modal)
+  useEffect(() => {
+    if (!appReady || !splashDone) return;
+    const tplStore = useTemplateStore.getState();
+    const hasWorkspace = Boolean(useExplorerStore.getState().workspacePath);
+    const hasOpenTabs = useTabStore.getState().tabs.length > 0;
+    const promptSetting = String(useSettingsStore.getState().settings['templates.startupPrompt'] ?? 'prompt');
+
+    if (!tplStore.firstRunShown) {
+      if (!hasOpenTabs) {
+        tplStore.markFirstRunShown();
+        tplStore.openTemplates({ tab: 'templates' });
+      }
+      return;
+    }
+
+    if (promptSetting === 'prompt' && !hasWorkspace && !hasOpenTabs && !tplStore.isOpen) {
+      tplStore.setStartupPromptOpen(true);
+    }
+  }, [appReady, splashDone]);
 
   const handleStartSafeMode = useCallback(() => {
     setBootProgress(100);
@@ -505,6 +539,9 @@ const App = () => {
         {largeGitMounted && <LazyLargeGitImportModal />}
         {virtualGitCleanupMounted && <LazyVirtualGitCleanupModal />}
         {filePickerMounted && <LazyFilePickerModal />}
+        {templatePageMounted && <LazyTemplatePageModal />}
+        {templateStartupMounted && <LazyTemplateStartupModal />}
+        {templatePrefsMounted && <LazyTemplatePreferencesModal />}
         {compareMounted && <LazyCompareModal />}
         <LazyRenameFileModal />
       </Suspense>

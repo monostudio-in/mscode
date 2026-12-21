@@ -38,6 +38,7 @@ interface MultiRootFileTreeProps {
   filterQuery: string;
   normalizedQuery: string;
   matchesFilter: (item: FileStat) => boolean;
+  virtualExpandedDirs?: ReadonlySet<string>;
   nowMs: number;
   metrics: { fontSize: number; folderScale: number };
   showFolderIcon: boolean;
@@ -138,6 +139,7 @@ interface RootSectionProps {
   filterQuery: string;
   normalizedQuery: string;
   matchesFilter: (item: FileStat) => boolean;
+  virtualExpandedDirs?: ReadonlySet<string>;
   nowMs: number;
   metrics: { fontSize: number; folderScale: number };
   showFolderIcon: boolean;
@@ -159,6 +161,7 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
   filterQuery,
   normalizedQuery,
   matchesFilter,
+  virtualExpandedDirs,
   nowMs,
   metrics,
   showFolderIcon,
@@ -186,12 +189,23 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
     triggerRefresh,
   } = useExplorerStore();
 
+  const rootPatchVersion = useExplorerStore((s) => s.dirVersionByPath[folder.uri] ?? 0);
   const isExpanded = expandedFolders.includes(folder.uri);
+  const effectiveExpanded =
+    isExpanded || Boolean(normalizedQuery && virtualExpandedDirs?.has(normalizePath(folder.uri)));
   const [entries, setEntries] = useState<FileStat[]>(() => loadedDirStats[folder.uri] || []);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isExpanded) return;
+    if (rootPatchVersion === 0) return;
+    const patched = useExplorerStore.getState().loadedDirStats[folder.uri];
+    if (patched) {
+      setEntries(patched);
+    }
+  }, [rootPatchVersion, folder.uri]);
+
+  useEffect(() => {
+    if (!effectiveExpanded) return;
     let alive = true;
     const configFolder = workspaceConfigService.getConfigFolderName(
       useSettingsStore.getState().settings,
@@ -234,7 +248,7 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
     return () => {
       alive = false;
     };
-  }, [isExpanded, folder.uri, folder.id, folder.capabilities.git, refreshId, registerLoadedDirStats]);
+  }, [effectiveExpanded, folder.uri, folder.id, folder.capabilities.git, refreshId, registerLoadedDirStats]);
 
   const subtitle = getFolderSubtitle(folder, allFolders);
   const isDropTarget = dragOverPath === folder.uri;
@@ -426,7 +440,7 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
   return (
     <div className="ms-multi-root-section" data-root-id={folder.id}>
       <Collapsible
-        expanded={isExpanded}
+        expanded={effectiveExpanded}
         onToggle={(next) => {
           toggleFolder(folder.uri, next);
         }}
@@ -517,6 +531,7 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
               openDirAncestors={openDirAncestors}
               filterQuery={normalizedQuery}
               matchesFilter={matchesFilter}
+              virtualExpandedDirs={virtualExpandedDirs}
               nowMs={nowMs}
               onFileClick={onFileClick}
               onContextMenu={handleChildContextMenu}
@@ -541,6 +556,7 @@ export const MultiRootFileTree: React.FC<MultiRootFileTreeProps> = ({
   filterQuery,
   normalizedQuery,
   matchesFilter,
+  virtualExpandedDirs,
   nowMs,
   metrics,
   showFolderIcon,
@@ -567,6 +583,7 @@ export const MultiRootFileTree: React.FC<MultiRootFileTreeProps> = ({
           filterQuery={filterQuery}
           normalizedQuery={normalizedQuery}
           matchesFilter={matchesFilter}
+          virtualExpandedDirs={virtualExpandedDirs}
           nowMs={nowMs}
           metrics={metrics}
           showFolderIcon={showFolderIcon}

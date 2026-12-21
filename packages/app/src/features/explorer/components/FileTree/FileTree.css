@@ -252,6 +252,87 @@
   font-style: italic;
 }
 
+.ms-tree-filter-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.ms-tree-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ms-tree-filter-count {
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ms-text-faded);
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding-right: 2px;
+}
+
+.ms-tree-filter-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--ms-text-faded);
+  min-width: 0;
+}
+
+.ms-tree-filter-chip {
+  border: 1px solid var(--ms-border-light, var(--ms-menu-border));
+  background: transparent;
+  color: var(--ms-text-faded);
+  border-radius: 3px;
+  padding: 1px 6px;
+  font-size: 10px;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ms-tree-filter-chip--active {
+  border-color: var(--ms-accent);
+  color: var(--ms-accent);
+  background: color-mix(in srgb, var(--ms-accent) 12%, transparent);
+}
+
+.ms-tree-filter-progress {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--ms-border-light, rgba(255, 255, 255, 0.08));
+}
+
+.ms-tree-filter-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: var(--ms-accent);
+  animation: ms-tree-index-slide 1s ease-in-out infinite;
+}
+
+@keyframes ms-tree-index-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+
+.ms-tree-filter-trunc {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ── Multi-Root Workspace Sections ───────────────────────────────────────── */
 
 .ms-multi-root-list {

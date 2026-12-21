@@ -16,6 +16,7 @@ import { SidebarEngine }          from '@/ui/components/SidebarEngine/SidebarEng
 import { ActivityBar }            from '../ActivityBar/ActivityBar';
 import {
   getActivityBarHorizontalLayout,
+  resolveHamburgerSide,
   type ActivityBarPosition,
   type ActivityBarYAxisPosition,
   type SidebarPosition,
@@ -73,6 +74,7 @@ interface SidebarProps {
   activityBarYAxis?: ActivityBarYAxisPosition;
   activityWidth?: number;
   iconSize?: number;
+  topBarPosition?: 'top' | 'bottom';
   onEdgePullProgress?: (progress: number | null) => void;
 }
 
@@ -88,6 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activityBarYAxis = 'side',
   activityWidth: activityWidthProp,
   iconSize,
+  topBarPosition = 'top',
   onEdgePullProgress,
 }) => {
   const {
@@ -125,12 +128,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
   const SIDEBAR_W = COLLAPSED_W + resolvedPanelW;
   const dirSign = isRight ? 1 : -1;
+  const insideHamburgerSide = resolveHamburgerSide(position, activityBarPosition, topBarPosition);
   const insideHorizontalSlots = useMemo(
     () =>
       insideSidebarHorizontal && activityBarYAxis !== 'side'
-        ? getActivityBarHorizontalLayout(activityBarYAxis)
+        ? getActivityBarHorizontalLayout(activityBarYAxis, topBarPosition)
         : null,
-    [insideSidebarHorizontal, activityBarYAxis],
+    [insideSidebarHorizontal, activityBarYAxis, topBarPosition],
   );
 
   // ── Active item from ActivityBar ───────────────────────────────────────────
@@ -429,6 +433,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 position={activityBarPosition}
                 edge="top"
                 showHamburger={insideHorizontalSlots.hamburgerSlot === 'top'}
+                hamburgerSide={insideHamburgerSide}
                 reverseSecondary={insideHorizontalSlots.reverseSecondary}
                 iconSize={iconSize}
               />
@@ -490,6 +495,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 position={activityBarPosition}
                 edge="bottom"
                 showHamburger={insideHorizontalSlots.hamburgerSlot === 'bottom'}
+                hamburgerSide={insideHamburgerSide}
                 reverseSecondary={insideHorizontalSlots.reverseSecondary}
                 iconSize={iconSize}
               />
