@@ -22,22 +22,6 @@ const REFRESH_SLOT_HEIGHT = 58;
 const PULL_TRIGGER_PX = 50;
 const MIN_REFRESH_ANIM_MS = 780;
 
-const Html5OfficialIcon: React.FC = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="48" height="48" aria-label="HTML5">
-    <path fill="#E44D26" d="M19.037 113.876L9.032 1.661h109.936l-10.016 112.198-45.019 12.48z" />
-    <path fill="#F16529" d="M64 116.8l36.378-10.086 8.559-95.878H64z" />
-    <path fill="#EBEBEB" d="M64 52.455H45.788L44.53 38.361H64V24.599H29.489l.33 3.692 3.382 37.927H64zm0 35.743l-.061.017-15.327-4.14-.979-10.975H33.816l1.928 21.609 28.193 7.826.063-.017z" />
-    <path fill="#FFFFFF" d="M63.952 52.455v13.763h16.947l-1.597 17.849-15.35 4.143v14.319l28.215-7.82.207-2.325 3.234-36.233.335-3.696h-3.708zm0-27.856v13.762h33.244l.276-3.092.628-6.978.329-3.692z" />
-  </svg>
-);
-
-const JsOfficialIcon: React.FC = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="48" height="48" aria-label="JavaScript">
-    <rect width="128" height="128" rx="10" fill="#F7DF1E" />
-    <path fill="#1E1E1E" d="M33.9 104.2l9.8-5.9c1.9 3.4 3.6 6.2 7.7 6.2 3.9 0 6.4-1.5 6.4-7.5V56.4h12v40.9c0 12.4-7.3 18-17.9 18-9.6 0-15.1-5-18-11.1zm42.8-1.3l9.8-5.7c2.6 4.2 5.9 7.3 11.9 7.3 5 0 8.2-2.5 8.2-5.9 0-4.1-3.3-5.6-8.7-8l-3-1.3c-8.7-3.7-14.4-8.3-14.4-18.1 0-9 6.9-15.9 17.6-15.9 7.6 0 13.1 2.7 17.1 9.6l-9.4 6c-2.1-3.7-4.3-5.2-7.7-5.2-3.5 0-5.7 2.2-5.7 5.2 0 3.6 2.2 5.1 7.4 7.3l3 1.3c10.2 4.4 16 8.9 16 18.9 0 10.9-8.5 16.8-20 16.8-11.2 0-18.4-5.3-22-12.3z" />
-  </svg>
-);
-
 function renderThumbnail(tpl: TemplateDefinition, title: string): React.ReactNode {
   const thumb = tpl.thumbnail;
   if (typeof thumb === 'string' && thumb.trim()) {
@@ -47,32 +31,6 @@ function renderThumbnail(tpl: TemplateDefinition, title: string): React.ReactNod
   const imgUrl = cfg?.urls?.[0];
   if (imgUrl) {
     return <img src={imgUrl} alt={title} loading="lazy" decoding="async" />;
-  }
-
-  // Show ONLY each built-in template's own icon (matching packages/templates/<id>/icon.svg)
-  if (tpl.id === 'html') {
-    return (
-      <div
-        className="ms-tpl-thumb"
-        style={{ background: 'linear-gradient(135deg, #1b1f2a, #262b38)' }}
-      >
-        <div className="ms-tpl-thumb-icons">
-          <Html5OfficialIcon />
-        </div>
-      </div>
-    );
-  }
-  if (tpl.id === 'vanilla-js') {
-    return (
-      <div
-        className="ms-tpl-thumb"
-        style={{ background: 'linear-gradient(135deg, #1b1f24, #2a2819)' }}
-      >
-        <div className="ms-tpl-thumb-icons">
-          <JsOfficialIcon />
-        </div>
-      </div>
-    );
   }
 
   const grad = cfg?.gradient || ['#334155', '#0f172a'];
@@ -416,8 +374,12 @@ export const TemplatePageModal: React.FC = () => {
 
                 {filteredTemplates.length === 0 && !isLoadingRemote ? (
                   <div className="ms-tpl-empty-search">
-                    <Icon name="search" size={28} />
-                    <div>{t('No templates match your search.')}</div>
+                    <Icon name={query.trim() || category !== 'all' ? 'search' : 'cloud-download'} size={28} />
+                    <div>
+                      {query.trim() || category !== 'all'
+                        ? t('No templates match your search.')
+                        : t('No templates loaded yet. Check your internet connection and refresh.')}
+                    </div>
                   </div>
                 ) : (
                   <div className="ms-tpl-grid">
