@@ -17,6 +17,10 @@ import {
   type SimpleDirEntry,
 } from '../../../utils/explorerInputSuggestions';
 import { isVirtualOrInternalPath } from '../../../utils/explorerTargetPath';
+import {
+  decodeSafDocumentPath,
+  isSafUri,
+} from '@/features/workspace/workspacePathResolver';
 import { t } from '@/core/l10n';
 import './ExplorerNameInput.css';
 
@@ -234,6 +238,22 @@ export const ExplorerNameInput: React.FC<ExplorerNameInputProps> = ({
     if (lastSlash < 0) return cleanParent;
     const rel = normVal.slice(0, lastSlash).replace(/^\/+/, '').replace(/\/+$/, '');
     if (!rel) return cleanParent;
+    if (isSafUri(cleanParent)) {
+      const docMatch = cleanParent.match(/^(content:\/\/[^?#]*\/document\/)([^?#]+)(.*)$/);
+      if (docMatch) {
+        const decodedBase = decodeSafDocumentPath(cleanParent);
+        if (decodedBase) {
+          return `${docMatch[1]}${encodeURIComponent(`${decodedBase}/${rel}`)}${docMatch[3] ?? ''}`;
+        }
+      }
+      const treeMatch = cleanParent.match(/^(content:\/\/[^?#]*\/tree\/)([^/?#]+)$/);
+      if (treeMatch) {
+        const decodedBase = decodeSafDocumentPath(cleanParent);
+        if (decodedBase) {
+          return `${cleanParent}/document/${encodeURIComponent(`${decodedBase}/${rel}`)}`;
+        }
+      }
+    }
     return cleanParent === '/' ? `/${rel}` : `${cleanParent}/${rel}`;
   }, [parentPath, value, kind]);
 

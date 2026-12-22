@@ -160,9 +160,10 @@ export function decodeSafDocumentPath(input: string | null | undefined): string 
     out = decodeUriRepeatedly(out.replace(/^file:\/\//i, ''));
   }
 
-  if (out.startsWith('content://')) {
-    const docMatch = out.match(/\/document\/([^?#]+)/);
-    const treeMatch = out.match(/\/tree\/([^/?#]+)/);
+  if (/^content:\/+/i.test(out)) {
+    const safNormalized = out.replace(/^content:\/+/i, 'content://');
+    const docMatch = safNormalized.match(/\/document\/([^?#]+)/);
+    const treeMatch = safNormalized.match(/\/tree\/([^/?#]+)/);
     const encoded = docMatch?.[1] ?? treeMatch?.[1] ?? '';
     if (encoded) {
       const decoded = decodeUriRepeatedly(encoded);
@@ -195,6 +196,69 @@ export function decodeSafDocumentPath(input: string | null | undefined): string 
     return normalized.replace(/\/+$/, '');
   }
   return normalized;
+}
+
+const TERMUX_FILES_PREFIX_RE = /^\/data\/(?:data|user\/\d+)\/com\.termux\/files\/(.+)$/;
+
+/**
+ * Format any filesystem path or SAF URI into a clean human-readable path for
+ * UI display, tooltips, and Copy Path.
+ * - Termux SAF URIs (`content://com.termux.documents/.../files/home/Code/a.js`)
+ *   become `home/Code/a.js`.
+ * - Accessible SAF URIs (`primary:Code/a.js`) become `/storage/emulated/0/Code/a.js`.
+ * - Regular POSIX paths are returned unchanged so CLI/terminal usage stays intact.
+ */
+export function formatFriendlyPath(input: string | null | undefined): string {
+  if (!input) return '';
+  const trimmed = input.trim();
+  if (!trimmed) return '';
+  if (/^content:\/+/i.test(trimmed)) {
+    const decoded = decodeSafDocumentPath(trimmed);
+    const termuxMatch = TERMUX_FILES_PREFIX_RE.exec(decoded);
+    if (termuxMatch) {
+      return termuxMatch[1]!;
+    }
+    return decoded;
+  }
+  return trimmed;
+}
+
+/**
+ * Resolve a path (including SAF `content://` or collapsed `content:/` URIs)
+ * relative to `workspacePath` (also SAF-decoded). Falls back to
+ * `formatFriendlyPath(fullPath)` when outside the open workspace.
+ */
+export function resolveRelativePath(
+  fullPath: string | null | undefined,
+  workspacePath: string | null | undefined,
+): string {
+  if (!fullPath) return '';
+  const rawFull = fullPath.trim();
+  if (!rawFull) return '';
+  const isFullSaf = /^content:\/+/i.test(rawFull);
+  const isWsSaf = Boolean(workspacePath && /^content:\/+/i.test(workspacePath.trim()));
+
+  const decodedFull = isFullSaf || isWsSaf
+    ? decodeSafDocumentPath(rawFull)
+    : rawFull.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/(.)\/+$/, '$1');
+
+  if (!workspacePath || !workspacePath.trim()) {
+    return isFullSaf ? formatFriendlyPath(rawFull) : decodedFull;
+  }
+
+  const decodedWs = isFullSaf || isWsSaf
+    ? decodeSafDocumentPath(workspacePath)
+    : workspacePath.trim().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/(.)\/+$/, '$1');
+
+  if (!decodedWs) {
+    return isFullSaf ? formatFriendlyPath(rawFull) : decodedFull;
+  }
+  if (decodedFull === decodedWs) return '';
+  if (decodedWs === '/') return decodedFull.replace(/^\/+/, '');
+  if (decodedFull.startsWith(`${decodedWs}/`)) {
+    return decodedFull.slice(decodedWs.length + 1);
+  }
+  return isFullSaf ? formatFriendlyPath(rawFull) : decodedFull;
 }
 
 /**
@@ -551,7 +615,7 @@ export function getFolderSubtitle(folder: WorkspaceFolder, allFolders: ReadonlyA
     (f) => f.id !== folder.id && f.name.toLowerCase() === folder.name.toLowerCase(),
   );
   if (folder.kind === 'saf') {
-    return sameName.length > 0 ? folder.uri : 'SAF';
+    return sameName.length > 0 ? formatFriendlyPath(folder.uri) : 'SAF';
   }
   const clean = folder.path || folder.uri;
   const segs = clean.split('/').filter(Boolean);

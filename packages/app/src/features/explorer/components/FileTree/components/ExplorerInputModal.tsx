@@ -24,6 +24,7 @@ import {
   type TempPasteFileHandle,
 } from '../../../utils/tempPasteStorage';
 import { t } from '@/core/l10n';
+import { getDisplayBaseName } from '@/features/workspace/workspacePathResolver';
 
 export interface ExplorerInputSubmitOptions {
   openAfterCreate?: boolean;
@@ -278,7 +279,7 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
       const dirEntries =
         loadedDirEntries[normParent] || loadedDirEntries[`${normParent}/`] || [];
       const siblings = dirEntries
-        .map((e) => e.path.split('/').filter(Boolean).pop() || '')
+        .map((e) => getDisplayBaseName(e.path, ''))
         .filter(Boolean);
 
       const pasteCtx = {
@@ -426,7 +427,7 @@ const ExplorerInputModalBody: React.FC<ExplorerInputModalBodyProps> = ({
     onSubmit(trimmed, submitOptions);
   };
 
-  const parentLabel = action.parentPath?.split('/').filter(Boolean).pop() || '/';
+  const parentLabel = getDisplayBaseName(action.parentPath, '/');
   const isFilenamePaste = Boolean(
     analysis && !analysis.pushable && !analysis.isBinary,
   );

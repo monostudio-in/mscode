@@ -1,8 +1,23 @@
 // src/features/explorer/utils/explorerTreeCopy.ts
+import {
+  getDisplayBaseName,
+  resolveRelativePath,
+} from '@/features/workspace/workspacePathResolver';
 
-/** Normalize path separators and strip trailing slashes (except root '/'). */
+const URI_SCHEME_RE = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/+/;
+
+/** Normalize path separators and strip trailing slashes (except root '/'), preserving URI schemes like `content://`. */
 export function normalizePath(p: string): string {
-  const cleaned = p.replace(/\\/g, '/').replace(/\/+/g, '/');
+  const raw = p.replace(/\\/g, '/');
+  const schemeMatch = URI_SCHEME_RE.exec(raw);
+  let cleaned: string;
+  if (schemeMatch) {
+    const scheme = schemeMatch[1]!;
+    const rest = raw.slice(schemeMatch[0].length).replace(/\/+/g, '/');
+    cleaned = `${scheme}://${rest}`;
+  } else {
+    cleaned = raw.replace(/\/+/g, '/');
+  }
   if (cleaned.length > 1 && cleaned.endsWith('/')) {
     return cleaned.slice(0, -1);
   }
@@ -41,17 +56,9 @@ export function pruneRedundantDescendants(paths: string[]): string[] {
   return kept;
 }
 
-/** Convert an absolute path into a path relative to `workspacePath`. */
+/** Convert an absolute path or SAF URI into a path relative to `workspacePath`. */
 export function toRelativePath(fullPath: string, workspacePath: string | null): string {
-  const normFull = normalizePath(fullPath);
-  if (!workspacePath) return normFull;
-  const normWs = normalizePath(workspacePath);
-  if (normFull === normWs) return '';
-  if (normWs === '/') return normFull.replace(/^\/+/, '');
-  if (normFull.startsWith(`${normWs}/`)) {
-    return normFull.slice(normWs.length + 1);
-  }
-  return normFull;
+  return resolveRelativePath(fullPath, workspacePath);
 }
 
 /**
@@ -95,7 +102,7 @@ export function buildSelectedTree(
   const normWs = workspacePath ? normalizePath(workspacePath) : null;
   const rootLabel =
     (workspaceName && workspaceName.trim()) ||
-    (normWs ? normWs.split('/').filter(Boolean).pop() : null) ||
+    (normWs ? getDisplayBaseName(normWs, 'PROJECT') : null) ||
     'PROJECT';
 
   const isPathDir = (fullPath: string): boolean => {

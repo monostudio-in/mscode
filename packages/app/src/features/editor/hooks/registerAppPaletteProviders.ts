@@ -33,6 +33,10 @@ import {
 } from '@/core/services/fileMetadataService';
 import { confirmAndOpenFileWithBinaryGuard } from '@/core/services/binaryFileGuard';
 import { detectMediaMode } from '@/core/media/mediaKinds';
+import {
+  getDisplayBaseName,
+  resolveRelativePath,
+} from '@/features/workspace/workspacePathResolver';
 import { t, useLocale } from '@/core/l10n';
 
 const IGNORED_DIRS = new Set([
@@ -63,19 +67,11 @@ const WORKSPACE_CACHE_TTL_MS = 12_000;
 const MAX_WALK_FILES = 1200;
 
 function toRelativePath(fullPath: string, root: string | null): string {
-  if (!root) return fullPath;
-  const normFull = fullPath.replace(/\\/g, '/');
-  const normRoot = root.replace(/\\/g, '/').replace(/\/+$/, '');
-  if (normFull.startsWith(normRoot + '/')) {
-    return normFull.slice(normRoot.length + 1);
-  }
-  return normFull;
+  return resolveRelativePath(fullPath, root);
 }
 
 function getFileName(filePath: string): string {
-  const norm = filePath.replace(/\\/g, '/').replace(/\/+$/, '');
-  const idx = norm.lastIndexOf('/');
-  return idx >= 0 ? norm.slice(idx + 1) : norm;
+  return getDisplayBaseName(filePath, filePath);
 }
 
 function getParentDir(relPath: string): string {

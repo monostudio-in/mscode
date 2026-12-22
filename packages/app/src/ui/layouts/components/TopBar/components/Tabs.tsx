@@ -30,6 +30,10 @@ import {
   type TabScrollAutoHideController,
 } from '../tabScrollAutoHide';
 import { RopeTabsOverlay, type RopeLivePullSession } from './RopeTabsOverlay';
+import {
+  formatFriendlyPath,
+  resolveRelativePath,
+} from '@/features/workspace/workspacePathResolver';
 
 const TabActionBtn: React.FC<{ isDirty: boolean; onClose: (e: React.MouseEvent) => void }> = ({ isDirty, onClose }) => (
   <span className="tab-action-btn" onClick={onClose}>
@@ -1121,12 +1125,10 @@ export const Tabs: React.FC<TabsProps> = ({
         navigator.clipboard?.writeText(text).catch(() => {});
       };
 
-      const filePath = tab.filePath || tab.id;
+      const rawFilePath = tab.filePath || tab.id;
       const wsRoot = useExplorerStore.getState().workspacePath || '';
-      const relPath =
-        wsRoot && filePath.startsWith(wsRoot)
-          ? filePath.slice(wsRoot.length).replace(/^\/+/, '')
-          : filePath;
+      const filePath = formatFriendlyPath(rawFilePath);
+      const relPath = resolveRelativePath(rawFilePath, wsRoot);
 
       const partState = useEditorPartStore.getState();
       const activeGroup = partState.groups[partState.activeGroupId];

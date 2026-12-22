@@ -16,6 +16,7 @@ import { SidebarEngine }          from '@/ui/components/SidebarEngine/SidebarEng
 import { ActivityBar }            from '../ActivityBar/ActivityBar';
 import {
   getActivityBarHorizontalLayout,
+  isActivityBarHorizontal,
   resolveHamburgerSide,
   type ActivityBarPosition,
   type ActivityBarYAxisPosition,
@@ -119,12 +120,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     void activeThemeId;
     return readThemeActivityWidth();
   }, [activeThemeId]);
-  const COLLAPSED_W = embedActivityBar ? (activityWidthProp ?? themeActivityWidth) : 0;
+  const effectiveActivityWidth = activityWidthProp ?? themeActivityWidth;
+  const COLLAPSED_W = embedActivityBar ? effectiveActivityWidth : 0;
+  const absorbedActivityWidth = isActivityBarHorizontal(activityBarYAxis) ? effectiveActivityWidth : 0;
   const resolvedPanelW = resolveRenderedSidebarPanelWidth(
     panelWidth,
     Boolean(isLargeScreen),
     viewportWidth,
     COLLAPSED_W,
+    absorbedActivityWidth,
   );
   const SIDEBAR_W = COLLAPSED_W + resolvedPanelW;
   const dirSign = isRight ? 1 : -1;
@@ -283,7 +287,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = clampSidebarWidth(panelWidth);
-    const maxPanelW = Math.max(220, Math.min(SIDEBAR_MAX_WIDTH, window.innerWidth - COLLAPSED_W - 220));
+    const maxPanelW = Math.max(
+      SIDEBAR_MIN_WIDTH,
+      Math.min(SIDEBAR_MAX_WIDTH, window.innerWidth - COLLAPSED_W - absorbedActivityWidth - 220),
+    );
     let latestWidth = startWidth;
     const onMove = (ev: PointerEvent) => {
       const delta = isRight ? startX - ev.clientX : ev.clientX - startX;

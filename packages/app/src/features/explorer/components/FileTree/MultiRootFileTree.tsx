@@ -7,6 +7,7 @@ import type { FileStat } from '@/core/fileSystem/IFileSystem';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useWorkspaceFoldersStore } from '@/features/workspace/workspaceFoldersStore';
 import {
+  formatFriendlyPath,
   getFolderSubtitle,
   WORKSPACE_FOLDER_COLORS,
   type WorkspaceFolder,
@@ -367,7 +368,7 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
           label: 'Copy Path',
           icon: 'copy',
           onClick: () => {
-            void copyTextToClipboard(folder.uri).then(() => {
+            void copyTextToClipboard(formatFriendlyPath(folder.uri)).then(() => {
               toast.info(t('Copied folder path'));
             });
           },
@@ -474,7 +475,7 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
               <span
                 className={`ms-multi-root-name${isActive ? ' ms-multi-root-name--active' : ''}${hasOpenFile ? ' ms-tree-label--open' : ''}`}
                 style={isActive ? { color: folder.color || 'var(--ms-accent)' } : undefined}
-                title={folder.uri}
+                title={formatFriendlyPath(folder.uri)}
               >
                 {folder.name}
               </span>
@@ -491,7 +492,7 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
               )}
             </div>
             {subtitle && (
-              <span className="ms-multi-root-subtitle" title={folder.uri}>
+              <span className="ms-multi-root-subtitle" title={formatFriendlyPath(folder.uri)}>
                 {subtitle}
               </span>
             )}

@@ -60,7 +60,7 @@ import { EditorWorkbenchStage } from '@/features/workbench/components/EditorWork
 import { DebugToolbar } from '@/features/debug/components/DebugToolbar';
 import { PhoneDebugSheet } from '@/features/debug/components/PhoneDebugSheet';
 import { DebugOverlays } from '@/features/debug/components/DebugOverlays';
-import { clampSidebarWidth } from '@/store/sidebarWidth';
+import { resolveRenderedSidebarPanelWidth } from '@/store/sidebarWidth';
 import { Capacitor } from '@capacitor/core';
 import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
 import { DEFAULT_TEXT_EDITOR_ID } from '@/core/extensionAPI/registry/editorRegistry';
@@ -81,6 +81,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const dismissSafeModeBanner = useSafeModeStore((s) => s.dismissBanner);
 
   const viewportSizeClass = useDeviceStore((s) => s.viewportSizeClass);
+  const viewportWidth = useDeviceStore((s) => s.viewportWidth);
   const zenMode = useDeviceStore((s) => s.zenMode);
   const setZenMode = useDeviceStore((s) => s.setZenMode);
   const browserFullscreen = useBrowserStore((s) => s.fullscreen && !s.overlay.open);
@@ -149,8 +150,16 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 44;
   }, [activeThemeId, currentTheme]);
   const activityWidth = hasExplicitActivityBarWidth ? configuredActivityBarSize : themeActivityWidth;
-  const clampedPanelW = clampSidebarWidth(panelWidth);
-  const SIDEBAR_WIDTH = (embedActivityBar ? activityWidth : 0) + clampedPanelW;
+  const absorbedActivityWidth = horizontalActivityBar ? activityWidth : 0;
+  const embeddedActivityWidth = embedActivityBar ? activityWidth : 0;
+  const resolvedPanelW = resolveRenderedSidebarPanelWidth(
+    panelWidth,
+    isLargeScreen,
+    viewportWidth,
+    embeddedActivityWidth,
+    absorbedActivityWidth,
+  );
+  const SIDEBAR_WIDTH = embeddedActivityWidth + resolvedPanelW;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;

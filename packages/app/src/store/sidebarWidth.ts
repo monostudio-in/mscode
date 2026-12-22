@@ -60,14 +60,23 @@ export function clampSidebarWidth(width: unknown, fallbackViewportWidth?: number
 /**
  * Resolves the effective rendered sidebar panel width while preserving
  * existing mobile and desktop maximum width caps.
+ *
+ * When the Activity Bar is horizontal (`top`, `bottom`, `split-top-bottom`, `split-bottom-top`),
+ * `extraActivityWidth` internally adds the freed vertical rail width to the sidebar panel
+ * without mutating the user's configured `workbench.sidebar.width`.
  */
 export function resolveRenderedSidebarPanelWidth(
   panelWidth: number,
   isLargeScreen: boolean,
   viewportWidth: number,
   activityWidth: number,
+  extraActivityWidth = 0,
 ): number {
-  const baseWidth = clampSidebarWidth(panelWidth, viewportWidth);
+  const bonus =
+    Number.isFinite(extraActivityWidth) && extraActivityWidth > 0
+      ? Math.round(extraActivityWidth)
+      : 0;
+  const baseWidth = clampSidebarWidth(panelWidth, viewportWidth) + bonus;
   if (!isLargeScreen && viewportWidth > 0) {
     const mobileMaxPanelWidth = Math.max(240, viewportWidth - (activityWidth + 8));
     return Math.min(baseWidth, mobileMaxPanelWidth);

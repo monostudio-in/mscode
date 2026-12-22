@@ -46,4 +46,21 @@ describe('Sidebar width setting & responsive mobile default', () => {
     expect(resolveRenderedSidebarPanelWidth(500, true, 1280, 44)).toBe(500);
     expect(resolveRenderedSidebarPanelWidth(750, true, 1280, 44)).toBe(600);
   });
+
+  test('internally absorbs activity bar width when Y-axis position is top/bottom/split', () => {
+    // Mobile 424px: vertical total drawer = 44 + 310 = 354px; horizontal sidebar absorbs 44px -> 354px
+    expect(resolveRenderedSidebarPanelWidth(310, false, 424, 0, 44)).toBe(354);
+    // Respects custom activity bar width (e.g. 56px)
+    expect(resolveRenderedSidebarPanelWidth(310, false, 424, 0, 56)).toBe(366);
+    // Still keeps 8px mobile viewport margin (424 - 8 = 416px)
+    expect(resolveRenderedSidebarPanelWidth(400, false, 424, 0, 44)).toBe(416);
+
+    // Desktop: preserves exact total drawer edge (300 + 44 = 344px, and max 600 + 44 = 644px)
+    expect(resolveRenderedSidebarPanelWidth(300, true, 1280, 0, 44)).toBe(344);
+    expect(resolveRenderedSidebarPanelWidth(600, true, 1280, 0, 44)).toBe(644);
+    // Custom activity bar width changes rendered panel width without mutating base setting
+    expect(resolveRenderedSidebarPanelWidth(300, true, 1280, 0, 60)).toBe(360);
+    // Vertical opposite-side mode passes 0 extra width
+    expect(resolveRenderedSidebarPanelWidth(300, true, 1280, 0, 0)).toBe(300);
+  });
 });

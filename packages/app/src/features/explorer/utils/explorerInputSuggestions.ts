@@ -1,5 +1,10 @@
 // src/features/explorer/utils/explorerInputSuggestions.ts
 // Memory-bounded, project-aware file & folder name suggestion engine for Explorer inputs.
+import {
+  decodeSafDocumentPath,
+  getDisplayBaseName,
+  isSafUri,
+} from '@/features/workspace/workspacePathResolver';
 
 export type ExplorerInputKind = 'newFile' | 'newFolder' | 'rename';
 
@@ -53,9 +58,7 @@ function normPath(p: string): string {
 }
 
 function getBaseName(p: string): string {
-  const clean = p.replace(/\\/g, '/').replace(/\/+$/, '');
-  const idx = clean.lastIndexOf('/');
-  return idx >= 0 ? clean.slice(idx + 1) : clean;
+  return getDisplayBaseName(p, '');
 }
 
 export function getCachedShallowDir(dirPath: string): SimpleDirEntry[] | null {
@@ -254,11 +257,22 @@ export function computeExplorerSuggestions(
 
   const baseParent = normPath(parentPath || '/');
   const cleanRelDir = dirPrefix.replace(/^\/+/, '').replace(/\/+$/, '');
-  const targetDir = cleanRelDir
-    ? baseParent === '/'
-      ? `/${cleanRelDir}`
-      : `${baseParent}/${cleanRelDir}`
-    : baseParent;
+  let targetDir: string;
+  if (!cleanRelDir) {
+    targetDir = baseParent;
+  } else if (isSafUri(baseParent)) {
+    const docMatch = baseParent.match(/^(content:\/\/[^?#]*\/document\/)([^?#]+)(.*)$/);
+    const decodedBase = decodeSafDocumentPath(baseParent);
+    if (docMatch && decodedBase) {
+      targetDir = `${docMatch[1]}${encodeURIComponent(`${decodedBase}/${cleanRelDir}`)}${docMatch[3] ?? ''}`;
+    } else if (/^content:\/\/[^?#]*\/tree\/[^/?#]+$/.test(baseParent) && decodedBase) {
+      targetDir = `${baseParent}/document/${encodeURIComponent(`${decodedBase}/${cleanRelDir}`)}`;
+    } else {
+      targetDir = `${baseParent}/${cleanRelDir}`;
+    }
+  } else {
+    targetDir = baseParent === '/' ? `/${cleanRelDir}` : `${baseParent}/${cleanRelDir}`;
+  }
 
   const targetEntries = getEntriesForDir(targetDir, loadedDirEntries, extraDirEntries);
   const existingNamesInTarget = new Set<string>();

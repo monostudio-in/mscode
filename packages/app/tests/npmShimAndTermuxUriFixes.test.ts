@@ -6,11 +6,19 @@ import { join, resolve } from 'node:path';
 import {
   decodeSafDocumentPath,
   deriveFolderName,
+  formatFriendlyPath,
   getDisplayBaseName,
   isGitSupportedPath,
   isSafUri,
+  resolveRelativePath,
   resolveSafToPathIfAccessible,
 } from '../src/features/workspace/workspacePathResolver';
+import {
+  buildSelectedTree,
+  normalizePath,
+  toRelativePath,
+} from '../src/features/explorer/utils/explorerTreeCopy';
+import { computeExplorerSuggestions } from '../src/features/explorer/utils/explorerInputSuggestions';
 
 const appRoot = resolve(import.meta.dir, '..');
 
@@ -54,6 +62,53 @@ describe('Centralized Termux/SAF path decoding (workspacePathResolver)', () => {
 
     expect(isGitSupportedPath('/storage/emulated/0/Ay/React Test')).toBe(true);
     expect(isGitSupportedPath('/data/user/0/com.editor.mscode/files/home/proj')).toBe(true);
+  });
+
+  test('formatFriendlyPath, resolveRelativePath, explorerTreeCopy, and suggestions decode Termux SAF URIs', () => {
+    const wsTree =
+      'content://com.termux.documents/tree/%2Fdata%2Fdata%2Fcom.termux%2Ffiles%2Fhome%2FCode';
+    const docManifest =
+      'content://com.termux.documents/tree/%2Fdata%2Fdata%2Fcom.termux%2Ffiles%2Fhome%2FCode/document/%2Fdata%2Fdata%2Fcom.termux%2Ffiles%2Fhome%2FCode%2FPROJECT%2Fext%2Fls%2Fmanifest.json';
+    const collapsedDoc = docManifest.replace('content://', 'content:/');
+    const outsideDoc =
+      'content://com.termux.documents/tree/%2Fdata%2Fdata%2Fcom.termux%2Ffiles%2Fhome%2FOther/document/%2Fdata%2Fdata%2Fcom.termux%2Ffiles%2Fhome%2FOther%2Findex.js';
+
+    // Friendly Copy Path format
+    expect(formatFriendlyPath(docManifest)).toBe('home/Code/PROJECT/ext/ls/manifest.json');
+    expect(formatFriendlyPath(collapsedDoc)).toBe('home/Code/PROJECT/ext/ls/manifest.json');
+    expect(formatFriendlyPath('/storage/emulated/0/Code/index.js')).toBe('/storage/emulated/0/Code/index.js');
+
+    // Relative to open workspace folder (and friendly fallback outside workspace)
+    expect(resolveRelativePath(docManifest, wsTree)).toBe('PROJECT/ext/ls/manifest.json');
+    expect(resolveRelativePath(collapsedDoc, wsTree)).toBe('PROJECT/ext/ls/manifest.json');
+    expect(resolveRelativePath(outsideDoc, wsTree)).toBe('home/Other/index.js');
+    expect(toRelativePath(docManifest, wsTree)).toBe('PROJECT/ext/ls/manifest.json');
+    expect(normalizePath(docManifest)).toBe(docManifest);
+
+    // Copy Tree root label & structure
+    const tree = buildSelectedTree([docManifest], wsTree, null, {});
+    expect(tree).toContain('Code/');
+    expect(tree).toContain('manifest.json');
+    expect(tree).not.toContain('content://');
+    expect(tree).not.toContain('%2F');
+
+    // New File/Folder suggestion palette decodes SAF entry names
+    const dirUri =
+      'content://com.termux.documents/tree/%2Fdata%2Fdata%2Fcom.termux%2Ffiles%2Fhome%2FCode/document/%2Fdata%2Fdata%2Fcom.termux%2Ffiles%2Fhome%2FCode%2FPROJECT%2Fext%2Fls';
+    const suggestions = computeExplorerSuggestions({
+      query: 'h',
+      kind: 'newFile',
+      parentPath: dirUri,
+      loadedDirEntries: {
+        [dirUri]: [
+          { path: `${dirUri}%2Fhelpers.js`, isDirectory: false },
+          { path: `${dirUri}%2Fhooks`, isDirectory: true },
+        ],
+      },
+    });
+    expect(suggestions.some((s) => s.label === 'helpers.js')).toBe(true);
+    expect(suggestions.some((s) => s.label === 'hooks/')).toBe(true);
+    expect(suggestions.every((s) => !s.label.includes('%2F') && !s.label.includes('content:'))).toBe(true);
   });
 });
 

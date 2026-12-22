@@ -12,24 +12,28 @@ import { t, useLocale } from '@/core/l10n';
 import { resolveExplorerMetrics } from '../FileTree/constant/constants';
 import { toRelativePath } from '../../utils/explorerTreeCopy';
 import { isUntitledPath } from '@/core/services/fileSaveService';
+import {
+  formatFriendlyPath,
+  getDisplayBaseName,
+} from '@/features/workspace/workspacePathResolver';
 
 function getBaseName(filePath: string, fallback: string): string {
-  const clean = filePath.replace(/\\/g, '/').replace(/\/+$/, '');
-  const idx = clean.lastIndexOf('/');
-  return idx >= 0 ? clean.slice(idx + 1) || fallback : clean || fallback;
+  return getDisplayBaseName(filePath, fallback);
 }
 
 function getParentHint(filePath: string, workspacePath: string | null): string {
-  const clean = filePath.replace(/\\/g, '/');
+  const friendly = formatFriendlyPath(filePath).replace(/\\/g, '/');
   if (workspacePath) {
-    const rel = toRelativePath(clean, workspacePath).replace(/\\/g, '/').replace(/^\/+/, '');
-    const slash = rel.lastIndexOf('/');
-    if (slash > 0) return rel.slice(0, slash);
-    if (slash === -1 && rel !== clean) return '';
+    const rel = toRelativePath(filePath, workspacePath).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (rel && rel !== friendly) {
+      const slash = rel.lastIndexOf('/');
+      return slash > 0 ? rel.slice(0, slash) : '';
+    }
+    if (rel === '') return '';
   }
-  const slash = clean.lastIndexOf('/');
+  const slash = friendly.lastIndexOf('/');
   if (slash <= 0) return '';
-  const parts = clean.slice(0, slash).split('/').filter(Boolean);
+  const parts = friendly.slice(0, slash).split('/').filter(Boolean);
   return parts.length > 2 ? parts.slice(-2).join('/') : parts.join('/');
 }
 
@@ -129,7 +133,7 @@ export const RecentOpenedSection: React.FC = () => {
               cursor: 'pointer',
               backgroundColor: isActive ? 'var(--ms-menu-hover-bg)' : undefined,
             }}
-            title={targetPath}
+            title={formatFriendlyPath(targetPath)}
           >
             {showFileIcon && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
@@ -210,7 +214,7 @@ const BookmarkedRow: React.FC<{
   return (
     <div
       className="ms-file-item ms-touch-item"
-      title={item.path}
+      title={formatFriendlyPath(item.path)}
       onClick={() => {
         if (suppressClickRef.current) {
           suppressClickRef.current = false;

@@ -30,7 +30,7 @@ import {
   uniqueDestPath,
 } from '../utils/explorerOperations';
 import { copyTextToClipboard, toRelativePath } from '../utils/explorerTreeCopy';
-import { getDisplayBaseName } from '@/features/workspace/workspacePathResolver';
+import { formatFriendlyPath, getDisplayBaseName } from '@/features/workspace/workspacePathResolver';
 import { t, tn } from '@/core/l10n';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { matchesHtmlPreviewExtension } from '@/features/browser/utils/urlUtils';
@@ -152,7 +152,7 @@ export function useExplorerActions() {
   };
   
   const handleCopyPath = async (path: string) => {
-    await copyTextToClipboard(path);
+    await copyTextToClipboard(formatFriendlyPath(path));
   };
 
   const handleCopyRelativePath = async (path: string) => {
