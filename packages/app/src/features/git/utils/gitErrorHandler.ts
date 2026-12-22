@@ -2,11 +2,13 @@
 
 import { showGitAuthMenu } from './gitAuthMenu';
 import { useNotificationStore } from '@/store/notificationStore';
-import { promptGitUserIdentity } from '../components/GitIdentityModal';
+import { promptGitUserIdentity } from '../components/gitIdentityPromptStore';
 import { GitBackend } from '../core/GitBackend';
 import { getCwd } from '../store/_helpers';
 import { useGithubAuthStore } from '@/store/githubAuthStore';
 import { isGitAbortedError } from '../core/modules/gitRunner';
+import { classifyGitError } from '../core/exec/errors';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { t } from '@/core/l10n';
 
 export const handleGitAuthErrors = (error: any, fallbackTitle: string = t('Git Error')) => {
@@ -66,7 +68,57 @@ export const handleGitAuthErrors = (error: any, fallbackTitle: string = t('Git E
     return true;
   }
 
-  // ── 3. Normal Errors (Fallbacks) ──
+  const code = error?.code ?? classifyGitError(errorMsg);
+
+  // ── 3. Index Lock (One-tap stale lock removal) ────────────────────────────
+  if (code === 'IndexLock') {
+    const notif = useNotificationStore.getState();
+    let nid = '';
+    nid = notif.addNotification({
+      type: 'warning',
+      title: t('Repository Locked'),
+      source: t('Git'),
+      message: t('Another Git process may have crashed leaving `.git/index.lock`. Remove it if no Git command is running.'),
+      actions: [
+        {
+          label: t('Remove Lock'),
+          variant: 'type1',
+          onClick: () => {
+            notif.removeNotification(nid);
+            void commands.executeCommand('git.removeLock');
+          },
+        },
+        { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) },
+      ],
+    });
+    return true;
+  }
+
+  // ── 4. Dubious Ownership (One-tap Trust Repository) ───────────────────────
+  if (code === 'DubiousOwnership') {
+    const notif = useNotificationStore.getState();
+    let nid = '';
+    nid = notif.addNotification({
+      type: 'warning',
+      title: t('Git Ownership Warning'),
+      source: t('Git'),
+      message: t('Git detected dubious ownership for this repository on shared storage. Trust this folder globally?'),
+      actions: [
+        {
+          label: t('Trust Repository'),
+          variant: 'type1',
+          onClick: () => {
+            notif.removeNotification(nid);
+            void commands.executeCommand('git.trustRepository');
+          },
+        },
+        { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) },
+      ],
+    });
+    return true;
+  }
+
+  // ── 5. Normal Errors (Fallbacks) ──────────────────────────────────────────
   useNotificationStore.getState().addNotification({
     type: 'error',
     title: fallbackTitle,

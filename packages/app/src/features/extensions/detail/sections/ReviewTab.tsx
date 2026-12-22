@@ -8,6 +8,7 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { supabase } from '@/core/server/supabaseClient';
 import { useGithubAuthStore } from '@/store/githubAuthStore';
 import { PATHS } from '@/core/constants/paths';
+import { Select } from '@/ui/components/Select/Select';
 import { formatDate, t, tn, useLocale } from '@/core/l10n';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -1042,24 +1043,17 @@ export const ReviewTab: React.FC<ReviewTabProps> = ({
           <strong style={{ fontSize: '13px', color: 'var(--ms-text-bright)' }}>
             {t('Report {0}: {1}', reportTarget.type, reportTarget.label)}
           </strong>
-          <select
+          <Select
+            portal
+            ariaLabel={t('Report reason')}
             value={reportReason}
-            onChange={(e) => setReportReason(e.target.value as ReportReason)}
-            style={{
-              background: 'var(--ms-bg-main)',
-              color: 'var(--ms-text-bright)',
-              border: '1px solid var(--ms-border)',
-              borderRadius: '5px',
-              padding: '6px 8px',
-              fontSize: '12px',
-            }}
-          >
-            {REPORT_REASONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {t(opt.label)}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setReportReason(val as ReportReason)}
+            options={REPORT_REASONS.map((opt) => ({
+              value: opt.value,
+              label: t(opt.label),
+            }))}
+            style={{ width: '100%' }}
+          />
           <textarea
             value={reportDetails}
             onChange={(e) => setReportDetails(e.target.value)}

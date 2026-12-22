@@ -6,6 +6,7 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useDeviceStore } from '@/features/workbench/deviceStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Select } from '@/ui/components/Select/Select';
 import { t, useLocale } from '@/core/l10n';
 
 interface DebugToolbarProps {
@@ -265,27 +266,15 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
       {(sessions.length > 1 || showInspectorInToolbar) && (
         <div className="ms-debug-toolbar-group">
           {sessions.length > 1 && (
-            <select
-              aria-label={t('Active Debug Session')}
+            <Select
+              compact
+              portal
+              ariaLabel={t('Active Debug Session')}
               value={active.id}
-              onChange={(e) => debugSessionManager.setActiveSession(e.target.value)}
-              style={{
-                height: 24,
-                maxWidth: 110,
-                fontSize: 11,
-                background: 'var(--ms-input-bg)',
-                color: 'var(--ms-input-fg)',
-                border: '1px solid var(--ms-input-border)',
-                borderRadius: 4,
-                padding: '0 4px',
-              }}
-            >
-              {sessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => debugSessionManager.setActiveSession(val)}
+              options={sessions.map((s) => ({ value: s.id, label: s.name }))}
+              style={{ maxWidth: '130px', minWidth: '90px' }}
+            />
           )}
 
           {showInspectorInToolbar && (

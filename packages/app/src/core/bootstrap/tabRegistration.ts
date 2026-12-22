@@ -42,6 +42,11 @@ const GitGraphView = lazy(() =>
     default: m.GitGraphView,
   })),
 );
+const MergeEditorView = lazy(() =>
+  import('@/features/git/ui/merge/MergeEditorView').then((m) => ({
+    default: m.MergeEditorView,
+  })),
+);
 const BrowserView = lazy(() =>
   import('@/features/browser/components/BrowserView').then((m) => ({
     default: m.BrowserView,
@@ -66,6 +71,7 @@ export function bootstrapTab() {
   tabRegistry.registerTab('code', CodeEditor);
   tabRegistry.registerTab('diff', DiffEditor);
   tabRegistry.registerTab('gitGraph', GitGraphView);
+  tabRegistry.registerTab('mergeEditor', MergeEditorView);
 
   // 2.5 Built-in Multi-Editor Switcher Providers
   customEditorRegistry.registerEditor({

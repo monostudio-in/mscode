@@ -1,6 +1,7 @@
 // src/features/git/core/gitBranches.ts
 
 import { run, runVisible, getAuthPrefix, shellQuote } from './gitRunner';
+import { parseBranchListVerbose } from '../parse/branches';
 import type { GitBranch } from '../../types';
 
 /** Returns the name of the currently checked-out branch (silent, for polling). Returns empty string on detached HEAD. */
@@ -25,36 +26,7 @@ export async function getCurrentBranch(cwd: string): Promise<string> {
 export async function listBranches(cwd: string): Promise<GitBranch[]> {
   try {
     const output = await run('-c color.ui=never -c color.branch=never branch -vv --all', cwd, true);
-    if (!output) return [];
-
-    return output
-      .split('\n')
-      .filter(l => l.trim())
-      .map(line => {
-        const isCurrent = line.startsWith('*');
-        const trimmed   = line.slice(2).trim();
-        const isRemote  = trimmed.startsWith('remotes/');
-        const namePart  = trimmed.split(/\s+/)[0];
-        const name      = isRemote ? namePart.replace('remotes/', '') : namePart;
-
-        if (name.endsWith('/HEAD') || name === 'HEAD' || name.startsWith('(HEAD')) return null;
-
-        let upstream: string | undefined;
-        let ahead = 0, behind = 0;
-
-        const trackMatch = trimmed.match(/\[([^\]]+)\]/);
-        if (trackMatch) {
-          const info = trackMatch[1];
-          upstream   = info.split(':')[0].trim();
-          const aM   = info.match(/ahead (\d+)/);
-          const bM   = info.match(/behind (\d+)/);
-          if (aM) ahead  = parseInt(aM[1], 10);
-          if (bM) behind = parseInt(bM[1], 10);
-        }
-
-        return { name, isRemote, isCurrent, upstream, ahead, behind } as GitBranch;
-      })
-      .filter(Boolean) as GitBranch[];
+    return parseBranchListVerbose(output);
   } catch {
     return [];
   }

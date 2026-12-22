@@ -1,82 +1,48 @@
 // src/features/git/components/GitIdentityModal.tsx
+// Reusable modal for configuring OR changing Git author identity with clear Global vs Local scope.
 
-import React, { useEffect, useState } from 'react';
-import { create } from 'zustand';
+import React, { useState } from 'react';
+import { Modal } from '@/ui/components/Modal/Modal';
+import { Button } from '@/ui/components/Button/Button';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { t, useLocale } from '@/core/l10n';
+import {
+  useGitIdentityPromptStore,
+  type GitIdentityResult,
+} from './gitIdentityPromptStore';
 
-export interface GitIdentityResult {
-  name: string;
-  email: string;
-  scope: 'local' | 'global';
-}
-
-interface IdentityPromptState {
-  isOpen: boolean;
+interface FormProps {
   initialName: string;
   initialEmail: string;
+  initialScope: 'local' | 'global';
+  hasLocalOverride: boolean;
+  globalName: string;
+  globalEmail: string;
+  mode: 'configure' | 'change';
   repoName: string;
-  resolver: ((res: GitIdentityResult | null) => void) | null;
-  open: (opts: { initialName?: string; initialEmail?: string; cwd: string }) => Promise<GitIdentityResult | null>;
+  isOpen: boolean;
   closeWith: (res: GitIdentityResult | null) => void;
 }
 
-export const useGitIdentityPromptStore = create<IdentityPromptState>((set, get) => ({
-  isOpen: false,
-  initialName: '',
-  initialEmail: '',
-  repoName: '',
-  resolver: null,
-  open: ({ initialName = '', initialEmail = '', cwd }) => {
-    const prev = get().resolver;
-    if (prev) prev(null);
-    return new Promise<GitIdentityResult | null>((resolve) => {
-      const repoName = cwd.split('/').filter(Boolean).pop() || cwd;
-      set({
-        isOpen: true,
-        initialName,
-        initialEmail,
-        repoName,
-        resolver: resolve,
-      });
-    });
-  },
-  closeWith: (res) => {
-    const resolver = get().resolver;
-    set({ isOpen: false, resolver: null });
-    resolver?.(res);
-  },
-}));
-
-export function promptGitUserIdentity(opts: {
-  initialName?: string;
-  initialEmail?: string;
-  cwd: string;
-}): Promise<GitIdentityResult | null> {
-  return useGitIdentityPromptStore.getState().open(opts);
-}
-
-export const GitIdentityModal: React.FC = () => {
-  useLocale();
-  const { isOpen, initialName, initialEmail, repoName, closeWith } = useGitIdentityPromptStore();
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [localOnly, setLocalOnly] = useState(false);
+const GitIdentityModalInner: React.FC<FormProps> = ({
+  initialName,
+  initialEmail,
+  initialScope,
+  hasLocalOverride,
+  globalName,
+  globalEmail,
+  mode,
+  repoName,
+  isOpen,
+  closeWith,
+}) => {
+  const [name, setName] = useState(initialName);
+  const [email, setEmail] = useState(initialEmail);
+  const [scope, setScope] = useState<'local' | 'global'>(initialScope);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (isOpen) {
-      setName(initialName);
-      setEmail(initialEmail);
-      setLocalOnly(false);
-      setError('');
-    }
-  }, [isOpen, initialName, initialEmail]);
-
-  if (!isOpen) return null;
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
     const cleanName = name.trim();
     const cleanEmail = email.trim();
     if (!cleanName) {
@@ -90,69 +56,92 @@ export const GitIdentityModal: React.FC = () => {
     closeWith({
       name: cleanName,
       email: cleanEmail,
-      scope: localOnly ? 'local' : 'global',
+      scope,
     });
   };
 
-  return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9999,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'rgba(0, 0, 0, 0.5)',
-        padding: '16px',
-      }}
-      onClick={() => closeWith(null)}
-    >
-      <form
-        onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: '380px',
-          background: 'var(--ms-bg-side, #252526)',
-          border: '1px solid var(--ms-border-dark, #3c3c3c)',
-          borderRadius: '4px',
-          padding: '14px 16px',
-          color: 'var(--ms-text-bright, #e0e0e0)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-          boxShadow: '0 8px 28px rgba(0, 0, 0, 0.45)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Icon name="account" size={16} style={{ color: 'var(--ms-accent)' }} />
-          <span style={{ fontSize: '13px', fontWeight: 600, flex: 1 }}>
-            {t('Configure Git Author Identity')}
-          </span>
-          <button
-            type="button"
-            onClick={() => closeWith(null)}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--ms-text-faded)',
-              cursor: 'pointer',
-              padding: '2px',
-              display: 'flex',
-            }}
-            aria-label={t('Close')}
-          >
-            <Icon name="close" size={14} />
-          </button>
-        </div>
+  const handleResetToGlobal = () => {
+    closeWith({
+      name: globalName || name.trim(),
+      email: globalEmail || email.trim(),
+      scope: 'global',
+      clearLocalOverride: true,
+    });
+  };
 
-        <p style={{ margin: 0, fontSize: '11.5px', lineHeight: 1.45, color: 'var(--ms-text-faded)' }}>
-          {t('Set your commit author name and email. This only needs to be entered once.')}
+  const title = mode === 'change'
+    ? t('Change Git Author Identity')
+    : t('Configure Git Author Identity');
+
+  const submitLabel = mode === 'change'
+    ? t('Save Identity')
+    : t('Save & Commit');
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={() => closeWith(null)}
+      title={title}
+      iconName="account"
+      footerActions={
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%' }}>
+          {hasLocalOverride && (globalName || globalEmail) && (
+            <Button
+              variant="ghost"
+              narrow
+              onClick={handleResetToGlobal}
+              customStyle={{ marginRight: 'auto', fontSize: '11.5px' }}
+              title={t('Remove local override and inherit global identity')}
+            >
+              {t('Reset to Global')}
+            </Button>
+          )}
+          <div style={{ marginLeft: hasLocalOverride && (globalName || globalEmail) ? 0 : 'auto', display: 'flex', gap: '8px' }}>
+            <Button variant="type2" narrow onClick={() => closeWith(null)}>
+              {t('Cancel')}
+            </Button>
+            <Button
+              variant="type1"
+              narrow
+              icon={<Icon name="check" size={13} />}
+              onClick={() => handleSubmit()}
+            >
+              {submitLabel}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <p style={{ margin: 0, fontSize: '12px', lineHeight: 1.45, color: 'var(--ms-text-faded)' }}>
+          {mode === 'change'
+            ? t('Update the author name and email recorded on new Git commits.')
+            : t('Set your commit author name and email. This only needs to be entered once.')}
         </p>
 
+        {hasLocalOverride && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 9px',
+              borderRadius: '4px',
+              fontSize: '11.5px',
+              background: 'rgba(226, 192, 141, 0.12)',
+              border: '1px solid rgba(226, 192, 141, 0.35)',
+              color: 'var(--ms-warning, #e2c08d)',
+            }}
+          >
+            <Icon name="info" size={13} style={{ flexShrink: 0 }} />
+            <span>
+              {t('This repo ({0}) currently has a local identity override.', repoName)}
+            </span>
+          </div>
+        )}
+
         <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11.5px' }}>
-          <span style={{ color: 'var(--ms-text-main)' }}>{t('Author Name')}</span>
+          <span style={{ color: 'var(--ms-text-main)', fontWeight: 500 }}>{t('Author Name')}</span>
           <input
             type="text"
             value={name}
@@ -164,7 +153,7 @@ export const GitIdentityModal: React.FC = () => {
         </label>
 
         <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11.5px' }}>
-          <span style={{ color: 'var(--ms-text-main)' }}>{t('Author Email')}</span>
+          <span style={{ color: 'var(--ms-text-main)', fontWeight: 500 }}>{t('Author Email')}</span>
           <input
             type="email"
             value={email}
@@ -174,67 +163,73 @@ export const GitIdentityModal: React.FC = () => {
           />
         </label>
 
-        <label
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '7px',
-            fontSize: '11.5px',
-            color: 'var(--ms-text-main)',
-            cursor: 'pointer',
-            userSelect: 'none',
-            paddingTop: '2px',
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={localOnly}
-            onChange={(e) => setLocalOnly(e.target.checked)}
-            style={{ accentColor: 'var(--ms-accent)' }}
-          />
-          <span>{t('Only for this repo ({0})', repoName)}</span>
-        </label>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <span style={{ fontSize: '11.5px', color: 'var(--ms-text-main)', fontWeight: 500 }}>
+            {t('Apply Scope')}
+          </span>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={() => setScope('global')}
+              style={scopeCardStyle(scope === 'global')}
+            >
+              <Icon name="globe" size={14} style={{ flexShrink: 0 }} />
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }}>
+                <span style={{ fontSize: '12px', fontWeight: 600 }}>{t('Global')}</span>
+                <span style={{ fontSize: '10px', color: 'var(--ms-text-faded)' }}>{t('All repositories')}</span>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope('local')}
+              style={scopeCardStyle(scope === 'local')}
+            >
+              <Icon name="repo" size={14} style={{ flexShrink: 0 }} />
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }}>
+                <span style={{ fontSize: '12px', fontWeight: 600 }}>{t('Only this repo')}</span>
+                <span style={{
+                  fontSize: '10px',
+                  color: 'var(--ms-text-faded)',
+                  maxWidth: '120px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}>
+                  {repoName}
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
 
         {error && (
-          <div style={{ fontSize: '11px', color: 'var(--ms-error, #f48771)' }}>
+          <div style={{ fontSize: '11.5px', color: 'var(--ms-error, #f48771)' }}>
             {error}
           </div>
         )}
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
-          <button
-            type="button"
-            onClick={() => closeWith(null)}
-            style={{
-              background: 'transparent',
-              border: '1px solid var(--ms-border-dark)',
-              color: 'var(--ms-text-main)',
-              padding: '5px 12px',
-              fontSize: '12px',
-              borderRadius: '3px',
-              cursor: 'pointer',
-            }}
-          >
-            {t('Cancel')}
-          </button>
-          <button
-            type="submit"
-            style={{
-              background: 'var(--ms-accent, #007acc)',
-              border: '1px solid transparent',
-              color: '#fff',
-              padding: '5px 14px',
-              fontSize: '12px',
-              fontWeight: 500,
-              borderRadius: '3px',
-              cursor: 'pointer',
-            }}
-          >
-            {t('Save & Commit')}
-          </button>
-        </div>
       </form>
-    </div>
+    </Modal>
+  );
+};
+
+export const GitIdentityModal: React.FC = () => {
+  useLocale();
+  const state = useGitIdentityPromptStore();
+  if (!state.isOpen) return null;
+  return (
+    <GitIdentityModalInner
+      key={state.sessionId}
+      isOpen={state.isOpen}
+      initialName={state.initialName}
+      initialEmail={state.initialEmail}
+      initialScope={state.initialScope}
+      hasLocalOverride={state.hasLocalOverride}
+      globalName={state.globalName}
+      globalEmail={state.globalEmail}
+      mode={state.mode}
+      repoName={state.repoName}
+      closeWith={state.closeWith}
+    />
   );
 };
 
@@ -242,9 +237,29 @@ const inputStyle: React.CSSProperties = {
   background: 'var(--ms-bg-main, #1e1e1e)',
   border: '1px solid var(--ms-border-dark, #3c3c3c)',
   color: 'var(--ms-text-bright, #e0e0e0)',
-  padding: '6px 8px',
-  fontSize: '12px',
+  padding: '7px 9px',
+  fontSize: '12.5px',
   borderRadius: '3px',
   outline: 'none',
   fontFamily: 'inherit',
 };
+
+function scopeCardStyle(active: boolean): React.CSSProperties {
+  return {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '7px',
+    padding: '8px 9px',
+    borderRadius: '4px',
+    border: active
+      ? '1px solid var(--ms-accent, #007acc)'
+      : '1px solid var(--ms-border-dark, #3c3c3c)',
+    background: active
+      ? 'rgba(0, 122, 204, 0.14)'
+      : 'var(--ms-bg-main, #1e1e1e)',
+    color: 'var(--ms-text-bright, #e0e0e0)',
+    cursor: 'pointer',
+    outline: 'none',
+    fontFamily: 'inherit',
+  };
+}

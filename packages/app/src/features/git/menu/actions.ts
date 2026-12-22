@@ -5,6 +5,7 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { useSidebarStore } from '@/store/sidebarStore';
 import { useNotificationStore } from '@/store/notificationStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { t } from '@/core/l10n';
 
 /**
@@ -13,6 +14,9 @@ import { t } from '@/core/l10n';
  */
 export function getChangesActions(): MenuItem[] {
   const s = useGitStore.getState();
+  const allowForcePush = Boolean(useSettingsStore.getState().settings['git.allowForcePush']);
+  const seqKind = s.sequencer?.kind ?? null;
+  const hasConflicts = s.mergeChanges.length > 0;
 
   return [
     {
@@ -46,13 +50,21 @@ export function getChangesActions(): MenuItem[] {
         { id: 'c-staged', label: 'Commit Staged', disabled: s.stagedFiles.length === 0, onClick: () => useGitStore.getState().commit() },
         { id: 'c-all', label: 'Commit All', disabled: s.stagedFiles.length + s.unstagedFiles.length === 0, onClick: () => useGitStore.getState().commit({ all: true }) },
         { id: 'c-undo', label: 'Undo Last Commit', disabled: s.recentCommits.length === 0, onClick: () => useGitStore.getState().undoLastCommit() },
-        { id: 'c-abort', label: 'Abort Rebase', disabled: !s.isRebasing, onClick: () => useGitStore.getState().abortRebase() },
+        { id: 'c-reset', label: 'Reset Current Branch To…', disabled: s.recentCommits.length === 0, onClick: () => useGitStore.getState().resetViaPalette() },
+        { id: 'c-seq-continue', label: seqKind ? `Continue ${seqKind}` : 'Continue Operation', disabled: !seqKind || hasConflicts, onClick: () => useGitStore.getState().sequencerContinue() },
+        ...(seqKind === 'rebase'
+          ? [{ id: 'c-seq-skip', label: 'Skip Rebase Commit', onClick: () => useGitStore.getState().sequencerSkip() }]
+          : []),
+        { id: 'c-abort', label: seqKind ? `Abort ${seqKind}` : 'Abort Rebase', disabled: !seqKind && !s.isRebasing, onClick: () => seqKind ? useGitStore.getState().sequencerAbort() : useGitStore.getState().abortRebase() },
         { type: 'separator', id: 'c-sep1' },
         { id: 'c-amend-staged', label: 'Commit Staged (Amend)', disabled: s.recentCommits.length === 0, onClick: () => useGitStore.getState().commitAmend() },
         { id: 'c-amend-all', label: 'Commit All (Amend)', disabled: s.recentCommits.length === 0, onClick: () => useGitStore.getState().commitAmend({ all: true }) },
         { type: 'separator', id: 'c-sep2' },
         { id: 'c-sign-staged', label: 'Commit Staged (Signed Off)', disabled: s.stagedFiles.length === 0, onClick: () => useGitStore.getState().commit({ signoff: true }) },
         { id: 'c-sign-all', label: 'Commit All (Signed Off)', disabled: s.stagedFiles.length + s.unstagedFiles.length === 0, onClick: () => useGitStore.getState().commit({ all: true, signoff: true }) },
+        { type: 'separator', id: 'c-sep3' },
+        { id: 'c-options', label: 'Commit Options…', onClick: () => useGitStore.getState().setCommitOptionsOpen(true) },
+        { id: 'c-editor', label: 'Expand Commit Input…', onClick: () => useGitStore.getState().setCommitEditorOpen(true) },
       ],
     },
 
@@ -62,7 +74,16 @@ export function getChangesActions(): MenuItem[] {
       label: 'Changes',
       icon: 'diff',
       children: [
+        {
+          id: 'toggle-view-mode',
+          label: s.viewMode === 'list' ? 'View as Tree' : 'View as List',
+          icon: s.viewMode === 'list' ? 'list-tree' : 'list-flat',
+          onClick: () => useGitStore.getState().setViewMode(s.viewMode === 'list' ? 'tree' : 'list'),
+        },
+        { type: 'separator', id: 'ch-sep-view' },
         { id: 'stage-all', label: 'Stage All Changes', onClick: () => useGitStore.getState().stageAll(), disabled: s.unstagedFiles.length === 0 },
+        { id: 'stage-all-tracked', label: 'Stage All Tracked', onClick: () => void useGitStore.getState().stageAllTracked(), disabled: s.unstagedFiles.length === 0 },
+        { id: 'stage-all-untracked', label: 'Stage All Untracked', onClick: () => void useGitStore.getState().stageAllUntracked(), disabled: s.unstagedFiles.every(f => f.status !== 'untracked') },
         { id: 'unstage-all', label: 'Unstage All Changes', onClick: () => useGitStore.getState().unstageAll(), disabled: s.stagedFiles.length === 0 },
         {
           id: 'discard-all',
@@ -107,6 +128,9 @@ export function getChangesActions(): MenuItem[] {
         { id: 'pp-pull-from', label: 'Pull from…', onClick: () => useGitStore.getState().pullFrom() },
         { type: 'separator', id: 'pp-s2' },
         { id: 'pp-push', label: 'Push', onClick: () => useGitStore.getState().push(), disabled: !s.hasUpstream },
+        ...(allowForcePush
+          ? [{ id: 'pp-push-force', label: 'Force Push (with lease)…', onClick: () => useGitStore.getState().pushForce(), disabled: !s.hasUpstream }]
+          : []),
         { id: 'pp-push-to', label: 'Push to…', onClick: () => useGitStore.getState().pushTo() },
         { type: 'separator', id: 'pp-s3' },
         { id: 'pp-fetch', label: 'Fetch', onClick: () => useGitStore.getState().fetch(), disabled: !s.hasUpstream },
@@ -131,6 +155,12 @@ export function getChangesActions(): MenuItem[] {
         { id: 'b-delete-rem', label: 'Delete Remote Branch…', onClick: () => useGitStore.getState().deleteRemoteBranch() },
         { type: 'separator', id: 'b-sep3' },
         { id: 'b-publish', label: 'Publish Branch…', onClick: () => useGitStore.getState().publishBranch(), disabled: s.hasUpstream },
+        { type: 'separator', id: 'b-sep4' },
+        { id: 'b-checkout-tag', label: 'Checkout Tag…', onClick: () => void commands.executeCommand('git.checkoutTag'), disabled: s.tags.length === 0 },
+        { id: 'b-checkout-detached', label: 'Checkout Detached HEAD…', onClick: () => void commands.executeCommand('git.checkoutDetached') },
+        { type: 'separator', id: 'b-sep5' },
+        { id: 'b-compare', label: 'Compare Branches…', onClick: () => void commands.executeCommand('git.compareBranches') },
+        { id: 'b-prune-merged', label: 'Prune Merged Branches…', onClick: () => void commands.executeCommand('git.pruneMergedBranches') },
       ],
     },
 
@@ -139,8 +169,11 @@ export function getChangesActions(): MenuItem[] {
       id: 'remote-submenu',
       label: 'Remote',
       children: [
+        { id: 'r-manage', label: 'Manage Remotes…', onClick: () => void commands.executeCommand('git.manageRemotes') },
         { id: 'r-add', label: 'Add Remote…', onClick: () => useGitStore.getState().addRemote() },
         { id: 'r-remove', label: 'Remove Remote…', onClick: () => useGitStore.getState().removeRemote() },
+        { type: 'separator', id: 'r-sep-ssh' },
+        { id: 'r-ssh', label: 'Manage SSH Keys…', onClick: () => void commands.executeCommand('git.manageSshKeys') },
       ],
     },
 
@@ -178,6 +211,38 @@ export function getChangesActions(): MenuItem[] {
     },
 
     { id: 'sep-last', type: 'separator' },
+
+    {
+      id: 'git-open-all-changes',
+      label: 'Open All Changes',
+      icon: 'diff',
+      onClick: () => void commands.executeCommand('git.openAllChanges'),
+    },
+    {
+      id: 'git-change-identity',
+      label: 'Change Git Identity…',
+      icon: 'account',
+      onClick: () => void commands.executeCommand('git.changeIdentity'),
+    },
+    {
+      id: 'git-worktrees',
+      label: 'Worktrees & Submodules…',
+      icon: 'folder-library',
+      onClick: () => void commands.executeCommand('git.manageWorktrees'),
+    },
+    {
+      id: 'git-reflog',
+      label: 'Reflog (Undo History)…',
+      icon: 'history',
+      onClick: () => void commands.executeCommand('git.openReflog'),
+    },
+
+    {
+      id: 'git-trust-repo',
+      label: 'Trust Repository',
+      icon: 'shield',
+      onClick: () => void useGitStore.getState().trustCurrentRepo(),
+    },
 
     // ── Output ────────────────────────────────────────────────────────────────
     {

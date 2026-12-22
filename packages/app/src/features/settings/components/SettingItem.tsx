@@ -15,6 +15,7 @@ import { ModalEditor } from '@/ui/components/ModalEditor/ModalEditor';
 import { useMenuStore, type MenuItem } from '@/store/menuStore';
 import { getAvailableLocaleOptions, t, useLocale } from '@/core/l10n';
 import { getSettingOptionSvg } from './settingOptionSvgs';
+import { GitIdentitySettingsCard } from '@/features/git/ui/settings/GitIdentitySettingsCard';
 import {
   ActivityBarIconSizeLivePreview,
   ActivityBarInsideSidebarLivePreview,
@@ -483,6 +484,10 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
     const renderControl = () => {
       if (setting.id === 'analytics.storageManagement') {
         return <AnalyticsStorageControl />;
+      }
+
+      if (setting.id === 'git.authorIdentity') {
+        return <GitIdentitySettingsCard />;
       }
 
       if (setting.id === 'workbench.theme') {
@@ -968,24 +973,20 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                       }}
                     />
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <select
+                      <Select
+                        compact
+                        portal
+                        ariaLabel={t('Alignment')}
                         value={entry.alignment === 'left' ? 'left' : 'right'}
-                        onChange={(e) =>
-                          updateItemAt(idx, { alignment: e.target.value === 'left' ? 'left' : 'right' })
+                        onChange={(val) =>
+                          updateItemAt(idx, { alignment: val === 'left' ? 'left' : 'right' })
                         }
-                        style={{
-                          flex: 1,
-                          background: 'var(--ms-bg-side)',
-                          color: 'var(--ms-text-main)',
-                          border: '1px solid var(--ms-border-light)',
-                          padding: '5px 8px',
-                          fontSize: '12px',
-                          borderRadius: '4px',
-                        }}
-                      >
-                        <option value="right">{t('Right Side')}</option>
-                        <option value="left">{t('Left Side')}</option>
-                      </select>
+                        options={[
+                          { value: 'right', label: t('Right Side') },
+                          { value: 'left', label: t('Left Side') },
+                        ]}
+                        style={{ flex: 1, minWidth: 0 }}
+                      />
                       <button
                         type="button"
                         onClick={() => removeItemAt(idx)}

@@ -1,0 +1,53 @@
+import type { IConfigurationSection } from '@/core/extensionAPI/registry/configurationRegistry';
+
+export const gitWorktreesSettings: IConfigurationSection['properties'] = {
+  'scm.repositories.selectionMode': {
+    title: 'Repositories Selection Mode',
+    subCategory: 'Repositories',
+    type: 'select',
+    defaultValue: 'multiple',
+    order: 85,
+    tags: ['git', 'scm', 'repositories'],
+    enum: ['multiple', 'single'],
+    enumItemLabels: ['Multiple', 'Single'],
+    markdownDescription: 'Controls whether multiple repositories can be inspected or focused in the Repositories view.',
+  },
+  'scm.alwaysShowRepositories': {
+    title: 'Always Show Repositories View',
+    subCategory: 'Repositories',
+    type: 'boolean',
+    defaultValue: false,
+    order: 86,
+    tags: ['git', 'scm', 'repositories'],
+    markdownDescription: 'Always show the Repositories section even when only a single repository is open.',
+  },
+  'git.detectSubmodules': {
+    title: 'Detect Submodules',
+    subCategory: 'Repositories',
+    type: 'boolean',
+    defaultValue: true,
+    order: 87,
+    tags: ['git', 'submodule', 'repositories'],
+    markdownDescription: 'Automatically detect and list Git submodules inside the active repository.',
+  },
+  'git.detectWorktrees': {
+    title: 'Detect Worktrees',
+    subCategory: 'Repositories',
+    type: 'boolean',
+    defaultValue: true,
+    order: 88,
+    tags: ['git', 'worktree', 'repositories'],
+    markdownDescription: 'Automatically detect linked Git worktrees inside the active repository.',
+  },
+  'git.detectWorktreesLimit': {
+    title: 'Worktree Detection Limit',
+    subCategory: 'Repositories',
+    type: 'number',
+    defaultValue: 50,
+    minimum: 1,
+    maximum: 200,
+    order: 89,
+    tags: ['git', 'worktree', 'limit'],
+    markdownDescription: 'Maximum number of linked Git worktrees to display.',
+  },
+};

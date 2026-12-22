@@ -188,7 +188,8 @@
 }
 
 .ms-modal-body {
-  padding: 0;
+  padding: 0 5px;
+  box-sizing: border-box;
   font-size: 13px;
   color: var(--ms-text-main);
   overflow-y: auto;
@@ -209,6 +210,10 @@
   display: flex;
   flex-direction: column;
   touch-action: none;
+}
+
+.ms-modal-body.ms-modal-body--canvas {
+  padding: 0;
 }
 
 .ms-ext-modal-frame-wrap {

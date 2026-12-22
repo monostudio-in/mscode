@@ -1,9 +1,9 @@
 // src/features/git/utils/openCommitDiff.ts
 
 import { useNotificationStore } from '@/store/notificationStore';
-import { useTabStore }          from '@/store/tabStore';
 import { t }                    from '@/core/l10n';
 import { GitBackend }           from '../core/GitBackend';
+import { openDiffTab }          from '../ui/diff/openDiffTab';
 import type { GitCommitChangedFile } from '../types';
 
 function toRelPath(cwd: string, filePath: string): string {
@@ -39,19 +39,14 @@ export async function openCommitFileDiff(
     ]);
 
     const parentLabel = parentHash ? parentHash.slice(0, 7) : t('root');
-    useTabStore.getState().addTab({
+    openDiffTab({
       id: `diff-commit-${commit.shortHash}-${file.path}`,
-      type: 'diff' as any,
       title: `${file.name} (${parentLabel} ↔ ${commit.shortHash})`,
-      icon: 'git-compare',
       filePath: file.path,
-      diffData: {
-        originalContent,
-        modifiedContent,
-        readOnly: true,
-        filePath: file.path,
-      },
-    } as any);
+      originalContent,
+      modifiedContent,
+      readOnly: true,
+    });
   } catch (e: any) {
     useNotificationStore.getState().addNotification({
       type: 'error',

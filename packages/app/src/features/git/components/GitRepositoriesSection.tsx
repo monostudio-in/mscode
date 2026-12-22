@@ -170,9 +170,61 @@ export const GitRepositoriesSection: React.FC = () => {
 
   const multiRepo = sorted.length > 1;
 
+  const setWorktreesSheetOpen = useGitStore((s) => s.setWorktreesSheetOpen);
+  const setReflogSheetOpen = useGitStore((s) => s.setReflogSheetOpen);
+
   return (
     <>
       {sorted.map(repo => <RepoItem key={repo.id} repo={repo} multiRepo={multiRepo} />)}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '4px',
+          padding: '4px 10px 4px 14px',
+          borderTop: '1px solid var(--ms-border-subtle, rgba(255,255,255,0.06))',
+          fontSize: '11px',
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setWorktreesSheetOpen(true)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '4px',
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--ms-text-faded)',
+            cursor: 'pointer',
+            padding: '2px 5px',
+            borderRadius: '3px',
+            fontSize: '11px',
+          }}
+        >
+          <Icon name="folder-library" size={12} />
+          <span>{t('Worktrees')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setReflogSheetOpen(true)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '4px',
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--ms-text-faded)',
+            cursor: 'pointer',
+            padding: '2px 5px',
+            borderRadius: '3px',
+            fontSize: '11px',
+          }}
+        >
+          <Icon name="history" size={12} />
+          <span>{t('Reflog')}</span>
+        </button>
+      </div>
       {isParentRepo && !hasLocalRepo && (
         <div
           onClick={() => void initRepo()}

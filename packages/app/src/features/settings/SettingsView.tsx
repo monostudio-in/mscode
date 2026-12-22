@@ -159,6 +159,9 @@ function estimateSettingHeight(s: SettingDefinition, viewportWidth = 720): numbe
   if (s.id === 'analytics.storageManagement') {
     return 330 + extraLines * 19 + codeBlockPad;
   }
+  if (s.id === 'git.authorIdentity') {
+    return 185 + extraLines * 19 + codeBlockPad;
+  }
   if (s.id === 'workbench.theme') {
     return 310 + extraLines * 19 + codeBlockPad;
   }

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Select } from '@/ui/components/Select/Select';
 import { t } from '@/core/l10n';
 import type {
   BrowserConsoleEntry,
@@ -94,17 +95,19 @@ export const BrowserDevTools: React.FC<BrowserDevToolsProps> = ({
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
           {activePanel === 'console' && (
             <>
-              <select
-                className="ms-browser-device-select"
-                style={{ height: 22, fontSize: 11 }}
+              <Select
+                compact
+                portal
+                ariaLabel={t('Filter console')}
                 value={consoleFilter}
-                onChange={(e) => setConsoleFilter(e.target.value as 'all' | 'error' | 'warn')}
-                aria-label={t('Filter console')}
-              >
-                <option value="all">{t('All')}</option>
-                <option value="warn">{t('Warnings')}</option>
-                <option value="error">{t('Errors')}</option>
-              </select>
+                onChange={(val) => setConsoleFilter(val as 'all' | 'error' | 'warn')}
+                options={[
+                  { value: 'all', label: t('All') },
+                  { value: 'warn', label: t('Warnings') },
+                  { value: 'error', label: t('Errors') },
+                ]}
+                style={{ minWidth: '88px' }}
+              />
               <button
                 type="button"
                 className="ms-browser-icon-btn"

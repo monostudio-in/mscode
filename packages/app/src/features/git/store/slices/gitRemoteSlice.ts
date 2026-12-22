@@ -1,11 +1,15 @@
 // src/features/git/store/slices/gitRemoteSlice.ts
 
 import type { StateCreator }    from 'zustand';
+import { Capacitor }            from '@capacitor/core';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useSettingsStore }     from '@/features/settings/store/settingsStore';
 import { usePaletteStore, type QuickPickItem } from '@/store/paletteStore';
+import { commands }             from '@/core/extensionAPI/registry/commandRegistry';
 import { GitBackend }           from '../../core/GitBackend';
 import { isGitAbortedError }    from '../../core/modules/gitRunner';
+import { classifyGitError, isPushRejectedCode } from '../../core/exec/errors';
+import { useGitP0PromptStore }  from '../gitP0PromptStore';
 import { gitAccess }            from '../../gitAccess';
 import { showGitAuthMenu }      from '../../utils/gitAuthMenu';
 import { getCwd, notifyError, notifySuccess, assertNative } from '../_helpers';
@@ -16,6 +20,11 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
 
   // ── Sync ──────────────────────────────────────────────────────────────────
   sync: async () => {
+    if (!Capacitor.isNativePlatform()) {
+      set({ ahead: 0, behind: 0, forcePushNeeded: false });
+      notifySuccess(t('Sync complete (mock).'));
+      return;
+    }
     const cwd = getCwd(); if (!cwd || !assertNative('sync')) return;
     if (get().isLoading) return;
     const settings = useSettingsStore.getState().settings;
@@ -30,12 +39,36 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
           await GitBackend.pull(cwd);
         }
         await GitBackend.push(cwd);
+        set({ forcePushNeeded: false });
         notifySuccess(t('Sync complete.'));
         await get().refresh();
       } catch (e: any) {
         set({ isLoading: false });
         if (!isGitAbortedError(e)) {
-          notifyError(t('Sync Failed'), e?.message ?? t('Could not sync with remote'));
+          const code = e?.code ?? classifyGitError(String(e?.message ?? ''));
+          if (isPushRejectedCode(code)) {
+            set({ forcePushNeeded: true });
+            const notif = useNotificationStore.getState();
+            const allowForce = Boolean(useSettingsStore.getState().settings['git.allowForcePush']);
+            let nid = '';
+            const actions: any[] = [
+              { label: t('Pull'), variant: 'type1', onClick: () => { notif.removeNotification(nid); void get().pull(); } },
+              { label: t('Pull (Rebase)'), variant: 'type2', onClick: () => { notif.removeNotification(nid); void get().pullRebase(); } },
+            ];
+            if (allowForce) {
+              actions.push({ label: t('Force Push (lease)'), variant: 'type2', onClick: () => { notif.removeNotification(nid); void get().pushForce(); } });
+            }
+            actions.push({ label: t('Show Output'), variant: 'type2', onClick: () => { notif.removeNotification(nid); void commands.executeCommand('git.showOutput'); } });
+            nid = notif.addNotification({
+              type: 'warning',
+              title: t('Push Rejected'),
+              source: t('Git'),
+              message: t('Remote contains newer commits. Pull or rebase first, or force push if you rewrote history.'),
+              actions,
+            });
+          } else {
+            notifyError(t('Sync Failed'), e?.message ?? t('Could not sync with remote'));
+          }
         }
       }
     };
@@ -57,6 +90,10 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
 
   // ── Fetch Variants ────────────────────────────────────────────────────────
   fetch: async () => {
+    if (!Capacitor.isNativePlatform()) {
+      notifySuccess(t('Fetch complete (mock).'));
+      return;
+    }
     const cwd = getCwd(); if (!cwd || !assertNative('fetch')) return;
     if (get().isLoading) return;
     const settings = useSettingsStore.getState().settings;
@@ -92,6 +129,11 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
 
   // ── Pull Variants ─────────────────────────────────────────────────────────
   pull: async () => {
+    if (!Capacitor.isNativePlatform()) {
+      set({ behind: 0 });
+      notifySuccess(t('Pull complete (mock).'));
+      return;
+    }
     const cwd = getCwd(); if (!cwd || !assertNative('pull')) return;
     if (get().isLoading) return;
     const settings = useSettingsStore.getState().settings;
@@ -138,6 +180,11 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
 
   // ── Push Variants ─────────────────────────────────────────────────────────
   push: async () => {
+    if (!Capacitor.isNativePlatform()) {
+      set({ ahead: 0, forcePushNeeded: false });
+      notifySuccess(t('Push complete (mock).'));
+      return;
+    }
     const cwd = getCwd(); if (!cwd || !assertNative('push')) return;
     if (get().isLoading) return;
     const settings = useSettingsStore.getState().settings;
@@ -148,10 +195,78 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
         await GitBackend.pull(cwd);
       }
       await GitBackend.push(cwd); 
+      set({ forcePushNeeded: false });
       notifySuccess(t('Push complete.')); 
       await get().refresh(); 
     } 
-    catch (e: any) { set({ isLoading: false }); if (!isGitAbortedError(e)) notifyError(t('Push Failed'), e?.message); }
+    catch (e: any) {
+      set({ isLoading: false });
+      if (!isGitAbortedError(e)) {
+        const code = e?.code ?? classifyGitError(String(e?.message ?? ''));
+        if (isPushRejectedCode(code)) {
+          set({ forcePushNeeded: true });
+          const notif = useNotificationStore.getState();
+          const allowForce = Boolean(useSettingsStore.getState().settings['git.allowForcePush']);
+          let nid = '';
+          const actions: any[] = [
+            { label: t('Pull'), variant: 'type1', onClick: () => { notif.removeNotification(nid); void get().pull(); } },
+            { label: t('Pull (Rebase)'), variant: 'type2', onClick: () => { notif.removeNotification(nid); void get().pullRebase(); } },
+          ];
+          if (allowForce) {
+            actions.push({ label: t('Force Push (lease)'), variant: 'type2', onClick: () => { notif.removeNotification(nid); void get().pushForce(); } });
+          }
+          actions.push({ label: t('Show Output'), variant: 'type2', onClick: () => { notif.removeNotification(nid); void commands.executeCommand('git.showOutput'); } });
+          nid = notif.addNotification({
+            type: 'warning',
+            title: t('Push Rejected'),
+            source: t('Git'),
+            message: t('Remote contains newer commits. Pull or rebase first, or force push if you rewrote history.'),
+            actions,
+          });
+        } else {
+          notifyError(t('Push Failed'), e?.message);
+        }
+      }
+    }
+  },
+
+  pushForce: async (opts) => {
+    const cwd = getCwd(); if (!cwd || !assertNative('pushForce')) return;
+    if (get().isLoading) return;
+    const settings = useSettingsStore.getState().settings;
+    if (!settings['git.allowForcePush']) {
+      notifyError(t('Force Push Disabled'), t('Enable "git.allowForcePush" in Settings to use Force Push.'));
+      return;
+    }
+    const withLease = settings['git.useForcePushWithLease'] ?? true;
+    const needConfirm = !opts?.skipConfirm && (settings['git.confirmForcePush'] ?? true);
+    if (needConfirm) {
+      const confirmed = await useGitP0PromptStore.getState().openForcePushPrompt({
+        branch: get().currentBranch || 'HEAD',
+        upstream: get().upstream,
+        ahead: get().ahead,
+        behind: get().behind,
+        withLease,
+      });
+      if (!confirmed) return;
+    }
+    set({ isLoading: true });
+    try {
+      await GitBackend.pushForce(cwd, { withLease });
+      set({ forcePushNeeded: false });
+      notifySuccess(withLease ? t('Force push (--force-with-lease) complete.') : t('Force push complete.'));
+      await get().refresh({ userInitiated: true });
+    } catch (e: any) {
+      set({ isLoading: false });
+      if (!isGitAbortedError(e)) {
+        const msg = String(e?.message || '');
+        if (withLease && msg.toLowerCase().includes('stale info')) {
+          notifyError(t('Force Push Rejected'), t('Remote changed since your last fetch. Fetch or pull first.'));
+        } else {
+          notifyError(t('Force Push Failed'), msg || t('Could not force push.'));
+        }
+      }
+    }
   },
 
   pushTo: async () => {
@@ -167,7 +282,7 @@ export const createRemoteSlice: StateCreator<GitState, [], [], RemoteSlice> = (s
         usePaletteStore.getState().openInputBox(t('Branch to push to {0} (e.g. main)', remote.id), async (branch) => {
           if (!branch.trim() || get().isLoading) return;
           set({ isLoading: true });
-          try { await GitBackend.pushTo(cwd, remote.id, branch.trim()); notifySuccess(t('Push complete.')); await get().refresh(); } 
+          try { await GitBackend.pushTo(cwd, remote.id, branch.trim()); set({ forcePushNeeded: false }); notifySuccess(t('Push complete.')); await get().refresh(); } 
           catch (e: any) { set({ isLoading: false }); if (!isGitAbortedError(e)) notifyError(t('Push Failed'), e?.message); }
         });
       }

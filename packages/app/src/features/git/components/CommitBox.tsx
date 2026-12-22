@@ -6,26 +6,48 @@ import { Icon }             from '@/ui/components/Icon/IconRegistry';
 import { Button }           from '@/ui/components/Button/Button';
 import { useGitStore }      from '../store/gitStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { usePaletteStore }  from '@/store/paletteStore';
+import { useCommitMessageProviderStore } from '../api/commitMessageProviders';
+import { getCommitMessageHistory } from '../ui/scm/commitMessageHistory';
+import { getCwd }           from '../store/_helpers';
+import { GitIdentityLine }  from './GitIdentityLine';
 import { t, useLocale } from '@/core/l10n';
 
 export const CommitBox: React.FC = () => {
   useLocale();
   const {
     commitMessage, setCommitMessage,
-    stagedFiles, unstagedFiles, isLoading, hasUpstream,
+    stagedFiles, unstagedFiles, mergeChanges, sequencer, forcePushNeeded,
+    isLoading, hasUpstream, commitFlags,
     commit, commitAmend, commitAndPush, commitAndSync,
-    publishBranch, isGitRepo, branches, pull, push
+    generateCommitMessage, setCommitOptionsOpen, setCommitEditorOpen,
+    publishBranch, isGitRepo, branches, pull, push, pushForce, sequencerContinue,
   } = useGitStore();
 
+  const hasProvider = useCommitMessageProviderStore(s => s.providers.length > 0);
   const settings = useSettingsStore(s => s.settings);
+  const allowForcePush = Boolean(settings['git.allowForcePush']);
+  const showCommitOptions = settings['git.showCommitOptions'] ?? true;
+  const hasActiveFlags = Boolean(
+    commitFlags.signoff ||
+    commitFlags.amend ||
+    commitFlags.noVerify ||
+    commitFlags.allowEmpty ||
+    commitFlags.verbose ||
+    (commitFlags.coAuthors && commitFlags.coAuthors.length > 0),
+  );
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number }>({ right: 8 });
+  const historyIdxRef = useRef<number>(-1);
+  const historyDraftRef = useRef<string>('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const splitWrapperRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const isClean = stagedFiles.length === 0 && unstagedFiles.length === 0;
+  const isSequencerActive = Boolean(sequencer?.kind);
+  const hasConflicts = mergeChanges.length > 0;
+  const isClean = stagedFiles.length === 0 && unstagedFiles.length === 0 && mergeChanges.length === 0;
   
   // Get current branch sync status
   const currentBranch = branches.find(b => b.isCurrent);
@@ -99,7 +121,44 @@ export const CommitBox: React.FC = () => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       if (!isLoading) commit();
+      return;
     }
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      const history = getCommitMessageHistory(getCwd() || '');
+      if (history.length === 0) return;
+      e.preventDefault();
+      if (e.key === 'ArrowUp') {
+        if (historyIdxRef.current === -1) historyDraftRef.current = commitMessage;
+        const nextIdx = Math.min(historyIdxRef.current + 1, history.length - 1);
+        historyIdxRef.current = nextIdx;
+        setCommitMessage(history[nextIdx] || '');
+      } else if (historyIdxRef.current >= 0) {
+        const nextIdx = historyIdxRef.current - 1;
+        historyIdxRef.current = nextIdx;
+        setCommitMessage(nextIdx === -1 ? historyDraftRef.current : (history[nextIdx] || ''));
+      }
+    }
+  };
+
+  const openHistoryPicker = () => {
+    const history = getCommitMessageHistory(getCwd() || '');
+    if (history.length === 0) return;
+    usePaletteStore.getState().openQuickPick(
+      t('Select a previous commit message'),
+      history.map((msg, idx) => ({
+        id: `hist-${idx}`,
+        label: msg.split('\n')[0] || msg,
+        description: msg.includes('\n') ? t('multiline') : undefined,
+        leftIcon: 'history',
+        data: msg,
+      })),
+      (item) => {
+        if (typeof item.data === 'string') {
+          historyIdxRef.current = -1;
+          setCommitMessage(item.data);
+        }
+      },
+    );
   };
 
   const handleSync = async () => {
@@ -117,7 +176,10 @@ export const CommitBox: React.FC = () => {
         <textarea
           ref={textareaRef}
           value={commitMessage}
-          onChange={e => setCommitMessage(e.target.value)}
+          onChange={e => {
+            historyIdxRef.current = -1;
+            setCommitMessage(e.target.value);
+          }}
           onKeyDown={handleKeyDown}
           placeholder={t('Message (Ctrl+Enter to commit)')}
           rows={1}
@@ -141,7 +203,93 @@ export const CommitBox: React.FC = () => {
         )}
       </div>
 
-      {isClean ? (
+      {showCommitOptions && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px', marginTop: '-2px' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <GitIdentityLine />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
+            {hasProvider && (
+              <button
+                type="button"
+                title={t('Generate Commit Message')}
+                disabled={isLoading}
+                onClick={() => void generateCommitMessage()}
+                style={toolbarIconBtnStyle}
+              >
+                <Icon name="sparkle" size={14} />
+              </button>
+            )}
+            <button
+              type="button"
+              title={t('Commit Message History (Alt+Up/Down)')}
+              onClick={openHistoryPicker}
+              style={toolbarIconBtnStyle}
+            >
+              <Icon name="history" size={14} />
+            </button>
+            <button
+              type="button"
+              title={t('Open Commit Editor')}
+              onClick={() => setCommitEditorOpen(true)}
+              style={toolbarIconBtnStyle}
+            >
+              <Icon name="screen-full" size={14} />
+            </button>
+            <button
+              type="button"
+              title={t('Commit Options')}
+              onClick={() => setCommitOptionsOpen(true)}
+              style={{
+                ...toolbarIconBtnStyle,
+                color: hasActiveFlags ? 'var(--ms-accent, #007acc)' : 'var(--ms-text-faded)',
+              }}
+            >
+              <Icon name="settings-gear" size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {forcePushNeeded && !isSequencerActive && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '5px 8px',
+            borderRadius: '2px',
+            fontSize: '11px',
+            background: 'rgba(226, 192, 141, 0.12)',
+            color: 'var(--ms-warning, #e2c08d)',
+            border: '1px solid rgba(226, 192, 141, 0.35)',
+          }}
+        >
+          <Icon name="warning" size={12} style={{ flexShrink: 0 }} />
+          <span style={{ flex: 1, minWidth: 0 }}>{t('Remote diverged — pull first')}</span>
+          {allowForcePush && (
+            <span
+              style={{ cursor: 'pointer', fontWeight: 600, textDecoration: 'underline', flexShrink: 0 }}
+              onClick={() => void pushForce()}
+            >
+              {t('Force')}
+            </span>
+          )}
+        </div>
+      )}
+
+      {isSequencerActive ? (
+        <Button
+          fullWidth
+          variant="type1"
+          icon={<Icon name="check" size={13} />}
+          onClick={() => void sequencerContinue()}
+          disabled={isLoading || hasConflicts}
+          title={hasConflicts ? t('Resolve all conflicts before continuing') : undefined}
+        >
+          {hasConflicts ? t('Resolve {0} Conflict(s)', mergeChanges.length) : t('Continue')}
+        </Button>
+      ) : isClean ? (
         // ── Clean State: Publish or Sync ──
         !hasUpstream ? (
           <Button fullWidth variant="type2" icon={<Icon name="cloud-upload" size={13}/>} onClick={publishBranch} disabled={isLoading}>
@@ -237,4 +385,17 @@ const dropdownItemStyle: React.CSSProperties = {
   background: 'transparent', color: 'var(--ms-text-main)', border: 'none', outline: 'none',
   padding: '6px 10px', fontSize: '12px', textAlign: 'left', cursor: 'pointer', borderRadius: '2px',
   transition: 'background 0.1s'
+};
+
+const toolbarIconBtnStyle: React.CSSProperties = {
+  background: 'transparent',
+  border: 'none',
+  outline: 'none',
+  cursor: 'pointer',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: '3px 5px',
+  borderRadius: '3px',
+  color: 'var(--ms-text-faded)',
 };

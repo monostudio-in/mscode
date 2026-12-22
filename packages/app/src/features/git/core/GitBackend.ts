@@ -8,8 +8,9 @@ import {
   shellQuote,
   getSafeCwd,
   migrateWorkspaceGitToVirtual,
+  git,
 }                                                                 from './modules/gitRunner';
-import { getConfig, setConfig, getUserIdentity }                  from './modules/gitConfig';
+import { getConfig, setConfig, unsetConfig, getUserIdentity, getDetailedUserIdentity } from './modules/gitConfig';
 import {
   getStatus,
   getStatusSummary,
@@ -44,6 +45,56 @@ import {
 import { getTags, createTag, deleteTag, pushTags }                from './modules/gitTags';
 import { getFileContent }                                         from './modules/gitDiff';
 import { getFileBlame }                                           from './modules/gitBlame';
+import {
+  getSequencerState,
+  mergeAbort,
+  mergeContinue,
+  rebaseContinue,
+  rebaseSkip,
+  rebaseAbort,
+  cherryPickContinue,
+  cherryPickAbort,
+  revertContinue,
+  revertAbort,
+  acceptConflictSide,
+  hasConflictMarkers,
+}                                                                 from './ops/sequencer';
+import {
+  resetToRef,
+  createBackupRef,
+  countCommitsDroppedByReset,
+  checkRepoIndexLock,
+  removeRepoIndexLock,
+}                                                                 from './ops/reset';
+import { pushForce }                                              from './ops/pushForce';
+import { appendToGitignore, buildIgnorePattern, untrackCached }   from './ops/ignore';
+import { trustRepository }                                        from './ops/trust';
+import { readCommitTemplate }                                     from './ops/commitTemplate';
+import { commitWithOptions, appendCoAuthorTrailers }              from './ops/commitOptions';
+import {
+  stageAllTracked,
+  stageAllUntracked,
+  stageMany,
+  unstageMany,
+  moveUntrackedToTrash,
+}                                                                 from './ops/discardSafe';
+import { checkoutDetached }                                       from './ops/checkoutRef';
+import { listRemotesDetailed, renameRemote, setRemoteUrl }          from './ops/remotesMgmt';
+import {
+  generateRandomBranchName,
+  isProtectedBranch,
+  listMergedBranches,
+  pruneMergedBranches,
+  compareRefs,
+}                                                                 from './ops/branchTools';
+import { getCommitParents, revertMergeCommit }                    from './ops/revertMerge';
+import { createDiscardSnapshot, restoreDiscardSnapshot }          from './ops/safeDiscard';
+import { getConflictStages, parseConflictBlocks, applyMergeBlockChoice } from './ops/mergeEditor';
+import { listWorktrees, addWorktree, removeWorktree }             from './ops/worktrees';
+import { listSubmodules, updateSubmodules, syncSubmodules }       from './ops/submodules';
+import { getReflog, restoreReflogEntry }                          from './ops/reflog';
+import { listSshKeys, generateEd25519Key }                        from './ops/sshKeys';
+import { parseRemoteRepoUrl, getCommitRemoteUrl }                 from './hosting/hostingProvider';
 
 export const GitBackend = {
   run,
@@ -52,19 +103,43 @@ export const GitBackend = {
   runShellOutput,
   shellQuote,
   getSafeCwd,
+  git,
 
   // Config & Identity
   getConfig,
   setConfig,
+  unsetConfig,
   getUserIdentity,
+  getDetailedUserIdentity,
 
   // Status & state
   getStatus,
   getStatusSummary,
   getRepoInProgressState,
+  getSequencerState,
   isRebasing,
   abortRebase,
   getIgnoredPaths,
+
+  // Sequencer & conflict resolution (P0)
+  mergeAbort,
+  mergeContinue,
+  rebaseContinue,
+  rebaseSkip,
+  rebaseAbort,
+  cherryPickContinue,
+  cherryPickAbort,
+  revertContinue,
+  revertAbort,
+  acceptConflictSide,
+  hasConflictMarkers,
+
+  // Reset & Lock recovery (P0)
+  resetToRef,
+  createBackupRef,
+  countCommitsDroppedByReset,
+  checkRepoIndexLock,
+  removeRepoIndexLock,
 
   // Branches
   getCurrentBranch,
@@ -107,6 +182,7 @@ export const GitBackend = {
   pullRebase,
   pullFrom,
   push,
+  pushForce,
   pushTo,
   pushSetUpstream,
   addRemote,
@@ -136,6 +212,50 @@ export const GitBackend = {
   // Diff & Blame
   getFileContent,
   getFileBlame,
+
+  // P1 operations
+  appendToGitignore,
+  buildIgnorePattern,
+  untrackCached,
+  trustRepository,
+  readCommitTemplate,
+  commitWithOptions,
+  appendCoAuthorTrailers,
+  stageAllTracked,
+  stageAllUntracked,
+  stageMany,
+  unstageMany,
+  moveUntrackedToTrash,
+  checkoutDetached,
+
+  // P2–P4 operations
+  listRemotesDetailed,
+  renameRemote,
+  setRemoteUrl,
+  generateRandomBranchName,
+  isProtectedBranch,
+  listMergedBranches,
+  pruneMergedBranches,
+  compareRefs,
+  getCommitParents,
+  revertMergeCommit,
+  createDiscardSnapshot,
+  restoreDiscardSnapshot,
+  getConflictStages,
+  parseConflictBlocks,
+  applyMergeBlockChoice,
+  listWorktrees,
+  addWorktree,
+  removeWorktree,
+  listSubmodules,
+  updateSubmodules,
+  syncSubmodules,
+  getReflog,
+  restoreReflogEntry,
+  listSshKeys,
+  generateEd25519Key,
+  parseRemoteRepoUrl,
+  getCommitRemoteUrl,
 } as const;
 
 export type GitBackendType = typeof GitBackend;

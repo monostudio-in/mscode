@@ -56,6 +56,8 @@ useGitStore.subscribe((state, prevState) => {
   if (
     state.stagedFiles !== prevState.stagedFiles ||
     state.unstagedFiles !== prevState.unstagedFiles ||
+    state.mergeChanges !== prevState.mergeChanges ||
+    state.sequencer !== prevState.sequencer ||
     state.currentBranch !== prevState.currentBranch ||
     state.stashes !== prevState.stashes ||
     state.tags !== prevState.tags ||

@@ -1,10 +1,12 @@
 // src/features/git/store/slices/gitBranchSlice.ts
 
 import type { StateCreator }    from 'zustand';
+import { Capacitor }            from '@capacitor/core';
 import { usePaletteStore }      from '@/store/paletteStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useSettingsStore }     from '@/features/settings/store/settingsStore';
 import { GitBackend }           from '../../core/GitBackend';
+import { generateRandomBranchName } from '../../core/ops/branchTools';
 import { handleGitAuthErrors }  from '../../utils/gitErrorHandler';
 import { getCwd, notifyError, notifySuccess, assertNative } from '../_helpers';
 import type { GitState, BranchSlice } from '../../types';
@@ -16,6 +18,14 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
 
   // ── checkout ──────────────────────────────────────────────────────────────
   checkout: async (branchName) => {
+    if (!Capacitor.isNativePlatform()) {
+      set((s) => ({
+        currentBranch: branchName,
+        branches: s.branches.map((b) => ({ ...b, isCurrent: b.name === branchName })),
+      }));
+      notifySuccess(t('Switched to branch "{0}" (mock).', branchName));
+      return;
+    }
     const cwd = getCwd();
     if (!cwd || !assertNative('checkout')) return;
     set({ isLoading: true });
@@ -28,45 +38,138 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
     }
   },
 
+  // ── checkoutDetached & checkoutTag (P1) ───────────────────────────────────
+  checkoutDetached: async (ref) => {
+    const cwd = getCwd();
+    if (!cwd || !assertNative('checkoutDetached')) return;
+    const perform = async (target: string) => {
+      if (!target.trim()) return;
+      set({ isLoading: true });
+      try {
+        await GitBackend.checkoutDetached(cwd, target.trim());
+        notifySuccess(t('Checked out detached HEAD at {0}.', target.trim().slice(0, 12)));
+        await get().refresh({ userInitiated: true });
+      } catch (e: any) {
+        set({ isLoading: false });
+        handleGitAuthErrors(e, t('Checkout Failed'));
+      }
+    };
+    if (ref) {
+      await perform(ref);
+      return;
+    }
+    const { recentCommits } = get();
+    usePaletteStore.getState().openQuickPick(
+      t('Checkout detached HEAD at commit/ref'),
+      recentCommits.map(c => ({
+        id: c.hash,
+        label: `${c.shortHash}  ${c.message}`,
+        description: `${c.author} · ${c.date}`,
+        leftIcon: 'git-commit',
+      })),
+      (selected) => { void perform(selected.id); },
+    );
+  },
+
+  checkoutTag: async () => {
+    const cwd = getCwd();
+    if (!cwd || !assertNative('checkoutTag')) return;
+    const { tags } = get();
+    if (tags.length === 0) {
+      notifyError(t('Checkout Tag'), t('No tags available in this repository.'));
+      return;
+    }
+    usePaletteStore.getState().openQuickPick(
+      t('Select a tag to checkout (detached HEAD)'),
+      tags.map(tag => ({ id: tag, label: tag, description: t('Tag'), leftIcon: 'tag' })),
+      (selected) => { void get().checkoutDetached(selected.id); },
+    );
+  },
+
   // ── openBranchPalette ─────────────────────────────────────────────────────
   openBranchPalette: async () => {
-    const { branches, currentBranch, checkout, createBranch, createBranchFrom, publishBranch } = get() as any;
+    const { branches, tags, recentCommits, currentBranch, checkout, checkoutDetached, createBranch, createBranchFrom, publishBranch } = get();
     const settings = useSettingsStore.getState().settings;
 
     const actionItems: any[] = [
       { id: 'create-branch', label: t('Create new branch'), leftIcon: 'plus', onSelect: createBranch },
       { id: 'create-branch-from', label: t('Create new branch from...'), leftIcon: 'repo-forked', onSelect: createBranchFrom },
       { id: 'publish-branch', label: t('Publish Branch'), description: t('Push branch to GitHub'), leftIcon: 'cloud-upload', onSelect: publishBranch },
-      { id: 'sep-branches', type: 'separator' }
+      { id: 'checkout-detached', label: t('Checkout detached HEAD...'), description: t('Inspect a specific commit or ref'), leftIcon: 'git-commit', onSelect: () => checkoutDetached() },
     ];
 
-    // Setting: Checkout Branch Type Filter
     const checkoutType = settings['git.checkoutType'] ?? 'all';
-    let filteredBranches = branches;
-    if (checkoutType === 'local') filteredBranches = branches.filter((b: any) => !b.isRemote);
-    else if (checkoutType === 'remote') filteredBranches = branches.filter((b: any) => b.isRemote);
-
-    // Setting: Branch Sort Order
     const sortOrder = settings['git.branchSortOrder'] ?? 'committerdate';
-    if (sortOrder === 'name') {
-      filteredBranches = [...filteredBranches].sort((a: any, b: any) => a.name.localeCompare(b.name));
+    const sortFn = (a: any, b: any) => sortOrder === 'name' ? a.name.localeCompare(b.name) : 0;
+
+    const localBranches = branches.filter(b => !b.isRemote).sort(sortFn);
+    const remoteBranches = branches.filter(b => b.isRemote).sort(sortFn);
+
+    const items: any[] = [...actionItems];
+
+    if (checkoutType === 'all' || checkoutType === 'local') {
+      if (localBranches.length > 0) {
+        items.push({ id: 'sep-local', type: 'separator', label: t('Local Branches') });
+        for (const b of localBranches) {
+          items.push({
+            id: `local:${b.name}`,
+            label: b.name,
+            description: b.isCurrent ? t('Current Branch') : t('Local Branch'),
+            leftIcon: b.isCurrent ? 'check' : 'git-branch',
+            focusStyle: (b.isCurrent ? 'highlight' : 'normal') as 'highlight' | 'normal',
+            onSelect: async () => { if (b.name !== currentBranch) await checkout(b.name); },
+          });
+        }
+      }
     }
 
-    const branchItems = filteredBranches.map((b: any) => ({
-      id:          b.name,
-      label:       b.name,
-      description: b.isCurrent ? t('Current Branch') : b.isRemote ? t('Remote Branch') : t('Local Branch'),
-      leftIcon:    b.isCurrent ? 'check' : 'git-branch',
-      focusStyle:  (b.isCurrent ? 'highlight' : 'normal') as 'highlight' | 'normal',
-      onSelect:    async () => { if (b.name !== currentBranch) await checkout(b.name); }
-    }));
+    if (checkoutType === 'all' || checkoutType === 'remote') {
+      if (remoteBranches.length > 0) {
+        items.push({ id: 'sep-remote', type: 'separator', label: t('Remote Branches') });
+        for (const b of remoteBranches) {
+          items.push({
+            id: `remote:${b.name}`,
+            label: b.name,
+            description: t('Remote Branch'),
+            leftIcon: 'cloud',
+            onSelect: async () => { if (b.name !== currentBranch) await checkout(b.name); },
+          });
+        }
+      }
+    }
+
+    if ((checkoutType === 'all' || checkoutType === 'tags') && tags.length > 0) {
+      items.push({ id: 'sep-tags', type: 'separator', label: t('Tags') });
+      for (const tag of tags) {
+        items.push({
+          id: `tag:${tag}`,
+          label: tag,
+          description: t('Tag (detached HEAD)'),
+          leftIcon: 'tag',
+          onSelect: async () => { await checkoutDetached(tag); },
+        });
+      }
+    }
+
+    if (checkoutType === 'all' && recentCommits.length > 0) {
+      items.push({ id: 'sep-recent', type: 'separator', label: t('Recent Commits') });
+      for (const c of recentCommits.slice(0, 6)) {
+        items.push({
+          id: `commit:${c.hash}`,
+          label: `${c.shortHash}  ${c.message}`,
+          description: t('Detached HEAD'),
+          leftIcon: 'git-commit',
+          onSelect: async () => { await checkoutDetached(c.hash); },
+        });
+      }
+    }
 
     usePaletteStore.getState().openQuickPick(
-      t('Select a branch or action'),
-      [...actionItems, ...branchItems],
+      t('Select a branch, tag, commit, or action'),
+      items,
       async (selected: any) => {
-        if (selected.onSelect) selected.onSelect();
-      }
+        if (selected.onSelect) await selected.onSelect();
+      },
     );
   },
 
@@ -106,11 +209,28 @@ export const createBranchSlice: StateCreator<GitState, [], [], BranchSlice> = (s
 
   // ── createBranch ──────────────────────────────────────────────────────────
   createBranch: async () => {
+    const randomEnabled = Boolean(useSettingsStore.getState().settings['git.branchRandomName.enable']);
+    const placeholder = randomEnabled
+      ? t('New branch name (blank for e.g. {0})', generateRandomBranchName())
+      : t('New branch name (creates from current HEAD)');
     usePaletteStore.getState().openInputBox(
-      t('New branch name (creates from current HEAD)'),
+      placeholder,
       async (rawName) => {
-        const name = (get() as any)._formatBranchName(rawName);
+        const candidate = rawName.trim() || (randomEnabled ? generateRandomBranchName() : '');
+        const name = (get() as any)._formatBranchName(candidate);
         if (!name) return;
+
+        if (!Capacitor.isNativePlatform()) {
+          set((s) => ({
+            currentBranch: name,
+            branches: [
+              { name, isCurrent: true, isRemote: false, ahead: 0, behind: 0 },
+              ...s.branches.map((b) => ({ ...b, isCurrent: false })),
+            ],
+          }));
+          notifySuccess(t('Switched to new branch "{0}" (mock).', name));
+          return;
+        }
 
         const cwd = getCwd();
         if (!cwd || !assertNative('createBranch')) return;

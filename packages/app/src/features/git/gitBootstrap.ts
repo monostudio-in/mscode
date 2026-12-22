@@ -64,17 +64,21 @@ function syncGitStatusBarItems() {
     const isDirty = (s.stagedFiles.length + s.unstagedFiles.length) > 0;
     const stateTag = s.hasConflicts
         ? ` (${t('CONFLICTS')})`
-        : s.isRebasing
+        : s.sequencer?.kind === 'rebase'
             ? ` (${t('REBASING')})`
-            : s.isMerging
+            : s.sequencer?.kind === 'merge'
                 ? ` (${t('MERGING')})`
-                : '';
+                : s.sequencer?.kind === 'cherry-pick'
+                    ? ` (${t('CHERRY-PICKING')})`
+                    : s.sequencer?.kind === 'revert'
+                        ? ` (${t('REVERTING')})`
+                        : '';
 
     const branchLabel = `${s.currentBranch || 'main'}${isDirty ? '*' : ''}${stateTag}`;
-    const branchColor = (s.hasConflicts || s.isRebasing || s.isMerging)
+    const branchColor = (s.hasConflicts || Boolean(s.sequencer?.kind))
         ? 'var(--ms-warning, #e2c08d)'
         : undefined;
-    const branchIcon = s.isRebasing || s.isMerging ? 'git-merge' : 'git-branch';
+    const branchIcon = s.sequencer?.kind ? 'git-merge' : 'git-branch';
     const branchTooltip = s.upstream
         ? t('{0} → {1} (Click to checkout branch)', s.currentBranch, s.upstream)
         : t('{0} (Click to checkout branch)', s.currentBranch);
@@ -164,9 +168,171 @@ export function bootstrapGit() {
     commands.registerCommand('git.publishBranch', () => useGitStore.getState().publishBranch(), { title: 'Publish Branch', category: 'Git', icon: 'cloud-upload' });
     commands.registerCommand('git.pull', () => useGitStore.getState().pull(), { title: 'Pull', category: 'Git', icon: 'arrow-down' });
     commands.registerCommand('git.push', () => useGitStore.getState().push(), { title: 'Push', category: 'Git', icon: 'arrow-up' });
+    commands.registerCommand('git.pushForce', () => useGitStore.getState().pushForce(), { title: 'Force Push (with lease)', category: 'Git', icon: 'arrow-up' });
     commands.registerCommand('git.fetch', () => useGitStore.getState().fetch(), { title: 'Fetch', category: 'Git', icon: 'sync' });
     commands.registerCommand('git.clone', () => useGitStore.getState().cloneRepo(), { title: 'Clone Repository...', category: 'Git', icon: 'repo-clone' });
     commands.registerCommand('git.init', () => useGitStore.getState().initRepo(), { title: 'Initialize Repository', category: 'Git', icon: 'repo' });
+
+    // Sequencer & recovery commands (P0)
+    commands.registerCommand('git.mergeAbort', () => useGitStore.getState().sequencerAbort(), { title: 'Merge: Abort', category: 'Git', icon: 'close' });
+    commands.registerCommand('git.mergeContinue', () => useGitStore.getState().sequencerContinue(), { title: 'Merge: Continue', category: 'Git', icon: 'check' });
+    commands.registerCommand('git.rebaseContinue', () => useGitStore.getState().sequencerContinue(), { title: 'Rebase: Continue', category: 'Git', icon: 'check' });
+    commands.registerCommand('git.rebaseSkip', () => useGitStore.getState().sequencerSkip(), { title: 'Rebase: Skip', category: 'Git', icon: 'debug-step-over' });
+    commands.registerCommand('git.rebaseAbort', () => useGitStore.getState().sequencerAbort(), { title: 'Rebase: Abort', category: 'Git', icon: 'close' });
+    commands.registerCommand('git.cherryPickContinue', () => useGitStore.getState().sequencerContinue(), { title: 'Cherry-pick: Continue', category: 'Git', icon: 'check' });
+    commands.registerCommand('git.cherryPickAbort', () => useGitStore.getState().sequencerAbort(), { title: 'Cherry-pick: Abort', category: 'Git', icon: 'close' });
+    commands.registerCommand('git.revertContinue', () => useGitStore.getState().sequencerContinue(), { title: 'Revert: Continue', category: 'Git', icon: 'check' });
+    commands.registerCommand('git.revertAbort', () => useGitStore.getState().sequencerAbort(), { title: 'Revert: Abort', category: 'Git', icon: 'close' });
+    commands.registerCommand('git.reset', () => useGitStore.getState().resetViaPalette(), { title: 'Reset Current Branch To...', category: 'Git', icon: 'history' });
+    commands.registerCommand('git.resetHard', () => useGitStore.getState().resetToCommit('HEAD', 'hard'), { title: 'Reset (Hard) to HEAD...', category: 'Git', icon: 'discard' });
+    commands.registerCommand('git.removeLock', () => useGitStore.getState().removeIndexLock(), { title: 'Remove Stale index.lock', category: 'Git', icon: 'unlock' });
+
+    // P1 commands: Changes view, Commit parity, Checkout & Trust
+    commands.registerCommand('git.checkoutDetached', () => {
+        usePaletteStore.getState().openInputBox(t('Enter commit hash or ref to checkout (detached HEAD)'), async (ref) => {
+            if (ref.trim()) await useGitStore.getState().checkoutDetached(ref.trim());
+        });
+    }, { title: 'Checkout to (Detached)...', category: 'Git', icon: 'git-commit' });
+    commands.registerCommand('git.checkoutTag', () => useGitStore.getState().checkoutTag(), { title: 'Checkout Tag...', category: 'Git', icon: 'tag' });
+    commands.registerCommand('git.viewAsList', () => useGitStore.getState().setViewMode('list'), { title: 'View as List', category: 'Git', icon: 'list-flat' });
+    commands.registerCommand('git.viewAsTree', () => useGitStore.getState().setViewMode('tree'), { title: 'View as Tree', category: 'Git', icon: 'list-tree' });
+    commands.registerCommand('git.stageAllTracked', () => useGitStore.getState().stageAllTracked(), { title: 'Stage All Tracked Changes', category: 'Git', icon: 'add' });
+    commands.registerCommand('git.stageAllUntracked', () => useGitStore.getState().stageAllUntracked(), { title: 'Stage All Untracked Files', category: 'Git', icon: 'add' });
+    commands.registerCommand('git.trustRepository', () => useGitStore.getState().trustCurrentRepo(), { title: 'Trust Repository (safe.directory)', category: 'Git', icon: 'shield' });
+    commands.registerCommand('git.expandCommitInput', () => useGitStore.getState().setCommitEditorOpen(true), { title: 'Open Commit Editor', category: 'Git', icon: 'screen-full' });
+    commands.registerCommand('git.openCommitOptions', () => useGitStore.getState().setCommitOptionsOpen(true), { title: 'Commit Options...', category: 'Git', icon: 'settings-gear' });
+    commands.registerCommand('git.commitNoVerify', () => useGitStore.getState().commit({ noVerify: true }), { title: 'Commit (No Verify)', category: 'Git', icon: 'check' });
+    commands.registerCommand('git.commitEmpty', () => useGitStore.getState().commit({ allowEmpty: true }), { title: 'Commit (Allow Empty)', category: 'Git', icon: 'check' });
+
+    // Author identity change flow
+    commands.registerCommand('git.changeIdentity', () => useGitStore.getState().changeIdentity(), { title: 'Change Git Author Identity…', category: 'Git', icon: 'account' });
+
+    // P2–P4 commands: multi-file diff review, blame toggles, branch tools, remotes, worktrees, reflog, SSH, merge editor
+    commands.registerCommand('git.openAllChanges', () => {
+        const s = useGitStore.getState();
+        const cwd = getCwd() || '/workspace';
+        const files = [...s.stagedFiles, ...s.unstagedFiles].map((f) => ({
+            path: f.path,
+            name: f.name,
+            status: (f.status === 'added' || f.status === 'untracked'
+                ? 'added'
+                : f.status === 'deleted'
+                    ? 'deleted'
+                    : f.status === 'renamed'
+                        ? 'renamed'
+                        : 'modified') as 'added' | 'modified' | 'deleted' | 'renamed',
+        }));
+        s.setCompareDiffState({
+            title: t('All Changes'),
+            files,
+            cwd,
+            baseRef: 'HEAD',
+            targetRef: undefined,
+        });
+    }, { title: 'Open All Changes', category: 'Git', icon: 'diff' });
+
+    commands.registerCommand('git.toggleBlameEditorDecoration', () => {
+        const st = useSettingsStore.getState();
+        const cur = Boolean(st.settings['git.blame.editorDecoration.enabled']);
+        st.updateSetting('git.blame.editorDecoration.enabled', !cur, 'user');
+    }, { title: 'Toggle Git Blame Editor Decoration', category: 'Git', icon: 'git-commit' });
+
+    commands.registerCommand('git.toggleBlameStatusBar', () => {
+        const st = useSettingsStore.getState();
+        const cur = Boolean(st.settings['git.blame.statusBarItem.enabled']);
+        st.updateSetting('git.blame.statusBarItem.enabled', !cur, 'user');
+    }, { title: 'Toggle Git Blame Status Bar', category: 'Git', icon: 'git-commit' });
+
+    commands.registerCommand('git.pruneMergedBranches', async () => {
+        const cwd = getCwd();
+        if (!Capacitor.isNativePlatform()) {
+            useNotificationStore.getState().addNotification({
+                type: 'info',
+                title: t('Prune Merged Branches'),
+                source: t('Git'),
+                message: t('No merged branches to prune (mock).'),
+            });
+            return;
+        }
+        if (!cwd) return;
+        const merged = await GitBackend.listMergedBranches(cwd);
+        if (merged.length === 0) {
+            useNotificationStore.getState().addNotification({
+                type: 'info',
+                title: t('Prune Merged Branches'),
+                source: t('Git'),
+                message: t('No merged local branches found.'),
+            });
+            return;
+        }
+        const notif = useNotificationStore.getState();
+        const nid = notif.addNotification({
+            type: 'confirmation',
+            title: t('Prune Merged Branches'),
+            source: t('Git'),
+            message: t('Delete {0} merged branch(es): {1}?', merged.length, merged.join(', ')),
+            actions: [
+                {
+                    label: t('Prune'),
+                    variant: 'type1',
+                    onClick: async () => {
+                        notif.removeNotification(nid);
+                        await GitBackend.pruneMergedBranches(cwd, merged);
+                        await useGitStore.getState().refresh({ userInitiated: true });
+                        notif.addNotification({
+                            type: 'success',
+                            title: t('Pruned Branches'),
+                            source: t('Git'),
+                            message: t('Deleted {0} branch(es).', merged.length),
+                        });
+                    },
+                },
+                { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) },
+            ],
+        });
+    }, { title: 'Prune Merged Branches…', category: 'Git', icon: 'trash' });
+
+    commands.registerCommand('git.compareBranches', () => {
+        const s = useGitStore.getState();
+        const cwd = getCwd() || '/workspace';
+        usePaletteStore.getState().openQuickPick(
+            t('Select branch to compare with {0}', s.currentBranch),
+            s.branches.filter((b) => !b.isCurrent).map((b) => ({ id: b.name, label: b.name, leftIcon: 'git-branch' })),
+            async (selected) => {
+                if (!Capacitor.isNativePlatform()) {
+                    const { MOCK_COMMIT_FILES } = await import('./dev/gitMockData');
+                    s.setCompareDiffState({
+                        title: `${selected.id} ↔ ${s.currentBranch}`,
+                        files: MOCK_COMMIT_FILES,
+                        cwd,
+                        baseRef: selected.id,
+                        targetRef: s.currentBranch,
+                    });
+                    return;
+                }
+                const files = await GitBackend.compareRefs(cwd, selected.id, 'HEAD');
+                s.setCompareDiffState({
+                    title: `${selected.id} ↔ ${s.currentBranch}`,
+                    files,
+                    cwd,
+                    baseRef: selected.id,
+                    targetRef: 'HEAD',
+                });
+            },
+        );
+    }, { title: 'Compare Branches…', category: 'Git', icon: 'git-compare' });
+
+    commands.registerCommand('git.manageRemotes', () => useGitStore.getState().setRemotesSheetOpen(true), { title: 'Manage Remotes…', category: 'Git', icon: 'globe' });
+    commands.registerCommand('git.manageWorktrees', () => useGitStore.getState().setWorktreesSheetOpen(true), { title: 'Worktrees & Submodules…', category: 'Git', icon: 'folder-library' });
+    commands.registerCommand('git.openReflog', () => useGitStore.getState().setReflogSheetOpen(true), { title: 'Reflog (Undo History)…', category: 'Git', icon: 'history' });
+    commands.registerCommand('git.manageSshKeys', () => useGitStore.getState().setSshSheetOpen(true), { title: 'Manage SSH Keys…', category: 'Git', icon: 'key' });
+    commands.registerCommand('git.openMergeEditor', (filePath?: string) => {
+        const target = typeof filePath === 'string' && filePath
+            ? filePath
+            : useGitStore.getState().mergeChanges[0]?.path;
+        if (target) useGitStore.getState().openMergeEditor(target);
+    }, { title: 'Open Merge Editor', category: 'Git', icon: 'git-merge' });
+
     commands.registerCommand('git.cleanupVirtualRepos', () => {
         useVirtualGitPromptStore.getState().openCleanupModal();
     }, { title: 'Virtual Git: Storage Cleanup', category: 'Git', icon: 'trash' });

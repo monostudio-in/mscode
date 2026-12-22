@@ -9,6 +9,7 @@ import { GlobalModal } from '@/ui/components/Modal/GlobalModal';
 import { StartingAnimation } from '@/starting-animation';
 import { CommandPalette } from '@/ui/components/CommandPalette/CommandPalette';
 import { GitIdentityModal } from '@/features/git/components/GitIdentityModal';
+import { GitP0Modals } from '@/features/git/ui/sheets/GitP0Modals';
 import { ToastContainer } from '@/ui/components/Toast';
 
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
@@ -533,6 +534,7 @@ const App = () => {
       <CommandPalette />
       <GlobalModal />
       <GitIdentityModal />
+      <GitP0Modals />
       <Suspense fallback={null}>
         {termOnboardingMounted && <LazyTerminalModeOnboardingModal />}
         {termPermMounted && <LazyTerminalCommandPermissionModal />}

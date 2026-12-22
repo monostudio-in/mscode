@@ -1,22 +1,16 @@
-// src/features/git/core/gitStash.ts
+// src/features/git/core/modules/gitStash.ts
+// Converted to M2 argv API (`git([...])`) + pure parser (`core/parse/stash.ts`).
 
-import { run, runVisible, shellQuote } from './gitRunner';
+import { git } from '../exec/gitCommand';
+import { parseStashList } from '../parse/stash';
 
 /** Returns all stash entries as structured objects (silent, for polling). */
 export async function getStashes(
   cwd: string,
 ): Promise<{ index: number; description: string }[]> {
   try {
-    const out = await run('stash list', cwd, true);
-    if (!out.trim()) return [];
-    return out
-      .split('\n')
-      .map(line => {
-        const match = line.match(/^stash@\{(\d+)\}:\s*(.*)$/);
-        if (match) return { index: parseInt(match[1], 10), description: match[2] };
-        return null;
-      })
-      .filter(Boolean) as { index: number; description: string }[];
+    const { stdout } = await git(['stash', 'list'], { cwd, readonly: true, priority: 'background' });
+    return parseStashList(stdout);
   } catch {
     return [];
   }
@@ -25,9 +19,14 @@ export async function getStashes(
 /** Returns the list of file paths affected by the given stash entry (silent). */
 export async function getStashFiles(cwd: string, index: number): Promise<string[]> {
   try {
-    const out = await run(`stash show --name-only ${shellQuote(`stash@{${index}}`)}`, cwd, true);
-    if (!out.trim()) return [];
-    return out.split('\n').map(l => l.trim()).filter(Boolean);
+    const safeIdx = Math.max(0, Math.floor(index));
+    const { stdout } = await git(['stash', 'show', '--name-only', `stash@{${safeIdx}}`], {
+      cwd,
+      readonly: true,
+      priority: 'background',
+    });
+    if (!stdout.trim()) return [];
+    return stdout.split('\n').map((l) => l.trim()).filter(Boolean);
   } catch {
     return [];
   }
@@ -42,31 +41,38 @@ export async function stash(
   includeUntracked = false,
   onlyStaged = false,
 ): Promise<void> {
-  let cmd = 'stash push';
-  if (includeUntracked) cmd += ' --include-untracked';
-  if (onlyStaged) cmd += ' --staged';
-  if (message?.trim()) cmd += ` -m ${shellQuote(message)}`;
-  await runVisible(cmd, cwd);
+  await git(
+    [
+      'stash',
+      'push',
+      includeUntracked && '--include-untracked',
+      onlyStaged && '--staged',
+      message?.trim() ? '-m' : false,
+      message?.trim() ? message : false,
+    ],
+    { cwd, visible: true },
+  );
 }
 
 /** Applies a stash entry without removing it from the stash list. */
 export async function stashApply(cwd: string, index?: number): Promise<void> {
-  const target = index !== undefined ? ` ${shellQuote(`stash@{${index}}`)}` : '';
-  await runVisible(`stash apply${target}`, cwd);
+  const target = index !== undefined ? `stash@{${Math.max(0, Math.floor(index))}}` : false;
+  await git(['stash', 'apply', target], { cwd, visible: true });
 }
 
 /** Applies a stash entry and removes it from the stash list. */
 export async function stashPop(cwd: string, index?: number): Promise<void> {
-  const target = index !== undefined ? ` ${shellQuote(`stash@{${index}}`)}` : '';
-  await runVisible(`stash pop${target}`, cwd);
+  const target = index !== undefined ? `stash@{${Math.max(0, Math.floor(index))}}` : false;
+  await git(['stash', 'pop', target], { cwd, visible: true });
 }
 
 /** Removes a specific stash entry. */
 export async function stashDrop(cwd: string, index: number): Promise<void> {
-  await runVisible(`stash drop ${shellQuote(`stash@{${index}}`)}`, cwd);
+  const safeIdx = Math.max(0, Math.floor(index));
+  await git(['stash', 'drop', `stash@{${safeIdx}}`], { cwd, visible: true });
 }
 
 /** Removes all stash entries. */
 export async function stashClear(cwd: string): Promise<void> {
-  await runVisible('stash clear', cwd);
+  await git(['stash', 'clear'], { cwd, visible: true });
 }

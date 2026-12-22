@@ -1,6 +1,7 @@
 // src/core/extensionAPI/modules/gitModule.ts
 
 import { useGitStore } from '@/features/git/store/gitStore';
+import { useCommitMessageProviderStore, type CommitMessageProvider } from '@/features/git/api/commitMessageProviders';
 import type { GitSortMode } from '@/features/git/types';
 
 export const createGitModule = (_extId: string) => ({
@@ -17,6 +18,11 @@ export const createGitModule = (_extId: string) => ({
   get tags(): any[] { return useGitStore.getState().tags; },
   get error(): string | null { return useGitStore.getState().error; },
   get isRebasing(): boolean { return useGitStore.getState().isRebasing; },
+  get isMerging(): boolean { return useGitStore.getState().isMerging; },
+  get hasConflicts(): boolean { return useGitStore.getState().hasConflicts; },
+  get mergeChanges(): any[] { return useGitStore.getState().mergeChanges; },
+  get sequencerState() { return useGitStore.getState().sequencer; },
+  get forcePushNeeded(): boolean { return useGitStore.getState().forcePushNeeded; },
   get hasUpstream(): boolean { return useGitStore.getState().hasUpstream; },
   get showPartiallyStaged(): boolean { return useGitStore.getState().showPartiallyStaged; },
 
@@ -93,9 +99,23 @@ export const createGitModule = (_extId: string) => ({
     pullRebase: async () => useGitStore.getState().pullRebase(),
     pullFrom: async () => useGitStore.getState().pullFrom(),
     push: async () => useGitStore.getState().push(),
+    pushForce: async (opts?: { skipConfirm?: boolean }) => useGitStore.getState().pushForce(opts),
     pushTo: async () => useGitStore.getState().pushTo(),
     addRemote: async () => useGitStore.getState().addRemote(),
     removeRemote: async () => useGitStore.getState().removeRemote(),
+  },
+
+  // ─── SEQUENCER ACTIONS (Additive v1.1) ──────────────────────────────
+  sequencer: {
+    continue: async () => useGitStore.getState().sequencerContinue(),
+    skip: async () => useGitStore.getState().sequencerSkip(),
+    abort: async () => useGitStore.getState().sequencerAbort(),
+  },
+
+  // ─── PROVIDERS (Additive v1.2 / P1) ─────────────────────────────────
+  registerCommitMessageProvider: (provider: CommitMessageProvider) => {
+    const dispose = useCommitMessageProviderStore.getState().register(_extId, provider);
+    return { dispose };
   },
 
   // ─── UI CONTROLS & PALETTE ACTIONS ──────────────────────────────────

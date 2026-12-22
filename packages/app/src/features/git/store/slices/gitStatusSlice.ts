@@ -1,12 +1,16 @@
 // src/features/git/store/slices/gitStatusSlice.ts
 
 import type { StateCreator }    from 'zustand';
+import { Capacitor }            from '@capacitor/core';
 import { useDecorationStore }   from '@/features/explorer/store/decorationStore';
-import { useTabStore }          from '@/store/tabStore';
 import { usePaletteStore }      from '@/store/paletteStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useSettingsStore }     from '@/features/settings/store/settingsStore';
 import { GitBackend }           from '../../core/GitBackend';
+import { createIdleSequencerState } from '../../core/parse/sequencer';
+import { openDiffTab }          from '../../ui/diff/openDiffTab';
+import { readWorkspaceViewMode } from '../../ui/scm/viewModeStorage';
+import type { GitViewMode }     from '../../types';
 import {
   getCwd,
   getWorkspaceCwd,
@@ -141,6 +145,11 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
   error:                  null,
   stagedFiles:            [],
   unstagedFiles:          [],
+  mergeChanges:           [],
+  sequencer:              createIdleSequencerState(),
+  forcePushNeeded:        false,
+  lastResetBackupRef:     null,
+  lastDiscardSnapshotRef: null,
   hasUpstream:            false,
   repositories:           [],
   isRebasing:             false,
@@ -181,6 +190,12 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
 
   // ── refresh ────────────────────────────────────────────────────────────────
   refresh: async (opts) => {
+    if (!Capacitor.isNativePlatform()) {
+      // Keep interactive mock state intact on web preview
+      set({ isGitRepo: true, isLoading: false, error: null });
+      syncDecorations(get().stagedFiles, [...get().mergeChanges, ...get().unstagedFiles]);
+      return;
+    }
     const workspacePath = getWorkspaceCwd();
     const userInitiated = Boolean(opts?.userInitiated);
 
@@ -194,6 +209,9 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
         isLoading: false,
         stagedFiles: [],
         unstagedFiles: [],
+        mergeChanges: [],
+        sequencer: createIdleSequencerState(),
+        forcePushNeeded: false,
         recentCommits: [],
         branches: [],
         tags: [],
@@ -393,7 +411,7 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
         GitBackend.getTags(activeRepoRoot),
       ]);
 
-      const { staged, unstaged, branch, upstream, ahead, behind, isRebasing, isMerging, hasConflicts } = summary;
+      const { mergeChanges, staged, unstaged, branch, upstream, ahead, behind, isRebasing, isMerging, hasConflicts, sequencer } = summary;
       const currentBranchObj = branches.find(b => b.isCurrent);
       let resolvedBranch = branch || currentBranchObj?.name || '';
       if (!resolvedBranch) {
@@ -435,7 +453,7 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       // Setting: Status Limit Warning
       const limit = settings['git.statusLimit'] ?? 10000;
       const ignoreWarning = settings['git.ignoreLimitWarning'] ?? false;
-      const totalChanges = staged.length + finalUnstaged.length;
+      const totalChanges = mergeChanges.length + staged.length + finalUnstaged.length;
 
       if (totalChanges > limit && !ignoreWarning) {
         useNotificationStore.getState().addNotification({
@@ -446,11 +464,17 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
         });
       }
 
+      const defaultView = (settings['scm.defaultViewMode'] ?? 'tree') as GitViewMode;
+      const resolvedViewMode = readWorkspaceViewMode(normWs, defaultView);
+
       set({
         isGitRepo: true,
         isLoading: false,
+        mergeChanges,
+        sequencer,
         stagedFiles: staged,
         unstagedFiles: finalUnstaged,
+        viewMode: resolvedViewMode,
         currentBranch: resolvedBranch,
         recentCommits: commits,
         branches,
@@ -471,7 +495,7 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
         detectedParentRepoPath,
         hasLocalRepo,
       });
-      syncDecorations(staged, finalUnstaged);
+      syncDecorations(staged, [...mergeChanges, ...finalUnstaged]);
     } catch (e: any) {
       const isNotRepo = e?.message?.includes('not a git') || e?.message?.includes('fatal');
       clearGitState(isNotRepo ? null : (e?.message ?? t('Git error')));
@@ -480,34 +504,353 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
 
   // ── stageFile / unstageFile / stageAll / unstageAll ────────────────────────
   stageFile: async (path) => {
+    if (!Capacitor.isNativePlatform()) {
+      const target = get().unstagedFiles.find(f => f.path === path);
+      if (!target) return;
+      const nextUnstaged = get().unstagedFiles.filter(f => f.path !== path);
+      const nextStaged = [...get().stagedFiles.filter(f => f.path !== path), { ...target, status: target.status === 'untracked' ? 'added' as const : target.status }];
+      set({ unstagedFiles: nextUnstaged, stagedFiles: nextStaged });
+      syncDecorations(nextStaged, [...get().mergeChanges, ...nextUnstaged]);
+      return;
+    }
     const cwd = getCwd(); if (!cwd || !assertNative('stageFile')) return;
     try { await GitBackend.stage(cwd, path); await get().refresh({ userInitiated: true }); }
     catch (e: any) { notifyError(t('Stage Failed'), e?.message ?? t('Could not stage file')); }
   },
   unstageFile: async (path) => {
+    if (!Capacitor.isNativePlatform()) {
+      const target = get().stagedFiles.find(f => f.path === path);
+      if (!target) return;
+      const nextStaged = get().stagedFiles.filter(f => f.path !== path);
+      const nextUnstaged = [...get().unstagedFiles.filter(f => f.path !== path), { ...target, status: target.status === 'added' ? 'untracked' as const : target.status }];
+      set({ stagedFiles: nextStaged, unstagedFiles: nextUnstaged });
+      syncDecorations(nextStaged, [...get().mergeChanges, ...nextUnstaged]);
+      return;
+    }
     const cwd = getCwd(); if (!cwd || !assertNative('unstageFile')) return;
     try { await GitBackend.unstage(cwd, path); await get().refresh({ userInitiated: true }); }
     catch (e: any) { notifyError(t('Unstage Failed'), e?.message ?? t('Could not unstage file')); }
   },
   unstageAll: async () => {
+    if (!Capacitor.isNativePlatform()) {
+      const nextUnstaged = [...get().unstagedFiles, ...get().stagedFiles.map(f => ({ ...f, status: f.status === 'added' ? 'untracked' as const : f.status }))];
+      set({ stagedFiles: [], unstagedFiles: nextUnstaged });
+      syncDecorations([], [...get().mergeChanges, ...nextUnstaged]);
+      return;
+    }
     const cwd = getCwd(); if (!cwd || !assertNative('unstageAll')) return;
     try { await GitBackend.unstageAll(cwd); await get().refresh({ userInitiated: true }); }
     catch (e: any) { notifyError(t('Unstage All Failed'), e?.message ?? t('Could not unstage all files')); }
   },
   stageAll: async () => {
+    if (!Capacitor.isNativePlatform()) {
+      const nextStaged = [...get().stagedFiles, ...get().unstagedFiles.map(f => ({ ...f, status: f.status === 'untracked' ? 'added' as const : f.status }))];
+      set({ stagedFiles: nextStaged, unstagedFiles: [] });
+      syncDecorations(nextStaged, get().mergeChanges);
+      return;
+    }
     const cwd = getCwd(); if (!cwd || !assertNative('stageAll')) return;
     try { await GitBackend.stageAll(cwd); await get().refresh({ userInitiated: true }); }
     catch (e: any) { notifyError(t('Stage All Failed'), e?.message ?? t('Could not stage all files')); }
   },
+  stageAllTracked: async () => {
+    if (!Capacitor.isNativePlatform()) {
+      const tracked = get().unstagedFiles.filter(f => f.status !== 'untracked');
+      const untracked = get().unstagedFiles.filter(f => f.status === 'untracked');
+      const nextStaged = [...get().stagedFiles, ...tracked];
+      set({ stagedFiles: nextStaged, unstagedFiles: untracked });
+      syncDecorations(nextStaged, [...get().mergeChanges, ...untracked]);
+      return;
+    }
+    const cwd = getCwd(); if (!cwd || !assertNative('stageAllTracked')) return;
+    try { await GitBackend.stageAllTracked(cwd); await get().refresh({ userInitiated: true }); }
+    catch (e: any) { notifyError(t('Stage Tracked Failed'), e?.message ?? t('Could not stage tracked files')); }
+  },
+  stageAllUntracked: async () => {
+    if (!Capacitor.isNativePlatform()) {
+      const untracked = get().unstagedFiles.filter(f => f.status === 'untracked');
+      const tracked = get().unstagedFiles.filter(f => f.status !== 'untracked');
+      const nextStaged = [...get().stagedFiles, ...untracked.map(f => ({ ...f, status: 'added' as const }))];
+      set({ stagedFiles: nextStaged, unstagedFiles: tracked });
+      syncDecorations(nextStaged, [...get().mergeChanges, ...tracked]);
+      return;
+    }
+    const cwd = getCwd(); if (!cwd || !assertNative('stageAllUntracked')) return;
+    const untracked = get().unstagedFiles.filter(f => f.status === 'untracked').map(f => f.path);
+    if (untracked.length === 0) return;
+    try { await GitBackend.stageAllUntracked(cwd, untracked); await get().refresh({ userInitiated: true }); }
+    catch (e: any) { notifyError(t('Stage Untracked Failed'), e?.message ?? t('Could not stage untracked files')); }
+  },
+  stageMany: async (paths) => {
+    if (!Capacitor.isNativePlatform()) {
+      const setPaths = new Set(paths);
+      const moved = get().unstagedFiles.filter(f => setPaths.has(f.path)).map(f => ({ ...f, status: f.status === 'untracked' ? 'added' as const : f.status }));
+      const nextUnstaged = get().unstagedFiles.filter(f => !setPaths.has(f.path));
+      const nextStaged = [...get().stagedFiles, ...moved];
+      set({ stagedFiles: nextStaged, unstagedFiles: nextUnstaged, selectedPaths: [] });
+      syncDecorations(nextStaged, [...get().mergeChanges, ...nextUnstaged]);
+      return;
+    }
+    const cwd = getCwd(); if (!cwd || !paths.length || !assertNative('stageMany')) return;
+    try {
+      await GitBackend.stageMany(cwd, paths);
+      get().clearSelection();
+      await get().refresh({ userInitiated: true });
+    } catch (e: any) {
+      notifyError(t('Stage Failed'), e?.message ?? t('Could not stage selected files'));
+    }
+  },
+  unstageMany: async (paths) => {
+    if (!Capacitor.isNativePlatform()) {
+      const setPaths = new Set(paths);
+      const moved = get().stagedFiles.filter(f => setPaths.has(f.path)).map(f => ({ ...f, status: f.status === 'added' ? 'untracked' as const : f.status }));
+      const nextStaged = get().stagedFiles.filter(f => !setPaths.has(f.path));
+      const nextUnstaged = [...get().unstagedFiles, ...moved];
+      set({ stagedFiles: nextStaged, unstagedFiles: nextUnstaged, selectedPaths: [] });
+      syncDecorations(nextStaged, [...get().mergeChanges, ...nextUnstaged]);
+      return;
+    }
+    const cwd = getCwd(); if (!cwd || !paths.length || !assertNative('unstageMany')) return;
+    try {
+      await GitBackend.unstageMany(cwd, paths);
+      get().clearSelection();
+      await get().refresh({ userInitiated: true });
+    } catch (e: any) {
+      notifyError(t('Unstage Failed'), e?.message ?? t('Could not unstage selected files'));
+    }
+  },
+  discardMany: async (paths) => {
+    const cwd = getCwd(); if (!cwd || !paths.length || !assertNative('discardMany')) return;
+    const notif = useNotificationStore.getState();
+    const nid = notif.addNotification({
+      type: 'confirmation',
+      title: t('Discard Selected Files'),
+      source: t('Git'),
+      message: t('Discard changes in {0} selected file(s)?', paths.length),
+      actions: [
+        {
+          label: t('Discard'),
+          variant: 'type1',
+          customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' },
+          onClick: async () => {
+            notif.removeNotification(nid);
+            const useTrash = useSettingsStore.getState().settings['git.discardUntrackedChangesToTrash'] ?? true;
+            const unstagedMap = new Map(get().unstagedFiles.map(f => [f.path, f]));
+            try {
+              for (const p of paths) {
+                const entry = unstagedMap.get(p);
+                if (entry?.status === 'untracked' && useTrash) {
+                  await GitBackend.moveUntrackedToTrash(cwd, p);
+                } else {
+                  await GitBackend.discard(cwd, p);
+                }
+              }
+              get().clearSelection();
+              await get().refresh({ userInitiated: true });
+            } catch (e: any) {
+              notifyError(t('Discard Failed'), e?.message ?? t('Could not discard selected files'));
+            }
+          },
+        },
+        { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) },
+      ],
+    });
+  },
+  addToGitignore: async (filePath, mode) => {
+    const cwd = getCwd(); if (!cwd || !assertNative('addToGitignore')) return;
+    try {
+      const pattern = GitBackend.buildIgnorePattern(cwd, filePath, mode);
+      if (!pattern) return;
+      const { added } = await GitBackend.appendToGitignore(cwd, pattern);
+      const isTracked =
+        get().stagedFiles.some(f => f.path === filePath) ||
+        get().unstagedFiles.some(f => f.path === filePath && f.status !== 'untracked');
+      await get().refresh({ userInitiated: true });
+      if (isTracked) {
+        const notif = useNotificationStore.getState();
+        const nid = notif.addNotification({
+          type: 'info',
+          title: t('Added to .gitignore'),
+          source: t('Git'),
+          message: t('Added "{0}". This file is still tracked by Git — untrack it now?', pattern),
+          actions: [
+            {
+              label: t('Untrack (rm --cached)'),
+              variant: 'type1',
+              onClick: async () => {
+                notif.removeNotification(nid);
+                try {
+                  await GitBackend.untrackCached(cwd, filePath);
+                  notifySuccess(t('Stopped tracking file.'));
+                  await get().refresh({ userInitiated: true });
+                } catch (e: any) {
+                  notifyError(t('Untrack Failed'), e?.message ?? t('Could not untrack file'));
+                }
+              },
+            },
+            { label: t('Keep Tracked'), variant: 'type2', onClick: () => notif.removeNotification(nid) },
+          ],
+        });
+      } else {
+        notifySuccess(added ? t('Added "{0}" to .gitignore.', pattern) : t('"{0}" is already in .gitignore.', pattern));
+      }
+    } catch (e: any) {
+      notifyError(t('Ignore Failed'), e?.message ?? t('Could not update .gitignore'));
+    }
+  },
+  trustCurrentRepo: async () => {
+    const cwd = getCwd() || getWorkspaceCwd(); if (!cwd || !assertNative('trustCurrentRepo')) return;
+    try {
+      const trusted = await GitBackend.trustRepository(cwd);
+      notifySuccess(t('Trusted repository: {0}', trusted));
+      await get().refresh({ userInitiated: true });
+    } catch (e: any) {
+      notifyError(t('Trust Failed'), e?.message ?? t('Could not add safe.directory'));
+    }
+  },
+
+  // ── Conflict Resolution & Index Lock Recovery (P0) ────────────────────────
+  acceptConflictSide: async (path, side) => {
+    if (!Capacitor.isNativePlatform()) {
+      const target = get().mergeChanges.find(f => f.path === path);
+      if (!target) return;
+      const nextMerge = get().mergeChanges.filter(f => f.path !== path);
+      const nextStaged = [...get().stagedFiles, { ...target, status: 'modified' as const, conflictKind: undefined }];
+      set((s) => ({
+        mergeChanges: nextMerge,
+        stagedFiles: nextStaged,
+        hasConflicts: nextMerge.length > 0,
+        sequencer: { ...s.sequencer, conflicts: nextMerge.length },
+      }));
+      syncDecorations(nextStaged, [...nextMerge, ...get().unstagedFiles]);
+      notifySuccess(side === 'ours' ? t('Accepted current change (mock).') : t('Accepted incoming change (mock).'));
+      return;
+    }
+    const cwd = getCwd(); if (!cwd || !assertNative('acceptConflictSide')) return;
+    set({ isLoading: true });
+    try {
+      await GitBackend.acceptConflictSide(cwd, path, side);
+      notifySuccess(side === 'ours' ? t('Accepted current change.') : t('Accepted incoming change.'));
+      await get().refresh({ userInitiated: true });
+    } catch (e: any) {
+      set({ isLoading: false });
+      notifyError(t('Resolve Conflict Failed'), e?.message ?? t('Could not resolve conflict'));
+    }
+  },
+  markConflictResolved: async (path) => {
+    if (!Capacitor.isNativePlatform()) {
+      const target = get().mergeChanges.find(f => f.path === path);
+      if (!target) return;
+      const nextMerge = get().mergeChanges.filter(f => f.path !== path);
+      const nextStaged = [...get().stagedFiles, { ...target, status: 'modified' as const, conflictKind: undefined }];
+      set((s) => ({
+        mergeChanges: nextMerge,
+        stagedFiles: nextStaged,
+        hasConflicts: nextMerge.length > 0,
+        sequencer: { ...s.sequencer, conflicts: nextMerge.length },
+      }));
+      syncDecorations(nextStaged, [...nextMerge, ...get().unstagedFiles]);
+      notifySuccess(t('Marked conflict resolved (mock).'));
+      return;
+    }
+    const cwd = getCwd(); if (!cwd || !assertNative('markConflictResolved')) return;
+    const stillMarked = await GitBackend.hasConflictMarkers(cwd, path);
+    const stageResolved = async () => {
+      try {
+        await GitBackend.stage(cwd, path);
+        await get().refresh({ userInitiated: true });
+      } catch (e: any) {
+        notifyError(t('Mark Resolved Failed'), e?.message ?? t('Could not mark file as resolved'));
+      }
+    };
+    if (stillMarked) {
+      const notif = useNotificationStore.getState();
+      const nid = notif.addNotification({
+        type: 'warning',
+        title: t('Conflict Markers Detected'),
+        source: t('Git'),
+        message: t('"{0}" still contains conflict markers (<<<<<<< / ======= / >>>>>>>). Mark resolved anyway?', path.split('/').pop() || path),
+        actions: [
+          { label: t('Mark Resolved Anyway'), variant: 'type1', onClick: () => { notif.removeNotification(nid); void stageResolved(); } },
+          { label: t('Cancel'), variant: 'type2', onClick: () => notif.removeNotification(nid) },
+        ],
+      });
+      return;
+    }
+    await stageResolved();
+  },
+  removeIndexLock: async () => {
+    const cwd = getCwd(); if (!cwd || !assertNative('removeIndexLock')) return;
+    try {
+      const info = await GitBackend.checkRepoIndexLock(cwd);
+      if (!info.exists) {
+        notifySuccess(t('No index.lock file found.'));
+        return;
+      }
+      if (info.hasRunningGitProcess) {
+        notifyError(t('Lock In Use'), t('A Git process is still running. Wait for it to finish before removing index.lock.'));
+        return;
+      }
+      const removed = await GitBackend.removeRepoIndexLock(cwd);
+      if (removed) {
+        notifySuccess(t('Removed stale index.lock.'));
+        await get().refresh({ userInitiated: true });
+      } else {
+        notifyError(t('Remove Lock Failed'), t('Could not remove index.lock.'));
+      }
+    } catch (e: any) {
+      notifyError(t('Remove Lock Failed'), e?.message ?? t('Could not remove index.lock.'));
+    }
+  },
 
   // ── discardFile ───────────────────────────────────────────────────────────
   discardFile: async (path) => {
+    if (!Capacitor.isNativePlatform()) {
+      const next = get().unstagedFiles.filter(f => f.path !== path);
+      set({ unstagedFiles: next });
+      syncDecorations(get().stagedFiles, [...get().mergeChanges, ...next]);
+      notifySuccess(t('Discarded changes in {0} (mock).', path.split('/').pop() || path));
+      return;
+    }
     const cwd = getCwd(); if (!cwd || !assertNative('discardFile')) return;
     const settings = useSettingsStore.getState().settings;
+    const isUntracked = get().unstagedFiles.some(f => f.path === path && f.status === 'untracked');
+    const useTrash = Boolean(settings['git.discardUntrackedChangesToTrash'] ?? true);
+    const useSafeDiscard = Boolean(settings['git.safeDiscard'] ?? true);
 
     const performDiscard = async () => {
-      try { await GitBackend.discard(cwd, path); await get().refresh({ userInitiated: true }); }
-      catch (e: any) { notifyError(t('Discard Failed'), e?.message ?? t('Could not discard changes')); }
+      try {
+        let snapshotRef: string | null = null;
+        if (useSafeDiscard && !isUntracked) {
+          snapshotRef = await GitBackend.createDiscardSnapshot(cwd);
+          if (snapshotRef) set({ lastDiscardSnapshotRef: snapshotRef });
+        }
+        if (isUntracked && useTrash) {
+          const moved = await GitBackend.moveUntrackedToTrash(cwd, path);
+          if (moved) notifySuccess(t('Moved untracked file to .mscode/trash backup.'));
+        } else {
+          await GitBackend.discard(cwd, path);
+          if (snapshotRef) {
+            const notif = useNotificationStore.getState();
+            const nid = notif.addNotification({
+              type: 'success',
+              title: t('Changes Discarded'),
+              source: t('Git'),
+              message: t('Discarded "{0}". Snapshot saved.', path.split('/').pop() || path),
+              actions: [
+                {
+                  label: t('Undo'),
+                  variant: 'type1',
+                  onClick: () => { notif.removeNotification(nid); void get().undoLastDiscard(); },
+                },
+              ],
+            });
+          }
+        }
+        await get().refresh({ userInitiated: true });
+      } catch (e: any) {
+        notifyError(t('Discard Failed'), e?.message ?? t('Could not discard changes'));
+      }
     };
 
     if (settings['git.confirmDiscard'] ?? true) {
@@ -524,6 +867,22 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       });
     } else {
       await performDiscard();
+    }
+  },
+
+  undoLastDiscard: async () => {
+    const cwd = getCwd();
+    const ref = get().lastDiscardSnapshotRef;
+    if (!cwd || !ref || !assertNative('undoLastDiscard')) return;
+    set({ isLoading: true });
+    try {
+      await GitBackend.restoreDiscardSnapshot(cwd, ref);
+      set({ lastDiscardSnapshotRef: null });
+      notifySuccess(t('Restored discarded changes.'));
+      await get().refresh({ userInitiated: true });
+    } catch (e: any) {
+      set({ isLoading: false });
+      notifyError(t('Undo Discard Failed'), e?.message ?? t('Could not restore discarded changes'));
     }
   },
 
@@ -697,19 +1056,14 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
             try {
               const stashedContent = await GitBackend.getFileContent(cwd, stashRef, filePath);
 
-              useTabStore.getState().addTab({
+              openDiffTab({
                 id: `diff-stash-${stashIndex}-${filePath}`,
-                type: 'diff' as any,
                 title: `${fileName} (${stashLabel})`,
-                icon: 'git-compare',
                 filePath: `${cwd}/${filePath}`,
-                diffData: {
-                  originalContent: stashedContent,
-                  modifiedContent: null,
-                  readOnly: true,
-                  filePath: `${cwd}/${filePath}`,
-                },
-              } as any);
+                originalContent: stashedContent,
+                modifiedContent: null,
+                readOnly: true,
+              });
             } catch {
               notifyError(t('Diff Error'), t('Could not load diff for this file.'));
             } finally {
