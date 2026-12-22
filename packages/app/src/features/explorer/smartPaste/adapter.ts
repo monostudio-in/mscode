@@ -1,5 +1,5 @@
 // packages/app/src/features/explorer/smartPaste/adapter.ts
-// App-side host adapter wiring @mono/editor's language registry into @monostudio/smart-name.
+// App-side host adapter wiring @mono/editor's language registry into smart-name.
 
 import { getLanguages, registerDefaultLanguageConfigurations } from '@mono/editor';
 import {
