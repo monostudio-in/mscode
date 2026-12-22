@@ -10,6 +10,8 @@ import { Select }      from '@/ui/components/Select/Select';
 import { RichText }    from '@/ui/components/RichText/RichText';
 import { ColorPicker } from '@/ui/components/ColorPicker/ColorPicker';
 import { SuggestPalette } from '@/ui/components/SuggestPalette/SuggestPalette';
+import { SidebarActions } from '@/ui/components/SidebarEngine/SidebarActions';
+import { SidebarHeader }  from '@/ui/components/SidebarHeader/SidebarHeader';
 
 
 export const createUIModule = (_extId: string) => ({
@@ -90,6 +92,18 @@ export const createUIModule = (_extId: string) => ({
      * mentions, and inline input completions.
      */
     SuggestPalette,
+
+    /**
+     * Native MS Code overflow-aware action bar.
+     * Renders up to `maxOverflow` inline icon buttons and automatically shifts
+     * remaining items into a built-in `⋮` context menu with submenu support.
+     */
+    SidebarActions,
+
+    /**
+     * Native MS Code sidebar header bar.
+     */
+    SidebarHeader,
     
   }
 });
