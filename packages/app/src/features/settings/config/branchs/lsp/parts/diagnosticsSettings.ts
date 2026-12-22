@@ -8,7 +8,9 @@ export const diagnosticsLspProperties: IConfigurationSection['properties'] = {
     type: 'select',
     subCategory: 'Diagnostics',
     defaultValue: 'popup',
-    order: 1,
+    order: 20,
+    dependsOn: 'lsp.enabled',
+    tags: ['lsp', 'diagnostics', 'errors', 'problems', 'squiggle', 'popup'],
     enum: ['popup', 'shadow', 'off'],
     enumItemLabels: [
       'Show popup (default)',
@@ -16,11 +18,11 @@ export const diagnosticsLspProperties: IConfigurationSection['properties'] = {
       'Off',
     ],
     markdownDescription:
-      'How diagnostics appear **inside the editor** when the cursor rests on a problem.\n\n' +
+      'Controls the **style** of diagnostics inside the editor when the cursor rests on a problem (see #editor.diagnostics.popup# for the **trigger**).\n\n' +
       '- **Show popup** — floating panel with severity, message, and code\n' +
       '- **Show as shadow text** — reddish faded message on the line (Error Lens style)\n' +
       '- **Off** — no in-editor popup or shadow text\n\n' +
       'Status bar problem counts and the **Problems** panel still show diagnostics. ' +
-      'To disable diagnostics entirely, use the language LSP validate settings.',
+      'To disable LSP diagnostics entirely, turn off #lsp.diagnostics.enabled#.',
   },
 };

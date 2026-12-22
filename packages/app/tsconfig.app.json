@@ -37,5 +37,10 @@
     "../mono-editor/src",
     "../smart-name/src",
     "../sdk/msce/shared/types/**/*.d.ts"
+  ],
+  "exclude": [
+    "src/**/__tests__/**",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx"
   ]
 }

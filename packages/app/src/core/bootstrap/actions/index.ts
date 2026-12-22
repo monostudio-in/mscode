@@ -20,6 +20,7 @@ import { registerDebugActions } from './debugActions';
 import { registerProcessActions } from './processActions';
 import { registerSettingsActions } from './settingsActions';
 import { registerTemplateActions } from './templateActions';
+import { registerLspActions } from './lspActions';
 
 export function bootstrapAction(): void {
   registerAppExitActions();
@@ -39,6 +40,7 @@ export function bootstrapAction(): void {
   registerProcessActions();
   registerSettingsActions();
   registerTemplateActions();
+  registerLspActions();
 }
 
 export { getActiveMonoEditor, triggerOnActiveEditor } from './getActiveMonoEditor';

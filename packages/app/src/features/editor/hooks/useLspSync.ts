@@ -26,6 +26,11 @@ import { LspService } from '@/core/services/lsp/LspService';
 import { LspMockService } from '@/core/services/lsp/LspMockService';
 import { toLspUri, fileUriToPath, isNonLspModel } from '@/core/services/lsp/utils/uriHelpers';
 import { setTerminalWorkspaceWebFiles } from '@/core/services/lsp/providers/terminalCssSelectors';
+import {
+  isLspMasterEnabled,
+  groupOptionsFromSettings,
+} from '@/core/services/lsp/lspPolicy';
+import { clearLspDiagnosticMarkers } from '@/core/services/lsp/LspProtocol';
 import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
 
 const NativeTerminal = registerPlugin<any>('NativeTerminal');
@@ -45,13 +50,6 @@ export function getActiveLspService(): ILspService {
 }
 
 const activeProcessManager = isWeb ? lspMockProcessManager : realProcessManager;
-
-const MONACO_FALLBACK_LANGS = new Set([
-  'javascript', 'typescript', 'javascriptreact', 'typescriptreact',
-  'json', 'jsonc', 'html', 'css', 'scss', 'less',
-]);
-
-const MONACO_ONLY_LANGS = new Set<string>();
 
 const TS_FAMILY = new Set(['typescript', 'typescriptreact', 'javascript', 'javascriptreact']);
 const WEB_FAMILY = new Set(['html', 'css', 'scss', 'less']);
@@ -513,73 +511,6 @@ async function collectWorkspaceWebFiles(
   };
 }
 
-function disableMonacoTsDiagnostics(langId: string) {
-  const monacoLangs = monaco.languages as any;
-  if (!monacoLangs?.typescript) return;
-  const defaults =
-    langId === 'javascript' || langId === 'javascriptreact'
-      ? monacoLangs.typescript.javascriptDefaults
-      : monacoLangs.typescript.typescriptDefaults;
-  if (!defaults?.setDiagnosticsOptions) return;
-  defaults.setDiagnosticsOptions({
-    noSemanticValidation: true,
-    noSyntaxValidation: true,
-    diagnosticCodesToIgnore: [],
-  });
-}
-
-function disableMonacoHtmlService() {
-  const monacoLangs = monaco.languages as any;
-  const defaults = monacoLangs?.html?.htmlDefaults;
-  if (!defaults?.setOptions) return;
-  try {
-    defaults.setOptions({
-      format: { enable: false },
-      suggest: { html5: false },
-    });
-  } catch {
-    /* ignore */
-  }
-}
-
-function disableMonacoCssService(langId: string) {
-  const monacoLangs = monaco.languages as any;
-  const defaults =
-    langId === 'scss'
-      ? monacoLangs?.css?.scssDefaults
-      : langId === 'less'
-        ? monacoLangs?.css?.lessDefaults
-        : monacoLangs?.css?.cssDefaults;
-  if (!defaults?.setOptions) return;
-  try {
-    defaults.setOptions({ validate: false });
-  } catch {
-    /* ignore */
-  }
-}
-
-function disableMonacoJsonService() {
-  const monacoLangs = monaco.languages as any;
-  const defaults = monacoLangs?.json?.jsonDefaults;
-  if (!defaults) return;
-  try {
-    defaults.setDiagnosticsOptions?.({ validate: false, allowComments: true });
-    defaults.setModeConfiguration?.({
-      documentFormattingEdits: false,
-      documentRangeFormattingEdits: false,
-      completionItems: false,
-      hovers: false,
-      documentSymbols: false,
-      tokens: false,
-      colors: false,
-      foldingRanges: false,
-      diagnostics: false,
-    });
-  } catch {
-    /* ignore */
-  }
-}
-
 async function collectWorkspaceLanguageFiles(
   langId: string,
   rootDir: string,
@@ -786,11 +717,13 @@ export function useLspSync(editorInstance: any, tabId: string) {
           ? 'javascript'
           : langId;
 
-    const isEnabled =
+    const masterEnabled = isLspMasterEnabled(settings);
+    const perLangEnabled =
       settings[`lsp.${langId}.enabled`] ??
       settings[`lsp.${baseLang}.enabled`] ??
       settings[`${baseLang}.enable`] ??
       true;
+    const isEnabled = masterEnabled && perLangEnabled !== false;
 
     // Wake any deferred language extension (e.g. python-mscode, html-mscode, coderunner_mscode)
     // and re-check LSP config once activation completes so lazy LSP servers never miss startup.
@@ -836,122 +769,36 @@ export function useLspSync(editorInstance: any, tabId: string) {
     }
     const isManuallyStopped =
       manuallyStoppedLangs.has(langId) || manuallyStoppedLangs.has(baseLang);
-    const isMonacoOnly =
-      MONACO_ONLY_LANGS.has(langId) ||
-      (MONACO_FALLBACK_LANGS.has(langId) && !dynamicConfig);
-
-    if (isManuallyStopped || !isEnabled) {
-      emitLspStatusChanged({
-        languageId: langId,
-        state: 'stopped',
-        detail: isManuallyStopped ? 'Stopped' : 'Disabled',
-      });
-    } else if (isMonacoOnly) {
-      emitLspStatusChanged({
-        languageId: langId,
-        state: 'ready',
-        mode: 'fallback',
-        detail: `${refractorLangId(langId)} Built-in Support`,
-      });
-    }
 
     const activeTab = tabs.find((t) => t.id === activeTabId);
     const fileUri = resolveFileUri(activeTab, model);
-
-    if (!isMonacoOnly) {
-      activeLspService.registerModelUri(model, fileUri);
-    }
-
-    // 1. BUILT-IN / NON-LSP FALLBACK (json/css/scss/less or ts/js if extension disabled)
-    if (isMonacoOnly) {
-      const monacoLangs = monaco.languages as any;
-
-      if (TS_FAMILY.has(langId)) {
-        const tsLang = monacoLangs?.typescript;
-        const defaults = tsLang
-          ? (langId === 'javascript' || langId === 'javascriptreact'
-            ? tsLang.javascriptDefaults
-            : tsLang.typescriptDefaults)
-          : undefined;
-        if (defaults) {
-          const isLinting = settings[`lsp.${baseLang}.linting`] ?? true;
-          defaults.setDiagnosticsOptions?.({
-            noSemanticValidation: !isEnabled || !isLinting,
-            noSyntaxValidation: !isEnabled || !isLinting,
-            diagnosticCodesToIgnore: settings['lsp.javascript.ignoreCodes'] || [],
-          });
-          defaults.setEagerModelSync?.(true);
-        }
-      } else if (langId === 'json') {
-        monacoLangs?.json?.jsonDefaults?.setDiagnosticsOptions?.({
-          validate: isEnabled && settings['lsp.json.schemaValidation'] !== false,
-          allowComments: true,
-          schemaValidation: isEnabled ? 'error' : 'ignore',
-        });
-      } else if (langId === 'html') {
-        monacoLangs?.html?.htmlDefaults?.setOptions?.({
-          format: {
-            enable: true,
-            insertSpaces: settings['editor.insertSpaces'] ?? true,
-            tabSize: settings['editor.tabSize'] ?? 2,
-          },
-          suggest: { html5: true },
-        });
-      } else if (['css', 'scss', 'less'].includes(langId)) {
-        const cssOpts = {
-          validate: isEnabled && (settings[`lsp.${langId}.linting`] ?? true),
-          lint: {
-            unknownProperties: settings['lsp.css.lint.unknownProperties'] !== false ? 'warning' : 'ignore',
-            emptyRules: 'warning',
-          },
-        };
-        if (langId === 'css') monacoLangs?.css?.cssDefaults?.setOptions?.(cssOpts);
-        if (langId === 'scss') monacoLangs?.css?.scssDefaults?.setOptions?.(cssOpts);
-        if (langId === 'less') monacoLangs?.css?.lessDefaults?.setOptions?.(cssOpts);
-      }
-
-      if (activeLspService.isConnected) {
-        const currentLang = activeLspService.languageId || activeProcessManager.getActiveLanguage?.() || null;
-        if (currentLang && !MONACO_FALLBACK_LANGS.has(currentLang)) {
-          activeLspService.disconnect();
-          activeProcessManager.stopServer(currentLang);
-          lastNotifiedLang = null;
-        }
-      }
-      return () => {
-        cancelled = true;
-      };
-    }
+    activeLspService.registerModelUri(model, fileUri);
 
     // ══════════════════════════════════════════════════════════════════════
-    // 2. EXTENSION-DRIVEN LSP (Web Worker OR Alpine/Native Terminal Server)
+    // EXTENSION-DRIVEN LSP (Web Worker OR Alpine/Native Terminal Server)
     // ══════════════════════════════════════════════════════════════════════
-
-    if (TS_FAMILY.has(langId)) {
-      disableMonacoTsDiagnostics(langId);
-    }
-    if (langId === 'html') {
-      disableMonacoHtmlService();
-    }
-    if (langId === 'css' || langId === 'scss' || langId === 'less') {
-      disableMonacoCssService(langId);
-    }
-    if (JSON_FAMILY.has(langId)) {
-      disableMonacoJsonService();
-    }
 
     const currentLang = activeLspService.languageId || activeProcessManager.getActiveLanguage?.() || null;
     const currentMode = activeLspService.mode;
 
-    if (!dynamicConfig || !isEnabled || isManuallyStopped) {
-      if (activeLspService.isConnected) {
+    if (!masterEnabled || !dynamicConfig || !isEnabled || isManuallyStopped) {
+      if (!masterEnabled) {
+        activeLspService.disconnect();
+        activeProcessManager.stopServer();
+        clearLspDiagnosticMarkers();
+      } else if (activeLspService.isConnected) {
         activeLspService.disconnect();
         activeProcessManager.stopServer(currentLang ?? undefined);
       }
+      const statusDetail = !masterEnabled
+        ? 'Disabled by Language Features'
+        : isManuallyStopped
+          ? 'Stopped'
+          : 'Disabled';
       emitLspStatusChanged({
         languageId: langId,
         state: 'stopped',
-        detail: isManuallyStopped ? 'Stopped' : 'Disabled',
+        detail: statusDetail,
       });
       return () => {
         cancelled = true;
@@ -968,24 +815,39 @@ export function useLspSync(editorInstance: any, tabId: string) {
     }
 
     const buildLspOptions = (rootUri: string) => {
+      const groupCaps = groupOptionsFromSettings(settings);
       let lspOptions: Record<string, any> = {
         mode: desiredMode,
-        hover: settings[`lsp.${baseLang}.hover`] ?? true,
-        completion: settings[`lsp.${baseLang}.completion`] ?? true,
-        linting: settings[`lsp.${baseLang}.linting`] ?? true,
-        references: settings[`lsp.${baseLang}.references`] ?? true,
-        documentHighlight: settings[`lsp.${baseLang}.documentHighlight`] ?? true,
-        documentSymbol: settings[`lsp.${baseLang}.documentSymbol`] ?? true,
-        codeActions: settings[`lsp.${baseLang}.codeActions`] ?? true,
-        codeLens: settings[`lsp.${baseLang}.codeLens`] ?? false,
-        foldingRange: settings[`lsp.${baseLang}.foldingRange`] ?? true,
+        diagnostics: groupCaps.diagnostics !== false,
+        hover: (settings[`lsp.${baseLang}.hover`] ?? true) && groupCaps.hover !== false,
+        completion: (settings[`lsp.${baseLang}.completion`] ?? true) && groupCaps.completion !== false,
+        signatureHelp: groupCaps.signatureHelp !== false,
+        linting: (settings[`lsp.${baseLang}.linting`] ?? true) && groupCaps.linting !== false,
+        references: (settings[`lsp.${baseLang}.references`] ?? true) && groupCaps.references !== false,
+        definition: groupCaps.definition !== false,
+        rename: groupCaps.rename !== false,
+        documentHighlight:
+          (settings[`lsp.${baseLang}.documentHighlight`] ?? true) && groupCaps.documentHighlight !== false,
+        documentSymbol:
+          (settings[`lsp.${baseLang}.documentSymbol`] ?? true) && groupCaps.documentSymbol !== false,
+        documentLink: groupCaps.documentLink !== false,
+        codeActions:
+          (settings[`lsp.${baseLang}.codeActions`] ?? true) && groupCaps.codeActions !== false,
+        codeLens: (settings[`lsp.${baseLang}.codeLens`] ?? false) && groupCaps.codeLens !== false,
+        foldingRange:
+          (settings[`lsp.${baseLang}.foldingRange`] ?? true) && groupCaps.foldingRange !== false,
+        selectionRange: groupCaps.selectionRange !== false,
         inlayHints:
-          settings[`lsp.${baseLang}.inlayHints`] ??
-          settings['typescript.inlayHints.enabled'] ??
-          true,
-        semanticTokens: settings[`lsp.${baseLang}.semanticHighlighting`] ?? true,
-        onTypeFormatting: settings[`lsp.${baseLang}.formatOnType`] ?? true,
-        colorProvider: true,
+          (settings[`lsp.${baseLang}.inlayHints`] ??
+            settings['typescript.inlayHints.enabled'] ??
+            true) &&
+          groupCaps.inlayHints !== false,
+        semanticTokens:
+          (settings[`lsp.${baseLang}.semanticHighlighting`] ?? true) && groupCaps.semanticTokens !== false,
+        formatting: groupCaps.formatting !== false,
+        onTypeFormatting:
+          (settings[`lsp.${baseLang}.formatOnType`] ?? true) && groupCaps.onTypeFormatting !== false,
+        colorProvider: groupCaps.colorProvider !== false,
         rootUri,
       };
 
@@ -999,6 +861,46 @@ export function useLspSync(editorInstance: any, tabId: string) {
         lspOptions = {
           ...lspOptions,
           ...resolved,
+          // Global Language Features group toggles always take precedence over extension options
+          diagnostics: groupCaps.diagnostics !== false && resolved.diagnostics !== false,
+          hover: groupCaps.hover !== false && lspOptions.hover !== false && resolved.hover !== false,
+          completion:
+            groupCaps.completion !== false && lspOptions.completion !== false && resolved.completion !== false,
+          signatureHelp: groupCaps.signatureHelp !== false && resolved.signatureHelp !== false,
+          linting: groupCaps.linting !== false && lspOptions.linting !== false && resolved.linting !== false,
+          references:
+            groupCaps.references !== false && lspOptions.references !== false && resolved.references !== false,
+          definition: groupCaps.definition !== false && resolved.definition !== false,
+          rename: groupCaps.rename !== false && resolved.rename !== false,
+          documentHighlight:
+            groupCaps.documentHighlight !== false &&
+            lspOptions.documentHighlight !== false &&
+            resolved.documentHighlight !== false,
+          documentSymbol:
+            groupCaps.documentSymbol !== false &&
+            lspOptions.documentSymbol !== false &&
+            resolved.documentSymbol !== false,
+          documentLink: groupCaps.documentLink !== false && resolved.documentLink !== false,
+          codeActions:
+            groupCaps.codeActions !== false && lspOptions.codeActions !== false && resolved.codeActions !== false,
+          codeLens: groupCaps.codeLens !== false && lspOptions.codeLens !== false && resolved.codeLens !== false,
+          foldingRange:
+            groupCaps.foldingRange !== false &&
+            lspOptions.foldingRange !== false &&
+            resolved.foldingRange !== false,
+          selectionRange: groupCaps.selectionRange !== false && resolved.selectionRange !== false,
+          inlayHints:
+            groupCaps.inlayHints !== false && lspOptions.inlayHints !== false && resolved.inlayHints !== false,
+          semanticTokens:
+            groupCaps.semanticTokens !== false &&
+            lspOptions.semanticTokens !== false &&
+            resolved.semanticTokens !== false,
+          formatting: groupCaps.formatting !== false && resolved.formatting !== false,
+          onTypeFormatting:
+            groupCaps.onTypeFormatting !== false &&
+            lspOptions.onTypeFormatting !== false &&
+            resolved.onTypeFormatting !== false,
+          colorProvider: groupCaps.colorProvider !== false && resolved.colorProvider !== false,
           ...(Object.keys(prevInit).length || Object.keys(nextInit).length
             ? { initializationOptions: { ...prevInit, ...nextInit } }
             : {}),
@@ -1109,11 +1011,15 @@ export function useLspSync(editorInstance: any, tabId: string) {
             });
           }
         }
-        if (desiredMode === 'web-worker') {
-          const opts = buildLspOptions(toLspUri(rootDir));
+        const liveOpts = buildLspOptions(toLspUri(rootDir));
+        if (typeof activeLspService.applyOptions === 'function') {
+          activeLspService.applyOptions(liveOpts);
+        } else if (desiredMode === 'web-worker') {
           activeLspService._notify('workspace/didChangeConfiguration', {
-            settings: opts,
+            settings: liveOpts,
           });
+        }
+        if (desiredMode === 'web-worker') {
           const familyKey = workspaceFamilyKey();
           const liveTabs = useTabStore.getState().tabs;
           const tabSig = liveTabs.map((t) => t.filePath || t.id).join('|');

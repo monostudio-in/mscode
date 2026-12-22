@@ -21,6 +21,7 @@ import {
 import { useFilePickerStore } from '@/store/filePickerStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Checkbox } from '@/ui/components/Checkbox/Checkbox';
 import { t, useLocale } from '@/core/l10n';
@@ -40,12 +41,22 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
   const title = getLocalizedTemplateText(template.title, locale);
   const desc = getLocalizedTemplateText(template.description, locale);
   const terminalCompleted = useTerminalOnboardingStore((s) => s.completed);
+  const settingsDefaultExecMode = useSettingsStore(
+    (s) => s.userOverrides?.['terminal.defaultExecMode'] ?? s.settings['terminal.defaultExecMode'],
+  );
+  const defaultRuntimeFromSettings: TemplateRuntime =
+    settingsDefaultExecMode === 'native'
+      ? 'native'
+      : settingsDefaultExecMode === 'proot'
+        ? 'alpine'
+        : template.runtimes.recommended || 'alpine';
 
   const [msProjectsRoot, setMsProjectsRoot] = useState(DEFAULT_MS_PROJECTS_PATH);
   const [customFolderPath, setCustomFolderPath] = useState<string | null>(null);
   const [existingNames, setExistingNames] = useState<string[]>([]);
   const [projectName, setProjectName] = useState(`${template.namePrefix || template.id}_1`);
-  const [runtime, setRuntime] = useState<TemplateRuntime>(template.runtimes.recommended || 'alpine');
+  const [runtimeOverride, setRuntimeOverride] = useState<TemplateRuntime | null>(null);
+  const runtime: TemplateRuntime = runtimeOverride ?? defaultRuntimeFromSettings;
   const [openFolderAfterCreate, setOpenFolderAfterCreate] = useState(true);
   const [selectedExtIds, setSelectedExtIds] = useState<string[]>(() =>
     template.extensions.map((e) => formatExtensionKey(e)),
@@ -345,13 +356,13 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
                   className={`ms-tpl-radio-option${selected ? ' ms-tpl-radio-option--selected' : ''}`}
                   onClick={() => {
                     markTouched();
-                    setRuntime(rt);
+                    setRuntimeOverride(rt);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       markTouched();
-                      setRuntime(rt);
+                      setRuntimeOverride(rt);
                     }
                   }}
                 >

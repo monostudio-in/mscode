@@ -108,6 +108,18 @@ export interface ILspService {
   updateInitializationOptions?(patch: Record<string, unknown>): void;
 
   /**
+   * Enables or disables processing of textDocument/publishDiagnostics notifications.
+   * Clears active LSP-owned diagnostic markers when set to false.
+   */
+  setDiagnosticsEnabled?(enabled: boolean): void;
+
+  /**
+   * Live-applies updated provider options (teardown + re-register providers without
+   * restarting the underlying language server process).
+   */
+  applyOptions?(options: Record<string, any>): void;
+
+  /**
    * Direct pipeline allowing execution layers to fire off low-level custom notification strings.
    * Intended strictly for test scripting runs or internal lifecycle testing loops.
    */

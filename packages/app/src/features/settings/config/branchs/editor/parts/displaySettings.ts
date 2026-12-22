@@ -212,7 +212,8 @@ export const displayProperties: IConfigurationSection['properties'] = {
     order: 30,
     subCategory: 'Diagnostics',
     tags: ['display', 'diagnostics', 'mono'],
-    description: 'Controls how diagnostic error/warning popups are triggered in Mono Editor.',
+    markdownDescription:
+      'Controls how diagnostic popups are **triggered** in Mono Editor. For display **style** (popup / shadow / off), see #lsp.diagnostics.displayStyle#; to turn off LSP diagnostics entirely, use #lsp.diagnostics.enabled#.',
     enum: ['hover', 'click', 'off'],
     enumItemLabels: ['Hover / Auto', 'Click / Tap', 'Off'],
   },

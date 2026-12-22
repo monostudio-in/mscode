@@ -19,7 +19,8 @@ import {
   createWorkerTransport,
   isTransportOpen,
 } from './LspTransport';
-import { initializeLsp, handlePublishDiagnostics } from './LspProtocol';
+import { initializeLsp, handlePublishDiagnostics, clearLspDiagnosticMarkers } from './LspProtocol';
+import { getLspProviderOptionsSignature } from './lspPolicy';
 import {
   registerModelUri,
   unregisterModelUri,
@@ -41,6 +42,8 @@ import {
 export class LspService implements ILspService {
   private state = createInitialState();
   private activeWorkerId: string | null = null;
+  private diagnosticsEnabled = true;
+  private lastProviderOptionsSig = '';
 
   // §1  Public surface  –  ILspService properties & methods
 
@@ -135,6 +138,59 @@ export class LspService implements ILspService {
     }
   }
 
+  setDiagnosticsEnabled(enabled: boolean): void {
+    const next = enabled !== false;
+    if (this.diagnosticsEnabled === next) return;
+    this.diagnosticsEnabled = next;
+    if (!next) {
+      clearLspDiagnosticMarkers();
+      return;
+    }
+    // Re-nudge open documents so servers republish fresh diagnostics on re-enable
+    if (this.isConnected && this.state.initialized) {
+      try {
+        for (const m of monaco.editor.getModels()) {
+          if (!m || isNonLspModel(m)) continue;
+          const docUri = getDocUri(m, this.state);
+          if (!docUri || !this.state.openedUris.has(docUri)) continue;
+          const nextVer = ((m.getVersionId?.() ?? 0) + 1) | 0;
+          sendNotify(this.state, 'textDocument/didChange', {
+            textDocument: { uri: docUri, version: nextVer },
+            contentChanges: [{ text: m.getValue() }],
+          });
+        }
+      } catch { /* ignore */ }
+    }
+  }
+
+  applyOptions(options: LspOptions): void {
+    const s = this.state;
+    s.configuration = { ...(options as Record<string, unknown>) };
+    this.setDiagnosticsEnabled(options.diagnostics !== false);
+
+    if (!this.isConnected || !s.initialized) return;
+
+    const nextSig = getLspProviderOptionsSignature(options);
+    if (nextSig !== this.lastProviderOptionsSig) {
+      this.lastProviderOptionsSig = nextSig;
+      teardownProviders(s);
+      registerProviders(s, options);
+      try {
+        for (const ed of monaco.editor.getEditors()) {
+          const m = ed.getModel?.();
+          if (!m || isNonLspModel(m)) continue;
+          ed.updateOptions({
+            inlayHints: { enabled: options.inlayHints !== false ? 'on' : 'off' },
+          } as any);
+        }
+      } catch { /* ignore */ }
+    }
+
+    sendNotify(s, 'workspace/didChangeConfiguration', {
+      settings: options,
+    });
+  }
+
   _notify(method: string, params: unknown): void {
     sendNotify(this.state, method, params);
   }
@@ -168,6 +224,8 @@ export class LspService implements ILspService {
     }
     s.initializationOptions = initOpts;
     s.configuration = { ...(options as Record<string, unknown>) };
+    this.diagnosticsEnabled = options.diagnostics !== false;
+    this.lastProviderOptionsSig = getLspProviderOptionsSignature(options);
     s.initialized = false;
     s.isInitializing = true;
     s.openedUris.clear();
@@ -431,7 +489,7 @@ export class LspService implements ILspService {
 
   private _onNotification(method: string, params: any): void {
     if (method === 'textDocument/publishDiagnostics') {
-      handlePublishDiagnostics(this.state, params);
+      handlePublishDiagnostics(this.state, params, this.diagnosticsEnabled);
     }
   }
 }

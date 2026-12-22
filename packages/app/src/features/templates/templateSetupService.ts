@@ -26,6 +26,7 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { setWorkspaceTrusted } from '@/core/security/workspaceTrustStore';
 import { fs } from '@/core/fileSystem';
 import { t } from '@/core/l10n';
@@ -143,7 +144,8 @@ export async function ensureTerminalFacade(
 
   const onboarding = useTerminalOnboardingStore.getState();
   if (onboarding.completed) {
-    useSettingsStore.getState().updateSetting('terminal.defaultExecMode', execMode, 'user');
+    // Do NOT mutate global user terminal.defaultExecMode here — if the user chose a
+    // different runtime for this template, it is written to workspace .mscode/settings.json.
     onLog(t('{0} terminal runtime ready.', runtime === 'native' ? 'Native' : 'Alpine'));
     return { ok: true };
   }
@@ -337,6 +339,15 @@ async function runStageBExtensions(
       const candidateKey = formatExtensionKey(task.ref);
       const res = await extStore.installFromId(candidateKey);
       if (res.ok) {
+        // If the extension was already installed but disabled, enable it immediately.
+        const currentRec = useExtensionStore.getState().records[res.id];
+        if (currentRec?.state === 'installed-disabled') {
+          log(t('Enabling {0}…', extName));
+          await useExtensionStore.getState().enable(res.id);
+          log(t('Enabled {0}.', extName));
+        } else {
+          log(t('Installed {0}.', extName));
+        }
         succeeded = true;
         const doneTasks = run.extensionTasks.map((item, idx) =>
           idx === i
@@ -344,7 +355,6 @@ async function runStageBExtensions(
             : item,
         );
         emitRun({ ...run, extensionTasks: doneTasks });
-        log(t('Installed {0}.', extName));
         break;
       }
 
@@ -506,10 +516,35 @@ export async function runTemplateSetup(
     }
     updateStep('scaffold', { status: 'done' });
 
-    // Step 4: Auto-trust created project folder
+    // Step 4: Auto-trust created project folder & persist workspace-only terminal override if needed
     updateStep('trust', { status: 'running' });
     pushLog(t('Trusting project folder…'));
     setWorkspaceTrusted(fullPath, true);
+    const chosenExecMode = options.runtime === 'native' ? 'native' : 'proot';
+    const settingsState = useSettingsStore.getState();
+    const globalUserMode =
+      settingsState.userOverrides?.['terminal.defaultExecMode'] ??
+      settingsState.settings?.['terminal.defaultExecMode'] ??
+      'proot';
+    if (chosenExecMode !== globalUserMode) {
+      const folderName = workspaceConfigService.getConfigFolderName(settingsState.settings);
+      const existingWs = await workspaceConfigService.readWorkspaceSettings(fullPath, folderName);
+      await workspaceConfigService.writeWorkspaceSettings(
+        fullPath,
+        { ...existingWs, 'terminal.defaultExecMode': chosenExecMode },
+        {
+          folderName,
+          ignoreLocal: settingsState.settings?.['workbench.workspace.gitignoreLocal'] !== false,
+          ignoreConfigFolder: Boolean(settingsState.settings?.['workbench.workspace.gitignoreConfigFolder']),
+        },
+      );
+      pushLog(
+        t(
+          'Saved workspace terminal: {0} (global setting unchanged).',
+          options.runtime === 'native' ? 'Native' : 'Alpine',
+        ),
+      );
+    }
     updateStep('trust', { status: 'done' });
 
     // Step 5: Open workspace & main file

@@ -108,7 +108,7 @@ export function registerProviders(state: LspState, options: LspOptions = {}): vo
     if (options.documentHighlight !== false) registerDocumentHighlight(state);
 
     // TLS does not implement documentLink / documentColor → skip when missing
-    if (serverHas(caps, 'documentLinkProvider')) {
+    if (options.documentLink !== false && serverHas(caps, 'documentLinkProvider')) {
       registerDocumentLink(state);
     }
     if (options.codeActions !== false)       registerCodeAction(state);
@@ -121,7 +121,9 @@ export function registerProviders(state: LspState, options: LspOptions = {}): vo
     if (options.selectionRange !== false && serverHas(caps, 'selectionRangeProvider')) {
       registerSelectionRange(state);
     }
-    registerDocumentFormatting(state);
+    if (options.formatting !== false) {
+      registerDocumentFormatting(state);
+    }
     if (options.onTypeFormatting !== false && serverHas(caps, 'documentOnTypeFormattingProvider')) {
       registerOnTypeFormatting(state);
     }

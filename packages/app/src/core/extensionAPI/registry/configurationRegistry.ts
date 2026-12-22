@@ -92,6 +92,8 @@ export interface SettingDefinition {
   supportStatus?: 'not-available';
   /** Optional short explanation shown alongside the status badge */
   supportNote?: string;
+  /** Optional boolean setting ID that must be enabled for this control to be active. */
+  dependsOn?: string;
   /** Standard warning banner string indicating alternative configuration paths */
   deprecationMessage?: string;
   /** Markdown message string detailing modification paths for deprecated keys */

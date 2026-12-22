@@ -247,6 +247,14 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
       setting.id === 'workbench.sidebar.hamburgerAction' &&
       isActivityBarInsideSidebar(linkedActivityBarYAxis, linkedInsideSidebarRaw);
 
+    const dependsOnEnabled = useSettingsStore(
+      useCallback(
+        (state) => (setting.dependsOn ? state.settings[setting.dependsOn] !== false : true),
+        [setting.dependsOn],
+      ),
+    );
+    const isDependencyDisabled = Boolean(setting.dependsOn && !dependsOnEnabled);
+
     const rawDescription = setting.markdownDescription || setting.description || '';
     const localizedRawDescription = useMemo(() => {
       void localeKey;
@@ -638,7 +646,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
                   <Checkbox
                     checked={!!value}
                     onChange={handleChange}
-                    disabled={isInsideSidebarUnavailable}
+                    disabled={isInsideSidebarUnavailable || isDependencyDisabled}
                   />
                 </div>
                 <div
@@ -753,7 +761,13 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
             <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {liveWidgetPreview}
               <div style={{ maxWidth: '300px' }}>
-                <Select portal options={stringSelectOptions} value={String(value)} onChange={handleChange} />
+                <Select
+                  portal
+                  options={stringSelectOptions}
+                  value={String(value)}
+                  onChange={handleChange}
+                  disabled={isDependencyDisabled}
+                />
                 {optionDescription && (
                   <div
                     style={{
@@ -1079,7 +1093,7 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
 
     const status = setting.supportStatus;
     const statusClass = status === 'not-available' ? ' ms-settings-item--not-available' : '';
-    const fadedClass = isInsideSidebarUnavailable ? ' ms-settings-item--faded' : '';
+    const fadedClass = isInsideSidebarUnavailable || isDependencyDisabled ? ' ms-settings-item--faded' : '';
 
     return (
       <div
@@ -1143,9 +1157,20 @@ export const SettingItem: React.FC<SettingItemProps> = memo(
         {setting.supportNote && (
           <div className="ms-settings-support-note">{t(setting.supportNote)}</div>
         )}
-        <div className={status ? 'ms-settings-control--muted' : undefined}>
+        <div className={status || isDependencyDisabled ? 'ms-settings-control--muted' : undefined}>
           {renderControl()}
         </div>
+        {isDependencyDisabled && setting.dependsOn && (
+          <div className="ms-settings-linked-note">
+            <span className="ms-settings-linked-note-icon">
+              <Icon name="info" size={13} />
+            </span>
+            <RichText
+              text={t('Turn on #{0}# first.', setting.dependsOn)}
+              onLinkClick={handleLinkClick}
+            />
+          </div>
+        )}
         {setting.type !== 'boolean' && displayDescription && (
           <div style={{ color: 'var(--ms-settings-desc-color)', fontSize: '13px', marginTop: '4px' }}>
             <RichText text={displayDescription} onLinkClick={handleLinkClick} enableCodeCopy />

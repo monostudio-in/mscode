@@ -317,7 +317,7 @@ function uriPathKey(uri: string): string {
   return p.toLowerCase();
 }
 
-function resolveLspDiagnosticOwner(languageId: string): string {
+export function resolveLspDiagnosticOwner(languageId: string): string {
   const lang = (languageId || '').toLowerCase();
   if (
     lang === 'typescript' ||
@@ -333,7 +333,43 @@ function resolveLspDiagnosticOwner(languageId: string): string {
   return lang ? `lsp:${lang}` : 'lsp';
 }
 
-export function handlePublishDiagnostics(state: LspState, params: any): void {
+export function clearLspDiagnosticMarkers(languageId?: string): void {
+  const problemsStore = useProblemsStore.getState();
+  if (languageId) {
+    problemsStore.clearOwnerMarkers(resolveLspDiagnosticOwner(languageId));
+  } else {
+    for (const owner of ['lsp:ts', 'lsp:web', 'lsp']) {
+      problemsStore.clearOwnerMarkers(owner);
+    }
+    const existing = problemsStore.markers;
+    const owners = new Set<string>();
+    for (const m of existing) {
+      if (m.owner && m.owner.startsWith('lsp:')) owners.add(m.owner);
+    }
+    for (const owner of owners) {
+      problemsStore.clearOwnerMarkers(owner);
+    }
+  }
+  for (const model of monaco.editor.getModels()) {
+    try {
+      monaco.editor.setModelMarkers(model, 'lsp', []);
+    } catch { /* ignore */ }
+  }
+  for (const ed of monaco.editor.getEditors()) {
+    try {
+      if (typeof (ed as any).setModelMarkers === 'function') {
+        (ed as any).setModelMarkers('lsp', []);
+      }
+    } catch { /* ignore */ }
+  }
+}
+
+export function handlePublishDiagnostics(
+  state: LspState,
+  params: any,
+  enabled = true,
+): void {
+  if (!enabled) return;
   const lspUri = (params?.uri as string) || '';
   if (!lspUri || isVirtualInMemoryPath(lspUri)) return;
 

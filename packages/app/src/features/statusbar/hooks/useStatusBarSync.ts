@@ -126,6 +126,12 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
   const showStatusBarRam = useSettingsStore(
     (s) => s.settings?.['mscode.processes.showStatusBarRam'] === true,
   );
+  const showLspToggle = useSettingsStore(
+    (s) => s.settings?.['lsp.statusBar.showToggle'] === true,
+  );
+  const lspMasterEnabled = useSettingsStore(
+    (s) => s.settings?.['lsp.enabled'] !== false,
+  );
   const totalAppRamMB = useProcessRegistryStore((s) => s.systemSummary.totalAppRamMB);
   const lowMemory = useProcessRegistryStore((s) => s.systemSummary.lowMemory);
 
@@ -366,4 +372,32 @@ export function useStatusBarSync(editor: IMonoEditor | null, activeTabId?: strin
       registerItem(payload);
     }
   }, [showStatusBarRam, totalAppRamMB, lowMemory, localeKey, registerItem, updateItem, removeItem]);
+
+  // Optional one-tap LSP master toggle in Status Bar (lsp.statusBar.showToggle)
+  useEffect(() => {
+    if (!showLspToggle) {
+      removeItem('lsp-master');
+      return;
+    }
+    const existing = useStatusBarStore.getState().items['lsp-master'];
+    const payload = {
+      id: 'lsp-master',
+      alignment: 'right' as const,
+      priority: 48,
+      icon: lspMasterEnabled ? 'zap' : 'circle-slash',
+      label: lspMasterEnabled ? 'LSP' : 'LSP Off',
+      tooltip: lspMasterEnabled
+        ? t('Language Servers: On (click to turn off)')
+        : t('Language Servers: Off (click to turn on)'),
+      style: lspMasterEnabled ? undefined : { opacity: 0.65 },
+      onClick: () => {
+        void commands.executeCommand('lsp.toggle');
+      },
+    };
+    if (existing) {
+      updateItem('lsp-master', payload);
+    } else {
+      registerItem(payload);
+    }
+  }, [showLspToggle, lspMasterEnabled, localeKey, registerItem, updateItem, removeItem]);
 }

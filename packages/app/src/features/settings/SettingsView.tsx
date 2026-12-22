@@ -25,6 +25,10 @@ import {
 import { SettingItem, notifySettingsScrolled } from './components/SettingItem';
 import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { Button } from '@/ui/components/Button/Button';
+import { lspProcessManager } from '@/features/lsp/LspProcessManager';
+import { lspMockProcessManager } from '@/features/lsp/LspMockProcessManager';
+import { isLspMasterEnabled } from '@/core/services/lsp/lspPolicy';
 import { PanelErrorBoundary } from '@/ui/components/ErrorBoundary/ErrorBoundary';
 import { rectToMenuAnchor, useMenuStore } from '@/store/menuStore';
 import { useBackButtonStore } from '@/store/backButtonStore';
@@ -309,6 +313,7 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
   const setActiveScope = useSettingsStore((state) => state.setActiveScope);
   const updateSetting = useSettingsStore((state) => state.updateSetting);
   const rawLayout = useSettingsStore((state) => state.settings['workbench.settings.layout']);
+  const lspMasterEnabled = useSettingsStore((state) => isLspMasterEnabled(state.settings));
   const settingsLayout: 'all' | 'paginated' = rawLayout === 'all' ? 'all' : 'paginated';
 
   const workspaceOverridesCount = useSettingsStore(
@@ -1170,6 +1175,81 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({ tabId }) => {
               )}
 
               <div ref={scrollRef} className="ms-settings-scroll" onScroll={handleScroll}>
+                {isPaginatedActive && effectiveCategory === 'Language Features' && (() => {
+                  const masterOn = lspMasterEnabled;
+                  const realConfigs = (lspProcessManager as any).dynamicConfigs || {};
+                  const mockConfigs = (lspMockProcessManager as any).dynamicConfigs || {};
+                  const installedLangCount = new Set([
+                    ...Object.keys(realConfigs),
+                    ...Object.keys(mockConfigs),
+                  ]).size;
+
+                  return (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                        margin: '10px 16px 6px',
+                      }}
+                    >
+                      {!masterOn && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '10px',
+                            padding: '10px 12px',
+                            border: '1px solid var(--ms-border-light)',
+                            background: 'var(--ms-bg-side)',
+                            fontSize: '12px',
+                            color: 'var(--ms-text-main)',
+                          }}
+                        >
+                          <span>
+                            {t('Language Servers are turned off. Running servers are stopped to save RAM and battery.')}
+                          </span>
+                          <Button
+                            variant="type2"
+                            onClick={() => void commands.executeCommand('lsp.enableAll')}
+                          >
+                            {t('Turn on')}
+                          </Button>
+                        </div>
+                      )}
+                      {installedLangCount === 0 && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                            padding: '12px',
+                            border: '1px solid var(--ms-border-light)',
+                            background: 'var(--ms-bg-side)',
+                            fontSize: '12.5px',
+                            color: 'var(--ms-text-main)',
+                          }}
+                        >
+                          <div style={{ fontWeight: 600 }}>
+                            {t('No language servers installed')}
+                          </div>
+                          <div style={{ color: 'var(--ms-text-faded)' }}>
+                            {t('Install a language extension (TypeScript, Python, HTML, CSS, Rust, PHP…) to get IntelliSense and diagnostics.')}
+                          </div>
+                          <div>
+                            <Button
+                              variant="type1"
+                              onClick={() => void commands.executeCommand('lsp.browseExtensions')}
+                            >
+                              {t('Browse extensions')}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 {rows.length === 0 ? (
                   <div className="ms-settings-empty">
                     {t('No settings match "{0}"', deferredQuery.trim())}
