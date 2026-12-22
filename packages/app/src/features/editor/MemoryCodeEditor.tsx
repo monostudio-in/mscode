@@ -17,23 +17,29 @@ export interface MemoryCodeEditorProps {
   readOnly?: boolean;
   onChange?: (value: string) => void;
   onEditorMount?: (editor: IMonoEditor) => void;
+  onBeforeDispose?: (editor: IMonoEditor) => void;
   instanceId?: string;
   options?: Partial<MonoEditorOptions>;
   [key: string]: any;
 }
 
 export const MemoryCodeEditor: React.FC<MemoryCodeEditorProps> = ({
-  value = '',
+  value,
   language = 'plaintext',
   readOnly = false,
   onChange,
   onEditorMount,
+  onBeforeDispose,
   options,
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<IMonoEditor | null>(null);
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  const onBeforeDisposeRef = useRef(onBeforeDispose);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+    onBeforeDisposeRef.current = onBeforeDispose;
+  }, [onChange, onBeforeDispose]);
   const settings = useSettingsStore((s) => s.settings);
 
   useEffect(() => {
@@ -47,7 +53,7 @@ export const MemoryCodeEditor: React.FC<MemoryCodeEditorProps> = ({
       ...baseOpts,
       ...options,
       uri: options?.uri ?? Uri.parse(`inmemory://memory/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`),
-      value,
+      value: value ?? '',
       language,
       readOnly,
       theme: monoThemeService.toPartialEditorTheme(),
@@ -62,6 +68,7 @@ export const MemoryCodeEditor: React.FC<MemoryCodeEditorProps> = ({
     return () => {
       ro.disconnect();
       sub.dispose();
+      onBeforeDisposeRef.current?.(editor);
       editor.dispose();
       editorRef.current = null;
     };
@@ -78,6 +85,7 @@ export const MemoryCodeEditor: React.FC<MemoryCodeEditorProps> = ({
   }, [settings, options, readOnly]);
 
   useEffect(() => {
+    if (value === undefined) return;
     const ed = editorRef.current;
     if (!ed) return;
     if (ed.getValue() !== value) ed.setValue(value);

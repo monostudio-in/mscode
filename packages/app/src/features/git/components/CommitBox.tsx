@@ -18,11 +18,14 @@ export const CommitBox: React.FC = () => {
   const {
     commitMessage, setCommitMessage,
     stagedFiles, unstagedFiles, mergeChanges, sequencer, forcePushNeeded,
-    isLoading, hasUpstream, commitFlags,
+    isLoading, hasUpstream, commitFlags, busyActions,
     commit, commitAmend, commitAndPush, commitAndSync,
     generateCommitMessage, setCommitOptionsOpen, setCommitEditorOpen,
     publishBranch, isGitRepo, branches, pull, push, pushForce, sequencerContinue,
   } = useGitStore();
+  const isCommitting = Boolean(busyActions['commit']);
+  const isPublishing = Boolean(busyActions['publish']);
+  const isContinuing = Boolean(busyActions['continue']);
 
   const hasProvider = useCommitMessageProviderStore(s => s.providers.length > 0);
   const settings = useSettingsStore(s => s.settings);
@@ -38,6 +41,7 @@ export const CommitBox: React.FC = () => {
   );
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number }>({ right: 8 });
   const historyIdxRef = useRef<number>(-1);
   const historyDraftRef = useRef<string>('');
@@ -162,8 +166,14 @@ export const CommitBox: React.FC = () => {
   };
 
   const handleSync = async () => {
-    if (behind > 0) await pull();
-    if (ahead > 0)  await push();
+    if (isSyncing) return;
+    setIsSyncing(true);
+    try {
+      if (behind > 0) await pull();
+      if (ahead > 0)  await push();
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   if (!isGitRepo) return null;
@@ -283,6 +293,7 @@ export const CommitBox: React.FC = () => {
           fullWidth
           variant="type1"
           icon={<Icon name="check" size={13} />}
+          loading={isContinuing}
           onClick={() => void sequencerContinue()}
           disabled={isLoading || hasConflicts}
           title={hasConflicts ? t('Resolve all conflicts before continuing') : undefined}
@@ -292,11 +303,11 @@ export const CommitBox: React.FC = () => {
       ) : isClean ? (
         // ── Clean State: Publish or Sync ──
         !hasUpstream ? (
-          <Button fullWidth variant="type2" icon={<Icon name="cloud-upload" size={13}/>} onClick={publishBranch} disabled={isLoading}>
+          <Button fullWidth variant="type2" icon={<Icon name="cloud-upload" size={13}/>} loading={isPublishing} onClick={publishBranch} disabled={isLoading}>
             {t('Publish Branch')}
           </Button>
         ) : (ahead > 0 || behind > 0) ? (
-          <Button fullWidth variant="type2" icon={<Icon name="sync" size={13}/>} onClick={handleSync} disabled={isLoading}>
+          <Button fullWidth variant="type2" icon={<Icon name="sync" size={13}/>} loading={isSyncing} onClick={() => void handleSync()} disabled={isLoading}>
             {t('Sync Changes')}{behind > 0 ? ` ↓ ${behind}` : ''}{ahead > 0 ? ` ↑ ${ahead}` : ''}
           </Button>
         ) : null // Fully Synced: Show nothing! (VS Code behavior)
@@ -306,6 +317,7 @@ export const CommitBox: React.FC = () => {
           <Button
             fullWidth
             variant="type2"
+            loading={isCommitting}
             disabled={isLoading}
             splits={[
               { 

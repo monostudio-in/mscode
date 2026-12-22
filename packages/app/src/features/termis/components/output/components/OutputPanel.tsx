@@ -127,6 +127,21 @@ export const OutputPanel: React.FC = () => {
     [attachChannelModel],
   );
 
+  const onBeforeDispose = useCallback((editor: Monaco.editor.IStandaloneCodeEditor) => {
+    contentDisposableRef.current?.dispose();
+    contentDisposableRef.current = null;
+    scrollDisposableRef.current?.dispose();
+    scrollDisposableRef.current = null;
+    try {
+      const scratchUri = Uri.parse(`inmemory://output-dispose/${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+      const scratch = monoEditor.createModel('', 'plaintext', scratchUri);
+      editor.setModel(scratch as unknown as Monaco.editor.ITextModel);
+    } catch {
+      /* ignore teardown errors */
+    }
+    editorRef.current = null;
+  }, []);
+
   // Switch model cleanly on channel or filter change (without remounting the editor)
   useEffect(() => {
     const editor = editorRef.current;
@@ -277,14 +292,13 @@ export const OutputPanel: React.FC = () => {
         <MemoryCodeEditor
           instanceId="output-panel-viewer"
           language="log"
-          value=""
-          onChange={() => {}}
           readOnly
           menuEnabled
           allowedMenuIds={['copy', 'selectAll']}
           teardrops={false}
           options={editorOptions}
           onEditorMount={onEditorMount}
+          onBeforeDispose={onBeforeDispose}
         />
       </div>
     </div>

@@ -126,7 +126,18 @@ const RepoItem: React.FC<{ repo: GitRepository; multiRepo: boolean }> = ({ repo,
 
 export const GitRepositoriesSection: React.FC = () => {
   useLocale();
-  const { repositories, sortMode, setSortMode, isParentRepo, hasLocalRepo, initRepo } = useGitStore();
+  const {
+    repositories,
+    sortMode,
+    setSortMode,
+    isParentRepo,
+    hasLocalRepo,
+    initRepo,
+    busyActions,
+    setWorktreesSheetOpen,
+    setReflogSheetOpen,
+  } = useGitStore();
+  const isInitializing = Boolean(busyActions['init']);
 
   // Sync sort actions with the menu so ticks update instantly inside SidebarEngine
   useEffect(() => {
@@ -169,9 +180,6 @@ export const GitRepositoriesSection: React.FC = () => {
   }
 
   const multiRepo = sorted.length > 1;
-
-  const setWorktreesSheetOpen = useGitStore((s) => s.setWorktreesSheetOpen);
-  const setReflogSheetOpen = useGitStore((s) => s.setReflogSheetOpen);
 
   return (
     <>
@@ -227,7 +235,7 @@ export const GitRepositoriesSection: React.FC = () => {
       </div>
       {isParentRepo && !hasLocalRepo && (
         <div
-          onClick={() => void initRepo()}
+          onClick={() => { if (!isInitializing) void initRepo(); }}
           title={t('Initialize a separate Git repository inside the currently opened folder')}
           style={{
             display: 'flex',
@@ -236,14 +244,20 @@ export const GitRepositoriesSection: React.FC = () => {
             padding: '5px 12px 5px 16px',
             fontSize: '12px',
             color: 'var(--ms-accent, #58a6ff)',
-            cursor: 'pointer',
+            cursor: isInitializing ? 'wait' : 'pointer',
+            opacity: isInitializing ? 0.65 : 1,
             userSelect: 'none',
             borderTop: '1px solid var(--ms-border-subtle, rgba(255,255,255,0.06))',
           }}
         >
-          <Icon name="add" size={13} style={{ flexShrink: 0 }} />
+          <Icon
+            name={isInitializing ? 'loading' : 'add'}
+            size={13}
+            className={isInitializing ? 'spin-animation' : undefined}
+            style={{ flexShrink: 0 }}
+          />
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {t('Initialize Repository in Current Folder')}
+            {isInitializing ? t('Initializing…') : t('Initialize Repository in Current Folder')}
           </span>
         </div>
       )}

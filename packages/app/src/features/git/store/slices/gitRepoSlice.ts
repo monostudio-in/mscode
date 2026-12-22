@@ -42,6 +42,7 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
       const defaultBranch = settings['git.defaultBranchName'] ?? 'main';
 
       set({ isLoading: true });
+      get().setBusyAction('init', true);
       try {
         await (GitBackend as any).init(workspaceCwd, defaultBranch);
         clearSessionParentOverride(workspaceCwd);
@@ -56,6 +57,8 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
       } catch (e: any) {
         set({ isLoading: false });
         handleGitAuthErrors(e, t('Init Failed'));
+      } finally {
+        get().setBusyAction('init', false);
       }
     };
 
@@ -105,6 +108,7 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
       if (!parentDir) return; 
 
       set({ isLoading: true });
+      get().setBusyAction('clone', true);
       const notif = useNotificationStore.getState();
       const loadingId = notif.addNotification({ type: 'loading', title: t('Git'), source: t('Git'), message: t('Cloning {0}…', url.trim()) });
 
@@ -121,6 +125,8 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
         useExplorerStore.getState().setWorkspace(targetName, finalPath);
       } catch (e: any) {
         notif.removeNotification(loadingId); set({ isLoading: false }); handleGitAuthErrors(e, t('Clone Failed'));
+      } finally {
+        get().setBusyAction('clone', false);
       }
     };
 
@@ -225,11 +231,13 @@ export const createRepoSlice: StateCreator<GitState, [], [], RepoSlice> = (set, 
 
     if (hasRemote) {
       set({ isLoading: true });
+      get().setBusyAction('publish', true);
       try {
         await GitBackend.pushSetUpstream(cwd, liveBranch);
         notif.addNotification({ type: 'success', title: t('Git'), source: t('Git'), message: t('Branch "{0}" published.', liveBranch) });
         await get().refresh();
       } catch (e: any) { set({ isLoading: false }); handleGitAuthErrors(e, t('Publish Failed')); }
+      finally { get().setBusyAction('publish', false); }
       return;
     }
 

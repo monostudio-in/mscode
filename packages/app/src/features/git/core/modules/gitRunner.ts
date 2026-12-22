@@ -13,7 +13,7 @@ export { GitError, type GitErrorCode, classifyGitError, isPushRejectedCode, toGi
 export { runShellOutput, withTempPatchFile } from '../exec/shell';
 export { run, runPassive, runVisible } from '../exec/runner';
 export { git, buildGitShellCommand, compactGitArgs, type GitArgs, type GitResult, type GitRunOptions } from '../exec/gitCommand';
-export { GIT_REPOS_BASE, isSharedStorage } from '../virtual/state';
+export { GIT_REPOS_BASE, isSharedStorage, clearVirtualDeclined } from '../virtual/state';
 export { askVirtualGitConsent } from '../virtual/consent';
 export { buildVirtualExcludeShellScript } from '../virtual/exclude';
 export { migrateRootVirtualPointerToMscode, resolveVirtualGitDirForRun } from '../virtual/pointer';

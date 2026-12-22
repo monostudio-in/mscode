@@ -88,6 +88,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
     if (!Capacitor.isNativePlatform()) return;
     const cwd = getCwd();
     if (!cwd) return;
+    set({ isIdentityLoading: true });
     try {
       const info = await GitBackend.getDetailedUserIdentity(cwd);
       set({
@@ -104,6 +105,8 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
       });
     } catch {
       // keep existing state on error
+    } finally {
+      set({ isIdentityLoading: false });
     }
   },
 
@@ -170,6 +173,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
       return;
     }
 
+    set({ isIdentityLoading: true });
     try {
       if (result.clearLocalOverride) {
         await GitBackend.unsetConfig(cwd, 'user.name', 'local');
@@ -187,6 +191,8 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
       await get().refreshAuthorIdentity();
     } catch (e: any) {
       notifyError(t('Git Config Failed'), e?.message ?? t('Could not update author identity.'));
+    } finally {
+      set({ isIdentityLoading: false });
     }
   },
 
@@ -299,6 +305,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
     }
 
     set({ isLoading: true });
+    get().setBusyAction('commit', true);
     try {
       const committedFilesCount = shouldCommitAll
         ? stagedFiles.length + unstagedFiles.length
@@ -336,6 +343,8 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
     } catch (e: any) {
       set({ isLoading: false });
       handleGitAuthErrors(e, t('Commit Failed'));
+    } finally {
+      get().setBusyAction('commit', false);
     }
   },
 
@@ -394,6 +403,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
     }
 
     set({ isLoading: true });
+    get().setBusyAction('commit', true);
     try {
       const amendedMessage = commitMessage;
       await GitBackend.commitAmend(cwd, commitMessage, { signoff: opts?.signoff });
@@ -417,6 +427,8 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
     } catch (e: any) {
       set({ isLoading: false });
       handleGitAuthErrors(e, t('Amend Failed'));
+    } finally {
+      get().setBusyAction('commit', false);
     }
   },
 
@@ -623,6 +635,7 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
     const cwd = getCwd();
     if (!cwd || !assertNative('sequencerContinue')) return;
     set({ isLoading: true });
+    get().setBusyAction('continue', true);
     try {
       if (sequencer.kind === 'merge') await GitBackend.mergeContinue(cwd);
       else if (sequencer.kind === 'rebase') await GitBackend.rebaseContinue(cwd);
@@ -634,6 +647,8 @@ export const createCommitSlice: StateCreator<GitState, [], [], CommitSlice> = (s
       set({ isLoading: false });
       await get().refresh({ userInitiated: true });
       handleGitAuthErrors(e, t('Continue Failed'));
+    } finally {
+      get().setBusyAction('continue', false);
     }
   },
 

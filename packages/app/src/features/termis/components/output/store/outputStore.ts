@@ -13,6 +13,10 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Capacitor } from '@capacitor/core';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import {
+  registerVirtualDocument,
+  notifyVirtualDocumentChanged,
+} from '@/core/services/virtualDocumentRegistry';
 
 // ─── Bounded Ring Buffer & Lazy Model Registry ────────────────────────────────
 
@@ -151,12 +155,32 @@ function trimModelLines(
   }
 }
 
+function isModelAlive(model: IStandaloneTextModel | undefined): model is IStandaloneTextModel {
+  if (!model) return false;
+  const maybeDisposed = (model as { isDisposed?: () => boolean; _isDisposed?: boolean });
+  if (typeof maybeDisposed.isDisposed === 'function' && maybeDisposed.isDisposed()) return false;
+  if (maybeDisposed._isDisposed === true) return false;
+  return true;
+}
+
+function getAliveModel(channel: string): IStandaloneTextModel | undefined {
+  const model = channelModels.get(channel);
+  if (!model) return undefined;
+  if (!isModelAlive(model)) {
+    channelModels.delete(channel);
+    const buf = channelBuffers.get(channel);
+    if (buf) buf.modelDirty = true;
+    return undefined;
+  }
+  return model;
+}
+
 export function retainOutputChannelViewer(channel: string): () => void {
   activeViewers.set(channel, (activeViewers.get(channel) ?? 0) + 1);
   // Ensure any queued background logs are hydrated into the model once opened
   flushChannel(channel);
   const buf = channelBuffers.get(channel);
-  const model = channelModels.get(channel);
+  const model = getAliveModel(channel);
   if (buf && model && buf.modelDirty) {
     syncModelFromBuffer(channel, model, buf);
   }
@@ -216,7 +240,7 @@ export function flushChannel(channel: string): void {
   if (appendedLines.length === 0 && !dropped) return;
 
   const isViewed = (activeViewers.get(channel) ?? 0) > 0;
-  const existingModel = channelModels.get(channel);
+  const existingModel = getAliveModel(channel);
 
   // Lazy model update: only mutate the Mono editor model when this channel is actively viewed.
   // Background channels (Extension Host, LSP, etc.) stay in the lightweight JS ring buffer
@@ -277,7 +301,7 @@ function ensureOutputSettingsSubscribed(): void {
     for (const [ch, buf] of channelBuffers.entries()) {
       const trimmed = trimBuffer(buf, next);
       if (trimmed) {
-        const model = channelModels.get(ch);
+        const model = getAliveModel(ch);
         if (model && (activeViewers.get(ch) ?? 0) > 0) {
           syncModelFromBuffer(ch, model, buf);
         } else {
@@ -295,12 +319,17 @@ queueMicrotask(() => {
 export const getOrCreateModel = (channel: string): IStandaloneTextModel => {
   flushChannel(channel);
   const buf = getOrCreateBuffer(channel);
-  let model = channelModels.get(channel);
+  let model = getAliveModel(channel);
   if (!model) {
     const uri = Uri.parse(`output://channel/${encodeURIComponent(channel)}`);
-    model = monoEditor.createModel(buf.lines.join('\n'), 'log', uri);
+    const existingByUri = monoEditor.getModel(uri);
+    if (existingByUri && isModelAlive(existingByUri)) {
+      model = existingByUri;
+    } else {
+      model = monoEditor.createModel(buf.lines.join('\n'), 'log', uri);
+    }
     channelModels.set(channel, model);
-    buf.modelDirty = false;
+    syncModelFromBuffer(channel, model, buf);
   } else if (buf.modelDirty) {
     syncModelFromBuffer(channel, model, buf);
   }
@@ -312,7 +341,10 @@ export const destroyModel = (channel: string): void => {
   channelBuffers.delete(channel);
   activeViewers.delete(channel);
   channelListeners.delete(channel);
-  channelModels.get(channel)?.dispose();
+  const model = channelModels.get(channel);
+  if (model && isModelAlive(model)) {
+    model.dispose();
+  }
   channelModels.delete(channel);
 };
 
@@ -410,7 +442,7 @@ export const useOutputStore = create<OutputState>((set, get) => ({
       buf.totalChars = 0;
       buf.modelDirty = false;
     }
-    const model = channelModels.get(channel);
+    const model = getAliveModel(channel);
     if (model) {
       model.setValue('');
     }
@@ -500,10 +532,19 @@ export const useOutputStore = create<OutputState>((set, get) => ({
       void import('../utils/logTokensProvider').then(({ ensureLogLanguageRegistered }) => {
         ensureLogLanguageRegistered();
       });
+
+      registerVirtualDocument(virtualPath, {
+        title: `Output: ${ch}`,
+        language: 'log',
+        readOnly: true,
+        read: () => getChannelText(ch),
+      });
+      notifyVirtualDocumentChanged(virtualPath, content);
+
       const uri = Uri.parse(virtualPath);
-      let existingModel = monoEditor.getModel(uri);
-      if (!existingModel) {
-        existingModel = monoEditor.createModel(content, 'log', uri);
+      const existingModel = monoEditor.getModel(uri);
+      if (!existingModel || !isModelAlive(existingModel)) {
+        monoEditor.createModel(content, 'log', uri);
       } else {
         existingModel.setValue(content);
       }

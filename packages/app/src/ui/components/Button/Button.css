@@ -151,6 +151,21 @@
   cursor: not-allowed;
 }
 
+.ms-btn--loading,
+.ms-btn--loading:disabled {
+  cursor: wait;
+}
+
+.ms-btn-spinner {
+  flex-shrink: 0;
+  animation: ms-btn-spin 0.9s linear infinite;
+}
+
+@keyframes ms-btn-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ms-btn,
   .ms-btn-split-segment {

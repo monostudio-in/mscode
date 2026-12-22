@@ -26,3 +26,14 @@ export function getMscodePointerPath(safeCwd: string): string {
   const clean = safeCwd.replace(/\/+$/, '');
   return `${clean}/.mscode/.git`;
 }
+
+export function clearVirtualDeclined(cwd: string): void {
+  if (!cwd) return;
+  virtualDeclined.delete(cwd);
+  const clean = cwd.replace(/\/+$/, '');
+  virtualDeclined.delete(clean);
+  const canonical = clean.startsWith('/storage/emulated/0')
+    ? clean
+    : clean.replace('/sdcard', '/storage/emulated/0');
+  virtualDeclined.delete(canonical);
+}

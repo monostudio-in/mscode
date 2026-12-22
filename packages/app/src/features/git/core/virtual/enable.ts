@@ -19,7 +19,14 @@ import {
 import { requestLargeGitMigrationChoice } from '../../store/virtualGitPromptStore';
 import { ensureVirtualExclude } from './exclude';
 import { migrateRootVirtualPointerToMscode } from './pointer';
-import { GIT_REPOS_BASE, getMscodePointerPath, isSharedStorage, virtualApproved } from './state';
+import {
+  GIT_REPOS_BASE,
+  clearVirtualDeclined,
+  getMscodePointerPath,
+  isSharedStorage,
+  syncedWorktreePromises,
+  virtualApproved,
+} from './state';
 
 export interface EnableVirtualGitOptions {
   initBranch?: string;
@@ -89,6 +96,7 @@ export async function enableVirtualGit(cwd: string, opts?: EnableVirtualGitOptio
   }
 
   await ensureGitInstalled();
+  clearVirtualDeclined(cwd);
   const safeCwd = getSafeCwd(cwd).replace(/\/+$/, '');
   const mscodeDir = `${safeCwd}/.mscode`;
   const mscodePointerPath = getMscodePointerPath(safeCwd);
@@ -250,12 +258,17 @@ export async function enableVirtualGit(cwd: string, opts?: EnableVirtualGitOptio
   } else {
     const branch = opts?.initBranch || 'main';
     await initEmptyVirtualRepoDir(linuxRepoPath, safeCwd, branch);
-    await runShellOutput(
+    const cfgRes = await runShellOutput(
       `git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} config core.bare false && git -c safe.directory="*" --git-dir=${shellQuote(linuxRepoPath)} config core.worktree ${shellQuote(safeCwd)}`,
       safeCwd,
     );
+    if (cfgRes.exitCode !== 0) {
+      await runShellOutput(`rm -rf ${shellQuote(linuxRepoPath)}`).catch(() => {});
+      throw new Error(cfgRes.output.trim() || 'Failed to configure virtual git worktree.');
+    }
     await writeMscodePointer(mscodePointerPath, linuxRepoPath);
     await ensureVirtualExclude(linuxRepoPath);
+    syncedWorktreePromises.delete(`${linuxRepoPath}::${safeCwd}`);
     logGit('Virtual Git', `Init virtual repo in .mscode/.git → ${linuxRepoPath}`);
   }
 

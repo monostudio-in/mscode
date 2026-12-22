@@ -29,9 +29,11 @@ interface ChangedFileItemProps {
   onOpenMenu?: (x: number, y: number, file: GitChangedFile) => void;
   actionIcon:  string;
   actionTitle: string;
+  actionLoading?: boolean;
   onAction:    (path: string) => void;
   action2Icon?:  string;
   action2Title?: string;
+  action2Loading?: boolean;
   onAction2?:    (path: string) => void;
   onClick?:    (file: GitChangedFile) => void;
 }
@@ -44,8 +46,8 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
   selected = false,
   onToggleSelect,
   onOpenMenu,
-  actionIcon, actionTitle, onAction,
-  action2Icon, action2Title, onAction2,
+  actionIcon, actionTitle, actionLoading = false, onAction,
+  action2Icon, action2Title, action2Loading = false, onAction2,
   onClick,
 }) => {
   useLocale();
@@ -216,19 +218,51 @@ export const ChangedFileItem: React.FC<ChangedFileItemProps> = ({
           <span
             className="git-file-action"
             title={action2Title ? t(action2Title) : undefined}
-            onClick={e => { e.stopPropagation(); onAction2(file.path); }}
-            style={{ display: 'flex', alignItems: 'center', padding: '3px', color: 'var(--ms-text-faded)', borderRadius: '3px' }}
+            aria-busy={action2Loading || undefined}
+            onClick={e => {
+              e.stopPropagation();
+              if (!action2Loading) onAction2(file.path);
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              padding: '3px',
+              color: 'var(--ms-text-faded)',
+              borderRadius: '3px',
+              cursor: action2Loading ? 'wait' : 'pointer',
+              opacity: action2Loading ? 0.85 : 1,
+            }}
           >
-            <Icon name={action2Icon as any} size={16} />
+            <Icon
+              name={(action2Loading ? 'loading' : action2Icon) as any}
+              size={16}
+              className={action2Loading ? 'spin-animation' : undefined}
+            />
           </span>
         )}
         <span
           className="git-file-action"
           title={t(actionTitle)}
-          onClick={e => { e.stopPropagation(); onAction(file.path); }}
-          style={{ display: 'flex', alignItems: 'center', padding: '3px', color: 'var(--ms-text-faded)', borderRadius: '3px' }}
+          aria-busy={actionLoading || undefined}
+          onClick={e => {
+            e.stopPropagation();
+            if (!actionLoading) onAction(file.path);
+          }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            padding: '3px',
+            color: 'var(--ms-text-faded)',
+            borderRadius: '3px',
+            cursor: actionLoading ? 'wait' : 'pointer',
+            opacity: actionLoading ? 0.85 : 1,
+          }}
         >
-          <Icon name={actionIcon as any} size={16} />
+          <Icon
+            name={(actionLoading ? 'loading' : actionIcon) as any}
+            size={16}
+            className={actionLoading ? 'spin-animation' : undefined}
+          />
         </span>
         {onOpenMenu && (
           <span

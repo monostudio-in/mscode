@@ -20,7 +20,10 @@ export const GitEmptyState: React.FC = () => {
     cloneRepo,
     detectedParentRepoPath,
     openParentRepoForSession,
+    busyActions,
   } = useGitStore();
+  const isInitializing = Boolean(busyActions['init']);
+  const isCloning = Boolean(busyActions['clone']);
 
   // No folder open: never show Initialize Repository or parent-repo buttons
   if (!workspacePath) {
@@ -48,7 +51,7 @@ export const GitEmptyState: React.FC = () => {
           >
             {t('Open Folder')}
           </Button>
-          <Button variant="type2" fullWidth onClick={cloneRepo}>
+          <Button variant="type2" fullWidth loading={isCloning} onClick={cloneRepo}>
             {t('Clone Repository')}
           </Button>
           <Button
@@ -129,16 +132,18 @@ export const GitEmptyState: React.FC = () => {
       }}>
         <Button
           variant="type1"
+          loading={isInitializing}
           onClick={initRepo}
           style={{ flex: '1 1 140px', minWidth: '132px' }}
         >
-          {t('Initialize Repository')}
+          {isInitializing ? t('Initializing…') : t('Initialize Repository')}
         </Button>
 
         {detectedParentRepoPath && parentName && (
           <Button
             variant="type2"
             title={detectedParentRepoPath}
+            disabled={isInitializing}
             onClick={() => openParentRepoForSession(detectedParentRepoPath)}
             style={{ flex: '1 1 140px', minWidth: '132px' }}
           >
@@ -148,7 +153,7 @@ export const GitEmptyState: React.FC = () => {
       </div>
 
       <div style={{ marginTop: '10px', width: '100%', maxWidth: '340px' }}>
-        <Button variant="type2" fullWidth onClick={cloneRepo}>
+        <Button variant="type2" fullWidth loading={isCloning} onClick={cloneRepo}>
           {t('Clone Repository')}
         </Button>
       </div>

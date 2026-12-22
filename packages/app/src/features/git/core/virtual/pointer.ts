@@ -18,37 +18,32 @@ import {
 export async function readValidVirtualGitDir(
   gitFilePath: string,
 ): Promise<{ isFile: boolean; targetPath: string; targetExists: boolean } | null> {
-  const { exitCode: fileCheckExit, output: typeOut } = await runShellOutput(
-    `if [ -d ${shellQuote(gitFilePath)} ]; then echo "dir"; elif [ -f ${shellQuote(gitFilePath)} ]; then echo "file"; else echo "none"; fi`,
-  );
-  if (fileCheckExit !== 0) return null;
+  const qPath = shellQuote(gitFilePath);
+  const script = [
+    `if [ -d ${qPath} ]; then echo "__DIR__";`,
+    `elif [ -f ${qPath} ]; then`,
+    `  line="$(grep -m1 '^gitdir:' ${qPath} 2>/dev/null || true)";`,
+    `  target="\${line#gitdir:}";`,
+    `  target="$(printf '%s' "$target" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')";`,
+    `  if [ -z "$target" ]; then echo "__EMPTY__";`,
+    `  elif [ -d "$target" ]; then printf '__OK__%s\\n' "$target";`,
+    `  else printf '__MISSING__%s\\n' "$target"; fi;`,
+    `else echo "__NONE__"; fi`,
+  ].join(' ');
 
-  if (typeOut.trim() !== 'file') return null;
+  const { exitCode, output } = await runShellOutput(script);
+  if (exitCode !== 0) return null;
 
-  const { exitCode: catExit, output: contentOut } = await runShellOutput(`cat ${shellQuote(gitFilePath)}`);
-  if (catExit !== 0) return null;
-
-  const line = contentOut
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .find((l) => l.startsWith('gitdir:'));
-  if (!line) return { isFile: true, targetPath: '', targetExists: false };
-
-  const targetPath = line.slice('gitdir:'.length).trim();
-  if (!targetPath) return { isFile: true, targetPath: '', targetExists: false };
-
-  const { exitCode: targetExit, output: targetExistsOut } = await runShellOutput(
-    `[ -d ${shellQuote(targetPath)} ] && echo "yes" || echo "no"`,
-  );
-  if (targetExit !== 0) {
-    return { isFile: true, targetPath, targetExists: true };
+  const trimmed = output.trim();
+  if (trimmed === '__DIR__' || trimmed === '__NONE__' || !trimmed) return null;
+  if (trimmed === '__EMPTY__') return { isFile: true, targetPath: '', targetExists: false };
+  if (trimmed.startsWith('__OK__')) {
+    return { isFile: true, targetPath: trimmed.slice('__OK__'.length).trim(), targetExists: true };
   }
-
-  return {
-    isFile: true,
-    targetPath,
-    targetExists: targetExistsOut.trim() === 'yes',
-  };
+  if (trimmed.startsWith('__MISSING__')) {
+    return { isFile: true, targetPath: trimmed.slice('__MISSING__'.length).trim(), targetExists: false };
+  }
+  return null;
 }
 
 export async function ensureRepoCoreWorktreeSynced(
@@ -68,14 +63,17 @@ export async function ensureRepoCoreWorktreeSynced(
       );
       const currentWorktree = curRes.exitCode === 0 ? curRes.output.trim().replace(/\/+$/, '') : '';
       if (currentWorktree !== cleanWorktree) {
-        await runShellOutput(
+        const setRes = await runShellOutput(
           `git -c safe.directory="*" --git-dir=${shellQuote(targetGitDir)} config core.worktree ${shellQuote(cleanWorktree)}`,
           '/',
-        ).catch(() => {});
+        );
+        if (setRes.exitCode !== 0) {
+          syncedWorktreePromises.delete(pairKey);
+        }
       }
       await ensureVirtualExclude(targetGitDir);
     } catch {
-      /* non-fatal */
+      syncedWorktreePromises.delete(pairKey);
     }
   })();
 

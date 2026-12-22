@@ -185,4 +185,28 @@ export function registerFileActions(): void {
     },
     { title: 'Search Editor: Open New Search Editor', category: 'Search', icon: 'search' },
   );
+
+  commands.registerCommand(
+    'workbench.action.openFile',
+    async (rawPath?: string) => {
+      if (typeof rawPath !== 'string' || !rawPath.trim()) return;
+      let resolved = rawPath.trim().replace(/\\/g, '/');
+      const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(resolved);
+      if (!hasScheme && !resolved.startsWith('/')) {
+        const { useExplorerStore } = await import('@/features/explorer/store/exploreStore');
+        const ws = useExplorerStore.getState().workspacePath || '';
+        if (ws) {
+          resolved = `${ws.replace(/\/+$/, '')}/${resolved.replace(/^\/+/, '')}`;
+        }
+      }
+      const title = resolved.split('/').pop() || resolved;
+      useTabStore.getState().addTab({
+        id: resolved,
+        type: 'code',
+        title,
+        filePath: resolved,
+      });
+    },
+    { title: 'File: Open File', category: 'File', icon: 'file' },
+  );
 }

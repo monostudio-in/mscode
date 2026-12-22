@@ -9,11 +9,14 @@ import { t, useLocale } from '@/core/l10n';
 export const GitIdentityLine: React.FC = () => {
   useLocale();
   const identity = useGitStore((s) => s.authorIdentity);
+  const isIdentityLoading = useGitStore((s) => s.isIdentityLoading);
   const changeIdentity = useGitStore((s) => s.changeIdentity);
 
   const label = identity.name && identity.email
     ? `${identity.name} <${identity.email}>`
-    : t('Set Git Author Identity…');
+    : isIdentityLoading
+      ? t('Loading Git identity…')
+      : t('Set Git Author Identity…');
 
   const scopeBadge = identity.scope === 'local'
     ? t('local')
@@ -24,6 +27,7 @@ export const GitIdentityLine: React.FC = () => {
   return (
     <button
       type="button"
+      disabled={isIdentityLoading}
       onClick={() => void changeIdentity()}
       title={t('Click to change Git author identity ({0})', scopeBadge || t('unset'))}
       style={{
@@ -35,7 +39,7 @@ export const GitIdentityLine: React.FC = () => {
         background: 'transparent',
         border: 'none',
         outline: 'none',
-        cursor: 'pointer',
+        cursor: isIdentityLoading ? 'wait' : 'pointer',
         color: identity.name ? 'var(--ms-text-faded)' : 'var(--ms-warning, #e2c08d)',
         fontSize: '10.5px',
         textAlign: 'left',
@@ -43,7 +47,12 @@ export const GitIdentityLine: React.FC = () => {
         minWidth: 0,
       }}
     >
-      <Icon name="account" size={11} style={{ flexShrink: 0, opacity: 0.8 }} />
+      <Icon
+        name={isIdentityLoading ? 'loading' : 'account'}
+        size={11}
+        className={isIdentityLoading ? 'spin-animation' : undefined}
+        style={{ flexShrink: 0, opacity: 0.85 }}
+      />
       <span
         style={{
           flex: 1,

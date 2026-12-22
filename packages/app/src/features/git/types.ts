@@ -147,6 +147,8 @@ export interface UISlice {
   unstagedSectionExpanded: boolean;
   mergeSectionExpanded:    boolean;
   expandedChangeFolders:   Record<string, true>;
+  busyActions:             Record<string, true>;
+  isIdentityLoading:       boolean;
 
   setCommitMessage:             (msg: string) => void;
   toggleRepositories:           () => void;
@@ -173,6 +175,7 @@ export interface UISlice {
   setChangeFolderExpanded:      (path: string, expanded: boolean) => void;
   setExpandedChangeFolders:     (paths: string[], expanded: boolean) => void;
   replaceExpandedChangeFolders: (map: Record<string, true>) => void;
+  setBusyAction:                (key: string, busy: boolean) => void;
 }
 
 export interface StatusSlice {

@@ -88,6 +88,14 @@ export async function handlePermissionWithVirtualOffer(
     throw new Error(errMessage);
   }
 
+  const isCloneCmd = /^\s*(?:-c\s+(?:"[^"]*"|'[^']*'|\S+)\s+)*clone\b/.test(failedCommand);
+  if (isCloneCmd) {
+    // Never turn the clone destination's parent directory into a virtual git repo.
+    throw new Error(errMessage);
+  }
+
+  const isInitCmd = /^\s*(?:-c\s+(?:"[^"]*"|'[^']*'|\S+)\s+)*init\b/.test(failedCommand);
+
   const safeCwd = getSafeCwd(cwd);
   const existingVirtual = await readValidVirtualGitDir(getMscodePointerPath(safeCwd));
   if (existingVirtual && existingVirtual.targetPath && existingVirtual.targetExists) {
@@ -100,6 +108,14 @@ export async function handlePermissionWithVirtualOffer(
   );
   if (!ok) {
     throw new Error(errMessage + '\n(Virtual Git declined by user)');
+  }
+
+  if (isInitCmd) {
+    const branchMatch =
+      failedCommand.match(/(?:^|\s)(?:-b|--initial-branch(?:=|\s+))(?:'([^']*)'|"([^"]*)"|(\S+))/);
+    const initBranch = branchMatch?.[1] || branchMatch?.[2] || branchMatch?.[3] || 'main';
+    await enableVirtualGit(cwd, { initBranch });
+    return '';
   }
 
   await enableVirtualGit(cwd);

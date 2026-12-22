@@ -135,6 +135,9 @@ export function classifyGitError(message: string, exitCode = 1): GitErrorCode {
       m.includes('operation not permitted') ||
       m.includes('read-only file system') ||
       m.includes('read only file system') ||
+      m.includes('could not lock config file') ||
+      m.includes('failed to create') ||
+      (m.includes('unable to create') && !m.includes('file exists') && m.includes('.git')) ||
       (m.includes('unable to write') && m.includes('.git')) ||
       (m.includes('cannot mkdir') && m.includes('.git'))
     )

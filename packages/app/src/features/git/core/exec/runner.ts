@@ -214,7 +214,11 @@ export async function run(
   );
 }
 
-export async function runVisible(command: string, cwd: string): Promise<string> {
+export async function runVisible(
+  command: string,
+  cwd: string,
+  allowVirtualRetry = true,
+): Promise<string> {
   openGitPanel();
-  return run(command, cwd, false);
+  return run(command, cwd, false, allowVirtualRetry);
 }

@@ -514,8 +514,12 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       return;
     }
     const cwd = getCwd(); if (!cwd || !assertNative('stageFile')) return;
+    const key = `stage:${path}`;
+    if (get().busyActions[key]) return;
+    get().setBusyAction(key, true);
     try { await GitBackend.stage(cwd, path); await get().refresh({ userInitiated: true }); }
     catch (e: any) { notifyError(t('Stage Failed'), e?.message ?? t('Could not stage file')); }
+    finally { get().setBusyAction(key, false); }
   },
   unstageFile: async (path) => {
     if (!Capacitor.isNativePlatform()) {
@@ -528,8 +532,12 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       return;
     }
     const cwd = getCwd(); if (!cwd || !assertNative('unstageFile')) return;
+    const key = `unstage:${path}`;
+    if (get().busyActions[key]) return;
+    get().setBusyAction(key, true);
     try { await GitBackend.unstage(cwd, path); await get().refresh({ userInitiated: true }); }
     catch (e: any) { notifyError(t('Unstage Failed'), e?.message ?? t('Could not unstage file')); }
+    finally { get().setBusyAction(key, false); }
   },
   unstageAll: async () => {
     if (!Capacitor.isNativePlatform()) {
@@ -539,8 +547,11 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       return;
     }
     const cwd = getCwd(); if (!cwd || !assertNative('unstageAll')) return;
+    if (get().busyActions['unstageAll']) return;
+    get().setBusyAction('unstageAll', true);
     try { await GitBackend.unstageAll(cwd); await get().refresh({ userInitiated: true }); }
     catch (e: any) { notifyError(t('Unstage All Failed'), e?.message ?? t('Could not unstage all files')); }
+    finally { get().setBusyAction('unstageAll', false); }
   },
   stageAll: async () => {
     if (!Capacitor.isNativePlatform()) {
@@ -550,8 +561,11 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       return;
     }
     const cwd = getCwd(); if (!cwd || !assertNative('stageAll')) return;
+    if (get().busyActions['stageAll']) return;
+    get().setBusyAction('stageAll', true);
     try { await GitBackend.stageAll(cwd); await get().refresh({ userInitiated: true }); }
     catch (e: any) { notifyError(t('Stage All Failed'), e?.message ?? t('Could not stage all files')); }
+    finally { get().setBusyAction('stageAll', false); }
   },
   stageAllTracked: async () => {
     if (!Capacitor.isNativePlatform()) {
@@ -563,8 +577,11 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       return;
     }
     const cwd = getCwd(); if (!cwd || !assertNative('stageAllTracked')) return;
+    if (get().busyActions['stageAllTracked']) return;
+    get().setBusyAction('stageAllTracked', true);
     try { await GitBackend.stageAllTracked(cwd); await get().refresh({ userInitiated: true }); }
     catch (e: any) { notifyError(t('Stage Tracked Failed'), e?.message ?? t('Could not stage tracked files')); }
+    finally { get().setBusyAction('stageAllTracked', false); }
   },
   stageAllUntracked: async () => {
     if (!Capacitor.isNativePlatform()) {
@@ -578,8 +595,11 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
     const cwd = getCwd(); if (!cwd || !assertNative('stageAllUntracked')) return;
     const untracked = get().unstagedFiles.filter(f => f.status === 'untracked').map(f => f.path);
     if (untracked.length === 0) return;
+    if (get().busyActions['stageAllUntracked']) return;
+    get().setBusyAction('stageAllUntracked', true);
     try { await GitBackend.stageAllUntracked(cwd, untracked); await get().refresh({ userInitiated: true }); }
     catch (e: any) { notifyError(t('Stage Untracked Failed'), e?.message ?? t('Could not stage untracked files')); }
+    finally { get().setBusyAction('stageAllUntracked', false); }
   },
   stageMany: async (paths) => {
     if (!Capacitor.isNativePlatform()) {
@@ -592,12 +612,16 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       return;
     }
     const cwd = getCwd(); if (!cwd || !paths.length || !assertNative('stageMany')) return;
+    if (get().busyActions['stageMany']) return;
+    get().setBusyAction('stageMany', true);
     try {
       await GitBackend.stageMany(cwd, paths);
       get().clearSelection();
       await get().refresh({ userInitiated: true });
     } catch (e: any) {
       notifyError(t('Stage Failed'), e?.message ?? t('Could not stage selected files'));
+    } finally {
+      get().setBusyAction('stageMany', false);
     }
   },
   unstageMany: async (paths) => {
@@ -611,12 +635,16 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
       return;
     }
     const cwd = getCwd(); if (!cwd || !paths.length || !assertNative('unstageMany')) return;
+    if (get().busyActions['unstageMany']) return;
+    get().setBusyAction('unstageMany', true);
     try {
       await GitBackend.unstageMany(cwd, paths);
       get().clearSelection();
       await get().refresh({ userInitiated: true });
     } catch (e: any) {
       notifyError(t('Unstage Failed'), e?.message ?? t('Could not unstage selected files'));
+    } finally {
+      get().setBusyAction('unstageMany', false);
     }
   },
   discardMany: async (paths) => {
@@ -819,6 +847,9 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
     const useSafeDiscard = Boolean(settings['git.safeDiscard'] ?? true);
 
     const performDiscard = async () => {
+      const key = `discard:${path}`;
+      if (get().busyActions[key]) return;
+      get().setBusyAction(key, true);
       try {
         let snapshotRef: string | null = null;
         if (useSafeDiscard && !isUntracked) {
@@ -850,6 +881,8 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
         await get().refresh({ userInitiated: true });
       } catch (e: any) {
         notifyError(t('Discard Failed'), e?.message ?? t('Could not discard changes'));
+      } finally {
+        get().setBusyAction(key, false);
       }
     };
 
@@ -892,12 +925,16 @@ export const createStatusSlice: StateCreator<GitState, [], [], StatusSlice> = (s
     const settings = useSettingsStore.getState().settings;
 
     const performDiscardAll = async () => {
+      if (get().busyActions['discardAll']) return;
+      get().setBusyAction('discardAll', true);
       try {
         const { unstagedFiles } = get();
         for (const f of unstagedFiles) await GitBackend.discard(cwd, f.path);
         await get().refresh({ userInitiated: true });
       } catch (e: any) {
         notifyError(t('Discard All Failed'), e?.message ?? t('Could not discard all changes'));
+      } finally {
+        get().setBusyAction('discardAll', false);
       }
     };
 

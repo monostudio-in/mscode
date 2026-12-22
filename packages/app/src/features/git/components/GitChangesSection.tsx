@@ -4,9 +4,10 @@
 // This file renders: CommitBox → Staged subsection → Unstaged subsection
 // Changed paths are shown as a collapsible folder tree (VS Code SCM style).
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Collapsible }          from '@/ui/components/Collapsible/Collapsible';
 import { Button }               from '@/ui/components/Button/Button';
+import { Modal }                from '@/ui/components/Modal/Modal';
 import { Icon }                 from '@/ui/components/Icon/IconRegistry';
 import { FileIcon }             from '@/ui/components/FileIcon/DefaultIconTheme';
 import { useNotificationStore } from '@/store/notificationStore';
@@ -278,6 +279,10 @@ const TreeNodeRow: React.FC<{
   const setChangeFolderExpanded = useGitStore(s => s.setChangeFolderExpanded);
   const selectedPaths = useGitStore(s => s.selectedPaths);
   const toggleSelectedPath = useGitStore(s => s.toggleSelectedPath);
+  const busyActions = useGitStore(s => s.busyActions);
+  const stageMany = useGitStore(s => s.stageMany);
+  const unstageMany = useGitStore(s => s.unstageMany);
+  const setBusyAction = useGitStore(s => s.setBusyAction);
   const folderKey = folderExpandKey(isStaged, node.path);
   const expanded = Boolean(expandedChangeFolders[folderKey]);
   const multiSelectActive = selectedPaths.length > 0;
@@ -331,24 +336,71 @@ const TreeNodeRow: React.FC<{
               }}
               onClick={e => e.stopPropagation()}
             >
-              {action2Icon && onAction2 && (
-                <span
-                  className="git-file-action"
-                  title={folderAction2Title}
-                  onClick={() => childFiles.forEach(p => onAction2(p))}
-                  style={{ display: 'flex', alignItems: 'center', padding: 3, color: 'var(--ms-text-faded)', borderRadius: 3 }}
-                >
-                  <Icon name={action2Icon as any} size={16} />
-                </span>
-              )}
-              <span
-                className="git-file-action"
-                title={folderActionTitle}
-                onClick={() => childFiles.forEach(p => onAction(p))}
-                style={{ display: 'flex', alignItems: 'center', padding: 3, color: 'var(--ms-text-faded)', borderRadius: 3 }}
-              >
-                <Icon name={actionIcon as any} size={16} />
-              </span>
+              {action2Icon && onAction2 && (() => {
+                const folderDiscardKey = `folder-discard:${node.path}`;
+                const folderDiscardBusy = Boolean(busyActions[folderDiscardKey]);
+                return (
+                  <span
+                    className="git-file-action"
+                    title={folderAction2Title}
+                    aria-busy={folderDiscardBusy || undefined}
+                    onClick={() => {
+                      if (folderDiscardBusy) return;
+                      childFiles.forEach(p => onAction2(p));
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      padding: 3,
+                      color: 'var(--ms-text-faded)',
+                      borderRadius: 3,
+                      cursor: folderDiscardBusy ? 'wait' : 'pointer',
+                    }}
+                  >
+                    <Icon
+                      name={(folderDiscardBusy ? 'loading' : action2Icon) as any}
+                      size={16}
+                      className={folderDiscardBusy ? 'spin-animation' : undefined}
+                    />
+                  </span>
+                );
+              })()}
+              {(() => {
+                const folderKeyAction = `folder-${isStaged ? 'unstage' : 'stage'}:${node.path}`;
+                const folderActionBusy = Boolean(busyActions[folderKeyAction]);
+                const handleFolderAction = async () => {
+                  if (folderActionBusy || childFiles.length === 0) return;
+                  setBusyAction(folderKeyAction, true);
+                  try {
+                    if (isStaged) await unstageMany(childFiles);
+                    else await stageMany(childFiles);
+                  } finally {
+                    setBusyAction(folderKeyAction, false);
+                  }
+                };
+                return (
+                  <span
+                    className="git-file-action"
+                    title={folderActionTitle}
+                    aria-busy={folderActionBusy || undefined}
+                    onClick={() => void handleFolderAction()}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      padding: 3,
+                      color: 'var(--ms-text-faded)',
+                      borderRadius: 3,
+                      cursor: folderActionBusy ? 'wait' : 'pointer',
+                    }}
+                  >
+                    <Icon
+                      name={(folderActionBusy ? 'loading' : actionIcon) as any}
+                      size={16}
+                      className={folderActionBusy ? 'spin-animation' : undefined}
+                    />
+                  </span>
+                );
+              })()}
             </div>
             {meta && (
               <span
@@ -391,6 +443,8 @@ const TreeNodeRow: React.FC<{
   }
 
   if (!node.file) return null;
+  const primaryKey = `${isStaged ? 'unstage' : 'stage'}:${node.file.path}`;
+  const secondaryKey = `discard:${node.file.path}`;
   return (
     <ChangedFileItem
       file={node.file}
@@ -402,9 +456,11 @@ const TreeNodeRow: React.FC<{
       onOpenMenu={(x, y, f) => openFileRowContextMenu(x, y, f, isStaged)}
       actionIcon={actionIcon}
       actionTitle={actionTitle}
+      actionLoading={Boolean(busyActions[primaryKey])}
       onAction={onAction}
       action2Icon={action2Icon}
       action2Title={action2Title}
+      action2Loading={Boolean(busyActions[secondaryKey])}
       onAction2={onAction2}
       onClick={() => openGitDiff(node.file!, isStaged)}
     />
@@ -425,6 +481,7 @@ const ChangeTreeList: React.FC<{
   const viewMode = useGitStore(s => s.viewMode);
   const selectedPaths = useGitStore(s => s.selectedPaths);
   const toggleSelectedPath = useGitStore(s => s.toggleSelectedPath);
+  const busyActions = useGitStore(s => s.busyActions);
   const tree = useMemo(() => buildChangeTree(files, cwd), [files, cwd]);
   const settings = useSettingsStore(s => s.settings);
   const metrics = useMemo(() => resolveExplorerMetrics(settings), [settings]);
@@ -467,9 +524,11 @@ const ChangeTreeList: React.FC<{
               onOpenMenu={(x, y, f) => openFileRowContextMenu(x, y, f, isStaged)}
               actionIcon={actionIcon}
               actionTitle={actionTitle}
+              actionLoading={Boolean(busyActions[`${isStaged ? 'unstage' : 'stage'}:${file.path}`])}
               onAction={onAction}
               action2Icon={action2Icon}
               action2Title={action2Title}
+              action2Loading={Boolean(busyActions[`discard:${file.path}`])}
               onAction2={onAction2}
               onClick={() => openGitDiff(file, isStaged)}
             />
@@ -502,9 +561,12 @@ const StagedSection: React.FC = () => {
   const stagedFiles = useGitStore(s => s.stagedFiles);
   const unstageFile = useGitStore(s => s.unstageFile);
   const unstageAll = useGitStore(s => s.unstageAll);
+  const busyActions = useGitStore(s => s.busyActions);
   const expanded = useGitStore(s => s.stagedSectionExpanded);
   const setExpanded = useGitStore(s => s.setStagedSectionExpanded);
   if (stagedFiles.length === 0) return null;
+
+  const isUnstagingAll = Boolean(busyActions['unstageAll'] || busyActions['unstageMany']);
 
   return (
     <Collapsible
@@ -528,10 +590,19 @@ const StagedSection: React.FC = () => {
         <div className="git-subsection-actions">
           <span
             className="git-subsection-action-btn ms-sidebar-action-btn"
-            onClick={e => { e.stopPropagation(); unstageAll(); }}
+            aria-busy={isUnstagingAll || undefined}
+            style={{ cursor: isUnstagingAll ? 'wait' : 'pointer' }}
+            onClick={e => {
+              e.stopPropagation();
+              if (!isUnstagingAll) void unstageAll();
+            }}
             title={t('Unstage All')}
           >
-            <Icon name="remove" size={18} />
+            <Icon
+              name={isUnstagingAll ? 'loading' : 'remove'}
+              size={18}
+              className={isUnstagingAll ? 'spin-animation' : undefined}
+            />
           </span>
         </div>
       }
@@ -554,81 +625,147 @@ const UnstagedSection: React.FC = () => {
   const unstagedFiles = useGitStore(s => s.unstagedFiles);
   const stageFile = useGitStore(s => s.stageFile);
   const stageAll = useGitStore(s => s.stageAll);
+  const stageAllTracked = useGitStore(s => s.stageAllTracked);
+  const stageAllUntracked = useGitStore(s => s.stageAllUntracked);
   const discardFile = useGitStore(s => s.discardFile);
+  const discardAll = useGitStore(s => s.discardAll);
+  const busyActions = useGitStore(s => s.busyActions);
   const expanded = useGitStore(s => s.unstagedSectionExpanded);
   const setExpanded = useGitStore(s => s.setUnstagedSectionExpanded);
+  const [stageModalOpen, setStageModalOpen] = useState(false);
+
   if (unstagedFiles.length === 0) return null;
 
-  const handleDiscardAll = () => {
-    const notif = useNotificationStore.getState();
-    let nid = '';
-    nid = notif.addNotification({
-      type: 'confirmation', title: t('Discard All Changes'), source: t('Git'),
-      message: t('Discard ALL unstaged changes? This cannot be undone.'),
-      actions: [
-        {
-          label: t('Discard All'), variant: 'type1',
-          customStyle: { backgroundColor: '#d32f2f', color: '#fff', borderColor: '#d32f2f' },
-          onClick: async () => {
-            notif.removeNotification(nid);
-            unstagedFiles.forEach(f => {
-              if (!f.isDirectory) discardFile(f.path);
-            });
-          },
-        },
-        { label: t('Cancel'), onClick: () => notif.removeNotification(nid) },
-      ],
-    });
+  const trackedCount = unstagedFiles.filter(f => f.status !== 'untracked').length;
+  const untrackedCount = unstagedFiles.filter(f => f.status === 'untracked').length;
+  const isStagingAll = Boolean(busyActions['stageAll']);
+  const isStagingTracked = Boolean(busyActions['stageAllTracked']);
+  const isStagingUntracked = Boolean(busyActions['stageAllUntracked']);
+  const isAnyStagingAll = isStagingAll || isStagingTracked || isStagingUntracked || Boolean(busyActions['stageMany']);
+  const isDiscardingAll = Boolean(busyActions['discardAll']);
+
+  const runAndCloseStageModal = async (fn: () => Promise<void>) => {
+    await fn();
+    setStageModalOpen(false);
   };
 
   return (
-    <Collapsible
-      headerClassName="ms-git-subsection-header"
-      title={
-        <span style={{ fontSize: '12px', fontWeight: 600 }}>
-          {t('Changes')}&nbsp;
-          <span style={{
-            background: 'var(--ms-bg-surface, var(--ms-icon-hover-bg))', borderRadius: '10px',
-            padding: '0 6px', fontSize: '10px', color: 'var(--ms-text-faded)',
-          }}>
-            {unstagedFiles.length}
+    <>
+      <Collapsible
+        headerClassName="ms-git-subsection-header"
+        title={
+          <span style={{ fontSize: '12px', fontWeight: 600 }}>
+            {t('Changes')}&nbsp;
+            <span style={{
+              background: 'var(--ms-bg-surface, var(--ms-icon-hover-bg))', borderRadius: '10px',
+              padding: '0 6px', fontSize: '10px', color: 'var(--ms-text-faded)',
+            }}>
+              {unstagedFiles.length}
+            </span>
           </span>
-        </span>
-      }
-      expanded={expanded}
-      onToggle={() => setExpanded(!expanded)}
-      showGuideLine={true}
-      onHeaderContextMenu={e => openCollapseContextMenu(e, { kind: 'section', section: 'unstaged', onDiscardAll: handleDiscardAll })}
-      rightActions={
-        <div className="git-subsection-actions">
-          <span
-            className="git-subsection-action-btn ms-sidebar-action-btn"
-            onClick={e => { e.stopPropagation(); handleDiscardAll(); }}
-            title={t('Discard All')}
+        }
+        expanded={expanded}
+        onToggle={() => setExpanded(!expanded)}
+        showGuideLine={true}
+        onHeaderContextMenu={e => openCollapseContextMenu(e, { kind: 'section', section: 'unstaged', onDiscardAll: () => void discardAll() })}
+        rightActions={
+          <div className="git-subsection-actions">
+            <span
+              className="git-subsection-action-btn ms-sidebar-action-btn"
+              aria-busy={isDiscardingAll || undefined}
+              style={{ cursor: isDiscardingAll ? 'wait' : 'pointer' }}
+              onClick={e => {
+                e.stopPropagation();
+                if (!isDiscardingAll) void discardAll();
+              }}
+              title={t('Discard All')}
+            >
+              <Icon
+                name={isDiscardingAll ? 'loading' : 'discard'}
+                size={18}
+                className={isDiscardingAll ? 'spin-animation' : undefined}
+              />
+            </span>
+            <span
+              className="git-subsection-action-btn ms-sidebar-action-btn"
+              aria-busy={isAnyStagingAll || undefined}
+              style={{ cursor: isAnyStagingAll ? 'wait' : 'pointer' }}
+              onClick={e => {
+                e.stopPropagation();
+                if (!isAnyStagingAll) setStageModalOpen(true);
+              }}
+              title={t('Stage All')}
+            >
+              <Icon
+                name={isAnyStagingAll ? 'loading' : 'add'}
+                size={18}
+                className={isAnyStagingAll ? 'spin-animation' : undefined}
+              />
+            </span>
+          </div>
+        }
+      >
+        <ChangeTreeList
+          files={unstagedFiles}
+          isStaged={false}
+          actionIcon="add"
+          actionTitle="Stage"
+          onAction={stageFile}
+          action2Icon="discard"
+          action2Title="Discard Changes"
+          onAction2={discardFile}
+        />
+      </Collapsible>
+
+      <Modal
+        isOpen={stageModalOpen}
+        title={t('Stage Changes')}
+        iconName="add"
+        onClose={() => { if (!isAnyStagingAll) setStageModalOpen(false); }}
+        closeOnBackdrop={!isAnyStagingAll}
+        footerActions={
+          <Button variant="type1" disabled={isAnyStagingAll} onClick={() => setStageModalOpen(false)}>
+            {t('Cancel')}
+          </Button>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px 0' }}>
+          <div style={{ fontSize: '12px', color: 'var(--ms-text-faded)', marginBottom: '4px' }}>
+            {t('Choose which changes to stage ({0} total):', unstagedFiles.length)}
+          </div>
+          <Button
+            variant="type2"
+            fullWidth
+            loading={isStagingAll}
+            disabled={isAnyStagingAll && !isStagingAll}
+            icon={<Icon name="add" size={14} />}
+            onClick={() => void runAndCloseStageModal(stageAll)}
           >
-            <Icon name="discard" size={18} />
-          </span>
-          <span
-            className="git-subsection-action-btn ms-sidebar-action-btn"
-            onClick={e => { e.stopPropagation(); stageAll(); }}
-            title={t('Stage All')}
+            {t('Stage All Changes ({0})', unstagedFiles.length)}
+          </Button>
+          <Button
+            variant="type1"
+            fullWidth
+            loading={isStagingTracked}
+            disabled={trackedCount === 0 || (isAnyStagingAll && !isStagingTracked)}
+            icon={<Icon name="diff-modified" size={14} />}
+            onClick={() => void runAndCloseStageModal(stageAllTracked)}
           >
-            <Icon name="add" size={18} />
-          </span>
+            {t('Stage Tracked Only ({0})', trackedCount)}
+          </Button>
+          <Button
+            variant="type1"
+            fullWidth
+            loading={isStagingUntracked}
+            disabled={untrackedCount === 0 || (isAnyStagingAll && !isStagingUntracked)}
+            icon={<Icon name="new-file" size={14} />}
+            onClick={() => void runAndCloseStageModal(stageAllUntracked)}
+          >
+            {t('Stage Untracked Only ({0})', untrackedCount)}
+          </Button>
         </div>
-      }
-    >
-      <ChangeTreeList
-        files={unstagedFiles}
-        isStaged={false}
-        actionIcon="add"
-        actionTitle="Stage"
-        onAction={stageFile}
-        action2Icon="discard"
-        action2Title="Discard Changes"
-        onAction2={discardFile}
-      />
-    </Collapsible>
+      </Modal>
+    </>
   );
 };
 
@@ -643,6 +780,7 @@ const BatchSelectionBar: React.FC = () => {
   const unstageMany = useGitStore(s => s.unstageMany);
   const discardMany = useGitStore(s => s.discardMany);
   const clearSelection = useGitStore(s => s.clearSelection);
+  const busyActions = useGitStore(s => s.busyActions);
 
   if (selectedPaths.length === 0) return null;
 
@@ -650,6 +788,8 @@ const BatchSelectionBar: React.FC = () => {
   const unstagedSet = new Set(unstagedFiles.map(f => f.path));
   const canStage = selectedPaths.some(p => unstagedSet.has(p));
   const canUnstage = selectedPaths.some(p => stagedSet.has(p));
+  const isStagingMany = Boolean(busyActions['stageMany']);
+  const isUnstagingMany = Boolean(busyActions['unstageMany']);
 
   const handleDiscardSelected = () => {
     const targets = selectedPaths.filter(p => unstagedSet.has(p));
@@ -697,6 +837,8 @@ const BatchSelectionBar: React.FC = () => {
       {canStage && (
         <Button
           variant="type2"
+          loading={isStagingMany}
+          loadingSize={12}
           onClick={() => void stageMany(selectedPaths.filter(p => unstagedSet.has(p)))}
           style={{ padding: '3px 7px', fontSize: '11px' }}
         >
@@ -706,6 +848,8 @@ const BatchSelectionBar: React.FC = () => {
       {canUnstage && (
         <Button
           variant="type2"
+          loading={isUnstagingMany}
+          loadingSize={12}
           onClick={() => void unstageMany(selectedPaths.filter(p => stagedSet.has(p)))}
           style={{ padding: '3px 7px', fontSize: '11px' }}
         >

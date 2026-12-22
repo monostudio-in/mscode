@@ -156,3 +156,12 @@ html[dir="rtl"] code {
 html[dir="rtl"] .ms-rtl-flip {
   transform: scaleX(-1);
 }
+
+@keyframes ms-global-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spin-animation {
+  animation: ms-global-spin 0.9s linear infinite;
+}

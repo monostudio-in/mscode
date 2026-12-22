@@ -8,7 +8,9 @@ import {
   runVisible,
   runShellOutput,
   shellQuote,
+  getSafeCwd,
   isSharedStorage,
+  clearVirtualDeclined,
   askVirtualGitConsent,
   enableVirtualGit,
   migrateRootVirtualPointerToMscode,
@@ -28,6 +30,7 @@ function isPermissionError(msg: string): boolean {
     m.includes('operation not permitted') ||
     m.includes('read-only file system') ||
     m.includes('unable to create') ||
+    m.includes('could not lock config file') ||
     m.includes('invalid path') ||
     m.includes('failed to create')
   );
@@ -35,17 +38,37 @@ function isPermissionError(msg: string): boolean {
 
 /**
  * git init — always try a normal repo first.
- * If sdcard rejects .git, prompt for virtual separate-git-dir in `.mscode/.git`.
+ * If sdcard rejects .git, clean up any partial .git left behind, then prompt
+ * for virtual separate-git-dir in `.mscode/.git`.
  */
 export async function init(cwd: string, defaultBranch = 'main'): Promise<void> {
+  const safeCwd = getSafeCwd(cwd).replace(/\/+$/, '');
+  const rootGitPath = `${safeCwd}/.git`;
+  const onShared = isSharedStorage(cwd);
+  let hadGitDirBeforeInit = false;
+
+  if (onShared) {
+    clearVirtualDeclined(cwd);
+    const checkRes = await runShellOutput(
+      `[ -e ${shellQuote(rootGitPath)} ] && echo "yes" || echo "no"`,
+      '/',
+    ).catch(() => ({ exitCode: 1, output: 'no' }));
+    hadGitDirBeforeInit = checkRes.exitCode === 0 && checkRes.output.trim() === 'yes';
+  }
+
   try {
-    await runVisible(`init -b ${shellQuote(defaultBranch)}`, cwd);
+    await runVisible(`init -b ${shellQuote(defaultBranch)}`, cwd, false);
     await applyCoreConfig(cwd);
     return;
   } catch (e: any) {
     const msg = e?.message || String(e);
-    if (!isSharedStorage(cwd) || !isPermissionError(msg)) {
+    if (!onShared || !isPermissionError(msg)) {
       throw e;
+    }
+
+    // Remove half-initialized .git directory so enableVirtualGit creates a clean virtual repo
+    if (!hadGitDirBeforeInit) {
+      await runShellOutput(`rm -rf ${shellQuote(rootGitPath)}`, '/').catch(() => {});
     }
 
     const ok = await askVirtualGitConsent(
@@ -66,8 +89,12 @@ export async function clone(url: string, parentDir: string): Promise<void> {
   const targetName = url.split('/').pop()?.replace(/\.git$/i, '') || 'repo';
   const repoCwd = `${parentDir}/${targetName}`;
 
+  if (isSharedStorage(parentDir)) {
+    clearVirtualDeclined(parentDir);
+  }
+
   try {
-    await runVisible(`clone ${shellQuote(url)} ${shellQuote(targetName)}`, parentDir);
+    await runVisible(`clone ${shellQuote(url)} ${shellQuote(targetName)}`, parentDir, false);
   } catch (e: any) {
     const msg = e?.message || String(e);
     if (!isSharedStorage(parentDir) || !isPermissionError(msg)) {
@@ -87,6 +114,7 @@ export async function clone(url: string, parentDir: string): Promise<void> {
     await runVisible(
       `clone --separate-git-dir=${shellQuote(internalGitDir)} ${shellQuote(url)} ${shellQuote(targetName)}`,
       parentDir,
+      false,
     );
     await migrateRootVirtualPointerToMscode(repoCwd);
   }

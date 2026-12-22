@@ -35,6 +35,8 @@ export const createUISlice: StateCreator<GitState, [], [], UISlice> = (set) => {
     unstagedSectionExpanded: true,
     mergeSectionExpanded:    true,
     expandedChangeFolders:   {},
+    busyActions:             {},
+    isIdentityLoading:       false,
 
     setCommitMessage:   (msg)  => set({ commitMessage: msg }),
     toggleRepositories: ()     => set(s => ({ showRepositories: !s.showRepositories })),
@@ -95,5 +97,15 @@ export const createUISlice: StateCreator<GitState, [], [], UISlice> = (set) => {
       return { expandedChangeFolders: next };
     }),
     replaceExpandedChangeFolders: (map) => set({ expandedChangeFolders: map }),
+    setBusyAction: (key, busy) => set(s => {
+      if (busy) {
+        if (s.busyActions[key]) return s;
+        return { busyActions: { ...s.busyActions, [key]: true } };
+      }
+      if (!s.busyActions[key]) return s;
+      const next = { ...s.busyActions };
+      delete next[key];
+      return { busyActions: next };
+    }),
   };
 };
