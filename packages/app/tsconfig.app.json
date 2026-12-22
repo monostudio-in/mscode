@@ -23,7 +23,6 @@
       "@mono/editor": ["../mono-editor/src/index.ts"],
       "@mono/editor/preview": ["../mono-editor/src/preview/index.ts"],
       "@mono/editor/react": ["../mono-editor/src/react/MonoEditor.tsx"],
-      "@monostudio/smart-name": ["../smart-name/src/index.ts"],
       "typescript": ["./node_modules/typescript/lib/typescript.d.ts"],
       "typescript/*": ["./node_modules/typescript/*"],
       "react": ["./node_modules/@types/react/index.d.ts"],
@@ -35,7 +34,6 @@
   "include": [
     "src",
     "../mono-editor/src",
-    "../smart-name/src",
     "../sdk/msce/shared/types/**/*.d.ts"
   ],
   "exclude": [

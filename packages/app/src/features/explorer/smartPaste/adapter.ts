@@ -6,7 +6,7 @@ import {
   createEngine,
   type LanguageCatalog,
   type SmartNameEngine,
-} from '@monostudio/smart-name';
+} from 'smart-name';
 
 let cachedCatalog: LanguageCatalog | null = null;
 let cachedEngine: SmartNameEngine | null = null;

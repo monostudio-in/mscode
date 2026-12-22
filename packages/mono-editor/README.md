@@ -1,34 +1,53 @@
-# Mono Editor (`@mono/editor`)
+# @monostudio/smart-name
 
-Canvas-rendered code editor for **Mono Studio** and other apps.
+Offline, zero-dependency TypeScript engine that classifies pasted text (filename vs. content), detects language and document structure, learns sibling naming templates, extracts topic terms, and produces ranked filename candidates.
 
-- **Not Monaco** — no Monaco dependency.
-- **Smooth** — paints only the visible viewport on `<canvas>`.
-- **API module** — `createMonoEditor(host, options)` works without the IDE shell.
+## Install
 
-## Install (monorepo)
-
-```ts
-import { createMonoEditor } from '@mono/editor';
+```bash
+npm install @monostudio/smart-name
 ```
 
-## Quick start
+## Usage
 
 ```ts
-const host = document.getElementById('editor')!;
-const editor = createMonoEditor(host, {
-  value: 'function hello() {\n  return 1;\n}\n',
-  language: 'javascript',
-  fontSize: 14,
-  lineNumbers: 'on',
+import { createEngine } from '@monostudio/smart-name';
+
+const engine = createEngine();
+const result = engine.analyzeSync({
+  text: '<script setup lang="ts">\nconst count = ref(0)\n</script>\n<template><div /></template>',
+  siblings: [],
 });
 
-editor.onDidChangeModelContent(() => {
-  console.log(editor.getValue());
-});
+console.log(result.language?.id, result.autoFillName, result.candidates);
 ```
 
-## Status
+Quick helper using the default engine:
 
-Phase 0: model, canvas paint, basic input, scroll.
-See `docs/MONO_EDITOR_PLAN.md`.
+```ts
+import { analyzeClipboard } from '@monostudio/smart-name';
+
+const analysis = analyzeClipboard('export function sum(a: number, b: number) { return a + b; }');
+console.log(analysis.autoFillName);
+```
+
+CommonJS is also supported:
+
+```js
+const { createEngine } = require('@monostudio/smart-name');
+```
+
+## Host Injection
+
+Pass custom host adapters to `createEngine(options)`:
+
+- `catalog`: `LanguageCatalog` (defaults to built-in profile catalog)
+- `listing`: `FileListing` (async sibling name listing for `analyze()`)
+- `scheduler`: `Scheduler` (yield/clock hooks)
+- `dict`: `DictLoader` (optional lazy dictionary loader hook)
+- `stages`: toggle individual pipeline stages (`classify`, `preprocess`, `detect`, `symbols`, `topic`, `template`, `rules`, `rank`)
+
+## License
+
+MIT © Mono Studio
+

@@ -1,22 +1,18 @@
 {
   "compilerOptions": {
     "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "noEmit": true,
     "strict": false,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "erasableSyntaxOnly": true,
-    "paths": {
-      "@common/*": ["./src/common/*"],
-      "@platform/*": ["./src/platform/*"],
-      "@browser/*": ["./src/browser/*"],
-      "@contrib/*": ["./src/contrib/*"],
-      "@api/*": ["./src/api/*"]
-    }
+    "rootDir": "./src",
+    "noEmit": true,
+    "declaration": true,
+    "stripInternal": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true
   },
-  "include": ["src", "dev"],
-  "exclude": ["src/react", "src/platform/haptic/haptic.ts"]
+  "include": ["src/**/*.ts"]
 }
