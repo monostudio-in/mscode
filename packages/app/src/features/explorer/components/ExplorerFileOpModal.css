@@ -1,0 +1,299 @@
+/* packages/app/src/features/explorer/components/ExplorerFileOpModal.css */
+
+.ms-fileop-modal .ms-modal-body {
+  padding-top: 8px;
+  padding-bottom: 12px;
+}
+
+.ms-fileop-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ms-fileop-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ms-fileop-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-main);
+  color: var(--ms-accent);
+  position: relative;
+  overflow: hidden;
+}
+
+.ms-fileop-badge--delete {
+  color: var(--ms-error, #f14c4c);
+  border-color: color-mix(in srgb, var(--ms-error, #f14c4c) 38%, transparent);
+  background: color-mix(in srgb, var(--ms-error, #f14c4c) 12%, transparent);
+}
+
+.ms-fileop-badge--move,
+.ms-fileop-badge--copy {
+  color: var(--ms-accent);
+  border-color: color-mix(in srgb, var(--ms-accent) 38%, transparent);
+  background: color-mix(in srgb, var(--ms-accent) 12%, transparent);
+}
+
+.ms-fileop-badge--done {
+  color: var(--ms-success, #3ddc84);
+  border-color: color-mix(in srgb, var(--ms-success, #3ddc84) 40%, transparent);
+  background: color-mix(in srgb, var(--ms-success, #3ddc84) 12%, transparent);
+}
+
+.ms-fileop-badge--cancelled {
+  color: var(--ms-warning, #e5b822);
+  border-color: color-mix(in srgb, var(--ms-warning, #e5b822) 40%, transparent);
+  background: color-mix(in srgb, var(--ms-warning, #e5b822) 12%, transparent);
+}
+
+.ms-fileop-badge--active {
+  animation: ms-fileop-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes ms-fileop-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+.ms-fileop-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.ms-fileop-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ms-text-bright);
+  line-height: 1.3;
+}
+
+.ms-fileop-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ms-text-faded);
+  line-height: 1.35;
+}
+
+.ms-fileop-progress-track {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ms-bg-main);
+  border: 1px solid var(--ms-border-light);
+}
+
+.ms-fileop-progress-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
+  background: var(--ms-accent);
+}
+
+.ms-fileop-progress-fill--delete {
+  background: var(--ms-error, #f14c4c);
+}
+
+.ms-fileop-progress-fill--done {
+  background: var(--ms-success, #3ddc84);
+}
+
+.ms-fileop-progress-fill--cancelled {
+  background: var(--ms-warning, #e5b822);
+}
+
+/* Shining left-to-right push wave */
+.ms-fileop-progress-fill--active::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.22) 30%,
+    rgba(255, 255, 255, 0.72) 55%,
+    rgba(255, 255, 255, 0.18) 80%,
+    transparent 100%
+  );
+  animation: ms-fileop-push-shine 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+.ms-fileop-progress-fill--indeterminate {
+  width: 42% !important;
+  animation: ms-fileop-indeterminate 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes ms-fileop-push-shine {
+  0% { transform: translateX(-115%); }
+  100% { transform: translateX(260%); }
+}
+
+@keyframes ms-fileop-indeterminate {
+  0% { transform: translateX(-105%); }
+  100% { transform: translateX(255%); }
+}
+
+.ms-fileop-current {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-main);
+  min-width: 0;
+}
+
+.ms-fileop-current-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.ms-fileop-current-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ms-fileop-current-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ms-text-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-fileop-current-path {
+  font-size: 11px;
+  color: var(--ms-text-faded);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-fileop-more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ms-text-faded);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ms-fileop-more-toggle:hover,
+.ms-fileop-more-toggle:active {
+  background: var(--ms-bg-hover, rgba(255, 255, 255, 0.06));
+  color: var(--ms-text-bright);
+}
+
+.ms-fileop-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 7px;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-main);
+}
+
+.ms-fileop-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--ms-text-faded);
+  padding: 0 2px;
+}
+
+.ms-fileop-stat-val {
+  color: var(--ms-text-bright);
+  font-weight: 600;
+}
+
+.ms-fileop-stat-val--err {
+  color: var(--ms-error, #f14c4c);
+}
+
+.ms-fileop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 170px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ms-fileop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  min-width: 0;
+}
+
+.ms-fileop-row-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--ms-text-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-fileop-row-status {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  color: var(--ms-success, #3ddc84);
+}
+
+.ms-fileop-row-status--failed {
+  color: var(--ms-error, #f14c4c);
+}
+
+.ms-fileop-footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-fileop-badge--active,
+  .ms-fileop-progress-fill--active::after,
+  .ms-fileop-progress-fill--indeterminate {
+    animation: none;
+  }
+}

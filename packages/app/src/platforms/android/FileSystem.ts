@@ -474,21 +474,70 @@ export class AndroidFileSystem implements IFileSystem {
    */
   async delete(path: string): Promise<void> {
     if (path.startsWith('content://')) {
-      await this.withSafFallback(
-        'delete',
-        async () => {
-          const SafStorage = this.getSafStorage();
-          await SafStorage.deleteDocument({ uri: path });
-        },
-        async () => {
-          try {
-            await Filesystem.deleteFile({ path });
-          } catch {
-            await Filesystem.rmdir({ path, recursive: true });
+      const SafStorage = this.getSafStorage();
+      try {
+        await SafStorage.deleteDocument({ uri: path });
+        return;
+      } catch (safErr) {
+        // On Android SAF, deleting a non-empty folder directly often fails.
+        // Fall back to Linux-style level-by-level bottom-up deletion (deepest children first).
+        try {
+          const children = await this.listSafChildren(path);
+          if (children.length > 0) {
+            const levels: SafFileEntry[][] = [];
+            let currentLevel: { path: string; isDirectory: boolean; name: string }[] = children;
+            const visited = new Set<string>([path]);
+            while (currentLevel.length > 0) {
+              const mapped: SafFileEntry[] = currentLevel.map((c) => ({
+                name: c.name,
+                isDirectory: c.isDirectory,
+                uri: c.path,
+                path: c.path,
+              }));
+              levels.push(mapped);
+              const nextLevel: { path: string; isDirectory: boolean; name: string }[] = [];
+              for (const entry of currentLevel) {
+                if (entry.isDirectory && !visited.has(entry.path)) {
+                  visited.add(entry.path);
+                  const sub = await this.listSafChildren(entry.path);
+                  nextLevel.push(...sub);
+                }
+              }
+              currentLevel = nextLevel;
+            }
+            for (let lvl = levels.length - 1; lvl >= 0; lvl--) {
+              const items = levels[lvl]!;
+              const BATCH = 4;
+              for (let i = 0; i < items.length; i += BATCH) {
+                const slice = items.slice(i, i + BATCH);
+                await Promise.all(
+                  slice.map((item) => SafStorage.deleteDocument({ uri: item.uri })),
+                );
+              }
+            }
+            await SafStorage.deleteDocument({ uri: path });
+            return;
           }
-        },
-      );
-      return;
+        } catch {
+          /* fall through to Capacitor Filesystem fallback below */
+        }
+
+        try {
+          await Filesystem.deleteFile({ path });
+          return;
+        } catch {
+          try {
+            await Filesystem.rmdir({ path, recursive: true });
+            return;
+          } catch (fallbackErr) {
+            console.warn('[AndroidFileSystem] delete failed on SAF and Filesystem fallback', {
+              safErr,
+              fallbackErr,
+            });
+            throw safErr;
+          }
+        }
+      }
     }
 
     const locationOpts = this.buildLocationOptions(path);

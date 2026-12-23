@@ -3,7 +3,9 @@
   "panels": {
     "explorer": {
       "expanded": {
-        "symbols": false
+        "symbols": false,
+        "files": false,
+        "explorer-visualizer": true
       },
       "heights": {}
     },

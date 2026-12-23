@@ -5,6 +5,7 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 export interface PersistedPanelLayoutState {
   expanded?: Record<string, boolean>;
   heights?: Record<string, number | 'auto'>;
+  hidden?: Record<string, boolean>;
 }
 
 export interface PersistedSidebarStateFile {
@@ -34,6 +35,7 @@ function cloneState(state?: PersistedSidebarStateFile): PersistedSidebarStateFil
     panels[panelId] = {
       expanded: panelState.expanded ? { ...panelState.expanded } : {},
       heights: panelState.heights ? { ...panelState.heights } : {},
+      hidden: panelState.hidden ? { ...panelState.hidden } : {},
     };
   }
   return { version: 1, panels };
@@ -85,6 +87,7 @@ export function getCachedPanelLayout(
   return {
     expanded: panel?.expanded ? { ...panel.expanded } : {},
     heights: panel?.heights ? { ...panel.heights } : {},
+    hidden: panel?.hidden ? { ...panel.hidden } : {},
   };
 }
 
@@ -114,6 +117,7 @@ export async function loadWorkspaceSidebarLayout(
             cloned.panels[pid] = {
               expanded: { ...(cloned.panels[pid]?.expanded ?? {}), ...(pstate.expanded ?? {}) },
               heights: { ...(cloned.panels[pid]?.heights ?? {}), ...(pstate.heights ?? {}) },
+              hidden: { ...(cloned.panels[pid]?.hidden ?? {}), ...(pstate.hidden ?? {}) },
             };
           }
         }
@@ -153,11 +157,12 @@ export function persistPanelLayoutPatch(
   const normWs = normalizeWs(workspacePath);
   const key = cacheKey(normWs);
   const current = cloneState(memoryCache.get(key) ?? readLocalCache(key) ?? undefined);
-  const existingPanel = current.panels[panelId] ?? { expanded: {}, heights: {} };
+  const existingPanel = current.panels[panelId] ?? { expanded: {}, heights: {}, hidden: {} };
 
   current.panels[panelId] = {
     expanded: patch.expanded ? { ...patch.expanded } : { ...(existingPanel.expanded ?? {}) },
     heights: patch.heights ? { ...patch.heights } : { ...(existingPanel.heights ?? {}) },
+    hidden: patch.hidden ? { ...patch.hidden } : { ...(existingPanel.hidden ?? {}) },
   };
 
   memoryCache.set(key, current);

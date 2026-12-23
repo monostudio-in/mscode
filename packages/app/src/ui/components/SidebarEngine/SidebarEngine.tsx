@@ -86,6 +86,9 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
   const [heightMap, setHeightMap] = useState<Record<string, number | 'auto'>>(() => {
     return getCachedPanelLayout(useExplorerStore.getState().workspacePath, panelDef.activityBarId).heights ?? {};
   });
+  const [hiddenMap, setHiddenMap] = useState<Record<string, boolean>>(() => {
+    return getCachedPanelLayout(useExplorerStore.getState().workspacePath, panelDef.activityBarId).hidden ?? {};
+  });
   const [containerHeight, setContainerHeight] = useState(0);
   const [autoContentHeights, setAutoContentHeights] = useState<Record<string, number>>({});
 
@@ -97,11 +100,13 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
     const cached = getCachedPanelLayout(workspacePath, panelDef.activityBarId);
     setExpandedMap(cached.expanded ?? {});
     setHeightMap(cached.heights ?? {});
+    setHiddenMap(cached.hidden ?? {});
 
     void loadWorkspaceSidebarLayout(workspacePath, panelDef.activityBarId).then((loaded) => {
       if (!alive) return;
       setExpandedMap(loaded.expanded ?? {});
       setHeightMap(loaded.heights ?? {});
+      setHiddenMap(loaded.hidden ?? {});
     });
 
     return () => {
@@ -142,16 +147,24 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
     });
   }, [workspacePath, panelDef.activityBarId]);
 
+  const isSectionHidden = useCallback((s: SidebarSectionDef): boolean => {
+    if (s.permanent) return false;
+    if (Object.prototype.hasOwnProperty.call(hiddenMap, s.id)) {
+      return Boolean(hiddenMap[s.id]);
+    }
+    return Boolean(s.hidden);
+  }, [hiddenMap]);
+
   const visibleSections = useMemo(() => {
     return panelDef.sections.filter(s => {
-      // If it's explicitly hidden by user, return false immediately
-      if (s.hidden) return false;
+      // If it's explicitly hidden by user or default, return false immediately
+      if (isSectionHidden(s)) return false;
       
       if (s.when === undefined) return true;
       if (typeof s.when === 'boolean') return s.when;
       return contextKeyService.evaluate(s.when);
     });
-  }, [panelDef.sections]);
+  }, [panelDef.sections, isSectionHidden]);
   
   const expandedSections = useMemo(() => visibleSections.filter(s => isExpanded(s)), [visibleSections, isExpanded]);
   const lastExpandedId = expandedSections[expandedSections.length - 1]?.id;
@@ -367,16 +380,24 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
               : (sec.viewLabel || sec.id);
             const isPermanent = Boolean(override.disabled ?? sec.permanent);
 
+            const effectiveHidden = isSectionHidden(sec);
+
             generatedItems.push({
               id: `toggle-${sec.id}`,
               label: override.label || fallbackTitle,
-              checked: isPermanent ? true : !sec.hidden,
+              checked: isPermanent ? true : !effectiveHidden,
               disabled: isPermanent,
               order: override.order ?? 10, 
               onClick: (e) => {
                 if (isPermanent) return;
                 if (override.onClick) override.onClick(e);
-                sidebarRegistry.setSectionVisibility(panelDef.activityBarId, sec.id, !!sec.hidden);
+                const nextHidden = !effectiveHidden;
+                setHiddenMap(prev => {
+                  const next = { ...prev, [sec.id]: nextHidden };
+                  persistPanelLayoutPatch(workspacePath, panelDef.activityBarId, { hidden: next });
+                  return next;
+                });
+                sidebarRegistry.setSectionVisibility(panelDef.activityBarId, sec.id, !nextHidden);
               }
             });
           });
@@ -413,7 +434,7 @@ export const SidebarEngine: React.FC<{ panelDef: SidebarPanelDef }> = ({ panelDe
       
       return newAction;
     });
-  }, [panelDef.sections, panelDef.activityBarId]);
+  }, [panelDef.sections, panelDef.activityBarId, isSectionHidden, workspacePath]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>

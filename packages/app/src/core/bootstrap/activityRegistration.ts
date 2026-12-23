@@ -50,21 +50,21 @@ export function bootstrapActivity() {
   bootstrapExtensions();
 
   registerItem({
-    id: 'github-account', icon: 'account', label: 'Accounts',
+    id: 'about-btn', icon: 'info', label: 'About',
     priority: 10, position: 'bottom', openSidebarContent: false,
+    onClick: () => void commands.executeCommand('workbench.action.showAbout'),
+  });
+
+  registerItem({
+    id: 'github-account', icon: 'account', label: 'Accounts',
+    priority: 20, position: 'bottom', openSidebarContent: false,
     onClick: (e?: MouseEvent) => _handleAccountClick(e),
   });
 
   registerItem({
     id: 'settings-btn', icon: 'settings', label: 'Settings',
-    priority: 20, position: 'bottom', openSidebarContent: false,
-    onClick: (e?: MouseEvent) => _handleSettingsClick(e),
-  });
-
-  registerItem({
-    id: 'about-btn', icon: 'info', label: 'About',
     priority: 30, position: 'bottom', openSidebarContent: false,
-    onClick: () => void commands.executeCommand('workbench.action.showAbout'),
+    onClick: (e?: MouseEvent) => _handleSettingsClick(e),
   });
 }
 
