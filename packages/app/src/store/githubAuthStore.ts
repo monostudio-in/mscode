@@ -81,6 +81,16 @@ interface GithubAuthState {
 
 const AUTH_FILE = 'storage/user/github_auth.json';
 let authListenerInitialized = false;
+const pendingTokenWaiters = new Map<string, Array<(token: string | null) => void>>();
+
+function resolvePendingTokenWaiters(extId: string, token: string | null): void {
+  const waiters = pendingTokenWaiters.get(extId);
+  if (!waiters) return;
+  pendingTokenWaiters.delete(extId);
+  for (const fn of waiters) {
+    fn(token);
+  }
+}
 
 async function applyGitConfig(name: string, email: string): Promise<void> {
   if (!name || !email) return;
@@ -248,6 +258,17 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
 
       if (activeUser && (!activeUser.provider || activeUser.provider === 'github')) {
         set({ token: activeToken, user: activeUser, isAuthenticated: true, isAuthenticating: false, trustedExtensions: savedExtensions });
+        if (activeToken) {
+          try {
+            await Filesystem.writeFile({
+              path: AUTH_FILE,
+              data: JSON.stringify({ token: activeToken, user: activeUser, trustedExtensions: savedExtensions }),
+              directory: Directory.Data,
+              encoding: Encoding.UTF8,
+              recursive: true,
+            });
+          } catch { /* ignore on web stub */ }
+        }
         await applyGitConfig(activeUser.name || activeUser.login, activeUser.email);
       }
 
@@ -352,6 +373,13 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
         return resolve(state.token);
       }
 
+      const existingWaiters = pendingTokenWaiters.get(extId);
+      if (existingWaiters) {
+        existingWaiters.push(resolve);
+        return;
+      }
+      pendingTokenWaiters.set(extId, [resolve]);
+
       const isPreviouslyDenied = state.trustedExtensions[extId]?.granted === false;
       const gatekeeperNotifId = `gatekeeper-auth-${extId}`;
 
@@ -373,7 +401,7 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
                 await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true });
               } catch { /* ignore */ }
 
-              resolve(get().token || null);
+              resolvePendingTokenWaiters(extId, get().token || null);
             }
           },
           {
@@ -384,7 +412,7 @@ export const useGithubAuthStore = create<GithubAuthState>((set, get) => ({
               try {
                 await Filesystem.writeFile({ path: AUTH_FILE, data: JSON.stringify({ token: get().token, user: get().user, trustedExtensions: newExts }), directory: Directory.Data, encoding: Encoding.UTF8, recursive: true });
               } catch { /* ignore */ }
-              resolve(null);
+              resolvePendingTokenWaiters(extId, null);
             }
           }
         ]

@@ -22,6 +22,7 @@ import {
   resolveFolderForPath,
   type WorkspaceFolder,
 } from '@/features/workspace/workspacePathResolver';
+import { handleGitAuthErrors } from '@/features/git/utils/gitErrorHandler';
 
 type FolderChangeTabMode = 'keepAll' | 'workspaceOnly' | 'closeAll';
 
@@ -545,12 +546,7 @@ export function registerExplorerActions(): void {
           });
         } catch (err: any) {
           notif.removeNotification(loadingId);
-          notif.addNotification({
-            type: 'error',
-            title: 'Clone Failed',
-            source: 'Git',
-            message: err?.message ?? 'Could not clone remote repository.',
-          });
+          handleGitAuthErrors(err, 'Clone Failed');
         }
       };
 
@@ -563,10 +559,10 @@ export function registerExplorerActions(): void {
         label: string;
         description?: string;
         leftIcon?: any;
-        kind?: 'separator';
+        type?: 'item' | 'separator';
         onSelect?: () => void;
       }> = [
-        { id: 'sep-cloud', label: 'Cloud Repositories', kind: 'separator' },
+        { id: 'sep-cloud', label: 'Cloud Repositories', type: 'separator' },
         {
           id: 'remote-github-repos',
           label: 'Open / Clone GitHub Repository...',
@@ -589,7 +585,7 @@ export function registerExplorerActions(): void {
             });
           },
         },
-        { id: 'sep-ssh', label: 'Remote SSH', kind: 'separator' },
+        { id: 'sep-ssh', label: 'Remote SSH', type: 'separator' },
         {
           id: 'remote-ssh-connect',
           label: 'Connect to Host via SSH...',
@@ -608,7 +604,7 @@ export function registerExplorerActions(): void {
           leftIcon: 'remote' as const,
           onSelect: () => launchSshSession(host),
         })),
-        { id: 'sep-workspace', label: 'Workspace & Account', kind: 'separator' },
+        { id: 'sep-workspace', label: 'Workspace & Account', type: 'separator' },
         {
           id: 'remote-open-recent',
           label: 'Open Recent Workspace...',

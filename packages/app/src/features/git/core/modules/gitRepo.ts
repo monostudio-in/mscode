@@ -4,6 +4,13 @@
 // On shared-storage permission failure → ask user → optional virtual gitdir.
 
 import {
+  getAuthPrefix,
+  getExistingAuthPrefix,
+  isGitAuthErrorMessage,
+  isGithubHttpsUrl,
+} from '../ops/auth';
+import { gitAccess } from '../../gitAccess';
+import {
   run,
   runVisible,
   runShellOutput,
@@ -24,7 +31,9 @@ async function applyCoreConfig(cwd: string): Promise<void> {
 }
 
 function isPermissionError(msg: string): boolean {
+  if (isGitAuthErrorMessage(msg)) return false;
   const m = (msg || '').toLowerCase();
+  if (m.includes('publickey') || m.includes('permission to ')) return false;
   return (
     m.includes('permission denied') ||
     m.includes('operation not permitted') ||
@@ -83,40 +92,65 @@ export async function init(cwd: string, defaultBranch = 'main'): Promise<void> {
 }
 
 /**
- * git clone — try normal; on permission failure offer virtual separate-git-dir inside `.mscode/.git`.
+ * git clone — attaches GitHub auth when available, retries with Gatekeeper consent
+ * only if a private GitHub repo requires authentication, and falls back to virtual gitdir
+ * on shared-storage permission failure.
  */
 export async function clone(url: string, parentDir: string): Promise<void> {
-  const targetName = url.split('/').pop()?.replace(/\.git$/i, '') || 'repo';
+  const cleanUrl = url.trim().replace(/\/+$/, '');
+  const targetName = cleanUrl.split('/').pop()?.replace(/\.git$/i, '') || 'repo';
   const repoCwd = `${parentDir}/${targetName}`;
 
   if (isSharedStorage(parentDir)) {
     clearVirtualDeclined(parentDir);
   }
 
+  const runCloneCommand = async (authPrefix: string | null) => {
+    const prefix = authPrefix ? `${authPrefix} ` : '';
+    try {
+      await runVisible(`${prefix}clone ${shellQuote(cleanUrl)} ${shellQuote(targetName)}`, parentDir, false);
+    } catch (e: any) {
+      const msg = e?.message || String(e);
+      if (!isSharedStorage(parentDir) || !isPermissionError(msg)) {
+        throw e;
+      }
+
+      const ok = await askVirtualGitConsent(
+        parentDir,
+        'Clone failed writing .git on shared storage. Retry with a virtual git directory?',
+      );
+      if (!ok) throw e;
+
+      await runShellOutput(`mkdir -p ${shellQuote(GIT_REPOS_BASE)}`);
+      const uniqueHash = `repo_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      const internalGitDir = `${GIT_REPOS_BASE}/${uniqueHash}`;
+
+      await runVisible(
+        `${prefix}clone --separate-git-dir=${shellQuote(internalGitDir)} ${shellQuote(cleanUrl)} ${shellQuote(targetName)}`,
+        parentDir,
+        false,
+      );
+      await migrateRootVirtualPointerToMscode(repoCwd);
+    }
+  };
+
+  const initialAuth = getExistingAuthPrefix(cleanUrl);
   try {
-    await runVisible(`clone ${shellQuote(url)} ${shellQuote(targetName)}`, parentDir, false);
-  } catch (e: any) {
-    const msg = e?.message || String(e);
-    if (!isSharedStorage(parentDir) || !isPermissionError(msg)) {
-      throw e;
+    await runCloneCommand(initialAuth);
+  } catch (err: any) {
+    const msg = err?.message || String(err);
+    const shouldPromptAndRetry =
+      !initialAuth &&
+      isGithubHttpsUrl(cleanUrl) &&
+      isGitAuthErrorMessage(msg) &&
+      gitAccess.isGloballyAuthenticated();
+
+    if (!shouldPromptAndRetry) {
+      throw err;
     }
 
-    const ok = await askVirtualGitConsent(
-      parentDir,
-      'Clone failed writing .git on shared storage. Retry with a virtual git directory?',
-    );
-    if (!ok) throw e;
-
-    await runShellOutput(`mkdir -p ${shellQuote(GIT_REPOS_BASE)}`);
-    const uniqueHash = `repo_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    const internalGitDir = `${GIT_REPOS_BASE}/${uniqueHash}`;
-
-    await runVisible(
-      `clone --separate-git-dir=${shellQuote(internalGitDir)} ${shellQuote(url)} ${shellQuote(targetName)}`,
-      parentDir,
-      false,
-    );
-    await migrateRootVirtualPointerToMscode(repoCwd);
+    const grantedAuth = await getAuthPrefix(cleanUrl);
+    await runCloneCommand(grantedAuth);
   }
 
   await applyCoreConfig(repoCwd);

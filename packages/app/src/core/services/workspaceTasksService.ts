@@ -17,6 +17,7 @@ import { useTerminalStore } from '@/features/termis/components/terminal/store/te
 import { terminalProcessRegistry } from '@/features/termis/components/terminal/core/TerminalRegistry';
 import { TERMINAL_CONFIG } from '@/features/termis/components/terminal';
 import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
+import { ensureTerminalEnvironmentReady } from '@/features/termis/components/terminal/core/terminalSetupManager';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { toast } from '@/store/toastStore';
 import { projectAnalyticsService } from '@/core/services/projectAnalyticsService';
@@ -358,6 +359,18 @@ export const workspaceTasksService = {
         if (!termis.isOpen) termis.openPanel();
         termis.setActiveView('output');
         outputStore.setActiveChannel?.(channelName);
+      }
+
+      const setupRes = await ensureTerminalEnvironmentReady({
+        runtime: execType,
+        onLog: (line) => outputStore.appendLog(channelName, `[Setup] ${line}\n`),
+      });
+      if (!setupRes.ok) {
+        outputStore.appendLog(
+          channelName,
+          `\n[Terminal Setup Failed] ${setupRes.error || 'Environment is not ready.'}\n`,
+        );
+        return { exitCode: 1 };
       }
 
       const taskRunId = `bg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;

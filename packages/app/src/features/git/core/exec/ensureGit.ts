@@ -7,6 +7,10 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { useTermisStore } from '@/features/termis/store/termisStore';
 import { NativeTerminal } from '@/features/termis/components/terminal/core/TerminalProcess';
+import {
+  ensureTerminalEnvironmentReady,
+  isTerminalEnvironmentReady,
+} from '@/features/termis/components/terminal/core/terminalSetupManager';
 import { gitExecMode, verifiedExecModes, type GitExecMode } from './execMode';
 
 /** Mutex promise tracker to prevent concurrent Git installations per backend. */
@@ -14,67 +18,45 @@ const installPromises = new Map<GitExecMode, Promise<GitExecMode>>();
 
 export async function ensurePreferredTerminalReady(preferred: GitExecMode): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
+  const ready = await isTerminalEnvironmentReady(preferred);
+  if (ready) return;
+
   const notif = useNotificationStore.getState();
+  const isProot = preferred === 'proot';
+  const setupNotifId = notif.addNotification({
+    type: 'loading',
+    title: isProot ? 'Alpine Linux Setup' : 'Terminal Setup',
+    source: 'Git',
+    message: isProot
+      ? 'Alpine Linux is not installed yet. Setting up Alpine rootfs before installing Git…'
+      : 'Preparing native Android terminal environment…',
+  });
 
-  if (preferred === 'proot') {
-    const setup = await NativeTerminal.checkSetup?.().catch(() => null);
-    const needsSetup = setup ? !setup.isReady : false;
-    if (!needsSetup) {
-      try {
-        await NativeTerminal.ensureProotRootfs?.({});
-      } catch {
-        // Proceed to check/install below
-      }
-      return;
-    }
+  const res = await ensureTerminalEnvironmentReady({ runtime: preferred });
+  notif.removeNotification(setupNotifId);
 
-    const setupNotifId = notif.addNotification({
-      type: 'loading',
-      title: 'Alpine Linux Setup',
-      source: 'Git',
-      message: 'Alpine Linux is not installed yet. Setting up Alpine rootfs before installing Git…',
-    });
-
-    try {
-      await NativeTerminal.initSetup?.();
-      await NativeTerminal.ensureProotRootfs?.({});
-      notif.removeNotification(setupNotifId);
+  if (res.ok) {
+    if (isProot && !res.alreadyReady) {
       notif.addNotification({
         type: 'success',
         title: 'Alpine Linux Ready',
         source: 'Git',
         message: 'Alpine Linux setup finished. Continuing Git setup…',
       });
-    } catch {
-      notif.removeNotification(setupNotifId);
-      useTermisStore.getState().setActiveView('terminal');
-      notif.addNotification({
-        type: 'info',
-        title: 'Alpine Linux Required',
-        source: 'Git',
-        message: 'Alpine Linux terminal needs setup before Git can run. Complete setup in Terminal and retry.',
-      });
-      throw new Error('Alpine Linux terminal setup required');
     }
-  } else {
-    const setup = await NativeTerminal.checkSetup?.().catch(() => null);
-    if (setup && !setup.isReady) {
-      const setupNotifId = notif.addNotification({
-        type: 'loading',
-        title: 'Terminal Setup',
-        source: 'Git',
-        message: 'Preparing native Android terminal environment…',
-      });
-      try {
-        await NativeTerminal.initSetup?.();
-        notif.removeNotification(setupNotifId);
-      } catch {
-        notif.removeNotification(setupNotifId);
-        useTermisStore.getState().setActiveView('terminal');
-        throw new Error('Native terminal setup required');
-      }
-    }
+    return;
   }
+
+  useTermisStore.getState().setActiveView('terminal');
+  notif.addNotification({
+    type: 'info',
+    title: isProot ? 'Alpine Linux Required' : 'Terminal Setup Required',
+    source: 'Git',
+    message: isProot
+      ? 'Alpine Linux terminal needs setup before Git can run. Complete setup in Terminal and retry.'
+      : res.error || 'Native terminal needs setup before Git can run. Complete setup in Terminal and retry.',
+  });
+  throw new Error(res.error || (isProot ? 'Alpine Linux terminal setup required' : 'Native terminal setup required'));
 }
 
 export async function ensureGitInstalled(): Promise<GitExecMode> {
@@ -88,18 +70,11 @@ export async function ensureGitInstalled(): Promise<GitExecMode> {
     const notif = useNotificationStore.getState();
     let loadingId: string | null = null;
     try {
+      await ensurePreferredTerminalReady(preferred);
+
       const primaryCheck = taskManager.execute('git --version', '/', () => {}, false, preferred);
       const primaryRes = await primaryCheck.result;
       if (primaryRes.exitCode === 0) {
-        verifiedExecModes.add(preferred);
-        return preferred;
-      }
-
-      await ensurePreferredTerminalReady(preferred);
-
-      const postSetupCheck = taskManager.execute('git --version', '/', () => {}, false, preferred);
-      const postSetupRes = await postSetupCheck.result;
-      if (postSetupRes.exitCode === 0) {
         verifiedExecModes.add(preferred);
         return preferred;
       }

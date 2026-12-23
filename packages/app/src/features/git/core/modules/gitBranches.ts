@@ -1,6 +1,8 @@
 // src/features/git/core/gitBranches.ts
 
 import { run, runVisible, getAuthPrefix, shellQuote } from './gitRunner';
+import { getExistingAuthPrefix, isGitAuthErrorMessage } from '../ops/auth';
+import { gitAccess } from '../../gitAccess';
 import { parseBranchListVerbose } from '../parse/branches';
 import type { GitBranch } from '../../types';
 
@@ -58,16 +60,30 @@ export async function deleteBranch(cwd: string, name: string): Promise<void> {
 
 /** Deletes a branch from the remote, using OAuth auth when available. */
 export async function deleteRemoteBranch(cwd: string, remote: string, branch: string): Promise<void> {
-  const qRemote = shellQuote(remote);
-  const qBranch = shellQuote(branch);
+  const cmd = `push ${shellQuote(remote)} --delete ${shellQuote(branch)}`;
+  const cachedAuth = getExistingAuthPrefix();
+  if (cachedAuth) {
+    try {
+      await runVisible(`${cachedAuth} ${cmd}`, cwd);
+      return;
+    } catch (e: any) {
+      if (isGitAuthErrorMessage(e?.message || '')) throw e;
+      try {
+        await runVisible(cmd, cwd);
+        return;
+      } catch {
+        throw e;
+      }
+    }
+  }
   try {
-    const authPrefix = await getAuthPrefix();
-    await runVisible(`${authPrefix} push ${qRemote} --delete ${qBranch}`, cwd);
+    await runVisible(cmd, cwd);
   } catch (e: any) {
-    if (e?.message?.includes('Authentication required') || e?.message?.includes('access denied')) {
+    if (!isGitAuthErrorMessage(e?.message || '') || !gitAccess.isGloballyAuthenticated()) {
       throw e;
     }
-    await runVisible(`push ${qRemote} --delete ${qBranch}`, cwd);
+    const authPrefix = await getAuthPrefix();
+    await runVisible(`${authPrefix} ${cmd}`, cwd);
   }
 }
 

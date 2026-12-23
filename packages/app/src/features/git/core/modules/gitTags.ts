@@ -3,7 +3,8 @@
 
 import { validateGitRef } from '../exec/env';
 import { git } from '../exec/gitCommand';
-import { getAuthArgs } from '../ops/auth';
+import { getAuthArgs, getExistingAuthArgs, isGitAuthErrorMessage } from '../ops/auth';
+import { gitAccess } from '../../gitAccess';
 
 /** Returns all tag names in the repo (silent, for polling). */
 export async function getTags(cwd: string): Promise<string[]> {
@@ -36,12 +37,28 @@ export async function deleteTag(cwd: string, name: string): Promise<void> {
 
 /** Pushes all local tags to the remote, using OAuth auth when available. */
 export async function pushTags(cwd: string): Promise<void> {
+  const cachedAuth = getExistingAuthArgs();
+  if (cachedAuth) {
+    try {
+      await git([...cachedAuth, 'push', '--tags'], { cwd, visible: true });
+      return;
+    } catch (e: any) {
+      if (isGitAuthErrorMessage(e?.message || '')) throw e;
+      try {
+        await git(['push', '--tags'], { cwd, visible: true });
+        return;
+      } catch {
+        throw e;
+      }
+    }
+  }
   try {
+    await git(['push', '--tags'], { cwd, visible: true });
+  } catch (e: any) {
+    if (!isGitAuthErrorMessage(e?.message || '') || !gitAccess.isGloballyAuthenticated()) {
+      throw e;
+    }
     const authArgs = await getAuthArgs();
     await git([...authArgs, 'push', '--tags'], { cwd, visible: true });
-  } catch (e: any) {
-    const msg = String(e?.message || '').toLowerCase();
-    if (msg.includes('authentication required')) throw e;
-    await git(['push', '--tags'], { cwd, visible: true });
   }
 }

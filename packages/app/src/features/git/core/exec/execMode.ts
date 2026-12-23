@@ -4,7 +4,7 @@
 import { Capacitor } from '@capacitor/core';
 import { taskManager } from '@/core/extensionAPI/tasks/taskManager';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
-import { NativeTerminal } from '@/features/termis/components/terminal/core/TerminalProcess';
+import { isTerminalEnvironmentReady } from '@/features/termis/components/terminal/core/terminalSetupManager';
 
 export type GitExecMode = 'native' | 'proot';
 
@@ -34,11 +34,9 @@ export async function isGitReadyPassive(): Promise<boolean> {
   if (verifiedExecModes.has(preferred)) return true;
 
   try {
-    if (preferred === 'proot' && Capacitor.isNativePlatform()) {
-      const setup = await NativeTerminal.checkSetup?.().catch(() => null);
-      if (setup && setup.isReady === false) {
-        return false;
-      }
+    if (Capacitor.isNativePlatform()) {
+      const ready = await isTerminalEnvironmentReady(preferred);
+      if (!ready) return false;
     }
 
     const check = taskManager.execute('git --version', '/', () => {}, false, preferred);

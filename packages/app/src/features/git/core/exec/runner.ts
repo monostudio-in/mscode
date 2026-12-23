@@ -104,7 +104,7 @@ export async function run(
   }
 
   const safeCwd = getSafeCwd(cwd);
-  const isInitOrClone = /^\s*(?:-c\s+\S+\s+)*(?:init|clone)\b/.test(command);
+  const isInitOrClone = /^\s*(?:-c\s+(?:[^\s"']+|"[^"]*"|'[^']*')+\s+)*(?:init|clone)\b/.test(command);
   const readonly = isLikelyReadCommand(command);
   const virtualArgs =
     activeVirtualGitDir && !isInitOrClone

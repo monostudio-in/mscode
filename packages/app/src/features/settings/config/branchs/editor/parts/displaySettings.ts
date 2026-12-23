@@ -22,7 +22,7 @@ export const displayProperties: IConfigurationSection['properties'] = {
   'editor.lineNumbersMinChars': {
     title: 'Line Numbers Min Chars',
     type: 'number',
-    defaultValue: 3,
+    defaultValue: 1,
     minimum: 1,
     maximum: 10,
     order: 2,

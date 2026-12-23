@@ -131,6 +131,11 @@ function matchPaletteProvider(
   return { provider: providers[''], prefix: '', searchWord: query };
 }
 
+function isSeparatorItem(item: QuickPickItem | undefined): boolean {
+  if (!item) return false;
+  return item.type === 'separator' || (item as { kind?: string }).kind === 'separator';
+}
+
 export const CommandPalette: React.FC = () => {
   const {
     isOpen,
@@ -201,6 +206,7 @@ export const CommandPalette: React.FC = () => {
   useEffect(() => {
     if (isOpen && items.length > 0 && items[selectedIndex]) {
       const currentItem = items[selectedIndex];
+      if (isSeparatorItem(currentItem) || currentItem.readonly) return;
       if (currentItem.onFocus && typeof currentItem.onFocus === 'function') {
         currentItem.onFocus();
       }
@@ -260,7 +266,7 @@ export const CommandPalette: React.FC = () => {
         } else {
           next = quickPickItems.filter(
             (i) =>
-              i.type === 'separator' ||
+              isSeparatorItem(i) ||
               i.label.toLowerCase().includes(txt) ||
               i.inlineDetail?.toLowerCase().includes(txt) ||
               i.description?.toLowerCase().includes(txt),
@@ -268,8 +274,8 @@ export const CommandPalette: React.FC = () => {
         }
       }
       setItems(next);
-      const firstSelectable = next.findIndex((i) => i.type !== 'separator' && !i.readonly);
-      setSelectedIndex(firstSelectable >= 0 ? firstSelectable : 0);
+      const firstSelectable = next.findIndex((i) => !isSeparatorItem(i) && !i.readonly);
+      setSelectedIndex(firstSelectable >= 0 ? firstSelectable : -1);
       return;
     }
 
@@ -285,8 +291,8 @@ export const CommandPalette: React.FC = () => {
       .then((res) => {
         if (alive) {
           setItems(res);
-          const firstSelectable = res.findIndex((i) => i.type !== 'separator' && !i.readonly);
-          setSelectedIndex(firstSelectable >= 0 ? firstSelectable : 0);
+          const firstSelectable = res.findIndex((i) => !isSeparatorItem(i) && !i.readonly);
+          setSelectedIndex(firstSelectable >= 0 ? firstSelectable : -1);
         }
       })
       .catch((err) => console.error(`[Palette] Provider '${prefix}' crash:`, err))
@@ -328,7 +334,7 @@ export const CommandPalette: React.FC = () => {
       return;
     }
 
-    const selectableItems = items.filter((i) => i.type !== 'separator');
+    const selectableItems = items.filter((i) => !isSeparatorItem(i) && !i.readonly);
     const currentSelectableIndex = selectableItems.indexOf(items[selectedIndex]);
 
     if (e.key === 'ArrowDown') {
@@ -347,7 +353,7 @@ export const CommandPalette: React.FC = () => {
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const activeItem = items[selectedIndex];
-      if (activeItem && !activeItem.readonly && activeItem.type !== 'separator') {
+      if (activeItem && !activeItem.readonly && !isSeparatorItem(activeItem)) {
         handleItemSelect(activeItem);
       }
     }
@@ -454,7 +460,7 @@ export const CommandPalette: React.FC = () => {
           ) : (
             <div className="ms-palette-list" ref={listRef}>
               {items.map((item, index) => {
-                if (item.type === 'separator') {
+                if (isSeparatorItem(item)) {
                   if (item.label) {
                     return (
                       <div key={item.id || index} className="ms-palette-separator-header">

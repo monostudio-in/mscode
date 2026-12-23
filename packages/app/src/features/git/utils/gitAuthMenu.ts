@@ -43,6 +43,13 @@ export const showGitAuthMenu = async (title: string, message: string) => {
       source: t('Git Auth'),
       message: t('Your browser login did not provide a valid access token. Please select "Connect GitHub using PAT".')
     });
+  } else if (isGloballyAuth && hasGitAccess && hasRealToken) {
+    notif.addNotification({
+      type: 'warning',
+      title: t('GitHub Access Rejected'),
+      source: t('Git Auth'),
+      message: t('Your saved GitHub token was rejected or lacks access to this repository. Re-authenticate or use a PAT with "repo" scope.')
+    });
   } else if (!isGloballyAuth) {
     notif.addNotification({ type: 'warning', title: title, source: t('Git Auth'), message: message });
   }

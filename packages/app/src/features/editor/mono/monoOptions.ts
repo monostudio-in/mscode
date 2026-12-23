@@ -462,7 +462,7 @@ export function buildMonoEditorOptions(
 
     // Display & Gutter
     lineNumbers,
-    lineNumbersMinChars: Math.max(1, Math.min(10, num(settings['editor.lineNumbersMinChars'], 3))),
+    lineNumbersMinChars: Math.max(1, Math.min(10, num(settings['editor.lineNumbersMinChars'], 1))),
     glyphMargin: bool(settings['editor.glyphMargin'], false),
     renderWhitespace,
     renderControlCharacters: bool(settings['editor.renderControlCharacters'], true),

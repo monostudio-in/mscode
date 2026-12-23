@@ -8,6 +8,7 @@ import { getCwd } from '../store/_helpers';
 import { useGithubAuthStore } from '@/store/githubAuthStore';
 import { isGitAbortedError } from '../core/modules/gitRunner';
 import { classifyGitError } from '../core/exec/errors';
+import { isGitAuthErrorMessage } from '../core/ops/auth';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { t } from '@/core/l10n';
 
@@ -53,14 +54,8 @@ export const handleGitAuthErrors = (error: any, fallbackTitle: string = t('Git E
     return true;
   }
 
-  // ── 2. Authentication Failed (Remote Push/Pull/Fetch Error) ──
-  if (
-    errorMsg.includes('Authentication failed') ||
-    errorMsg.includes('could not read Username') ||
-    errorMsg.includes('Invalid credentials') ||
-    errorMsg.includes('401') ||
-    errorMsg.includes('403')
-  ) {
+  // ── 2. Authentication Failed (Remote Push/Pull/Fetch/Clone Error) ──
+  if (error?.code === 'Auth' || isGitAuthErrorMessage(errorMsg)) {
     showGitAuthMenu(
       t('Authentication Required'),
       t('GitHub Authentication failed. Please sign in or provide a valid PAT.'),

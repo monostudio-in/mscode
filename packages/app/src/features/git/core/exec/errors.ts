@@ -87,8 +87,8 @@ export function classifyGitError(message: string, exitCode = 1): GitErrorCode {
     m.includes('authentication required') ||
     m.includes('could not read username') ||
     m.includes('invalid credentials') ||
-    m.includes('401') ||
-    m.includes('403') ||
+    m.includes('terminal prompts disabled') ||
+    /(?:\b(?:returned error|error|http|status)[:\s]+(?:401|403)\b|\b(?:401|403)\s+(?:unauthorized|forbidden)\b)/i.test(m) ||
     m.includes('publickey')
   ) {
     return 'Auth';

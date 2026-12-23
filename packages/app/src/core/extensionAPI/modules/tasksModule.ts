@@ -14,6 +14,7 @@ import {
   type TerminalBackend,
   type DualBackendOptions,
 } from './terminalSwitch';
+import { ensureTerminalEnvironmentReady } from '@/features/termis/components/terminal/core/terminalSetupManager';
 
 export type TaskExecType = TerminalBackend;
 
@@ -86,6 +87,15 @@ export const createTasksModule = (extId: string) => ({
           onData('\r\n[EACCES] Command execution denied by user permission policy.\r\n');
           return { exitCode: 126 };
         }
+        const setupRes = await ensureTerminalEnvironmentReady({
+          runtime: mode,
+          onLog: (line) => onData(`${line}\r\n`),
+        });
+        if (cancelled) return { exitCode: 130 };
+        if (!setupRes.ok) {
+          onData(`\r\n[Terminal Setup Failed] ${setupRes.error || 'Environment is not ready.'}\r\n`);
+          return { exitCode: 1 };
+        }
         const handle = taskManager.execute(cmd, cwd, onData, channel, mode, opts.env);
         killFn = handle.kill;
         if (cancelled) {
@@ -142,6 +152,15 @@ export const createTasksModule = (extId: string) => ({
       if (!allowed || cancelled) {
         onData('\r\n[EACCES] Command execution denied by user permission policy.\r\n');
         return { exitCode: 126 };
+      }
+      const setupRes = await ensureTerminalEnvironmentReady({
+        runtime: mode,
+        onLog: (line) => onData(`${line}\r\n`),
+      });
+      if (cancelled) return { exitCode: 130 };
+      if (!setupRes.ok) {
+        onData(`\r\n[Terminal Setup Failed] ${setupRes.error || 'Environment is not ready.'}\r\n`);
+        return { exitCode: 1 };
       }
       const handle = taskManager.execute(cmd, cwd, onData, channel ?? false, mode);
       killFn = handle.kill;

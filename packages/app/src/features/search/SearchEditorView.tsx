@@ -329,7 +329,7 @@ const SearchResultMonoCell: React.FC<SearchResultMonoCellProps> = React.memo(
 
       const minChars = Math.max(
         String(curHunk.endLine).length + (compactMode ? 1 : 0),
-        typeof monoOpts.lineNumbersMinChars === 'number' ? monoOpts.lineNumbersMinChars : 3,
+        typeof monoOpts.lineNumbersMinChars === 'number' ? monoOpts.lineNumbersMinChars : 1,
       );
 
       const initialValue = lastEditedTextRef.current ?? curHunk.text;
@@ -521,7 +521,7 @@ const SearchResultMonoCell: React.FC<SearchResultMonoCellProps> = React.memo(
         },
         lineNumbersMinChars: Math.max(
           String(Math.max(endLineRef.current, hunk.endLine)).length + (compactMode ? 1 : 0),
-          typeof monoOpts.lineNumbersMinChars === 'number' ? monoOpts.lineNumbersMinChars : 3,
+          typeof monoOpts.lineNumbersMinChars === 'number' ? monoOpts.lineNumbersMinChars : 1,
         ),
         folding: false,
         minimap: { enabled: false },
