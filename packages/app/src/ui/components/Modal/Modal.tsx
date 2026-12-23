@@ -5,6 +5,7 @@ import { haptic } from '@monostudio/editor';
 import { Icon } from '../Icon/IconRegistry';
 import type { IconName } from '../Icon/IconRegistry';
 import { Button } from '../Button/Button';
+import { getZoomedVisualViewport } from '@/core/display/dpiScale';
 import './Modal.css';
 
 export type ModalPresentation = 'modal' | 'page';
@@ -214,15 +215,24 @@ export const Modal: React.FC<ModalProps> = ({
   // Keyboard-aware height tracking via window.visualViewport for page/fullscreen modals
   useEffect(() => {
     if (!mounted || type !== 'page' || typeof window === 'undefined' || !window.visualViewport) {
+      setViewportHeight(null);
       return;
     }
     const vv = window.visualViewport;
-    const sync = () => setViewportHeight(Math.round(vv.height));
+    const sync = () => {
+      const zvv = getZoomedVisualViewport();
+      setViewportHeight(Math.round(zvv ? zvv.height : vv.height));
+    };
     vv.addEventListener('resize', sync);
+    window.addEventListener('resize', sync);
+    const mo = new MutationObserver(sync);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-dpi-scaled'] });
     const raf = requestAnimationFrame(sync);
     return () => {
       cancelAnimationFrame(raf);
       vv.removeEventListener('resize', sync);
+      window.removeEventListener('resize', sync);
+      mo.disconnect();
     };
   }, [mounted, type]);
 
