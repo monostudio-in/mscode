@@ -24,7 +24,7 @@ import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore
 import { Modal } from '@/ui/components/Modal/Modal';
 import { useTerminalOnboardingStore } from './components/terminal/onboarding/terminalOnboardingStore';
 import { useLocale } from '@/core/l10n';
-import { readEffectiveElementScale } from '@/core/display/dpiScale';
+import { getZoomedViewportSize, readEffectiveElementScale } from '@/core/display/dpiScale';
 import './TermisPanel.css';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -40,8 +40,9 @@ const FLOATING_MARGIN = 10;
 const FLOATING_POS_STORAGE_KEY = 'mscode.termis.floatingPos';
 
 function clampFloatingPos(x: number, y: number): { x: number; y: number } {
-  const maxX = Math.max(FLOATING_MARGIN, window.innerWidth - FLOATING_BTN_SIZE - FLOATING_MARGIN);
-  const maxY = Math.max(FLOATING_MARGIN, window.innerHeight - FLOATING_BTN_SIZE - FLOATING_MARGIN);
+  const viewport = getZoomedViewportSize();
+  const maxX = Math.max(FLOATING_MARGIN, viewport.width - FLOATING_BTN_SIZE - FLOATING_MARGIN);
+  const maxY = Math.max(FLOATING_MARGIN, viewport.height - FLOATING_BTN_SIZE - FLOATING_MARGIN);
   return {
     x: Math.min(Math.max(FLOATING_MARGIN, Math.round(x)), maxX),
     y: Math.min(Math.max(FLOATING_MARGIN, Math.round(y)), maxY),
@@ -60,9 +61,10 @@ function loadFloatingPos(): { x: number; y: number } {
   } catch {
     // ignore storage errors
   }
+  const viewport = getZoomedViewportSize();
   return clampFloatingPos(
-    window.innerWidth - FLOATING_BTN_SIZE - 14,
-    window.innerHeight - FLOATING_BTN_SIZE - 56,
+    viewport.width - FLOATING_BTN_SIZE - 14,
+    viewport.height - FLOATING_BTN_SIZE - 56,
   );
 }
 
@@ -374,9 +376,10 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     let moved = false;
     let latestPos = { x: originX, y: originY };
 
+    const scale = readEffectiveElementScale(panelRef.current);
     const onMove = (ev: PointerEvent) => {
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
+      const dx = (ev.clientX - startX) / scale;
+      const dy = (ev.clientY - startY) / scale;
       if (!moved && Math.hypot(dx, dy) > 6) {
         moved = true;
         setIsDraggingFloating(true);

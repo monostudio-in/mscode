@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { getZoomedClientRect, getZoomedViewportSize } from '@/core/display/dpiScale';
 import './SuggestPalette.css';
 
 export interface SuggestPaletteItem {
@@ -72,9 +73,10 @@ export const SuggestPalette: React.FC<SuggestPaletteProps> = ({
     const update = () => {
       const target = anchorEl ?? anchorRef?.current;
       if (!target) return;
-      const rect = target.getBoundingClientRect();
+      const rect = getZoomedClientRect(target);
+      const viewport = getZoomedViewportSize();
       const estHeight = Math.min(256, items.length * 28 + 34);
-      const spaceBelow = window.innerHeight - rect.bottom - 10;
+      const spaceBelow = viewport.height - rect.bottom - 10;
       const spaceAbove = rect.top - 10;
       const above =
         placement === 'top'
@@ -84,8 +86,8 @@ export const SuggestPalette: React.FC<SuggestPaletteProps> = ({
             : spaceBelow < estHeight && spaceAbove > spaceBelow;
       const width = Math.max(200, Math.min(360, Math.max(rect.width, 220)));
       let left = rect.left;
-      if (left + width > window.innerWidth - 8) {
-        left = Math.max(8, window.innerWidth - width - 8);
+      if (left + width > viewport.width - 8) {
+        left = Math.max(8, viewport.width - width - 8);
       }
       const top = above ? Math.max(8, rect.top - estHeight - 4) : rect.bottom + 4;
       setPos({ left, top, width, above });

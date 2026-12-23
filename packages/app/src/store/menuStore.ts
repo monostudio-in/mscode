@@ -3,6 +3,7 @@
 
 import { create } from 'zustand';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';
+import { clientPointToBodyCss, visualRectToBodyCss } from '@/core/display/dpiScale';
 
 /**
  * Represents a dynamically resolvable node in the hierarchical context menu tree.
@@ -267,12 +268,14 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
     }
 
     const resolvedItems = getResolvedMenu(menuId, defaultItems);
+    const scaledPos = clientPointToBodyCss(x, y);
+    const scaledAnchor = options?.anchorRect ? visualRectToBodyCss(options.anchorRect) : undefined;
     
     return { 
       isOpen: true,
       isClosing: false,
-      position: { x, y },
-      anchorRect: options?.anchorRect,
+      position: scaledPos,
+      anchorRect: scaledAnchor,
       origin,
       items: resolvedItems,
       keepFocus: Boolean(options?.keepFocus),
@@ -283,11 +286,13 @@ export const useMenuStore = create<MenuState>((set, _get) => ({
   openMenuDirect: (x, y, items, origin = 'top-left', options) => {
     if (closeSafetyTimer) { clearTimeout(closeSafetyTimer); closeSafetyTimer = null; }
     if (items.length > 0) {
+      const scaledPos = clientPointToBodyCss(x, y);
+      const scaledAnchor = options?.anchorRect ? visualRectToBodyCss(options.anchorRect) : undefined;
       set({
         isOpen: true,
         isClosing: false,
-        position: { x, y },
-        anchorRect: options?.anchorRect,
+        position: scaledPos,
+        anchorRect: scaledAnchor,
         origin,
         items,
         keepFocus: Boolean(options?.keepFocus),

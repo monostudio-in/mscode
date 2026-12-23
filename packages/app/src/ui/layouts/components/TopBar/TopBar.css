@@ -505,7 +505,7 @@
     align-items: flex-start; 
     padding-top: 2px;
     
-    height: calc(100vh - 35px);
+    height: calc(100vh / var(--ms-dpi-scale, 1) - 35px);
 }
 
 .tab-overview-box {
@@ -635,7 +635,7 @@
     inset-inline-end: 0;
     width: 280px; 
     max-height: none; 
-    height: calc(100vh - 35px); /* Full height to bottom */
+    height: calc(100vh / var(--ms-dpi-scale, 1) - 35px); /* Full height to bottom */
     border-radius: 0;
     border-inline-start: 1px solid var(--ms-border-dark);
     border-top: none;

@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './ColorPicker.css';
+import { getZoomedClientRect, getZoomedViewportSize } from '@/core/display/dpiScale';
 
 export type ColorFormat = 'hex' | 'rgb' | 'hsl';
 
@@ -496,11 +497,12 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({
 
   useLayoutEffect(() => {
     if (!isOpen || inline || !triggerRef.current) return;
-    const rect = triggerRef.current.getBoundingClientRect();
+    const rect = getZoomedClientRect(triggerRef.current);
+    const viewport = getZoomedViewportSize();
     const popW = showAlpha ? 260 : 236;
     const popH = 204;
-    const vw = window.innerWidth || 640;
-    const vh = window.innerHeight || 480;
+    const vw = viewport.width || 640;
+    const vh = viewport.height || 480;
 
     let left = clamp(rect.left, 8, Math.max(8, vw - popW - 8));
     let top = rect.bottom + 6;

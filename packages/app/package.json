@@ -22,7 +22,7 @@
     "@capacitor/filesystem": "^8.1.2",
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/keyboard": "^8.0.3",
-    "@monostudio/editor": "^0.1.0",
+    "@monostudio/editor": "^0.1.1",
     "smart-name": "^0.1.0",
     "@supabase/supabase-js": "^2.105.4",
     "@xterm/addon-fit": "^0.11.0",

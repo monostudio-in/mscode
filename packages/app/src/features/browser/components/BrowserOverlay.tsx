@@ -7,6 +7,7 @@ import { t } from '@/core/l10n';
 import { useTabStore } from '@/store/tabStore';
 import { MONO_BROWSER_TAB_ID, useBrowserStore } from '../store/browserStore';
 import { BrowserView } from './BrowserView';
+import { getZoomedViewportSize, readConfiguredDpiFactor } from '@/core/display/dpiScale';
 
 export const BrowserOverlay: React.FC = () => {
   const overlay = useBrowserStore((s) => s.overlay);
@@ -16,8 +17,9 @@ export const BrowserOverlay: React.FC = () => {
 
   if (!overlay.open) return null;
 
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+  const viewport = typeof window !== 'undefined' ? getZoomedViewportSize() : { width: 1024, height: 768 };
+  const vw = viewport.width || 1024;
+  const vh = viewport.height || 768;
   const clampedW = Math.min(Math.max(260, overlay.width), vw - 16);
   const clampedH = Math.min(Math.max(240, overlay.height), vh - 32);
   const clampedX = Math.max(8, Math.min(overlay.x, vw - clampedW - 8));
@@ -47,8 +49,9 @@ export const BrowserOverlay: React.FC = () => {
         }}
         onPointerMove={(e) => {
           if (!dragOriginRef.current) return;
-          const dx = e.clientX - dragOriginRef.current.startX;
-          const dy = e.clientY - dragOriginRef.current.startY;
+          const scale = readConfiguredDpiFactor();
+          const dx = (e.clientX - dragOriginRef.current.startX) / scale;
+          const dy = (e.clientY - dragOriginRef.current.startY) / scale;
           setOverlay({
             x: dragOriginRef.current.origX + dx,
             y: dragOriginRef.current.origY + dy,
@@ -128,8 +131,9 @@ export const BrowserOverlay: React.FC = () => {
         }}
         onPointerMove={(e) => {
           if (!resizeOriginRef.current) return;
-          const dx = e.clientX - resizeOriginRef.current.startX;
-          const dy = e.clientY - resizeOriginRef.current.startY;
+          const scale = readConfiguredDpiFactor();
+          const dx = (e.clientX - resizeOriginRef.current.startX) / scale;
+          const dy = (e.clientY - resizeOriginRef.current.startY) / scale;
           setOverlay({
             width: Math.max(260, resizeOriginRef.current.origW + dx),
             height: Math.max(240, resizeOriginRef.current.origH + dy),

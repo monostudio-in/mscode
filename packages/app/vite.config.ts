@@ -266,14 +266,21 @@ function serveDocsWebsitePlugin(): Plugin {
   };
 }
 
+const localMonoEditorSrc = path.resolve(__dirname, '../mono-editor/src');
+const hasLocalMonoEditor = fs.existsSync(path.join(localMonoEditorSrc, 'index.ts'));
+
 export default defineConfig({
   plugins: [react(), tsLspLibsPlugin(), optionalBuiltinExtensionsPlugin(), serveDocsWebsitePlugin()],
   resolve: {
     alias: [
       { find: '@', replacement: path.resolve(__dirname, './src') },
-      { find: '@monostudio/editor/preview', replacement: path.resolve(__dirname, '../mono-editor/src/preview/index.ts') },
-      { find: '@monostudio/editor/react', replacement: path.resolve(__dirname, '../mono-editor/src/react/MonoEditor.tsx') },
-      { find: '@monostudio/editor', replacement: path.resolve(__dirname, '../mono-editor/src/index.ts') },
+      ...(hasLocalMonoEditor
+        ? [
+            { find: '@monostudio/editor/preview', replacement: path.join(localMonoEditorSrc, 'preview/index.ts') },
+            { find: '@monostudio/editor/react', replacement: path.join(localMonoEditorSrc, 'react/MonoEditor.tsx') },
+            { find: '@monostudio/editor', replacement: path.join(localMonoEditorSrc, 'index.ts') },
+          ]
+        : []),
       { find: 'vscode', replacement: vscodeShim },
       { find: /^util$/, replacement: utilShim },
     ],

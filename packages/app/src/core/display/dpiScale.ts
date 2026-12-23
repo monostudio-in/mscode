@@ -59,3 +59,72 @@ export function readEffectiveElementScale(el?: HTMLElement | null): number {
   }
   return readConfiguredDpiFactor();
 }
+
+export interface ScaledRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+}
+
+export function getZoomedViewportSize(): { width: number; height: number } {
+  if (typeof window === 'undefined') return { width: 1024, height: 768 };
+  const factor = readConfiguredDpiFactor();
+  return {
+    width: (window.innerWidth || 0) / factor,
+    height: (window.innerHeight || 0) / factor,
+  };
+}
+
+export function clientPointToBodyCss(
+  clientX: number,
+  clientY: number,
+  factor = readConfiguredDpiFactor(),
+): { x: number; y: number } {
+  const safe = Number.isFinite(factor) && factor > 0 ? factor : 1;
+  return {
+    x: clientX / safe,
+    y: clientY / safe,
+  };
+}
+
+export function visualRectToBodyCss(
+  rect: { left: number; top: number; right?: number; bottom?: number; width: number; height: number },
+  factor = readConfiguredDpiFactor(),
+): ScaledRect {
+  const safe = Number.isFinite(factor) && factor > 0 ? factor : 1;
+  const left = rect.left / safe;
+  const top = rect.top / safe;
+  const width = rect.width / safe;
+  const height = rect.height / safe;
+  const right = (rect.right ?? rect.left + rect.width) / safe;
+  const bottom = (rect.bottom ?? rect.top + rect.height) / safe;
+  return { left, top, right, bottom, width, height, x: left, y: top };
+}
+
+export function getZoomedClientRect(el: HTMLElement): ScaledRect {
+  const rect = el.getBoundingClientRect();
+  return visualRectToBodyCss(rect, readEffectiveElementScale(el));
+}
+
+export function getZoomedVisualViewport(): {
+  offsetLeft: number;
+  offsetTop: number;
+  width: number;
+  height: number;
+} | null {
+  if (typeof window === 'undefined' || !window.visualViewport) return null;
+  const vv = window.visualViewport;
+  const factor = readConfiguredDpiFactor();
+  return {
+    offsetLeft: vv.offsetLeft / factor,
+    offsetTop: vv.offsetTop / factor,
+    width: vv.width / factor,
+    height: vv.height / factor,
+  };
+}
+

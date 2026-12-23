@@ -12,6 +12,7 @@ import { useStatusHubStore } from '@/features/statusbar/store/statusHubStore';
 import { resolveCustomStatusBarItems } from './utils/statusBarLayout';
 import { t, useLocale } from '@/core/l10n';
 import { spawnClickShield } from '@/ui/utils/clickShield';
+import { getZoomedViewportSize, readConfiguredDpiFactor } from '@/core/display/dpiScale';
 import './StatusHubModal.css';
 
 const GIT_IDS = new Set(['git.branch', 'git.sync', 'git.blame']);
@@ -123,7 +124,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
 
   const [isClosing, setIsClosing] = useState(false);
   const [sheetHeight, setSheetHeight] = useState<number>(() =>
-    typeof window !== 'undefined' ? getDefaultSheetHeight(window.innerHeight) : 440,
+    typeof window !== 'undefined' ? getDefaultSheetHeight(getZoomedViewportSize().height) : 440,
   );
   const [dragTranslateY, setDragTranslateY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -139,7 +140,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
       setHasEntered(false);
       setDragTranslateY(0);
       setSheetHeight(
-        typeof window !== 'undefined' ? getDefaultSheetHeight(window.innerHeight) : 440,
+        typeof window !== 'undefined' ? getDefaultSheetHeight(getZoomedViewportSize().height) : 440,
       );
     } else {
       setFlashTarget(null);
@@ -223,7 +224,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const onResize = () => {
-      setSheetHeight((prev) => Math.min(prev, window.innerHeight));
+      setSheetHeight((prev) => Math.min(prev, getZoomedViewportSize().height));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -336,7 +337,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
         return;
       }
 
-      const vh = window.innerHeight || 720;
+      const vh = getZoomedViewportSize().height || 720;
       const resting = getDefaultSheetHeight(vh);
 
       gestureRef.current = {
@@ -360,9 +361,10 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
     const g = gestureRef.current;
     if (!g || g.pointerId !== e.pointerId) return;
 
-    const dx = e.clientX - g.startX;
-    const dy = e.clientY - g.startY;
-    const vh = window.innerHeight || 720;
+    const scale = readConfiguredDpiFactor();
+    const dx = (e.clientX - g.startX) / scale;
+    const dy = (e.clientY - g.startY) / scale;
+    const vh = getZoomedViewportSize().height || 720;
 
     if (!g.active) {
       if (Math.abs(dy) < 6 || Math.abs(dy) < Math.abs(dx)) return;
@@ -378,7 +380,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
 
     const now = performance.now();
     const dt = Math.max(1, now - g.lastTime);
-    g.velocityY = (e.clientY - g.lastY) / dt;
+    g.velocityY = ((e.clientY - g.lastY) / scale) / dt;
     g.lastY = e.clientY;
     g.lastTime = now;
 
@@ -422,9 +424,9 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
       }, 280);
 
       setIsDragging(false);
-      const vh = window.innerHeight || 720;
+      const vh = getZoomedViewportSize().height || 720;
       const minResizeHeight = getMinSheetHeight(vh);
-      const totalDy = e.clientY - g.startY;
+      const totalDy = (e.clientY - g.startY) / readConfiguredDpiFactor();
       const shrankSignificantlyBelowMin =
         g.currentTranslateY >= CLOSE_THRESHOLD_PX ||
         (g.baseHeight <= minResizeHeight + 16 && totalDy >= CLOSE_THRESHOLD_PX) ||
@@ -491,7 +493,7 @@ export const StatusHubModal: React.FC<StatusHubModalProps> = ({
   const warnCount = problemsItem?.segments?.[1]?.label ?? warnItem?.label ?? '0';
   const statusBarHidden = settings['workbench.statusBar.visible'] === false;
   const isNearFullscreen =
-    typeof window !== 'undefined' && sheetHeight >= window.innerHeight - 16 && dragTranslateY === 0;
+    typeof window !== 'undefined' && sheetHeight >= getZoomedViewportSize().height - 16 && dragTranslateY === 0;
 
   return (
     <div

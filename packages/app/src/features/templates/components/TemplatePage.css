@@ -726,7 +726,7 @@
   gap: 10px;
   flex-wrap: wrap;
   justify-content: flex-end;
-  max-width: calc(100vw - 36px);
+  max-width: calc(100vw / var(--ms-dpi-scale, 1) - 36px);
 }
 
 .ms-tpl-fab {

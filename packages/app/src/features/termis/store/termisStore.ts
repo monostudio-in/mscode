@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { useTabStore } from '@/store/tabStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { getZoomedViewportSize } from '@/core/display/dpiScale';
 import {
   notifyTermisDebugConsoleActivated,
   notifyTermisDebugConsoleDeactivated,
@@ -40,13 +41,13 @@ function notifyLayoutResize(): void {
 export const TERMIS_MIN_BAR_HEIGHT = 36;
 
 export function clampPanelHeight(height: number): number {
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const vh = typeof window !== 'undefined' ? getZoomedViewportSize().height : 800;
   const maxH = Math.max(180, Math.floor(vh * 0.82));
   return Math.max(TERMIS_MIN_BAR_HEIGHT, Math.min(maxH, Math.round(height)));
 }
 
 export function clampPanelWidth(width: number): number {
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  const vw = typeof window !== 'undefined' ? getZoomedViewportSize().width : 1024;
   const minW = Math.min(200, Math.max(140, Math.floor(vw * 0.35)));
   const maxW = Math.max(minW + 40, Math.floor(vw * 0.85));
   return Math.max(minW, Math.min(maxW, Math.round(width)));

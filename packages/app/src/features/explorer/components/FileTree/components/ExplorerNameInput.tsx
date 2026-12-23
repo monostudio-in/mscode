@@ -6,6 +6,7 @@ import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { getZoomedClientRect, getZoomedViewportSize } from '@/core/display/dpiScale';
 import {
   computeExplorerSuggestions,
   computeGhostSuffix,
@@ -436,14 +437,15 @@ export const ExplorerNameInput: React.FC<ExplorerNameInputProps> = ({
   const updatePalettePosition = useCallback(() => {
     const anchor = wrapRef.current;
     if (!anchor) return;
-    const rect = anchor.getBoundingClientRect();
+    const rect = getZoomedClientRect(anchor);
+    const viewport = getZoomedViewportSize();
     const estHeight = Math.min(248, suggestions.length * 26 + 34);
-    const spaceBelow = window.innerHeight - rect.bottom - 10;
+    const spaceBelow = viewport.height - rect.bottom - 10;
     const above = spaceBelow < estHeight && rect.top > spaceBelow;
     const width = Math.max(220, Math.min(340, Math.max(rect.width, 250)));
     let left = rect.left;
-    if (left + width > window.innerWidth - 8) {
-      left = Math.max(8, window.innerWidth - width - 8);
+    if (left + width > viewport.width - 8) {
+      left = Math.max(8, viewport.width - width - 8);
     }
     const top = above ? Math.max(8, rect.top - estHeight - 4) : rect.bottom + 4;
     setPalettePos({ left, top, width, above });

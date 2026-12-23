@@ -6,6 +6,7 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useBackButtonStore } from '@/store/backButtonStore';
 import { spawnClickShield } from '@/ui/utils/clickShield';
 import { t } from '@/core/l10n';
+import { getZoomedViewportSize, readConfiguredDpiFactor } from '@/core/display/dpiScale';
 import type { BrowserBookmark, BrowserHistoryEntry, BrowserTab } from '../types';
 
 type MenuSubView = 'main' | 'more' | 'history' | 'bookmarks' | 'opacity';
@@ -98,14 +99,14 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
   const [subView, setSubView] = useState<MenuSubView>('main');
   const [isClosing, setIsClosing] = useState(false);
   const [sheetHeight, setSheetHeight] = useState<number>(() =>
-    typeof window !== 'undefined' ? getDefaultSheetHeight(window.innerHeight) : 440,
+    typeof window !== 'undefined' ? getDefaultSheetHeight(getZoomedViewportSize().height) : 440,
   );
   const [dragTranslateY, setDragTranslateY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [hasEntered, setHasEntered] = useState(false);
   const [prevOpen, setPrevOpen] = useState(open);
 
-  const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+  const isMobileViewport = typeof window !== 'undefined' && getZoomedViewportSize().width < 768;
   const useSheet = menuStyle === 'sheet' || (menuStyle === 'auto' && isMobileViewport);
 
   if (open !== prevOpen) {
@@ -117,7 +118,7 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
       setHasEntered(false);
       setDragTranslateY(0);
       setSheetHeight(
-        typeof window !== 'undefined' ? getDefaultSheetHeight(window.innerHeight) : 440,
+        typeof window !== 'undefined' ? getDefaultSheetHeight(getZoomedViewportSize().height) : 440,
       );
     }
   }
@@ -199,7 +200,7 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
   useEffect(() => {
     if (!open) return;
     const onResize = () => {
-      setSheetHeight((prev) => Math.min(prev, window.innerHeight));
+      setSheetHeight((prev) => Math.min(prev, getZoomedViewportSize().height));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -257,9 +258,10 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
     const g = gestureRef.current;
     if (!g || g.pointerId !== e.pointerId) return;
 
-    const dx = e.clientX - g.startX;
-    const dy = e.clientY - g.startY;
-    const vh = window.innerHeight || 720;
+    const scale = readConfiguredDpiFactor();
+    const dx = (e.clientX - g.startX) / scale;
+    const dy = (e.clientY - g.startY) / scale;
+    const vh = getZoomedViewportSize().height || 720;
 
     if (!g.active) {
       if (Math.abs(dy) < 6 || Math.abs(dy) < Math.abs(dx)) return;
@@ -275,7 +277,7 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
 
     const now = performance.now();
     const dt = Math.max(1, now - g.lastTime);
-    g.velocityY = (e.clientY - g.lastY) / dt;
+    g.velocityY = ((e.clientY - g.lastY) / scale) / dt;
     g.lastY = e.clientY;
     g.lastTime = now;
 
@@ -319,9 +321,9 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
       }, 280);
 
       setIsDragging(false);
-      const vh = window.innerHeight || 720;
+      const vh = getZoomedViewportSize().height || 720;
       const minResizeHeight = getMinSheetHeight(vh);
-      const totalDy = e.clientY - g.startY;
+      const totalDy = (e.clientY - g.startY) / readConfiguredDpiFactor();
       const shouldClose =
         g.currentTranslateY >= CLOSE_THRESHOLD_PX ||
         (g.baseHeight <= minResizeHeight + 16 && totalDy >= CLOSE_THRESHOLD_PX) ||
@@ -372,7 +374,7 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
 
   const displayedZoom = tab.deviceMode.enabled ? (tab.deviceMode.deviceZoom ?? 100) : tab.zoom;
   const isNearFullscreen =
-    typeof window !== 'undefined' && sheetHeight >= window.innerHeight - 16 && dragTranslateY === 0;
+    typeof window !== 'undefined' && sheetHeight >= getZoomedViewportSize().height - 16 && dragTranslateY === 0;
 
   const menuBody = (
     <>

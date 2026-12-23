@@ -26,7 +26,7 @@
 .ms-status-hub-sheet {
   width: 100%;
   max-width: 680px;
-  max-height: 100dvh;
+  max-height: calc(100dvh / var(--ms-dpi-scale, 1));
   display: flex;
   flex-direction: column;
   background: var(--ms-bg-main);

@@ -80,8 +80,8 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
       <div
         role="alert"
         style={{
-          minHeight: '100dvh',
-          width: '100vw',
+          minHeight: 'calc(100dvh / var(--ms-dpi-scale, 1))',
+          width: '100%',
           boxSizing: 'border-box',
           background: 'var(--ms-bg-main, #1e1e1e)',
           color: 'var(--ms-text-main, #d4d4d4)',

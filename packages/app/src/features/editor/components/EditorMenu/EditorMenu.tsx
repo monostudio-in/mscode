@@ -6,6 +6,7 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { ContextMenu, trimSeparators } from '@/ui/components/ContextMenu/ContextMenu';
 import type { MenuItem } from '@/store/menuStore';
 import { useBackButtonStore } from '@/store/backButtonStore';
+import { getZoomedClientRect, getZoomedViewportSize } from '@/core/display/dpiScale';
 import './EditorMenu.css'; 
 
 /**
@@ -106,7 +107,8 @@ export const EditorContextMenu: React.FC = () => {
   // ─── 1. LAYOUT & COLLISION BOUNDS ADAPTIVE PARSING ──────────────────────────────────
   useLayoutEffect(() => {
     if (isOpen && menuRef.current) {
-      const rect = menuRef.current.getBoundingClientRect();
+      const rect = getZoomedClientRect(menuRef.current);
+      const viewport = getZoomedViewportSize();
       
       // Target constants accommodating native touch selection metrics safely
       const TEARDROP_SPACE_BOTTOM = 55; 
@@ -115,15 +117,15 @@ export const EditorContextMenu: React.FC = () => {
       // Core vertical calibration supporting cursor selection frames and mobile handles
       let newTop = activeHandle === 'start' ? y - rect.height - TEARDROP_SPACE_TOP : y + TEARDROP_SPACE_BOTTOM;
       if (newTop < 10) newTop = y + TEARDROP_SPACE_BOTTOM; 
-      if (newTop + rect.height > window.innerHeight - 10) newTop = y - rect.height - TEARDROP_SPACE_TOP; 
+      if (newTop + rect.height > viewport.height - 10) newTop = y - rect.height - TEARDROP_SPACE_TOP; 
 
       // Horizontal axis tracking pushing items away from edge constraints
       let newLeft = x - (rect.width / 2);
-      if (newLeft + rect.width > window.innerWidth - 10) newLeft = window.innerWidth - rect.width - 10;
+      if (newLeft + rect.width > viewport.width - 10) newLeft = viewport.width - rect.width - 10;
       if (newLeft < 10) newLeft = 10;
 
       // Predictively flip overflow drawers if cascading elements risk leaking below the window boundaries
-      setDropdownDir(newTop + rect.height + 250 > window.innerHeight ? 'up' : 'down');
+      setDropdownDir(newTop + rect.height + 250 > viewport.height ? 'up' : 'down');
       setPosition({ top: newTop, left: newLeft });
       setShowMore(false);
       setIsReady(true);
@@ -279,9 +281,10 @@ export const EditorContextMenu: React.FC = () => {
               onPointerEnter={(e) => {
                 if (e.pointerType === 'mouse' && item.children?.length) {
                   setActiveSubId(item.id);
-                  const rect = e.currentTarget.getBoundingClientRect();
+                  const rect = getZoomedClientRect(e.currentTarget);
+                  const vw = getZoomedViewportSize().width;
                   // Smart Edge Detection: Automatically forces sub-menus leftward if right screen estate runs thin
-                  setSubPosition(rect.right + 220 > window.innerWidth && rect.left - 220 > 0 ? 'left' : 'right');
+                  setSubPosition(rect.right + 220 > vw && rect.left - 220 > 0 ? 'left' : 'right');
                 }
               }}
               onPointerLeave={(e) => e.pointerType === 'mouse' && item.children?.length && setActiveSubId(null)}

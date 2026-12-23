@@ -8,6 +8,7 @@ import { createAppBreadcrumbsPathProvider } from './pathProvider';
 import { BreadcrumbsDropdown } from './BreadcrumbsDropdown';
 import { useBreadcrumbPalette } from './hooks/useBreadcrumbPalette';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
+import { getZoomedClientRect, type ScaledRect } from '@/core/display/dpiScale';
 import './Breadcrumbs.css';
 
 export interface BreadcrumbsProps {
@@ -27,15 +28,15 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
   const barRef = useRef<HTMLDivElement>(null);
   const segRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
   const [snapshot, setSnapshot] = useState<IBreadcrumbsSnapshot | null>(null);
-  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
-  const [hostRect, setHostRect] = useState<DOMRect | null>(null);
+  const [anchorRect, setAnchorRect] = useState<ScaledRect | null>(null);
+  const [hostRect, setHostRect] = useState<ScaledRect | null>(null);
   const [dropdownMounted, setDropdownMounted] = useState(false);
   const [dropdownClosing, setDropdownClosing] = useState(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cachedDropdownRef = useRef<{
     activeItem: IBreadcrumbItem;
-    anchorRect: DOMRect;
-    hostRect: DOMRect;
+    anchorRect: ScaledRect;
+    hostRect: ScaledRect;
   } | null>(null);
 
   const model = useMemo(() => editor?.getBreadcrumbs?.() ?? null, [editor]);
@@ -89,12 +90,12 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
         }
       }
       if (snapshot.pickerOpen) {
-        setAnchorRect(segEl.getBoundingClientRect());
+        setAnchorRect(getZoomedClientRect(segEl));
         const hostEl =
           barRef.current?.closest('.ms-code-editor-container') ??
           barRef.current?.parentElement;
-        if (hostEl) {
-          setHostRect(hostEl.getBoundingClientRect());
+        if (hostEl instanceof HTMLElement) {
+          setHostRect(getZoomedClientRect(hostEl));
         }
       }
     }

@@ -1,6 +1,7 @@
 // src/features/editor/components/EditorMenu/store/editorMenuStore.ts
 import { create } from 'zustand';
 import type { MenuItem } from '@/store/menuStore';
+import { clientPointToBodyCss } from '@/core/display/dpiScale';
 
 export interface EditorMenuState {
   isOpen: boolean;
@@ -34,16 +35,18 @@ export const useEditorMenuStore = create<EditorMenuState>((set) => ({
   maxVisibleAndroid: 5,
   moreIcon: 'ellipsis',
   activeHandle: null,
-  openEditorMenu: (x, y, items, opts) =>
+  openEditorMenu: (x, y, items, opts) => {
+    const pt = clientPointToBodyCss(x, y);
     set({
       isOpen: true,
-      x,
-      y,
+      x: pt.x,
+      y: pt.y,
       items,
       styleType: opts?.styleType ?? 'android',
       maxVisibleAndroid: opts?.maxVisibleAndroid ?? 5,
       moreIcon: opts?.moreIcon ?? 'ellipsis',
       activeHandle: opts?.activeHandle ?? null,
-    }),
+    });
+  },
   closeEditorMenu: () => set({ isOpen: false, activeHandle: null }),
 }));

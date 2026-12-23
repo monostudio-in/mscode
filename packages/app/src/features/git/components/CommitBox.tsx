@@ -12,6 +12,7 @@ import { getCommitMessageHistory } from '../ui/scm/commitMessageHistory';
 import { getCwd }           from '../store/_helpers';
 import { GitIdentityLine }  from './GitIdentityLine';
 import { t, useLocale } from '@/core/l10n';
+import { getZoomedClientRect, getZoomedViewportSize } from '@/core/display/dpiScale';
 
 export const CommitBox: React.FC = () => {
   useLocale();
@@ -76,19 +77,20 @@ export const CommitBox: React.FC = () => {
   const updateDropdownPosition = useCallback(() => {
     const wrapper = splitWrapperRef.current;
     if (!wrapper) return;
-    const rect = wrapper.getBoundingClientRect();
+    const rect = getZoomedClientRect(wrapper);
+    const viewport = getZoomedViewportSize();
     const estimatedHeight = 160;
-    const spaceBelow = window.innerHeight - rect.bottom - 8;
-    const right = Math.max(8, Math.min(window.innerWidth - rect.right, window.innerWidth - 158));
+    const spaceBelow = viewport.height - rect.bottom - 8;
+    const right = Math.max(8, Math.min(viewport.width - rect.right, viewport.width - 158));
 
     if (spaceBelow < estimatedHeight && rect.top > estimatedHeight) {
       setMenuPos({
-        bottom: Math.max(8, window.innerHeight - rect.top + 4),
+        bottom: Math.max(8, viewport.height - rect.top + 4),
         right,
       });
     } else {
       setMenuPos({
-        top: Math.min(rect.bottom + 4, window.innerHeight - 40),
+        top: Math.min(rect.bottom + 4, viewport.height - 40),
         right,
       });
     }

@@ -17,6 +17,7 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { resolveContextMenuMetrics } from '@/core/theme/editorCssVars';
 import { spawnClickShield } from '@/ui/utils/clickShield';
 import { isRtl, t, useLocale } from '@/core/l10n';
+import { getZoomedClientRect, getZoomedViewportSize } from '@/core/display/dpiScale';
 
 /** Maps MenuOrigin → CSS transform-origin value. */
 export const menuOriginToCss = (origin: MenuOrigin): string => {
@@ -357,13 +358,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     const panel = panelRef.current;
     if (!shell) return;
 
-    const rect = shell.getBoundingClientRect();
+    const rect = getZoomedClientRect(shell);
     const measuredW = rect.width || menuMetrics.minWidth;
     const scrollEl = panel?.querySelector('.ms-context-menu-scroll') as HTMLElement | null;
     const contentH = scrollEl
       ? scrollEl.scrollHeight + menuMetrics.containerPadding * 2
       : rect.height;
     const measuredH = Math.max(rect.height, contentH);
+    const viewport = getZoomedViewportSize();
 
     if (!isNested) {
       const layout = computeRootMenuLayout({
@@ -372,8 +374,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         anchorRect,
         menuWidth: measuredW,
         menuHeight: measuredH,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
+        viewportWidth: viewport.width,
+        viewportHeight: viewport.height,
         origin: initialOrigin,
       });
 
@@ -392,8 +394,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         parentItemRect: parentAnchorRect,
         menuWidth: measuredW,
         menuHeight: measuredH,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
+        viewportWidth: viewport.width,
+        viewportHeight: viewport.height,
         preferredSide,
       });
 
@@ -522,12 +524,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   }, [activeSub?.id, depth]);
 
   const computeSubSide = useCallback(
-    (rect: DOMRect): 'right' | 'left' => {
+    (rect: { left: number; right: number }): 'right' | 'left' => {
+      const vw = getZoomedViewportSize().width;
       if (rtl) {
-        if (rect.left - 220 < 0 && rect.right + 220 < window.innerWidth) return 'right';
+        if (rect.left - 220 < 0 && rect.right + 220 < vw) return 'right';
         return 'left';
       }
-      if (rect.right + 220 > window.innerWidth && rect.left - 220 > 0) return 'left';
+      if (rect.right + 220 > vw && rect.left - 220 > 0) return 'left';
       return 'right';
     },
     [rtl],
@@ -542,7 +545,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           setActiveSub(null);
           return;
         }
-        const rect = el?.getBoundingClientRect();
+        const rect = el ? getZoomedClientRect(el) : undefined;
         const anchor = rectToMenuAnchor(rect);
         if (anchor && rect) {
           globalLastSubmenuOpenAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -618,7 +621,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 onPointerEnter={(e) => {
                   if (e.pointerType !== 'mouse') return;
                   if (hasChildren) {
-                    const rect = e.currentTarget.getBoundingClientRect();
+                    const rect = getZoomedClientRect(e.currentTarget);
                     const anchor = rectToMenuAnchor(rect);
                     if (anchor) {
                       setActiveSub({

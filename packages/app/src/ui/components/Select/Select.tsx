@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { haptic } from '@monostudio/editor';
 import './Select.css';
 import { Icon } from '../Icon/IconRegistry';
+import { getZoomedClientRect, getZoomedViewportSize } from '@/core/display/dpiScale';
 
 /**
  * Defines the structure for an individual option inside the Select component.
@@ -88,9 +89,10 @@ export const Select: React.FC<SelectProps> = ({
 
   const updatePortalPosition = useCallback(() => {
     if (!portal || !triggerRef.current || typeof window === 'undefined') return;
-    const rect = triggerRef.current.getBoundingClientRect();
-    const vw = window.innerWidth || 360;
-    const vh = window.innerHeight || 640;
+    const rect = getZoomedClientRect(triggerRef.current);
+    const viewport = getZoomedViewportSize();
+    const vw = viewport.width || 360;
+    const vh = viewport.height || 640;
     const width = Math.max(rect.width, 160);
     const left = Math.max(8, Math.min(rect.left, vw - width - 8));
     const spaceBelow = Math.max(0, vh - rect.bottom - 12);

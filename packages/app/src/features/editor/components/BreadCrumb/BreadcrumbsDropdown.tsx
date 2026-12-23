@@ -16,6 +16,7 @@ import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { getSymbolIconName } from '@/core/symbols/utils/iconMap';
 import { createAppBreadcrumbsPathProvider, readBreadcrumbDirectory } from './pathProvider';
 import { spawnClickShield } from '@/ui/utils/clickShield';
+import { getZoomedViewportSize, type ScaledRect } from '@/core/display/dpiScale';
 import {
   buildPathTreeRows,
   buildSymbolTreeRows,
@@ -33,8 +34,8 @@ const LONG_PRESS_MOVE_TOLERANCE_PX = 8;
 interface BreadcrumbsDropdownProps {
   editor: IMonoEditor;
   model: IBreadcrumbsModel;
-  anchorRect: DOMRect;
-  hostRect: DOMRect;
+  anchorRect: ScaledRect;
+  hostRect: ScaledRect;
   palette: PickerPalette;
   activeItem: IBreadcrumbItem;
   options: ResolvedBreadcrumbsOptions;
@@ -648,7 +649,7 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
   };
 
   // Compute safe popup geometry respecting POPUP_MAX_WIDTH_RATIO = 0.7 & placePopupHorizontal (-45px compact width)
-  const hostW = hostRect.width > 0 ? hostRect.width : window.innerWidth;
+  const hostW = hostRect.width > 0 ? hostRect.width : getZoomedViewportSize().width;
   const maxW = Math.max(135, capPopupMaxWidth(300, hostW, POPUP_MAX_WIDTH_RATIO) - 45);
   const naturalW = maxW;
   const placed = placePopupHorizontal({

@@ -18,6 +18,7 @@ import { CallStackSection } from './CallStackSection';
 import { BreakpointsSection } from './BreakpointsSection';
 import { DebugConsoleView } from './DebugConsoleView';
 import { t, useLocale } from '@/core/l10n';
+import { getZoomedViewportSize, readConfiguredDpiFactor } from '@/core/display/dpiScale';
 
 const FLOATING_BTN_SIZE = 40;
 const FLOATING_MARGIN = 10;
@@ -25,8 +26,9 @@ const DEBUG_FLOATING_POS_KEY = 'mscode.debug.floatingPos';
 
 function clampFloatingPos(x: number, y: number): { x: number; y: number } {
   if (typeof window === 'undefined') return { x: 20, y: 20 };
-  const maxX = Math.max(FLOATING_MARGIN, window.innerWidth - FLOATING_BTN_SIZE - FLOATING_MARGIN);
-  const maxY = Math.max(FLOATING_MARGIN, window.innerHeight - FLOATING_BTN_SIZE - FLOATING_MARGIN);
+  const viewport = getZoomedViewportSize();
+  const maxX = Math.max(FLOATING_MARGIN, viewport.width - FLOATING_BTN_SIZE - FLOATING_MARGIN);
+  const maxY = Math.max(FLOATING_MARGIN, viewport.height - FLOATING_BTN_SIZE - FLOATING_MARGIN);
   return {
     x: Math.min(Math.max(FLOATING_MARGIN, Math.round(x)), maxX),
     y: Math.min(Math.max(FLOATING_MARGIN, Math.round(y)), maxY),
@@ -46,9 +48,10 @@ function loadFloatingPos(): { x: number; y: number } {
   } catch {
     /* ignore */
   }
+  const viewport = getZoomedViewportSize();
   return clampFloatingPos(
     14,
-    window.innerHeight - FLOATING_BTN_SIZE - 56,
+    viewport.height - FLOATING_BTN_SIZE - 56,
   );
 }
 
@@ -230,8 +233,9 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
 
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== activePointerId) return;
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
+      const scale = readConfiguredDpiFactor();
+      const dx = (ev.clientX - startX) / scale;
+      const dy = (ev.clientY - startY) / scale;
       if (!activated) {
         if (Math.hypot(dx, dy) < 5) return;
         // Let horizontal swipe on overflowing tabs scroll naturally instead of resizing
@@ -321,8 +325,9 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
     let latestPos = { x: originX, y: originY };
 
     const onMove = (ev: PointerEvent) => {
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
+      const scale = readConfiguredDpiFactor();
+      const dx = (ev.clientX - startX) / scale;
+      const dy = (ev.clientY - startY) / scale;
       if (!moved && Math.hypot(dx, dy) > 6) {
         moved = true;
         setIsDraggingFloating(true);

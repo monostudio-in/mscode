@@ -299,7 +299,7 @@
   position: fixed;
   z-index: 100050;
   width: max-content;
-  max-width: calc(100vw - 16px);
+  max-width: calc(100vw / var(--ms-dpi-scale, 1) - 16px);
   height: 30px;
   min-height: 30px;
   padding: 0;

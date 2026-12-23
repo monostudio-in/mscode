@@ -2,6 +2,7 @@
 // Phase 2: richer line slice, centered caret, smart edge flip
 
 import React, { useEffect, useRef } from 'react';
+import { clientPointToBodyCss, getZoomedViewportSize } from '@/core/display/dpiScale';
 
 export interface SelectionMagnifierProps {
   enabled: boolean;
@@ -84,12 +85,14 @@ export const SelectionMagnifier: React.FC<SelectionMagnifierProps> = ({
     beforeEl.style.fontSize = afterEl.style.fontSize = `${magnified}px`;
     beforeEl.style.fontFamily = afterEl.style.fontFamily = fontFamily;
 
+    const pt = clientPointToBodyCss(clientX, clientY);
+    const viewport = getZoomedViewportSize();
     const gap = 58;
-    let left = clientX - width / 2;
-    let top = clientY - height - gap;
-    if (top < 8) top = clientY + gap * 0.55;
-    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
-    top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
+    let left = pt.x - width / 2;
+    let top = pt.y - height - gap;
+    if (top < 8) top = pt.y + gap * 0.55;
+    left = Math.max(8, Math.min(left, viewport.width - width - 8));
+    top = Math.max(8, Math.min(top, viewport.height - height - 8));
 
     root.style.display = 'flex';
     root.style.transform = `translate3d(${left}px, ${top}px, 0)`;

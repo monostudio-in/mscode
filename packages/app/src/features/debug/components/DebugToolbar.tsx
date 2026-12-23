@@ -8,6 +8,7 @@ import { useDeviceStore } from '@/features/workbench/deviceStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Select } from '@/ui/components/Select/Select';
 import { t, useLocale } from '@/core/l10n';
+import { getZoomedViewportSize, readEffectiveElementScale } from '@/core/display/dpiScale';
 
 interface DebugToolbarProps {
   dockedSlot?: boolean;
@@ -34,7 +35,7 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
 
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number }>(() => ({
-    x: typeof window !== 'undefined' ? Math.max(8, Math.round(window.innerWidth / 2 - 140)) : 200,
+    x: typeof window !== 'undefined' ? Math.max(8, Math.round(getZoomedViewportSize().width / 2 - 140)) : 200,
     y: 44,
   }));
   const dragRef = useRef<{
@@ -60,8 +61,9 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
     const clampToViewport = () => {
       const w = toolbarRef.current?.offsetWidth || 240;
       const h = toolbarRef.current?.offsetHeight || 30;
-      const maxX = Math.max(8, window.innerWidth - w - 8);
-      const maxY = Math.max(8, window.innerHeight - h - 8);
+      const viewport = getZoomedViewportSize();
+      const maxX = Math.max(8, viewport.width - w - 8);
+      const maxY = Math.max(8, viewport.height - h - 8);
       setPos((prev) => ({
         x: Math.min(maxX, Math.max(8, prev.x)),
         y: Math.min(maxY, Math.max(8, prev.y)),
@@ -104,8 +106,9 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
   const onDragMove = (e: React.PointerEvent) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
+    const scale = readEffectiveElementScale(toolbarRef.current);
+    const dx = (e.clientX - drag.startX) / scale;
+    const dy = (e.clientY - drag.startY) / scale;
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < 5) return;
       drag.moved = true;
@@ -114,8 +117,9 @@ export const DebugToolbar: React.FC<DebugToolbarProps> = ({ dockedSlot = false }
     }
     const w = toolbarRef.current?.offsetWidth || 240;
     const h = toolbarRef.current?.offsetHeight || 30;
-    const maxX = Math.max(8, window.innerWidth - w - 8);
-    const maxY = Math.max(8, window.innerHeight - h - 8);
+    const viewport = getZoomedViewportSize();
+    const maxX = Math.max(8, viewport.width - w - 8);
+    const maxY = Math.max(8, viewport.height - h - 8);
     setPos({
       x: Math.min(maxX, Math.max(8, drag.origX + dx)),
       y: Math.min(maxY, Math.max(8, drag.origY + dy)),

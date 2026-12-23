@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useState } from 
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useBackButtonStore } from '@/store/backButtonStore';
 import { t } from '@/core/l10n';
+import { getZoomedClientRect, getZoomedViewportSize } from '@/core/display/dpiScale';
 import { useSpotlightStore } from './spotlightStore';
 import { ensureOnboardingToursRegistered } from './tours/registry';
 import type { SpotlightPlacement } from './types';
@@ -106,14 +107,15 @@ export const SpotlightOverlay: React.FC = () => {
       setCutout(null);
       return;
     }
-    const rect = target.getBoundingClientRect();
+    const rect = getZoomedClientRect(target);
     if (rect.width <= 0 && rect.height <= 0) {
       setCutout(null);
       return;
     }
     const pad = activeStep.padding ?? 6;
-    const vw = window.innerWidth || 1024;
-    const vh = window.innerHeight || 768;
+    const viewport = getZoomedViewportSize();
+    const vw = viewport.width || 1024;
+    const vh = viewport.height || 768;
     const x = Math.max(2, rect.left - pad);
     const y = Math.max(2, rect.top - pad);
     const width = Math.min(vw - x - 2, rect.width + pad * 2);
@@ -150,7 +152,7 @@ export const SpotlightOverlay: React.FC = () => {
 
   useLayoutEffect(() => {
     if (!tooltipElRef.current) return;
-    const h = tooltipElRef.current.getBoundingClientRect().height;
+    const h = getZoomedClientRect(tooltipElRef.current).height;
     if (h > 0 && Math.abs(h - tooltipHeight) > 2) {
       setTooltipHeight(h);
     }
@@ -186,8 +188,9 @@ export const SpotlightOverlay: React.FC = () => {
 
   if (!activeTour || !activeStep || !cutout) return null;
 
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+  const viewport = typeof window !== 'undefined' ? getZoomedViewportSize() : { width: 1024, height: 768 };
+  const vw = viewport.width || 1024;
+  const vh = viewport.height || 768;
   const radius = activeStep.borderRadius ?? 4;
   const layout = computeSpotlightTooltipLayout({
     cutout,

@@ -36,8 +36,8 @@
   position: fixed;
   z-index: 200500;
   pointer-events: auto;
-  max-height: calc(100dvh - 16px);
-  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh / var(--ms-dpi-scale, 1) - 16px);
+  max-width: calc(100vw / var(--ms-dpi-scale, 1) - 16px);
 }
 
 .ms-context-menu {
@@ -50,8 +50,8 @@
   border-radius: var(--ms-menu-border-radius, 6px);
   padding: var(--ms-menu-padding-y, 4px) var(--ms-menu-padding-x, 0px);
   min-width: var(--ms-menu-min-width, 220px);
-  max-width: min(var(--ms-menu-max-width, 340px), calc(100vw - 16px));
-  max-height: calc(100dvh - 16px);
+  max-width: min(var(--ms-menu-max-width, 340px), calc(100vw / var(--ms-dpi-scale, 1) - 16px));
+  max-height: calc(100dvh / var(--ms-dpi-scale, 1) - 16px);
   font-size: var(--ms-menu-font-size, 13px);
   text-align: start;
   display: flex;
@@ -183,7 +183,7 @@ html[dir="rtl"] .ms-context-menu {
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  max-height: calc(100dvh - 16px - var(--ms-menu-padding-y, 4px) * 2);
+  max-height: calc(100dvh / var(--ms-dpi-scale, 1) - 16px - var(--ms-menu-padding-y, 4px) * 2);
 }
 
 .ms-context-menu-scroll::-webkit-scrollbar {
