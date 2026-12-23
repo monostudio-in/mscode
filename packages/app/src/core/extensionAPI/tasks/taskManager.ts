@@ -238,7 +238,12 @@ class TaskManager {
       } catch { /* ignore if output store unavailable */ }
     };
 
+    let cancelledBeforeStart = false;
+    let setupAbortController: AbortController | null = null;
+
     const killTask = () => {
+      cancelledBeforeStart = true;
+      setupAbortController?.abort();
       if (channel) {
         this.updateTask(sessionId, { status: 'killed' });
         mirror('\n[Process killed by user]');
@@ -287,15 +292,64 @@ class TaskManager {
         const wrapped = safeCwd
           ? `cd "${safeCwd}" 2>/dev/null || cd "\${TMPDIR:-/data/local/tmp}"; ${effectiveCmd}`
           : effectiveCmd;
-        NativeTerminal.streamBackgroundExecute({
-          sessionId,
-          command: wrapped,
-          cwd: safeCwd,
-          execType, // 'native' (Termux $PREFIX) or 'proot' (Alpine)
-          silent: isSilent,
-          displayCommand: cmd,
-          processName,
-        });
+
+        setupAbortController = new AbortController();
+        const signal = setupAbortController.signal;
+
+        void (async () => {
+          try {
+            const { ensureTerminalEnvironmentReady } = await import(
+              '@/features/termis/components/terminal/core/terminalSetupManager'
+            );
+            const setupRes = await ensureTerminalEnvironmentReady({
+              runtime: execType,
+              signal,
+              onLog: (line) => {
+                if (channel) mirror(`[Setup] ${line}\n`);
+              },
+            });
+            if (cancelledBeforeStart || signal.aborted) {
+              this.handlers.delete(sessionId);
+              this.exitHandlers.delete(sessionId);
+              resolve({ exitCode: 130 });
+              return;
+            }
+            if (!setupRes.ok) {
+              const errMsg = `[Error] Terminal setup failed: ${setupRes.error || 'Unknown error'}\n`;
+              onData(errMsg);
+              mirror(errMsg);
+              this.handlers.delete(sessionId);
+              const exitHandler = this.exitHandlers.get(sessionId);
+              this.exitHandlers.delete(sessionId);
+              exitHandler?.(1);
+              return;
+            }
+            await NativeTerminal.streamBackgroundExecute({
+              sessionId,
+              command: wrapped,
+              cwd: safeCwd,
+              execType, // 'native' (Termux $PREFIX) or 'proot' (Alpine)
+              silent: isSilent,
+              displayCommand: cmd,
+              processName,
+            });
+          } catch (err: unknown) {
+            if (cancelledBeforeStart || signal.aborted) {
+              this.handlers.delete(sessionId);
+              this.exitHandlers.delete(sessionId);
+              resolve({ exitCode: 130 });
+              return;
+            }
+            const msg = err instanceof Error ? err.message : String(err);
+            const errMsg = `[Error] Background execution failed: ${msg}\n`;
+            onData(errMsg);
+            mirror(errMsg);
+            this.handlers.delete(sessionId);
+            const exitHandler = this.exitHandlers.get(sessionId);
+            this.exitHandlers.delete(sessionId);
+            exitHandler?.(1);
+          }
+        })();
       } else {
         if (!isSilent) {
           useProcessRegistryStore.getState().registerObservedProcess(

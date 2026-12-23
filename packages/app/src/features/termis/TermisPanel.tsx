@@ -23,7 +23,7 @@ import { Select } from '@/ui/components/Select/Select';
 import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore';
 import { Modal } from '@/ui/components/Modal/Modal';
 import { useTerminalOnboardingStore } from './components/terminal/onboarding/terminalOnboardingStore';
-import { useLocale } from '@/core/l10n';
+import { t, useLocale } from '@/core/l10n';
 import { getZoomedViewportSize, readEffectiveElementScale } from '@/core/display/dpiScale';
 import './TermisPanel.css';
 
@@ -564,43 +564,43 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     const items: MenuItem[] = [
       {
         id: 'termis.dock.tab',
-        label: 'Editor Tab',
-        description: currentLoc === 'tab' ? 'Active' : 'Full tab view',
+        label: t('Editor Tab'),
+        description: currentLoc === 'tab' ? t('Active') : t('Full tab view'),
         icon: currentLoc === 'tab' ? 'check' : 'screen-full',
         onClick: () => selectDock('tab'),
       },
       {
         id: 'termis.dock.bottom-floating',
-        label: 'Bottom Floating',
-        description: currentLoc === 'bottom-floating' ? 'Active' : 'Overlay over editor',
+        label: t('Bottom Floating'),
+        description: currentLoc === 'bottom-floating' ? t('Active') : t('Overlay over editor'),
         icon: currentLoc === 'bottom-floating' ? 'check' : 'window',
         onClick: () => selectDock('bottom-floating'),
       },
       {
         id: 'termis.dock.bottom',
-        label: 'Bottom Docked',
-        description: currentLoc === 'bottom' ? 'Active' : 'Resizes editor (space)',
+        label: t('Bottom Docked'),
+        description: currentLoc === 'bottom' ? t('Active') : t('Resizes editor (space)'),
         icon: currentLoc === 'bottom' ? 'check' : 'layout-panel',
         onClick: () => selectDock('bottom'),
       },
       {
         id: 'termis.dock.top',
-        label: 'Top Docked',
-        description: currentLoc === 'top' ? 'Active' : 'Bottom resizer, resizes editor',
+        label: t('Top Docked'),
+        description: currentLoc === 'top' ? t('Active') : t('Bottom resizer, resizes editor'),
         icon: currentLoc === 'top' ? 'check' : 'arrow-up',
         onClick: () => selectDock('top'),
       },
       {
         id: 'termis.dock.left',
-        label: 'Left Side Panel',
-        description: currentLoc === 'left' ? 'Active' : 'IDE left, left-right resize',
+        label: t('Left Side Panel'),
+        description: currentLoc === 'left' ? t('Active') : t('IDE left, left-right resize'),
         icon: currentLoc === 'left' ? 'check' : 'layout-sidebar-left',
         onClick: () => selectDock('left'),
       },
       {
         id: 'termis.dock.right',
-        label: 'Right Side Panel',
-        description: currentLoc === 'right' ? 'Active' : 'IDE right, left-right resize',
+        label: t('Right Side Panel'),
+        description: currentLoc === 'right' ? t('Active') : t('IDE right, left-right resize'),
         icon: currentLoc === 'right' ? 'check' : 'layout-sidebar-right',
         onClick: () => selectDock('right'),
       },

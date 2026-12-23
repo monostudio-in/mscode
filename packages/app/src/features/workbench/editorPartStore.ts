@@ -54,6 +54,41 @@ const MAX_TAB_SCROLL_WORKSPACES = 12;
 const MAX_CLOSED_STACK = 30;
 const MAX_NAV_HISTORY = 100;
 
+let lastGroupSwitchTs = 0;
+let lastGroupSwitchTarget: GroupId | null = null;
+
+/**
+ * Synchronously blurs any focused input/textarea inside a split editor group other than `targetGroupId`
+ * so unfocused panes (especially hidden Mono Editor textareas on touch devices) cannot keep focus or
+ * steal `activeGroupId` back before the next file opens.
+ */
+export function blurUnfocusedEditorGroupDom(targetGroupId: GroupId): void {
+  if (typeof document === 'undefined') return;
+  const activeEl = document.activeElement;
+  if (!(activeEl instanceof HTMLElement)) return;
+  const slotEl = activeEl.closest<HTMLElement>('.ms-editor-host-slot[data-group-id]');
+  const elGroupId = slotEl?.getAttribute('data-group-id');
+  if (elGroupId && elGroupId !== targetGroupId) {
+    try {
+      activeEl.blur();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/**
+ * Returns true if an `onDidFocusEditorText` event from `groupId` should be ignored because
+ * the user just explicitly switched focus to a different editor group.
+ */
+export function shouldIgnoreStaleGroupFocus(groupId: GroupId): boolean {
+  return (
+    lastGroupSwitchTarget !== null &&
+    lastGroupSwitchTarget !== groupId &&
+    Date.now() - lastGroupSwitchTs < 250
+  );
+}
+
 interface TabScrollSnapshotEntry {
   scrollLeft: number;
   savedAt: number;
@@ -989,6 +1024,12 @@ export const useEditorPartStore = create<EditorPartState>((set, get) => {
         nextNavIndex = nextHistory.length - 1;
       }
 
+      if (targetGid !== state.activeGroupId) {
+        lastGroupSwitchTarget = targetGid;
+        lastGroupSwitchTs = Date.now();
+      }
+      blurUnfocusedEditorGroupDom(targetGid);
+
       set({
         groups: nextGroups,
         activeGroupId: targetGid,
@@ -1347,7 +1388,11 @@ export const useEditorPartStore = create<EditorPartState>((set, get) => {
       const state = get();
       const nextGid = resolveTargetGroupId(state, target, state.activeGroupId);
       if (!nextGid || !state.groups[nextGid]) return null;
+      blurUnfocusedEditorGroupDom(nextGid);
       if (nextGid === state.activeGroupId) return nextGid;
+
+      lastGroupSwitchTarget = nextGid;
+      lastGroupSwitchTs = Date.now();
 
       const group = state.groups[nextGid]!;
       const activeTab = group.editors.find((e) => e.id === group.activeEditorId);

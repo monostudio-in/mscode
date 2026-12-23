@@ -558,10 +558,8 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
       <div
         key={groupId}
         className={`ms-editor-group-pane${isActive ? ' is-active' : ''}`}
-        onPointerDown={() => {
-          if (!isActive) {
-            useEditorPartStore.getState().focusGroup(groupId);
-          }
+        onPointerDownCapture={() => {
+          useEditorPartStore.getState().focusGroup(groupId);
         }}
       >
         {showPerGroupHeader && (

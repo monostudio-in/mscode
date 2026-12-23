@@ -378,6 +378,26 @@ export const TopTitle: React.FC = () => {
       });
     }
 
+    // Ensure Command Palette is always available in the Top Title menu even with legacy persisted configs
+    const hasCommandPalette = raw.some(
+      (entry) =>
+        entry === 'workbench.action.showCommands' ||
+        (typeof entry === 'object' &&
+          entry !== null &&
+          (entry.id === 'title.actions.command_palette' ||
+            entry.command === 'workbench.action.showCommands')),
+    );
+    if (!hasCommandPalette) {
+      items.push({
+        id: 'title.actions.command_palette',
+        label: t('Command Palette'),
+        icon: 'search',
+        shortcut: 'Ctrl+Shift+P',
+        order: 13.8,
+        onClick: () => commands.executeCommand('workbench.action.showCommands'),
+      });
+    }
+
     // Ensure Settings is always available in the Top Title menu even with legacy persisted configs
     const hasSettings = raw.some(
       (entry) =>

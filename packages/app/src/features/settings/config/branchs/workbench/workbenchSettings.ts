@@ -1152,6 +1152,7 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       { "id": "title.actions.sticky_scroll", "label": "Sticky Scroll", "icon": "pin", "setting": "editor.stickyScroll.enabled", "order": 13, "when": "activeTabType == 'code'" },
       { "id": "title.actions.status_hub", "label": "Status", "icon": "pulse", "command": "workbench.action.openStatusHub", "order": 13.5 },
       { "id": "title.actions.open_terminal", "label": "Terminal", "icon": "terminal", "command": "termis.open.terminal", "order": 13.6 },
+      { "id": "title.actions.command_palette", "label": "Command Palette", "icon": "search", "shortcut": "Ctrl+Shift+P", "command": "workbench.action.showCommands", "order": 13.8 },
       { "id": "title.actions.settings", "label": "Settings", "icon": "settings", "command": "workbench.action.openSettings", "order": 14 },
       { "id": "sep1", "type": "separator", "order": 30 }
     ]

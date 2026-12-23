@@ -45,7 +45,7 @@ import {
   useExternalConflictStore,
 } from '@/core/services/externalFileSyncService';
 import { isUntitledPath, saveTabById } from '@/core/services/fileSaveService';
-import { useEditorPartStore } from '@/features/workbench/editorPartStore';
+import { shouldIgnoreStaleGroupFocus, useEditorPartStore } from '@/features/workbench/editorPartStore';
 import { DEFAULT_GROUP_ID } from '@/features/workbench/types';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { getTextEditorSnapshotForView } from '@/core/extensionAPI/modules/window/editorAPI';
@@ -280,7 +280,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     });
 
     // Focus handoff: focusing text inside a split pane immediately activates its EditorGroup
+    // Guard against stale WebView focus events fired after switching to another split group.
     const subFocus = editor.onDidFocusEditorText?.(() => {
+      if (shouldIgnoreStaleGroupFocus(groupId)) return;
+      const hostEl = hostRef.current;
+      const activeEl = document.activeElement;
+      if (hostEl && activeEl instanceof Node && !hostEl.contains(activeEl)) {
+        return;
+      }
       const part = useEditorPartStore.getState();
       if (part.activeGroupId !== groupId) {
         part.focusGroup(groupId);

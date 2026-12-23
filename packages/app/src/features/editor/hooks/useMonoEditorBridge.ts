@@ -28,7 +28,7 @@ import {
 import { buildMonoEditorOptions } from '../mono/monoOptions';
 import { getEffectiveSettingsForLanguage } from '@/features/settings/store/settingsStore';
 import { useLocale } from '@/core/l10n';
-import { useEditorPartStore } from '@/features/workbench/editorPartStore';
+import { shouldIgnoreStaleGroupFocus, useEditorPartStore } from '@/features/workbench/editorPartStore';
 
 export interface UseMonoEditorBridgeParams {
   editor: IMonoEditor | null;
@@ -120,9 +120,14 @@ export function useMonoEditorBridge({
       }
     }
     const dFocus = editor.onDidFocusEditorText?.(() => {
+      if (groupId && shouldIgnoreStaleGroupFocus(groupId)) return;
       try {
+        const part = useEditorPartStore.getState();
+        if (groupId && part.activeGroupId !== groupId) return;
         commands.setActiveEditor?.(editor as any);
         import('@/features/editor/store/activeEditorStore').then(({ useActiveEditorStore }) => {
+          const latest = useEditorPartStore.getState();
+          if (groupId && (latest.activeGroupId !== groupId || shouldIgnoreStaleGroupFocus(groupId))) return;
           useActiveEditorStore.getState().setActiveEditor(editor, tabId, groupId);
         });
       } catch {

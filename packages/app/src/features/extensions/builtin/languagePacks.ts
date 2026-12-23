@@ -121,7 +121,7 @@ const HINDI_CORE_PACK: Record<string, string> = {
   'Settings': 'सेटिंग्स',
   'Keyboard Shortcuts': 'कीबोर्ड शॉर्टकट',
   'User Snippets': 'उपयोगकर्ता स्निपेट',
-  'Menu Inspector': 'मेनू इंस्पেক्टर',
+  'Menu Inspector': 'मेनू इंस्पेक्टर',
   'Themes': 'थीम',
   'Color Theme': 'रंग थीम',
   'File Icon Theme': 'फ़ाइल आइकन थीम',

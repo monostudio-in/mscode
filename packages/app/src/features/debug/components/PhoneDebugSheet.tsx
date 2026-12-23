@@ -382,7 +382,7 @@ export const PhoneDebugSheet: React.FC<PhoneDebugSheetProps> = ({ dockSlot }) =>
 
     const selectDock = (target: DebugPanelLocation) => {
       haptic('soft');
-      setPanelLocation(target);
+      setPanelLocation(target, false);
       if (isMinimizedEffective) {
         restorePanel();
       }

@@ -81,9 +81,9 @@ async function runTests() {
       value: { language: 'zz-ZZ', languages: ['zz-ZZ'] },
     });
     assert.equal(resolveSupportedLocale('auto'), 'en');
-    // Unlisted locales (including zh-CN / zh-TW until re-enabled) cleanly fall back to 'en'
-    assert.equal(resolveSupportedLocale('zh-CN'), 'en');
-    assert.equal(resolveSupportedLocale('zh-TW'), 'en');
+    // zh-CN is built-in; unlisted zh-TW falls back to zh-CN
+    assert.equal(resolveSupportedLocale('zh-CN'), 'zh-CN');
+    assert.equal(resolveSupportedLocale('zh-TW'), 'zh-CN');
 
     // 1. Interpolation & descriptor fallback when English (default)
     assert.equal(t('Save All'), 'Save All');
@@ -169,11 +169,13 @@ async function runTests() {
     assert.ok(baseOptions.some((o) => o.value === 'de'));
     assert.ok(baseOptions.some((o) => o.value === 'pt-BR'));
     assert.ok(baseOptions.some((o) => o.value === 'ru'));
-    assert.equal(baseOptions.length, 11); // auto + 10 primary languages
+    assert.ok(baseOptions.some((o) => o.value === 'zh-CN' && o.label.includes('中文')));
+    assert.ok(baseOptions.some((o) => o.value === 'ja' && o.label.includes('日本語')));
+    assert.equal(baseOptions.length, 13); // auto + 12 built-in languages
 
     // 5b. Full settings bundle lazy-loads and translates settings metadata, markdown links, and preview/analytics UI
     resetL10nForTest();
-    const primaryNonEnglish = ['bn', 'hi', 'ar', 'ur', 'es', 'fr', 'de', 'pt-BR', 'ru'] as const;
+    const primaryNonEnglish = ['bn', 'hi', 'ar', 'ur', 'es', 'fr', 'de', 'pt-BR', 'ru', 'zh-CN', 'ja'] as const;
     const autoSaveDescKey =
       'Controls auto save of dirty editors. \n\n- `off`: A dirty editor is never automatically saved.\n- `afterDelay`: A dirty editor is automatically saved after the configured `#files.autoSaveDelay#`.\n- `onFocusChange`: A dirty editor is automatically saved when the editor loses focus.\n- `onWindowChange`: A dirty editor is automatically saved when the window loses focus.';
     for (const loc of primaryNonEnglish) {

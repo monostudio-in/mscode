@@ -296,10 +296,8 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
       className={`ms-group-header${isActiveGroup ? ' is-active' : ''}${tabHeightSetting === 'compact' ? ' is-compact-height' : ''}${wrapTabs ? ' is-wrapped' : ''}`}
       data-group-id={group.id}
       data-mono-keep-focus="true"
-      onPointerDown={() => {
-        if (!isActiveGroup) {
-          useEditorPartStore.getState().focusGroup(group.id);
-        }
+      onPointerDownCapture={() => {
+        useEditorPartStore.getState().focusGroup(group.id);
       }}
     >
       <div className="ms-group-tab-strip" role="tablist">
