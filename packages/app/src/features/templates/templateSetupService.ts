@@ -25,6 +25,7 @@ import { useModalStore } from '@/store/modalStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
+import { ensureTerminalEnvironmentReady } from '@/features/termis/components/terminal/core/terminalSetupManager';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { setWorkspaceTrusted } from '@/core/security/workspaceTrustStore';
@@ -138,23 +139,35 @@ export async function ensureTerminalFacade(
   signal?: AbortSignal,
 ): Promise<{ ok: boolean; error?: string }> {
   const execMode = runtime === 'native' ? 'native' : 'proot';
-  onLog(t('Checking {0} terminal runtime…', runtime === 'native' ? 'Native' : 'Alpine'));
+  const runtimeLabel = runtime === 'native' ? 'Native' : 'Alpine';
+  onLog(t('Checking {0} terminal runtime…', runtimeLabel));
+
+  if (signal?.aborted) return { ok: false, error: t('Cancelled') };
+
+  const res = await ensureTerminalEnvironmentReady({
+    runtime: execMode,
+    onLog,
+    signal,
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.error || t('Terminal setup failed'),
+    };
+  }
 
   if (signal?.aborted) return { ok: false, error: t('Cancelled') };
 
   const onboarding = useTerminalOnboardingStore.getState();
-  if (onboarding.completed) {
-    // Do NOT mutate global user terminal.defaultExecMode here — if the user chose a
-    // different runtime for this template, it is written to workspace .mscode/settings.json.
-    onLog(t('{0} terminal runtime ready.', runtime === 'native' ? 'Native' : 'Alpine'));
-    return { ok: true };
+  if (!onboarding.completed) {
+    // Only mark terminal onboarding complete AFTER physical bootstrap succeeded so
+    // useTerminalBoot() never races and starter users never enter code before Alpine is ready.
+    onLog(t('Configuring {0} terminal defaults…', runtimeLabel));
+    onboarding.completeOnboarding(execMode);
   }
 
-  onLog(t('Configuring {0} terminal defaults…', runtime === 'native' ? 'Native' : 'Alpine'));
-  onboarding.completeOnboarding(execMode);
-  await new Promise((r) => setTimeout(r, 180));
-  if (signal?.aborted) return { ok: false, error: t('Cancelled') };
-  onLog(t('{0} terminal runtime ready.', runtime === 'native' ? 'Native' : 'Alpine'));
+  onLog(t('{0} terminal runtime ready.', runtimeLabel));
   return { ok: true };
 }
 

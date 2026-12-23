@@ -25,6 +25,7 @@
  * recursive directory sweeps, state replication clones, and error resilience boundaries.
  */
 
+import { registerPlugin } from '@capacitor/core';
 import { Filesystem, Encoding, Directory } from '@capacitor/filesystem';
 import type { IFileSystem, FileStat } from '@/core/fileSystem/IFileSystem';
 import { isBinaryFilePath } from '@/core/fileSystem/assetEncoding';
@@ -99,16 +100,15 @@ function extractDisplayName(cleanPath: string): string {
  * with automatic fallback between SafStorage and Capacitor Filesystem on errors.
  */
 export class AndroidFileSystem implements IFileSystem {
-  private safPluginPromise: Promise<SafStorageBridge> | null = null;
+  private safPlugin: SafStorageBridge | null = null;
 
-  private getSafStorage(): Promise<SafStorageBridge> {
-    if (!this.safPluginPromise) {
-      // Dynamic import keeps web builds from crashing.
-      this.safPluginPromise = import('@capacitor/core').then(({ registerPlugin }) =>
-        registerPlugin<SafStorageBridge>('SafStorage'),
-      );
+  private getSafStorage(): SafStorageBridge {
+    if (!this.safPlugin) {
+      // Never return a Capacitor registerPlugin Proxy from an async/Promise chain:
+      // its Proxy traps property access for `.then` and treats it as a native method call.
+      this.safPlugin = registerPlugin<SafStorageBridge>('SafStorage');
     }
-    return this.safPluginPromise;
+    return this.safPlugin;
   }
 
   /**
@@ -190,9 +190,9 @@ export class AndroidFileSystem implements IFileSystem {
    * Opens the system Document Tree picker (SAF) so the user can grant access
    * to any storage volume (SD card, USB, Downloads, …).
    */
-  async openFolder(): Promise<{ success: boolean; name?: string; uri?: string; path?: string; useSaf?: boolean }> {
+  async openFolder(): Promise<{ success: boolean; name?: string; uri?: string; path?: string; useSaf?: boolean; error?: string }> {
     try {
-      const SafStorage = await this.getSafStorage();
+      const SafStorage = this.getSafStorage();
       const res = await SafStorage.openDocumentTree();
       if (!res?.uri) return { success: false };
       return {
@@ -202,16 +202,18 @@ export class AndroidFileSystem implements IFileSystem {
         path: res.path,
         useSaf: !!res.useSaf || !res.path,
       };
-    } catch (e) {
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e ?? '');
+      const isCancelled = /cancel/i.test(msg);
       console.warn('[AndroidFileSystem] openFolder/SAF failed', e);
-      return { success: false };
+      return isCancelled ? { success: false } : { success: false, error: msg || 'Failed to open document storage picker.' };
     }
   }
 
   /** List previously granted SAF trees (persistable directory tree URI permissions only). */
   async listSafTrees(): Promise<SafTreeEntry[]> {
     try {
-      const SafStorage = await this.getSafStorage();
+      const SafStorage = this.getSafStorage();
       const res = await SafStorage.listPersistedTrees();
       return (res?.trees || []).filter(
         (t) => typeof t?.uri === 'string' && t.uri.includes('/tree/'),
@@ -225,7 +227,7 @@ export class AndroidFileSystem implements IFileSystem {
   async releaseSafTree(uri: string): Promise<void> {
     if (!uri || !uri.startsWith('content://')) return;
     try {
-      const SafStorage = await this.getSafStorage();
+      const SafStorage = this.getSafStorage();
       await SafStorage.releaseTree({ uri });
     } catch {
       // Ignore if permission was already revoked or not a persisted grant.
@@ -238,7 +240,7 @@ export class AndroidFileSystem implements IFileSystem {
       return await this.withSafFallback(
         'listSafChildren',
         async () => {
-          const SafStorage = await this.getSafStorage();
+          const SafStorage = this.getSafStorage();
           const res = await SafStorage.listChildren({ uri, childUri });
           const files: FileStat[] = (res?.files || []).map((f) => ({
             name: f.name,
@@ -373,7 +375,7 @@ export class AndroidFileSystem implements IFileSystem {
       return this.withSafFallback(
         'readFile',
         async () => {
-          const SafStorage = await this.getSafStorage();
+          const SafStorage = this.getSafStorage();
           const res = await SafStorage.readFile({ uri: path, isBase64: isBinary });
           return res?.data ?? '';
         },
@@ -404,7 +406,7 @@ export class AndroidFileSystem implements IFileSystem {
       await this.withSafFallback(
         'writeFile',
         async () => {
-          const SafStorage = await this.getSafStorage();
+          const SafStorage = this.getSafStorage();
           await SafStorage.writeFile({
             uri: path,
             data: safeContent,
@@ -452,7 +454,7 @@ export class AndroidFileSystem implements IFileSystem {
       await this.withSafFallback(
         'mkdir',
         async () => {
-          const SafStorage = await this.getSafStorage();
+          const SafStorage = this.getSafStorage();
           await SafStorage.createDirectory({ uri: path });
         },
         async () => {
@@ -475,7 +477,7 @@ export class AndroidFileSystem implements IFileSystem {
       await this.withSafFallback(
         'delete',
         async () => {
-          const SafStorage = await this.getSafStorage();
+          const SafStorage = this.getSafStorage();
           await SafStorage.deleteDocument({ uri: path });
         },
         async () => {
@@ -517,7 +519,7 @@ export class AndroidFileSystem implements IFileSystem {
       await this.withSafFallback(
         'rename',
         async () => {
-          const SafStorage = await this.getSafStorage();
+          const SafStorage = this.getSafStorage();
           await SafStorage.renameDocument({ uri: oldPath, newName });
         },
         async () => {
@@ -567,7 +569,7 @@ export class AndroidFileSystem implements IFileSystem {
       await this.withSafFallback(
         'copy',
         async () => {
-          const SafStorage = await this.getSafStorage();
+          const SafStorage = this.getSafStorage();
           await SafStorage.copyUriToPath({ uri: fromPath, destPath, recursive: true });
         },
         async () => {

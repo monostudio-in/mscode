@@ -314,6 +314,19 @@ export const FilePickerModal: React.FC = () => {
     [activeTabId, currentPath, loadedPath, snapshotSignature],
   );
 
+  // Keep latest values in refs so applyTabView keeps a stable identity and
+  // rootStorages updates never re-trigger the Init & Reset effect.
+  const rootStoragesRef = useRef(rootStorages);
+  const rootViewRef = useRef(rootView);
+  const recentWorkspacesRef = useRef(recentWorkspaces);
+  const optionsModeRef = useRef(options?.mode);
+  useEffect(() => {
+    rootStoragesRef.current = rootStorages;
+    rootViewRef.current = rootView;
+    recentWorkspacesRef.current = recentWorkspaces;
+    optionsModeRef.current = options?.mode;
+  }, [rootStorages, rootView, recentWorkspaces, options?.mode]);
+
   // Helper to reset view cleanly to a specific tab or Home (`null`), hydrating cached items synchronously
   // so frame 0 after a slide matches the snapshot pixel-for-pixel with zero flash.
   const applyTabView = useCallback(
@@ -324,15 +337,15 @@ export const FilePickerModal: React.FC = () => {
       setInlineEdit(null);
       setSearchQuery('');
       setSelectedPaths(new Set());
-      if (options?.mode !== 'multiFile' && options?.mode !== 'multiFolder') {
+      if (optionsModeRef.current !== 'multiFile' && optionsModeRef.current !== 'multiFolder') {
         setMarkMode(false);
       }
 
       if (!tab) {
         const homeItems =
-          rootView === 'storage'
-            ? rootStorages
-            : recentWorkspaces.map((w) => ({ name: w.name, path: w.path, isDirectory: true } as FileStat));
+          rootViewRef.current === 'storage'
+            ? rootStoragesRef.current
+            : recentWorkspacesRef.current.map((w) => ({ name: w.name, path: w.path, isDirectory: true } as FileStat));
         setAllItems(homeItems);
         setLoadedPath('ROOT');
         setCurrentPath('ROOT');
@@ -354,7 +367,7 @@ export const FilePickerModal: React.FC = () => {
       setNavStack(tab.navStack.length > 0 ? tab.navStack : ['ROOT', tab.path]);
       scheduleScroll(tab.path, savedScroll);
     },
-    [options?.mode, rootStorages, rootView, recentWorkspaces, scheduleScroll],
+    [scheduleScroll],
   );
 
   // ── 1. Init & Reset ──
@@ -485,6 +498,10 @@ export const FilePickerModal: React.FC = () => {
     const roots: FileStat[] = [
       { name: 'Internal Storage', path: '/storage/emulated/0', isDirectory: true },
     ];
+    // Show Internal Storage immediately on fresh install while app-data & SAF trees resolve.
+    if (rootStoragesRef.current.length === 0) {
+      setRootStorages([...roots]);
+    }
     try {
       const uriRes = await Filesystem.getUri({ directory: Directory.Data, path: '' });
       const dataPath = uriRes.uri.replace('file://', '');
@@ -503,6 +520,7 @@ export const FilePickerModal: React.FC = () => {
         isDirectory: true,
       });
     }
+    setRootStorages([...roots]);
 
     // User-added SAF trees (persistable directory trees only — never single-file Open With URIs).
     const nextSafUriMap = new Map<string, string>();
@@ -571,7 +589,16 @@ export const FilePickerModal: React.FC = () => {
   const handleAddStorage = async () => {
     try {
       const res = await (fs as any).openFolder?.();
-      if (!res?.success) return;
+      if (!res?.success) {
+        if (res?.error) {
+          setDialogState({
+            kind: 'notice',
+            title: t('Storage'),
+            message: res.error,
+          });
+        }
+        return;
+      }
       // Foreign app data (Termux etc.) must keep content:// — plain path is sandboxed
       const useSaf = !!(res as any).useSaf || !res.path;
       const path = useSaf
@@ -579,6 +606,11 @@ export const FilePickerModal: React.FC = () => {
         : (res.path || (res.uri ? resolveContentUri(res.uri) : ''));
       if (!path) {
         console.warn('[FilePicker] SAF returned nothing usable', res);
+        setDialogState({
+          kind: 'notice',
+          title: t('Storage'),
+          message: t('Could not resolve the selected storage location.'),
+        });
         return;
       }
       try {
@@ -593,6 +625,11 @@ export const FilePickerModal: React.FC = () => {
       navigateTo(path, 'reset');
     } catch (e) {
       console.error('[FilePicker] Add Storage failed', e);
+      setDialogState({
+        kind: 'notice',
+        title: t('Storage'),
+        message: e instanceof Error ? e.message : t('Failed to add document storage.'),
+      });
     }
   };
 
@@ -1746,7 +1783,7 @@ export const FilePickerModal: React.FC = () => {
           onGoUp={handleGoUp}
           onCreateFile={() => setInlineEdit({ isNew: true, isFolder: false, initialName: 'NewFile.txt', targetPath: currentPath })}
           onCreateFolder={() => setInlineEdit({ isNew: true, isFolder: true, initialName: 'NewFolder', targetPath: currentPath })}
-          onRefresh={() => refreshFiles(true)}
+          onRefresh={() => (currentPath === 'ROOT' ? void loadRoots() : refreshFiles(true))}
           onAddStorage={handleAddStorage}
           pathSegments={3}
           showHidden={showHidden}
@@ -1897,7 +1934,11 @@ export const FilePickerModal: React.FC = () => {
               title={t('New Tab')}
               aria-label={t('New Tab')}
               onClick={() => {
-                if (activeTabId !== null) switchToTabId(null);
+                if (activeTabId !== null) {
+                  switchToTabId(null);
+                } else if (fpTabs.length === 0 && rootStorages.length > 0) {
+                  navigateTo(rootStorages[0].path, 'reset');
+                }
               }}
             >
               <Icon name="add" size={15} />

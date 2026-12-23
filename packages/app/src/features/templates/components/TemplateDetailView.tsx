@@ -21,6 +21,7 @@ import {
 import { useFilePickerStore } from '@/store/filePickerStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
+import { isTerminalEnvironmentReady } from '@/features/termis/components/terminal/core/terminalSetupManager';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Checkbox } from '@/ui/components/Checkbox/Checkbox';
@@ -76,6 +77,7 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
   const [setupError, setSetupError] = useState<string | null>(null);
   const [liveRun, setLiveRun] = useState<TemplateSetupRun | null>(null);
   const [extFinishState, setExtFinishState] = useState<'none' | 'done' | 'partial-fail'>('none');
+  const [nativeRuntimeReady, setNativeRuntimeReady] = useState<boolean | null>(null);
   const mountedRef = useRef(true);
   const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -86,6 +88,19 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
       if (autoCloseTimerRef.current) clearTimeout(autoCloseTimerRef.current);
     };
   }, []);
+
+  const terminalStepStatus = liveRun?.steps.terminal.status;
+
+  useEffect(() => {
+    let active = true;
+    const execMode = runtime === 'native' ? 'native' : 'proot';
+    void isTerminalEnvironmentReady(execMode).then((ready) => {
+      if (active) setNativeRuntimeReady(ready);
+    });
+    return () => {
+      active = false;
+    };
+  }, [runtime, terminalStepStatus]);
 
   const markTouched = useCallback(() => setUserTouchedControl(true), []);
 
@@ -295,20 +310,28 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
     return map;
   }, [extTasks]);
 
-  const fabLabel = isInstallingExtensions
-    ? t('Installing extensions ({0}/{1})…', Math.min(extDoneCount + extFailedCount + 1, extTasks.length), extTasks.length)
-    : isRunning
-      ? t('Setting up…')
-      : extFinishState === 'done'
-        ? t('Ready!')
-        : extFinishState === 'partial-fail'
-          ? t('Open project')
-          : userTouchedControl
-            ? t('Create')
-            : t('Auto setup');
+  const isSettingUpTerminal = isRunning && terminalStepStatus === 'running';
+  const terminalStepFailed = terminalStepStatus === 'failed';
+  const effectiveTerminalReady =
+    (terminalCompleted && nativeRuntimeReady !== false) || terminalStepStatus === 'done';
 
-  const terminalStepStatus = liveRun?.steps.terminal.status;
-  const setupComplete = terminalCompleted && (!liveRun || terminalStepStatus === 'done');
+  const fabLabel = isSettingUpTerminal
+    ? t('Setting up terminal…')
+    : isInstallingExtensions
+      ? t('Installing extensions ({0}/{1})…', Math.min(extDoneCount + extFailedCount + 1, extTasks.length), extTasks.length)
+      : isRunning
+        ? t('Setting up…')
+        : terminalStepFailed
+          ? t('Retry setup')
+          : extFinishState === 'done'
+            ? t('Ready!')
+            : extFinishState === 'partial-fail'
+              ? t('Open project')
+              : userTouchedControl
+                ? t('Create')
+                : t('Auto setup');
+
+  const setupComplete = effectiveTerminalReady && (!liveRun || terminalStepStatus === 'done');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -338,7 +361,7 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
           <div className="ms-tpl-row-content">
             <div className="ms-tpl-row-title">
               {t('Terminal')}
-              {terminalCompleted && (
+              {effectiveTerminalReady && !isSettingUpTerminal && !terminalStepFailed && (
                 <span className="ms-tpl-ok-note">✓ {t('Ready')}</span>
               )}
             </div>
@@ -418,9 +441,11 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
               ) : null}
             </div>
             <div className="ms-tpl-row-desc">
-              {setupComplete
-                ? t('Runtime is configured and ready for projects.')
-                : t('Automatically prepares the selected terminal when creating your project.')}
+              {isSettingUpTerminal
+                ? t('Installing {0} terminal environment first (may take a minute on first launch). Extensions will install right after.', runtime === 'alpine' ? t('Alpine') : t('Native'))
+                : setupComplete
+                  ? t('Runtime is configured and ready for projects.')
+                  : t('Sets up the selected terminal environment first before opening your project or installing extensions.')}
             </div>
             {liveRun && liveRun.logs.length > 0 && (isRunning || isInstallingExtensions || setupError || extFinishState === 'done') && (
               <div className="ms-tpl-log-box" role="log">
