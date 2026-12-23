@@ -1,6 +1,6 @@
 // src/ui/components/SidebarHeader/SidebarHeader.tsx
 import React, { useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { t, useLocale } from '@/core/l10n';
 import './SidebarHeader.css';

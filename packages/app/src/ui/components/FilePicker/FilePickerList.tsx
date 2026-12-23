@@ -9,7 +9,7 @@ import React, {
   useImperativeHandle,
   forwardRef,
 } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon, type IconName } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '../FileIcon/DefaultIconTheme';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';

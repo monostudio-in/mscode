@@ -60,6 +60,12 @@ export function bootstrapActivity() {
     priority: 20, position: 'bottom', openSidebarContent: false,
     onClick: (e?: MouseEvent) => _handleSettingsClick(e),
   });
+
+  registerItem({
+    id: 'about-btn', icon: 'info', label: 'About',
+    priority: 30, position: 'bottom', openSidebarContent: false,
+    onClick: () => void commands.executeCommand('workbench.action.showAbout'),
+  });
 }
 
 // ─── Account Handler (Context Menu) ──────────────────────────────────────────

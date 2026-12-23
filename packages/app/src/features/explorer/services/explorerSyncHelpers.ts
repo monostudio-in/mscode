@@ -22,6 +22,7 @@ export interface DirDiffResult<T extends DirEntryLike = DirEntryLike> {
 
 export interface NameIndexEntry {
   path: string;
+  parentPath?: string;
   nameLower: string;
   pathLower: string;
   isDirectory: boolean;
@@ -59,9 +60,59 @@ export function normalizeExplorerPath(p: string): string {
   return normalized || '/';
 }
 
+function splitSafDocumentUri(norm: string): {
+  prefix: string;
+  treeDocId: string | null;
+  encodedDocId: string;
+} | null {
+  if (!norm.startsWith('content://')) return null;
+  const docMarker = norm.indexOf('/document/');
+  if (docMarker === -1) return null;
+  const prefix = norm.slice(0, docMarker + '/document/'.length);
+  const encodedDocId = norm.slice(docMarker + '/document/'.length);
+  const treeMarker = norm.indexOf('/tree/');
+  const treeDocId =
+    treeMarker !== -1 && treeMarker < docMarker
+      ? norm.slice(treeMarker + '/tree/'.length, docMarker)
+      : null;
+  return { prefix, treeDocId, encodedDocId };
+}
+
 export function getExplorerParentDir(p: string): string {
   const norm = normalizeExplorerPath(p);
   if (norm === '/') return '/';
+
+  // Android SAF URIs encode nested path separators as %2F inside `/document/<docId>`.
+  const saf = splitSafDocumentUri(norm);
+  if (saf) {
+    const { prefix, treeDocId, encodedDocId } = saf;
+    const lowerDocId = encodedDocId.toLowerCase();
+    if (treeDocId && lowerDocId === treeDocId.toLowerCase()) {
+      return norm;
+    }
+    const lastSep = lowerDocId.lastIndexOf('%2f');
+    if (lastSep > 0) {
+      const candidate = encodedDocId.slice(0, lastSep);
+      if (treeDocId && candidate.length < treeDocId.length) {
+        return prefix + treeDocId;
+      }
+      return prefix + candidate;
+    }
+    const colonIdx = lowerDocId.lastIndexOf('%3a');
+    if (colonIdx !== -1 && encodedDocId.length > colonIdx + 3) {
+      const candidate = encodedDocId.slice(0, colonIdx + 3);
+      if (treeDocId && candidate.length < treeDocId.length) {
+        return prefix + treeDocId;
+      }
+      return prefix + candidate;
+    }
+    return norm;
+  }
+
+  if (norm.startsWith('content://')) {
+    return norm;
+  }
+
   const idx = norm.lastIndexOf('/');
   if (idx <= 0) return '/';
   return norm.slice(0, idx);
@@ -70,6 +121,26 @@ export function getExplorerParentDir(p: string): string {
 export function getExplorerBaseName(p: string): string {
   const norm = normalizeExplorerPath(p);
   if (norm === '/') return '';
+
+  const saf = splitSafDocumentUri(norm);
+  if (saf) {
+    const { encodedDocId } = saf;
+    const lowerDocId = encodedDocId.toLowerCase();
+    const lastSep = lowerDocId.lastIndexOf('%2f');
+    const rawName =
+      lastSep >= 0
+        ? encodedDocId.slice(lastSep + 3)
+        : (() => {
+            const colonIdx = lowerDocId.lastIndexOf('%3a');
+            return colonIdx >= 0 ? encodedDocId.slice(colonIdx + 3) : encodedDocId;
+          })();
+    try {
+      return decodeURIComponent(rawName);
+    } catch {
+      return rawName;
+    }
+  }
+
   const idx = norm.lastIndexOf('/');
   return idx >= 0 ? norm.slice(idx + 1) : norm;
 }
@@ -214,6 +285,7 @@ export function matchNameIndex(
   rawQuery: string,
   rootPath: string,
   limit = 1000,
+  parentByPath?: ReadonlyMap<string, string>,
 ): NameIndexMatchResult {
   const q = (rawQuery || '').trim().toLowerCase();
   const matchedPaths = new Set<string>();
@@ -223,6 +295,7 @@ export function matchNameIndex(
   }
 
   const normRoot = normalizeExplorerPath(rootPath);
+  const normRootLower = normRoot.toLowerCase();
   const nameMatches: NameIndexEntry[] = [];
   const pathOnlyMatches: NameIndexEntry[] = [];
 
@@ -240,21 +313,50 @@ export function matchNameIndex(
   const truncated = totalCount > limit;
   const sliceLen = truncated ? limit : totalCount;
 
+  // Build fallback parent lookup map from entries when caller did not provide one.
+  let lookup = parentByPath;
+  if (!lookup) {
+    const built = new Map<string, string>();
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]!;
+      if (entry.parentPath) {
+        built.set(normalizeExplorerPath(entry.path), normalizeExplorerPath(entry.parentPath));
+      }
+    }
+    if (built.size > 0) {
+      lookup = built;
+    }
+  }
+
+  const resolveParent = (p: string): string => {
+    const mapped = lookup?.get(p);
+    if (mapped && mapped !== p) return mapped;
+    return getExplorerParentDir(p);
+  };
+
   for (let i = 0; i < sliceLen; i++) {
     const entry = combined[i]!;
     const normPath = normalizeExplorerPath(entry.path);
     matchedPaths.add(normPath);
 
-    let parent = getExplorerParentDir(normPath);
+    let parent = entry.parentPath
+      ? normalizeExplorerPath(entry.parentPath)
+      : resolveParent(normPath);
     let guard = 0;
-    while (parent && parent !== normRoot && parent !== '/' && guard < 64) {
+    while (
+      parent &&
+      parent !== normRoot &&
+      parent.toLowerCase() !== normRootLower &&
+      parent !== '/' &&
+      guard < 64
+    ) {
       ancestorDirs.add(parent);
-      const nextParent = getExplorerParentDir(parent);
+      const nextParent = resolveParent(parent);
       if (nextParent === parent) break;
       parent = nextParent;
       guard++;
     }
-    if (parent === normRoot) {
+    if (parent === normRoot || parent.toLowerCase() === normRootLower) {
       ancestorDirs.add(normRoot);
     }
   }

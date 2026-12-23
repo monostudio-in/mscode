@@ -45,7 +45,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import './Collapsible.css';
 import { Icon } from '../Icon/IconRegistry';
 import { SidebarActions } from '../SidebarEngine/SidebarActions';

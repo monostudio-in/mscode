@@ -1,6 +1,6 @@
 // src/features/termis/components/output/store/outputStore.ts
 // High-performance Output channels backed by bounded in-memory ring buffers
-// with lazy Mono Editor text model hydration (@mono/editor).
+// with lazy Mono Editor text model hydration (@monostudio/editor).
 
 import { create } from 'zustand';
 import {
@@ -8,7 +8,7 @@ import {
   Range,
   Uri,
   type IStandaloneTextModel,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Capacitor } from '@capacitor/core';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';

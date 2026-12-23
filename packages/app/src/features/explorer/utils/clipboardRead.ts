@@ -3,7 +3,7 @@
 // Kept outside smartPaste/ so smartPaste/* stays 100% pure TypeScript.
 
 import { Capacitor } from '@capacitor/core';
-import { readClipboardText as readMonoClipboardText } from '@mono/editor';
+import { readClipboardText as readMonoClipboardText } from '@monostudio/editor';
 
 export async function readClipboardText(): Promise<string> {
   if (Capacitor.isNativePlatform()) {

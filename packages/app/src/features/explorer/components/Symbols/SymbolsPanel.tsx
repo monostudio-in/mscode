@@ -4,7 +4,7 @@ import {
   haptic,
   type DocumentSymbol as MonoDocumentSymbol,
   type IBreadcrumbItem,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import * as monaco from '@/core/mono';
 import { getSymbolTree, getActiveEditor } from '@/core/services/symbolService';
 import { useTabStore } from '@/store/tabStore';

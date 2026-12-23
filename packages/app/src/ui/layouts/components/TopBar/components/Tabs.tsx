@@ -1,6 +1,6 @@
 // src/ui/layouts/MainLayout/components/TopBar/Tabs.tsx
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';

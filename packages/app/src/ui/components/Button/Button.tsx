@@ -1,6 +1,6 @@
 // src/ui/components/Button/Button.tsx
 import React, { useCallback } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import './Button.css';
 

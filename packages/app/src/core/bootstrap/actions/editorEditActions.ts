@@ -1,6 +1,6 @@
 // src/core/bootstrap/actions/editorEditActions.ts
 // Select All, Find/Replace, Format, Rename Symbol, Go to Definition
-import { languageFeatures } from '@mono/editor';
+import { languageFeatures } from '@monostudio/editor';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import {
   resolveSettingForLanguage,

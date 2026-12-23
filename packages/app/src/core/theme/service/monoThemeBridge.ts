@@ -8,7 +8,7 @@ import type { ThemeDefinition } from '../types';
 import {
   monoThemeService,
   registerBuiltinThemes,
-} from '@mono/editor';
+} from '@monostudio/editor';
 
 export function applyThemeToMonoEditor(def: ThemeDefinition): void {
   try {

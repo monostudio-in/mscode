@@ -9,7 +9,7 @@ import {
   type MonoToken,
   type MonoTokenType,
   type MonoTokensProvider,
-} from '@mono/editor';
+} from '@monostudio/editor';
 
 let registered = false;
 

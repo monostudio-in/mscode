@@ -5,7 +5,7 @@
 // hydration, wordWrap off by default (toggleable), and debounced log filtering.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { editor as monoEditor, Uri, type IStandaloneTextModel } from '@mono/editor';
+import { editor as monoEditor, Uri, type IStandaloneTextModel } from '@monostudio/editor';
 import type * as Monaco from '@/core/mono';
 import { MemoryCodeEditor } from '@/features/editor/MemoryCodeEditor';
 import {

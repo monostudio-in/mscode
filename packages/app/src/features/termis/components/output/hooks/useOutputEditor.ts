@@ -1,5 +1,5 @@
 // src/features/termis/components/output/hooks/useOutputEditor.ts
-// Read-only output log viewer powered by Mono Editor (@mono/editor).
+// Read-only output log viewer powered by Mono Editor (@monostudio/editor).
 
 import { useEffect, useRef } from 'react';
 import {
@@ -8,7 +8,7 @@ import {
   monoThemeService,
   registerBuiltinThemes,
   type IMonoEditor,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import {
   useOutputStore,
   getOrCreateModel,

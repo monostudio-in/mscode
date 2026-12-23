@@ -8,7 +8,7 @@ import {
   monoThemeService,
   registerBuiltinThemes,
   Uri,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import type { CustomEditorComponentProps } from '@/core/extensionAPI/registry/editorRegistry';
 import { fs } from '@/core/fileSystem';
 import {

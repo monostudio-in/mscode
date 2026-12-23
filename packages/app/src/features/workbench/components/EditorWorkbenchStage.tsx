@@ -1,6 +1,6 @@
 // src/features/workbench/components/EditorWorkbenchStage.tsx
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import {
   getActiveMediaTabId,
@@ -21,7 +21,25 @@ import {
 } from '../types';
 import { EditorGroupTabBar, type DraggingTabPayload } from './EditorGroupTabBar';
 import { EditorViewResolver } from './EditorViewResolver';
+import { readEffectiveElementScale } from '@/core/display/dpiScale';
 import './EditorWorkbenchStage.css';
+
+interface SplitterOverlayRect {
+  key: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  orientation: 'h' | 'v';
+  branchTotalPx: number;
+}
+
+interface SplitterMeta {
+  path: number[];
+  orientation: 'h' | 'v';
+  childIndex: number;
+  sizes: number[];
+}
 
 type DropZone = 'center' | 'left' | 'right' | 'top' | 'bottom';
 
@@ -79,6 +97,7 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
     settings['workbench.editor.mobile.keyboardFocusMode'] ?? 'auto';
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const [splitterOverlays, setSplitterOverlays] = useState<SplitterOverlayRect[]>([]);
 
   // Pin active background media tab so LRU cannot unmount it
   const [pinnedMediaTabId, setPinnedMediaTabId] = useState<string | null>(() =>
@@ -215,13 +234,16 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
     return n;
   }, [orderedGroupIds, groups]);
 
-  // ── Measure stage size + every [data-group-slot] rect into groupBounds ─
+  // ── Measure stage size + every [data-group-slot] & [data-splitter-key] ──
   const measureSlots = useCallback(() => {
     const stage = stageRef.current;
     if (!stage) return;
     const stageRect = stage.getBoundingClientRect();
-    if (stageRect.width > 0 && stageRect.height > 0) {
-      updateStageSize(stageRect.width, stageRect.height);
+    const scale = readEffectiveElementScale(stage);
+    const localStageW = stageRect.width / scale;
+    const localStageH = stageRect.height / scale;
+    if (localStageW > 0 && localStageH > 0) {
+      updateStageSize(localStageW, localStageH);
     }
 
     const nextBounds: Record<GroupId, GroupBounds> = {};
@@ -231,14 +253,37 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
       if (!gid) return;
       const r = slot.getBoundingClientRect();
       nextBounds[gid] = {
-        x: Math.round(r.left - stageRect.left),
-        y: Math.round(r.top - stageRect.top),
-        width: Math.max(0, Math.round(r.width)),
-        height: Math.max(0, Math.round(r.height)),
+        x: Math.round((r.left - stageRect.left) / scale),
+        y: Math.round((r.top - stageRect.top) / scale),
+        width: Math.max(0, Math.round(r.width / scale)),
+        height: Math.max(0, Math.round(r.height / scale)),
       };
     });
 
     setGroupBounds(nextBounds);
+
+    const nextSplitters: SplitterOverlayRect[] = [];
+    const splitterEls = stage.querySelectorAll<HTMLElement>('[data-splitter-key]');
+    splitterEls.forEach((el) => {
+      const key = el.getAttribute('data-splitter-key');
+      const ori = el.getAttribute('data-splitter-orientation') === 'v' ? 'v' : 'h';
+      if (!key) return;
+      const r = el.getBoundingClientRect();
+      const parentRect = el.parentElement?.getBoundingClientRect();
+      const branchTotalPx = parentRect
+        ? (ori === 'h' ? parentRect.width : parentRect.height) / scale
+        : 0;
+      nextSplitters.push({
+        key,
+        x: (r.left - stageRect.left) / scale,
+        y: (r.top - stageRect.top) / scale,
+        width: Math.max(1, r.width / scale),
+        height: Math.max(1, r.height / scale),
+        orientation: ori,
+        branchTotalPx,
+      });
+    });
+    setSplitterOverlays(nextSplitters);
   }, [setGroupBounds, updateStageSize]);
 
   useLayoutEffect(() => {
@@ -367,7 +412,9 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
     orientation: 'h' | 'v',
     childIndex: number,
     sizes: number[],
+    branchTotalPx: number,
   ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -382,11 +429,17 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
     }
     lastSplitterTapRef.current = { key: splitterKey, ts: now };
 
-    const branchEl = e.currentTarget.parentElement;
-    if (!branchEl) return;
-    const branchRect = branchEl.getBoundingClientRect();
-    const totalPx = orientation === 'h' ? branchRect.width : branchRect.height;
+    const handleEl = e.currentTarget;
+    const activePointerId = e.pointerId;
+    const scale = readEffectiveElementScale(stageRef.current);
+    const totalPx = branchTotalPx;
     if (totalPx <= 0) return;
+
+    try {
+      handleEl.setPointerCapture?.(activePointerId);
+    } catch {
+      /* ignore unsupported pointer capture */
+    }
 
     const startCoord = orientation === 'h' ? e.clientX : e.clientY;
     const initialSizes = [...sizes];
@@ -405,8 +458,10 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
     setDraggingSplitterKey(splitterKey);
 
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== activePointerId) return;
+      if (ev.cancelable) ev.preventDefault();
       const coord = orientation === 'h' ? ev.clientX : ev.clientY;
-      const deltaPx = coord - startCoord;
+      const deltaPx = (coord - startCoord) / scale;
       if (Math.abs(deltaPx) > 4) {
         moved = true;
         clearTimeout(longPressTimer);
@@ -435,15 +490,21 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
       setBranchSizes(path, nextSizes);
     };
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== activePointerId) return;
       clearTimeout(longPressTimer);
+      try {
+        handleEl.releasePointerCapture?.(activePointerId);
+      } catch {
+        /* ignore */
+      }
       setDraggingSplitterKey(null);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
 
-    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointermove', onMove, { passive: false });
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
   };
@@ -541,11 +602,9 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
               {idx < node.children.length - 1 && (
                 <div
                   className={`ms-grid-splitter ms-grid-splitter--${orientation}${draggingSplitterKey === splitterKey ? ' is-dragging' : ''}`}
-                  role="separator"
-                  aria-orientation={orientation === 'h' ? 'vertical' : 'horizontal'}
-                  onPointerDown={(e) =>
-                    handleSplitterPointerDown(e, path, orientation, idx, sizes)
-                  }
+                  data-splitter-key={splitterKey}
+                  data-splitter-orientation={orientation}
+                  aria-hidden="true"
                 />
               )}
             </React.Fragment>
@@ -554,6 +613,27 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
       </div>
     );
   };
+
+  // Keep latest splitter tree metadata in sync for Layer C overlay hit targets
+  const splitterMeta = useMemo(() => {
+    const map = new Map<string, SplitterMeta>();
+    const walk = (node: GridNode, path: number[]) => {
+      if (node.kind === 'leaf') return;
+      for (let i = 0; i < node.children.length; i++) {
+        if (i < node.children.length - 1) {
+          map.set(`${path.join('.')}:${i}`, {
+            path,
+            orientation: node.orientation,
+            childIndex: i,
+            sizes: node.sizes,
+          });
+        }
+        walk(node.children[i], [...path, i]);
+      }
+    };
+    walk(grid, []);
+    return map;
+  }, [grid]);
 
   const renderChromeLayer = () => {
     // Maximized group takes over full stage
@@ -693,6 +773,51 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
           );
         })}
       </div>
+
+      {/* LAYER C: Full-edge transparent splitter hit layer (ABOVE editor host layer for ALL showTabs modes) */}
+      {splitterOverlays.length > 0 && (
+        <div className="ms-grid-splitter-overlay-layer">
+          {splitterOverlays.map((s) => {
+            const isDragging = draggingSplitterKey === s.key;
+            const hitStyle: React.CSSProperties =
+              s.orientation === 'h'
+                ? {
+                    left: `${Math.round(s.x - 10)}px`,
+                    top: `${Math.round(s.y)}px`,
+                    width: '20px',
+                    height: `${Math.round(s.height)}px`,
+                  }
+                : {
+                    left: `${Math.round(s.x)}px`,
+                    top: `${Math.round(s.y - 10)}px`,
+                    width: `${Math.round(s.width)}px`,
+                    height: '20px',
+                  };
+            return (
+              <div
+                key={s.key}
+                role="separator"
+                aria-orientation={s.orientation === 'h' ? 'vertical' : 'horizontal'}
+                aria-label="Resize Editor Split"
+                className={`ms-grid-splitter-hit ms-grid-splitter-hit--${s.orientation}${isDragging ? ' is-dragging' : ''}`}
+                style={hitStyle}
+                onPointerDown={(e) => {
+                  const meta = splitterMeta.get(s.key);
+                  if (!meta) return;
+                  handleSplitterPointerDown(
+                    e,
+                    meta.path,
+                    meta.orientation,
+                    meta.childIndex,
+                    meta.sizes,
+                    s.branchTotalPx,
+                  );
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
 
       {/* Floating tab drag ghost */}
       {dragTab && (

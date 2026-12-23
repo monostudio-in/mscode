@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getActivePickerPalette, monoThemeService, type PickerPalette } from '@mono/editor';
+import { getActivePickerPalette, monoThemeService, type PickerPalette } from '@monostudio/editor';
 
 /**
  * Palette of the breadcrumb bar icons and picker, derived from the active colour theme

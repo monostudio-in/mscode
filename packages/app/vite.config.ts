@@ -271,9 +271,9 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@', replacement: path.resolve(__dirname, './src') },
-      { find: '@mono/editor/preview', replacement: path.resolve(__dirname, '../mono-editor/src/preview/index.ts') },
-      { find: '@mono/editor/react', replacement: path.resolve(__dirname, '../mono-editor/src/react/MonoEditor.tsx') },
-      { find: '@mono/editor', replacement: path.resolve(__dirname, '../mono-editor/src/index.ts') },
+      { find: '@monostudio/editor/preview', replacement: path.resolve(__dirname, '../mono-editor/src/preview/index.ts') },
+      { find: '@monostudio/editor/react', replacement: path.resolve(__dirname, '../mono-editor/src/react/MonoEditor.tsx') },
+      { find: '@monostudio/editor', replacement: path.resolve(__dirname, '../mono-editor/src/index.ts') },
       { find: 'vscode', replacement: vscodeShim },
       { find: /^util$/, replacement: utilShim },
     ],

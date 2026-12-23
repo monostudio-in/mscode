@@ -1,6 +1,6 @@
 // src/ui/components/Modal/ExtensionModalHost.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Modal, type ModalPresentation } from './Modal';
 import { Button } from '../Button/Button';
 import { Icon, type IconName } from '../Icon/IconRegistry';

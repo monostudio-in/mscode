@@ -1,7 +1,7 @@
 // src/features/explorer/components/FileTree/components/TreeNode.tsx
 
 import React, { useEffect, useRef, useState } from 'react';
-import { haptic }                      from '@mono/editor';
+import { haptic }                      from '@monostudio/editor';
 import { fs }                          from '@/core/fileSystem';
 import type { FileStat }               from '@/core/fileSystem/IFileSystem';
 import { useExplorerStore }            from '@/features/explorer/store/exploreStore';
@@ -137,7 +137,9 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
 }) => {
   useLocale();
   const [children, setChildren] = useState<FileStat[]>(() => {
-    return useExplorerStore.getState().loadedDirStats[file.path] || [];
+    const stats = useExplorerStore.getState().loadedDirStats;
+    const norm = normalizePath(file.path);
+    return stats[file.path] || stats[norm] || [];
   });
 
   const {
@@ -207,8 +209,15 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
 
   // ── Derived State ───────────────────────────────────────────────────────────
   const dirPatchVersion = useExplorerStore((s) => s.dirVersionByPath[targetPath] ?? 0);
+  const cachedDirEntries = useExplorerStore((s) =>
+    isDir ? s.loadedDirStats[targetPath] || s.loadedDirStats[normTargetPath] : undefined,
+  );
   const isOpen           = expandedFolders.includes(targetPath);
-  const isVirtuallyOpen  = Boolean(filterQuery && isDir && virtualExpandedDirs?.has(normTargetPath));
+  const isVirtuallyOpen  = Boolean(
+    filterQuery &&
+      isDir &&
+      (virtualExpandedDirs?.has(normTargetPath) || virtualExpandedDirs?.has(targetPath)),
+  );
   const effectiveOpen    = isOpen || isVirtuallyOpen;
   const isSelected       = selectedItem?.path === targetPath;
   const isMultiSelected  = selectionMode && selectedPaths.includes(targetPath);
@@ -557,7 +566,8 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
       .filter(Boolean)
       .join(' ');
 
-    const visibleChildren = filterQuery ? children.filter(matchesFilter) : children;
+    const effectiveChildren = children.length > 0 ? children : (cachedDirEntries ?? []);
+    const visibleChildren = filterQuery ? effectiveChildren.filter(matchesFilter) : effectiveChildren;
 
     return (
       <Collapsible

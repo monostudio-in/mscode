@@ -3,7 +3,7 @@ import {
   type IContentWidget,
   type IContentWidgetPosition,
   type IGutterDiffHunk,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { t } from '@/core/l10n';
 import './GitGutterPeekWidget.css';
 

@@ -393,7 +393,7 @@ describe('smartPaste pipeline', () => {
   });
 
   describe('5. Architecture Guards', () => {
-    it('keeps smart-name core pure TypeScript (no React, Capacitor, @mono/editor, DOM, Node) and every file <= 300 lines', () => {
+    it('keeps smart-name core pure TypeScript (no React, Capacitor, @monostudio/editor, DOM, Node) and every file <= 300 lines', () => {
       const coreDir = path.resolve(import.meta.dir, '../../../smart-name/src');
       const appAdapterDir = path.resolve(import.meta.dir, '../../src/features/explorer/smartPaste');
       const walk = (dir: string, acc: string[] = []): string[] => {

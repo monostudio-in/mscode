@@ -577,8 +577,9 @@ export function getSettingOptionSvg(
     }
 
     case 'workbench.sidebar.clickOutsideAction': {
+      const isAuto = val === 'auto';
       const rail = val === 'collapse';
-      const keep = val === 'none';
+      const keep = val === 'none' || isAuto;
       const sideW = keep ? 44 : rail ? 16 : 0;
       return (
         <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
@@ -589,6 +590,11 @@ export function getSettingOptionSvg(
               <rect x="6" y="18" width="28" height="5" rx="1.5" fill={SVG_ACCENT} opacity="0.8" />
               <rect x="6" y="30" width="22" height="5" rx="1.5" fill={SVG_FADED} opacity="0.6" />
               <rect x="6" y="42" width="26" height="5" rx="1.5" fill={SVG_FADED} opacity="0.6" />
+              {isAuto && (
+                <text x="22" y="106" textAnchor="middle" fill={SVG_ACCENT} fontSize="11" fontWeight="700" fontFamily="system-ui, sans-serif">
+                  AUTO
+                </text>
+              )}
             </>
           )}
           {rail && (

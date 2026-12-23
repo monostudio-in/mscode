@@ -1,7 +1,7 @@
 // src/features/browser/components/BrowserTabStrip.tsx
 
 import React, { useRef } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { t } from '@/core/l10n';
 import type { BrowserTab } from '../types';

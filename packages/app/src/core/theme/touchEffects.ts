@@ -2,7 +2,7 @@
 // Single centralized Android touch-feedback & button tactile feedback controller
 // shared across the entire Mono Studio workbench. Zero sticky `:hover` effects.
 
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 
 export type TouchEffectVariant = 'android' | 'ripple' | 'highlight' | 'bounce';
 

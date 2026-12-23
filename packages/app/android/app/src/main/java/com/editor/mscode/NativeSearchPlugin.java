@@ -21,10 +21,13 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -36,6 +39,9 @@ public class NativeSearchPlugin extends Plugin {
 
     private static final int DEFAULT_MAX_MATCHES = 500;
     private static final int HARD_MAX_MATCHES = 2000;
+    private static final int DEFAULT_MAX_LIST_ENTRIES = 50_000;
+    private static final int HARD_MAX_LIST_ENTRIES = 100_000;
+    private static final int MAX_LIST_DEPTH = 64;
     private static final long MAX_FILE_BYTES = 2L * 1024L * 1024L; // 2 MB
     private static final List<String> DEFAULT_IGNORE_DIRS = Arrays.asList(
             "node_modules", ".git", ".next", ".nuxt", ".cache", "dist", "build",
@@ -43,11 +49,343 @@ public class NativeSearchPlugin extends Plugin {
     );
 
     private final AtomicLong activeSearchId = new AtomicLong(0);
+    private final AtomicLong activeListId = new AtomicLong(0);
 
     @PluginMethod
     public void cancelSearch(PluginCall call) {
         activeSearchId.incrementAndGet();
         call.resolve();
+    }
+
+    @PluginMethod
+    public void cancelListFiles(PluginCall call) {
+        activeListId.incrementAndGet();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void listFiles(PluginCall call) {
+        final long myRunId = activeListId.incrementAndGet();
+        final String basePath = call.getString("basePath");
+        final boolean includeIgnored = Boolean.TRUE.equals(call.getBoolean("includeIgnored"));
+        final int requestedMax = call.getInt("maxEntries", DEFAULT_MAX_LIST_ENTRIES);
+        final int maxEntries = Math.max(100, Math.min(HARD_MAX_LIST_ENTRIES, requestedMax));
+
+        if (basePath == null || basePath.trim().isEmpty()) {
+            JSObject empty = new JSObject();
+            empty.put("entries", new JSArray());
+            empty.put("dirsScanned", 0);
+            empty.put("truncated", false);
+            call.resolve(empty);
+            return;
+        }
+
+        final Set<String> ignoreDirsLower = new HashSet<>();
+        if (!includeIgnored) {
+            JSArray ignoreDirsArray = call.getArray("ignoreDirs", new JSArray());
+            try {
+                if (ignoreDirsArray == null || ignoreDirsArray.length() == 0) {
+                    for (String d : DEFAULT_IGNORE_DIRS) {
+                        ignoreDirsLower.add(d.toLowerCase(Locale.ROOT));
+                    }
+                } else {
+                    for (int i = 0; i < ignoreDirsArray.length(); i++) {
+                        String dir = ignoreDirsArray.getString(i);
+                        if (dir != null && !dir.trim().isEmpty()) {
+                            ignoreDirsLower.add(dir.trim().toLowerCase(Locale.ROOT));
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                for (String d : DEFAULT_IGNORE_DIRS) {
+                    ignoreDirsLower.add(d.toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+
+        final String trimmedBase = basePath.trim();
+        final String normalizedBase = stripTrailingSlash(trimmedBase);
+
+        new Thread(() -> {
+            try {
+                if (activeListId.get() != myRunId) {
+                    resolveListCancelled(call);
+                    return;
+                }
+
+                JSArray entries = new JSArray();
+                int[] dirsScanned = new int[]{0};
+                boolean[] truncated = new boolean[]{false};
+
+                if (normalizedBase.startsWith("content://")) {
+                    Context ctx = getContext();
+                    if (ctx != null) {
+                        Uri rootUri = Uri.parse(normalizedBase);
+                        Uri treeUri = SafUriResolver.findTreeUri(ctx, rootUri);
+                        if (treeUri == null) {
+                            treeUri = rootUri;
+                        }
+                        String rootDocId = null;
+                        String uriPath = rootUri.getPath();
+                        if (uriPath != null && uriPath.contains("/document/")) {
+                            rootDocId = SafUriResolver.extractDocumentId(rootUri);
+                        } else if (DocumentsContract.isTreeUri(rootUri)) {
+                            rootDocId = DocumentsContract.getTreeDocumentId(rootUri);
+                        } else {
+                            rootDocId = SafUriResolver.extractDocumentId(rootUri);
+                            if (rootDocId == null && DocumentsContract.isTreeUri(treeUri)) {
+                                rootDocId = DocumentsContract.getTreeDocumentId(treeUri);
+                            }
+                        }
+                        if (rootDocId != null) {
+                            listSafBfs(
+                                    ctx.getContentResolver(),
+                                    treeUri,
+                                    rootDocId,
+                                    normalizedBase,
+                                    ignoreDirsLower,
+                                    includeIgnored,
+                                    maxEntries,
+                                    entries,
+                                    dirsScanned,
+                                    truncated,
+                                    myRunId
+                            );
+                        }
+                    }
+                } else {
+                    File rootDir = new File(normalizedBase);
+                    if (rootDir.exists() && rootDir.isDirectory()) {
+                        listPosixBfs(
+                                rootDir,
+                                ignoreDirsLower,
+                                includeIgnored,
+                                maxEntries,
+                                entries,
+                                dirsScanned,
+                                truncated,
+                                myRunId
+                        );
+                    }
+                }
+
+                if (activeListId.get() != myRunId) {
+                    resolveListCancelled(call);
+                    return;
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("entries", entries);
+                ret.put("dirsScanned", dirsScanned[0]);
+                ret.put("truncated", truncated[0]);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Workspace file listing failed", e);
+            }
+        }).start();
+    }
+
+    private void resolveListCancelled(PluginCall call) {
+        JSObject cancelled = new JSObject();
+        cancelled.put("entries", new JSArray());
+        cancelled.put("dirsScanned", 0);
+        cancelled.put("truncated", false);
+        cancelled.put("cancelled", true);
+        call.resolve(cancelled);
+    }
+
+    private static String stripTrailingSlash(String value) {
+        String clean = value.replace('\\', '/');
+        while (clean.endsWith("/") && clean.length() > 1) {
+            clean = clean.substring(0, clean.length() - 1);
+        }
+        return clean;
+    }
+
+    private void listSafBfs(
+            ContentResolver resolver,
+            Uri treeUri,
+            String rootDocId,
+            String rootParentUri,
+            Set<String> ignoreDirsLower,
+            boolean includeIgnored,
+            int maxEntries,
+            JSArray entries,
+            int[] dirsScanned,
+            boolean[] truncated,
+            long myRunId
+    ) {
+        Deque<Object[]> queue = new ArrayDeque<>();
+        Set<String> visitedDocIds = new HashSet<>();
+        visitedDocIds.add(rootDocId);
+        queue.add(new Object[]{rootDocId, rootParentUri, 0});
+
+        String[] projection = new String[]{
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        };
+
+        while (!queue.isEmpty()) {
+            if (activeListId.get() != myRunId) return;
+            if (entries.length() >= maxEntries) {
+                truncated[0] = true;
+                return;
+            }
+
+            Object[] current = queue.poll();
+            if (current == null) continue;
+            String dirDocId = (String) current[0];
+            String parentUriStr = (String) current[1];
+            int depth = (Integer) current[2];
+
+            Uri childrenUri;
+            try {
+                childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId);
+            } catch (Exception ignored) {
+                continue;
+            }
+
+            Cursor cursor = null;
+            try {
+                cursor = resolver.query(childrenUri, projection, null, null, null);
+                if (cursor == null) continue;
+                dirsScanned[0]++;
+
+                int idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+                int nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+                int sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
+                int mtimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+
+                while (cursor.moveToNext()) {
+                    if (activeListId.get() != myRunId) return;
+                    if (entries.length() >= maxEntries) {
+                        truncated[0] = true;
+                        return;
+                    }
+
+                    String childDocId = idIdx >= 0 ? cursor.getString(idIdx) : null;
+                    String displayName = nameIdx >= 0 ? cursor.getString(nameIdx) : null;
+                    if (childDocId == null || displayName == null || displayName.isEmpty()) continue;
+
+                    String mime = mimeIdx >= 0 ? cursor.getString(mimeIdx) : null;
+                    boolean isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
+                    long size = (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) ? cursor.getLong(sizeIdx) : 0L;
+                    long mtime = (mtimeIdx >= 0 && !cursor.isNull(mtimeIdx)) ? cursor.getLong(mtimeIdx) : 0L;
+
+                    Uri childUri;
+                    try {
+                        childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childDocId);
+                    } catch (Exception ignored) {
+                        continue;
+                    }
+                    String childPath = childUri.toString();
+
+                    JSObject entry = new JSObject();
+                    entry.put("path", childPath);
+                    entry.put("name", displayName);
+                    entry.put("parentPath", parentUriStr);
+                    entry.put("isDirectory", isDir);
+                    entry.put("size", size);
+                    entry.put("mtime", mtime);
+                    entries.put(entry);
+
+                    if (isDir) {
+                        boolean isIgnored = !includeIgnored && ignoreDirsLower.contains(displayName.toLowerCase(Locale.ROOT));
+                        if (!isIgnored && depth < MAX_LIST_DEPTH && visitedDocIds.add(childDocId)) {
+                            queue.add(new Object[]{childDocId, childPath, depth + 1});
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // Skip unreadable directory and continue crawling remaining branches.
+            } finally {
+                if (cursor != null) {
+                    try {
+                        cursor.close();
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+    }
+
+    private void listPosixBfs(
+            File rootDir,
+            Set<String> ignoreDirsLower,
+            boolean includeIgnored,
+            int maxEntries,
+            JSArray entries,
+            int[] dirsScanned,
+            boolean[] truncated,
+            long myRunId
+    ) {
+        Deque<Object[]> queue = new ArrayDeque<>();
+        Set<String> visitedCanonical = new HashSet<>();
+        try {
+            visitedCanonical.add(rootDir.getCanonicalPath());
+        } catch (Exception ignored) {
+            visitedCanonical.add(rootDir.getAbsolutePath());
+        }
+        queue.add(new Object[]{rootDir, 0});
+
+        while (!queue.isEmpty()) {
+            if (activeListId.get() != myRunId) return;
+            if (entries.length() >= maxEntries) {
+                truncated[0] = true;
+                return;
+            }
+
+            Object[] current = queue.poll();
+            if (current == null) continue;
+            File dir = (File) current[0];
+            int depth = (Integer) current[1];
+            String parentPath = stripTrailingSlash(dir.getAbsolutePath());
+
+            File[] children = dir.listFiles();
+            if (children == null) continue;
+            dirsScanned[0]++;
+
+            for (File child : children) {
+                if (activeListId.get() != myRunId) return;
+                if (entries.length() >= maxEntries) {
+                    truncated[0] = true;
+                    return;
+                }
+
+                String name = child.getName();
+                if (name == null || name.isEmpty()) continue;
+
+                boolean isDir = child.isDirectory();
+                String childPath = stripTrailingSlash(child.getAbsolutePath());
+
+                JSObject entry = new JSObject();
+                entry.put("path", childPath);
+                entry.put("name", name);
+                entry.put("parentPath", parentPath);
+                entry.put("isDirectory", isDir);
+                entry.put("size", isDir ? 0L : child.length());
+                entry.put("mtime", child.lastModified());
+                entries.put(entry);
+
+                if (isDir) {
+                    boolean isIgnored = !includeIgnored && ignoreDirsLower.contains(name.toLowerCase(Locale.ROOT));
+                    if (!isIgnored && depth < MAX_LIST_DEPTH) {
+                        String canonical;
+                        try {
+                            canonical = child.getCanonicalPath();
+                        } catch (Exception ignored) {
+                            canonical = childPath;
+                        }
+                        if (visitedCanonical.add(canonical)) {
+                            queue.add(new Object[]{child, depth + 1});
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @PluginMethod

@@ -13,6 +13,8 @@
 
 .ms-termis-panel.panel {
   border-top: 1px solid var(--ms-border-dark);
+  overflow: visible;
+  z-index: 6;
 }
 
 /* ── Dock Variants ──────────────────────────────────────────────────────── */
@@ -50,7 +52,7 @@
   min-width: 140px;
   height: 100%;
   border-top: none;
-  z-index: 2;
+  z-index: 6;
 }
 
 .ms-termis-panel.dock-right {
@@ -77,6 +79,7 @@
   min-height: 0;
   border: none;
   box-shadow: none;
+  overflow: hidden;
 }
 
 .ms-termis-panel.dock-right.is-minimized-floating,
@@ -164,6 +167,90 @@
 
 .ms-termis-panel.is-resizing .ms-panel-resizer {
   background: color-mix(in srgb, var(--ms-accent) 18%, var(--ms-bg-side));
+}
+
+/* Unclipped full-edge transparent hit strip along all 4 docked Termis boundaries */
+.ms-panel-edge-resizer {
+  position: absolute;
+  z-index: 45;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ms-panel-edge-resizer::after {
+  content: '';
+  position: absolute;
+  background: transparent;
+  pointer-events: none;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.ms-panel-edge-resizer.is-top-edge {
+  top: -10px;
+  left: 0;
+  right: 0;
+  height: 14px;
+  cursor: ns-resize;
+}
+
+.ms-panel-edge-resizer.is-top-edge::after {
+  left: 0;
+  right: 0;
+  top: 9px;
+  height: 2px;
+}
+
+.ms-panel-edge-resizer.is-bottom-edge {
+  bottom: -10px;
+  left: 0;
+  right: 0;
+  height: 14px;
+  cursor: ns-resize;
+}
+
+.ms-panel-edge-resizer.is-bottom-edge::after {
+  left: 0;
+  right: 0;
+  bottom: 9px;
+  height: 2px;
+}
+
+.ms-panel-edge-resizer.is-left-edge {
+  left: -10px;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  cursor: ew-resize;
+}
+
+.ms-panel-edge-resizer.is-left-edge::after {
+  top: 0;
+  bottom: 0;
+  left: 9px;
+  width: 2px;
+}
+
+.ms-panel-edge-resizer.is-right-edge {
+  right: -10px;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  cursor: ew-resize;
+}
+
+.ms-panel-edge-resizer.is-right-edge::after {
+  top: 0;
+  bottom: 0;
+  right: 9px;
+  width: 2px;
+}
+
+.ms-panel-edge-resizer:hover::after,
+.ms-termis-panel.is-resizing .ms-panel-edge-resizer::after {
+  background: var(--ms-accent);
+  opacity: 0.9;
 }
 
 .ms-panel-resizer-grip {

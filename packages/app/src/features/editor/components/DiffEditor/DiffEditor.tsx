@@ -1,5 +1,5 @@
 // src/features/editor/components/DiffEditor/DiffEditor.tsx
-// Native MonoDiffEditor (@mono/editor) — supports Git hunk / selected-line staging & unstaging.
+// Native MonoDiffEditor (@monostudio/editor) — supports Git hunk / selected-line staging & unstaging.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -12,7 +12,7 @@ import {
   Uri,
   type IMonoDiffEditor,
   type IStandaloneTextModel,
-} from '@mono/editor';
+} from '@monostudio/editor';
 
 import { useTabStore } from '@/store/tabStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';

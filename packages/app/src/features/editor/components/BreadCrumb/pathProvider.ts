@@ -1,5 +1,5 @@
 // src/features/editor/components/BreadCrumb/pathProvider.ts
-import type { IBreadcrumbItem, IBreadcrumbsPathProvider } from '@mono/editor';
+import type { IBreadcrumbItem, IBreadcrumbsPathProvider } from '@monostudio/editor';
 import { fs } from '@/core/fileSystem';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useTabStore } from '@/store/tabStore';

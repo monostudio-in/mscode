@@ -256,16 +256,36 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
     }
   });
   var pinchLastDist = null;
+  var savedDocTouchAction = null;
   var lastTapTime = 0;
   var lastTapX = 0;
   var lastTapY = 0;
+  function setPinchActive(active) {
+    try {
+      var docEl = document.documentElement;
+      if (!docEl) return;
+      if (active) {
+        if (savedDocTouchAction === null) {
+          savedDocTouchAction = docEl.style.touchAction || '';
+          docEl.style.touchAction = 'none';
+        }
+      } else if (savedDocTouchAction !== null) {
+        docEl.style.touchAction = savedDocTouchAction;
+        savedDocTouchAction = null;
+      }
+    } catch (e) {}
+  }
   function getTouchDist(t0, t1) {
-    var hasScreen = Number.isFinite(t0.screenX) && Number.isFinite(t1.screenX) && Number.isFinite(t0.screenY) && Number.isFinite(t1.screenY);
-    var x0 = hasScreen ? t0.screenX : t0.clientX;
-    var y0 = hasScreen ? t0.screenY : t0.clientY;
-    var x1 = hasScreen ? t1.screenX : t1.clientX;
-    var y1 = hasScreen ? t1.screenY : t1.clientY;
-    return Math.hypot(x0 - x1, y0 - y1);
+    var hasScreen =
+      Number.isFinite(t0.screenX) &&
+      Number.isFinite(t1.screenX) &&
+      Number.isFinite(t0.screenY) &&
+      Number.isFinite(t1.screenY);
+    if (hasScreen) {
+      var screenDist = Math.hypot(t0.screenX - t1.screenX, t0.screenY - t1.screenY);
+      if (screenDist > 0.5) return screenDist;
+    }
+    return Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
   }
   function getTouchMid(t0, t1) {
     return { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 };
@@ -274,23 +294,26 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
     if (ev.touches.length === 2) {
       pinchLastDist = getTouchDist(ev.touches[0], ev.touches[1]);
       lastTapTime = 0;
+      setPinchActive(true);
       if (ev.cancelable) ev.preventDefault();
     } else if (ev.touches.length > 2) {
       pinchLastDist = null;
+      setPinchActive(false);
     }
   }, { passive: false, capture: true });
   window.addEventListener('touchmove', function(ev) {
     if (ev.touches.length === 2) {
+      setPinchActive(true);
       var dist = getTouchDist(ev.touches[0], ev.touches[1]);
       var mid = getTouchMid(ev.touches[0], ev.touches[1]);
-      if (pinchLastDist && pinchLastDist > 0) {
+      if (pinchLastDist && pinchLastDist > 0 && dist > 0) {
         var rawFactor = dist / pinchLastDist;
         var factor = Math.max(0.75, Math.min(1.35, rawFactor));
-        if (Math.abs(factor - 1) >= 0.02) {
+        if (Math.abs(factor - 1) >= 0.006) {
           send('pinchZoom', { factor: factor, clientX: mid.x, clientY: mid.y });
           pinchLastDist = dist;
         }
-      } else {
+      } else if (dist > 0) {
         pinchLastDist = dist;
       }
       if (ev.cancelable) ev.preventDefault();
@@ -299,6 +322,7 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
   window.addEventListener('touchend', function(ev) {
     if (ev.touches.length < 2) {
       pinchLastDist = null;
+      setPinchActive(false);
     }
     if (ev.touches.length === 0 && ev.changedTouches.length === 1) {
       var target = ev.target;
@@ -318,6 +342,7 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
   }, { passive: true, capture: true });
   window.addEventListener('touchcancel', function() {
     pinchLastDist = null;
+    setPinchActive(false);
   }, { passive: true, capture: true });
   window.addEventListener('wheel', function(ev) {
     if (ev.ctrlKey || ev.metaKey) {
@@ -334,8 +359,8 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
   function ensurePinchTouchAction() {
     try {
       var docEl = document.documentElement;
-      if (docEl && window.getComputedStyle(docEl).touchAction === 'auto') {
-        docEl.style.touchAction = 'pan-x pan-y';
+      if (docEl && savedDocTouchAction === null && window.getComputedStyle(docEl).touchAction === 'auto') {
+        docEl.style.touchAction = 'pan-x pan-y pinch-zoom';
       }
     } catch (e) {}
   }

@@ -3,109 +3,144 @@ import React, { useEffect, useRef } from 'react';
 import { useExtensionStore } from '../store/extensionStore';
 import { getSections } from '../store/selectors';
 import { ExtensionCard } from './ExtensionCard';
-import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { ExtensionSkeletonList } from './ExtensionSkeleton';
 import { useTabStore } from '@/store/tabStore';
 import { t, useLocale } from '@/core/l10n';
 
 export const MarketplaceSection: React.FC = () => {
   useLocale();
-  const store = useExtensionStore();
+  const allExtensions = useExtensionStore((s) => s.allExtensions);
+  const records = useExtensionStore((s) => s.records);
+  const filter = useExtensionStore((s) => s.filter);
+  const installingMap = useExtensionStore((s) => s.installingMap);
+  const uninstallingMap = useExtensionStore((s) => s.uninstallingMap);
+  const updatesAvailable = useExtensionStore((s) => s.updatesAvailable);
+  const isCheckingUpdates = useExtensionStore((s) => s.isCheckingUpdates);
+  const isLoadingMore = useExtensionStore((s) => s.isLoadingMore);
+  const isSearchingMarketplace = useExtensionStore((s) => s.isSearchingMarketplace);
+  const hasFetchedMarketplace = useExtensionStore((s) => s.hasFetchedMarketplace);
+  const hasMore = useExtensionStore((s) => s.hasMore);
+  const storePage = useExtensionStore((s) => s.storePage);
+  const fetchMarketplace = useExtensionStore((s) => s.fetchMarketplace);
+  const install = useExtensionStore((s) => s.install);
+  const cancelInstall = useExtensionStore((s) => s.cancelInstall);
+  const uninstall = useExtensionStore((s) => s.uninstall);
+  const enable = useExtensionStore((s) => s.enable);
+  const disable = useExtensionStore((s) => s.disable);
+  const updateExtension = useExtensionStore((s) => s.updateExtension);
+
   const { addTab } = useTabStore();
-  const { marketplace } = getSections(store.allExtensions, store.records, store.filter);
-  
-  // Ref for Observer
+  const { marketplace } = getSections(allExtensions, records, filter);
+
   const loaderRef = useRef<HTMLDivElement>(null);
-  const initialFetchDoneRef = useRef(false);
+  const initialFetchTriggeredRef = useRef(false);
 
-  // Lazy marketplace load on first Extensions Store view open (removed from cold-start path)
+  // Always load remote marketplace catalog on first open (do not skip just because a few extensions are installed)
   useEffect(() => {
-    if (initialFetchDoneRef.current) return;
-    initialFetchDoneRef.current = true;
-    const remoteCount = store.allExtensions.filter((e) => !e.isBuiltIn).length;
-    if (remoteCount === 0 && !store.isCheckingUpdates && !store.isLoadingMore) {
-      void store.fetchMarketplace(0, true);
+    if (initialFetchTriggeredRef.current) return;
+    if (hasFetchedMarketplace) {
+      initialFetchTriggeredRef.current = true;
+      return;
     }
-  }, [store]);
+    if (!isCheckingUpdates && !isLoadingMore) {
+      initialFetchTriggeredRef.current = true;
+      void fetchMarketplace(0, true);
+    }
+  }, [hasFetchedMarketplace, isCheckingUpdates, isLoadingMore, fetchMarketplace]);
 
-  // ── 1. Intersection Observer for Bulletproof Infinite Scroll ──
+  // ── 1. Intersection Observer for Infinite Scroll ──
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting) {
-          if (store.hasMore && !store.isLoadingMore && !store.filter.query) { 
-            store.fetchMarketplace(store.storePage + 1);
+        if (entries[0]?.isIntersecting) {
+          if (hasFetchedMarketplace && hasMore && !isLoadingMore && !isCheckingUpdates && !filter.query.trim()) {
+            void fetchMarketplace(storePage + 1);
           }
         }
       },
-      { threshold: 0.1, rootMargin: '150px' }
+      { threshold: 0.1, rootMargin: '160px' },
     );
 
     if (loaderRef.current) observer.observe(loaderRef.current);
     return () => observer.disconnect();
-  }, [store.hasMore, store.isLoadingMore, store.filter.query, store.storePage]);
+  }, [hasFetchedMarketplace, hasMore, isLoadingMore, isCheckingUpdates, filter.query, storePage, fetchMarketplace]);
 
   // ── 2. Fallback Manual Scroll (Fractional pixel fix) ──
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
-    if (scrollHeight - Math.ceil(scrollTop) <= clientHeight + 150) {
-      if (store.hasMore && !store.isLoadingMore && !store.filter.query) { 
-        store.fetchMarketplace(store.storePage + 1);
+    if (scrollHeight - Math.ceil(scrollTop) <= clientHeight + 160) {
+      if (hasFetchedMarketplace && hasMore && !isLoadingMore && !isCheckingUpdates && !filter.query.trim()) {
+        void fetchMarketplace(storePage + 1);
       }
     }
   };
 
   const handleOpenDetail = (id: string) => {
-    const ext = store.allExtensions.find(e => e.id === id);
+    const ext = allExtensions.find((e) => e.id === id);
     if (ext) addTab({ id: 'ms-ext-detail', type: 'extension' as any, title: ext.name, filePath: id, icon: 'extensions' });
   };
 
   const cardActions = {
-    onInstall: store.install,
-    onCancelInstall: store.cancelInstall,
-    onUninstall: store.uninstall,
-    onEnable: store.enable,
-    onDisable: store.disable,
-    onUpdate: store.updateExtension,
+    onInstall: install,
+    onCancelInstall: cancelInstall,
+    onUninstall: uninstall,
+    onEnable: enable,
+    onDisable: disable,
+    onUpdate: updateExtension,
     onOpenDetail: handleOpenDetail,
   };
 
+  const showInitialSkeleton =
+    marketplace.length === 0 &&
+    (!hasFetchedMarketplace || isCheckingUpdates || isLoadingMore || isSearchingMarketplace);
+
+  const showBottomSkeleton =
+    marketplace.length > 0 && (isLoadingMore || isSearchingMarketplace);
+
   return (
     <div style={{ height: '100%', overflowY: 'auto', paddingBottom: '20px' }} onScroll={handleScroll}>
-      {marketplace.length === 0 ? (
+      {showInitialSkeleton ? (
+        <ExtensionSkeletonList count={6} />
+      ) : marketplace.length === 0 ? (
         <div className="ms-ext-empty">{t('No extensions found.')}</div>
       ) : (
-        marketplace.map(ext => (
+        marketplace.map((ext) => (
           <ExtensionCard
             key={ext.id}
             ext={ext}
-            record={store.records[ext.id]}
-            installProgress={store.installingMap[ext.id]}
-            hasUpdate={!!store.updatesAvailable[ext.id]}
+            record={records[ext.id]}
+            installProgress={installingMap[ext.id]}
+            uninstallProgress={uninstallingMap[ext.id]}
+            hasUpdate={!!updatesAvailable[ext.id]}
             {...cardActions}
           />
         ))
       )}
-      
-      {/* Invisible Div */}
-      <div ref={loaderRef} style={{ height: '20px', width: '100%' }} />
 
-      {/* ── Loading Indicator ── */}
-      {store.isLoadingMore && (
-        <div style={{ padding: '15px', textAlign: 'center', color: 'var(--ms-text-faded)', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-           <Icon name="refresh" size={12} className="ms-ext-spin" /> {t('Fetching more...')}
-        </div>
-      )}
+      {/* Scroll sentinel */}
+      <div ref={loaderRef} style={{ height: '16px', width: '100%' }} />
+
+      {/* ── Scroll / Search Skeleton Cards ── */}
+      {showBottomSkeleton && <ExtensionSkeletonList count={3} />}
 
       {/* ── Safety Fallback Button ── */}
-      {!store.isLoadingMore && store.hasMore && !store.filter.query && (
-         <div style={{ textAlign: 'center', padding: '10px 0 20px 0' }}>
-            <button 
-              onClick={() => store.fetchMarketplace(store.storePage + 1)}
-              style={{ background: 'transparent', border: '1px solid var(--ms-border-color)', color: 'var(--ms-text-faded)', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer' }}
-            >
-              {t('Load More Extensions')}
-            </button>
-         </div>
+      {hasFetchedMarketplace && !isLoadingMore && !isCheckingUpdates && hasMore && !filter.query.trim() && (
+        <div style={{ textAlign: 'center', padding: '10px 0 20px 0' }}>
+          <button
+            type="button"
+            onClick={() => void fetchMarketplace(storePage + 1)}
+            style={{
+              background: 'transparent',
+              border: '1px solid var(--ms-border-color)',
+              color: 'var(--ms-text-faded)',
+              padding: '6px 12px',
+              borderRadius: '4px',
+              cursor: 'pointer',
+            }}
+          >
+            {t('Load More Extensions')}
+          </button>
+        </div>
       )}
     </div>
   );

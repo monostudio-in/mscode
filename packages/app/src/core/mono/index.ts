@@ -1,6 +1,6 @@
 /**
  * Unified Mono Editor API facade for MSCode IDE.
- * Backed 100% by real `@mono/editor` (zero Monaco dependencies or no-op shims).
+ * Backed 100% by real `@monostudio/editor` (zero Monaco dependencies or no-op shims).
  */
 import {
   editor as rawEditor,
@@ -37,7 +37,7 @@ import {
   registerBuiltinThemes,
   languageFeatures,
   createRegexTokensProvider,
-} from '@mono/editor';
+} from '@monostudio/editor';
 
 export {
   createMonoEditor,
@@ -96,7 +96,7 @@ export type {
   IContentWidget,
   IOverlayWidget,
   IDiffEditorModel,
-} from '@mono/editor';
+} from '@monostudio/editor';
 
 export type CancellationToken = {
   isCancellationRequested: boolean;
@@ -145,7 +145,7 @@ export const CodeActionTriggerType = {
 } as const;
 
 /**
- * Extended `editor` namespace backed directly by `@mono/editor`.
+ * Extended `editor` namespace backed directly by `@monostudio/editor`.
  */
 export const editor = {
   ...rawEditor,
@@ -188,7 +188,7 @@ export namespace editor {
 }
 
 /**
- * Extended `languages` namespace backed directly by `@mono/editor`.
+ * Extended `languages` namespace backed directly by `@monostudio/editor`.
  * Accepts single languageId or string[] selectors seamlessly.
  */
 function registerForSelector<P>(

@@ -60,12 +60,11 @@
 }
 
 #root {
-  /* width: 1126px; */
-  max-width: 100%;
+  max-width: none;
+  width: 100%;
   margin: 0 auto;
   text-align: start;
-  height: 100vh;
-  height: 100dvh; /* tracks the soft keyboard / dynamic toolbars; 100vh stays as fallback */
+  height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -74,16 +73,27 @@
   overflow: clip;
 }
 
-html,
-body {
+html {
   height: 100%;
+  width: 100%;
   overflow: hidden;
   overflow: clip;
 }
 
 body {
+  height: 100vh;
+  height: 100dvh; /* tracks the soft keyboard / dynamic toolbars; 100vh stays as fallback */
+  width: 100%;
   margin: 0;
+  overflow: hidden;
+  overflow: clip;
   font-weight: var(--ms-app-font-weight, 500);
+}
+
+body[data-dpi-scaled="true"] {
+  width: calc(100vw / var(--ms-dpi-scale, 1));
+  height: calc(100vh / var(--ms-dpi-scale, 1));
+  height: calc(100dvh / var(--ms-dpi-scale, 1));
 }
 
 h1,

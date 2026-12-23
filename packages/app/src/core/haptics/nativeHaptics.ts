@@ -1,5 +1,5 @@
 // src/core/haptics/nativeHaptics.ts
-// Bridges @mono/editor's `haptic()` to Capacitor's native Android/iOS Haptics plugin.
+// Bridges @monostudio/editor's `haptic()` to Capacitor's native Android/iOS Haptics plugin.
 
 import { Capacitor } from '@capacitor/core';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
@@ -23,7 +23,7 @@ function impactForStyle(style: HapticStyle): ImpactStyle {
 /**
  * Registers MSCode's statically bundled `@capacitor/haptics` bridge onto
  * `globalThis.__monoNativeHaptics` so every `haptic()` call across both
- * `@mono/editor` and MSCode UI vibrates natively on Android/iOS APKs
+ * `@monostudio/editor` and MSCode UI vibrates natively on Android/iOS APKs
  * and respects the global `#workbench.haptics.enabled#` setting.
  */
 export function initNativeHaptics(): void {
@@ -34,7 +34,7 @@ export function initNativeHaptics(): void {
     __monoNativeHaptics?: (style: HapticStyle) => boolean;
   }).__monoNativeHaptics = (style: HapticStyle = 'light'): boolean => {
     if (useSettingsStore.getState().settings['workbench.haptics.enabled'] === false) {
-      // Returning true marks the call handled so @mono/editor will not fall back to navigator.vibrate
+      // Returning true marks the call handled so @monostudio/editor will not fall back to navigator.vibrate
       return true;
     }
 

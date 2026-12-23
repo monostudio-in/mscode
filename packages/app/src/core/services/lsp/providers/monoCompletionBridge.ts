@@ -1,4 +1,4 @@
-import { languageFeatures, CompletionItemKind, type CompletionItem } from '@mono/editor';
+import { languageFeatures, CompletionItemKind, type CompletionItem } from '@monostudio/editor';
 
 export function mapLspKind(kind?: number): CompletionItemKind {
   const table: Record<number, CompletionItemKind> = {

@@ -8,6 +8,7 @@ import {
   hydrateRemoteExtensionNls,
   mapSlimCatalogRow,
   resolveMarketplaceExtensionSync,
+  searchExtensionRegistry,
 } from '../api/extensionApi';
 import { syncExtensionConfigurations } from '../services/extensionConfigSync';
 import {
@@ -54,9 +55,13 @@ export interface ExtensionInstallProgress {
   mode: 'install' | 'update';
 }
 
+export interface ExtensionUninstallProgress {
+  progress: number; // 100 → 0 (drains right-to-left)
+}
+
 const installAbortControllers = new Map<string, AbortController>();
 
-const MARKETPLACE_PAGE_SIZE = 100;
+const MARKETPLACE_PAGE_SIZE = 20;
 
 const isNewerVersion = (oldVer: string, newVer: string): boolean =>
   oldVer.localeCompare(newVer, undefined, { numeric: true, sensitivity: 'base' }) < 0;
@@ -164,11 +169,14 @@ interface ExtensionStoreState {
   records: Record<string, ExtensionRecord>;
   updatesAvailable: Record<string, string>;
   installingMap: Record<string, ExtensionInstallProgress>;
+  uninstallingMap: Record<string, ExtensionUninstallProgress>;
 
   isLoading: boolean;
   error: string | null;
   isCheckingUpdates: boolean;
   isLoadingMore: boolean;
+  isSearchingMarketplace: boolean;
+  hasFetchedMarketplace: boolean;
   storePage: number;
   hasMore: boolean;
   filter: ExtensionFilter;
@@ -177,6 +185,7 @@ interface ExtensionStoreState {
   loadExtensionManifests: () => Promise<void>;
   activateEnabledExtensions: () => Promise<void>;
   fetchMarketplace: (page?: number, forceRefresh?: boolean) => Promise<void>;
+  searchMarketplace: (query: string) => Promise<void>;
   loadExtensions: () => Promise<void>;
   install: (id: string) => Promise<void>;
   ensureExtensionLoaded: (idOrPublisherId: string) => Promise<Extension | null>;
@@ -287,11 +296,14 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         records: {},
         updatesAvailable: {},
         installingMap: {},
+        uninstallingMap: {},
         filter: { query: '', category: 'All' },
         isLoading: false,
         error: null,
         isCheckingUpdates: false,
         isLoadingMore: false,
+        isSearchingMarketplace: false,
+        hasFetchedMarketplace: false,
         storePage: 0,
         hasMore: true,
 
@@ -425,6 +437,10 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         },
 
         fetchMarketplace: async (page = 0, forceRefresh = false) => {
+          const state = get();
+          if (page === 0 && forceRefresh && state.isCheckingUpdates) return;
+          if ((page > 0 || !forceRefresh) && state.isLoadingMore) return;
+
           if (page === 0 && forceRefresh) set({ isCheckingUpdates: true, error: null });
           else set({ isLoadingMore: true, error: null });
 
@@ -499,11 +515,58 @@ export const useExtensionStore = create<ExtensionStoreState>()(
               updatesAvailable: updates,
               isCheckingUpdates: false,
               isLoadingMore: false,
+              hasFetchedMarketplace: true,
             });
 
             void hydrateUnresolvedMarketplace(mergedExts);
           } catch (e: any) {
-            set({ error: e.message, isCheckingUpdates: false, isLoadingMore: false });
+            set({
+              error: e.message,
+              isCheckingUpdates: false,
+              isLoadingMore: false,
+              hasFetchedMarketplace: true,
+            });
+          }
+        },
+
+        searchMarketplace: async (query: string) => {
+          const trimmed = query.trim();
+          if (!trimmed) {
+            set({ isSearchingMarketplace: false });
+            return;
+          }
+          set({ isSearchingMarketplace: true });
+          try {
+            const results = await searchExtensionRegistry(trimmed, 50);
+            if (get().filter.query.trim().toLowerCase() !== trimmed.toLowerCase()) {
+              return;
+            }
+            if (results.length > 0) {
+              const currentExts = get().allExtensions;
+              const mergedExts = [...currentExts];
+              const persistedRecords = get().records;
+              for (const remoteExt of results) {
+                const normalizedRemote = normalizeExtensionModel(remoteExt);
+                const idx = mergedExts.findIndex((e) => e.id === normalizedRemote.id);
+                if (idx >= 0) {
+                  mergedExts[idx] = mergeInstalledWithRemote(
+                    mergedExts[idx],
+                    normalizedRemote,
+                    persistedRecords[normalizedRemote.id],
+                  );
+                } else {
+                  mergedExts.push(normalizedRemote);
+                }
+              }
+              set({ allExtensions: mergedExts, isSearchingMarketplace: false });
+              void hydrateUnresolvedMarketplace(results);
+            } else {
+              set({ isSearchingMarketplace: false });
+            }
+          } catch {
+            if (get().filter.query.trim().toLowerCase() === trimmed.toLowerCase()) {
+              set({ isSearchingMarketplace: false });
+            }
           }
         },
 
@@ -834,6 +897,7 @@ export const useExtensionStore = create<ExtensionStoreState>()(
         },
 
         uninstall: async (id, options) => {
+          if (get().uninstallingMap[id]) return;
           const ext = get().allExtensions.find((e) => e.id === id);
           const record = get().records[id];
           if (!ext || ext.isBuiltIn) return;
@@ -851,26 +915,78 @@ export const useExtensionStore = create<ExtensionStoreState>()(
             if (choice !== confirmLabel) return;
           }
 
-          await ExtensionHost.deactivateExtension(id);
-          clearExtensionNlsState(id);
+          const startedAt = Date.now();
+          const setDrain = (progress: number) => {
+            set((prev) => ({
+              uninstallingMap: {
+                ...prev.uninstallingMap,
+                [id]: { progress: Math.max(0, Math.min(100, progress)) },
+              },
+            }));
+          };
 
-          // Never delete the user's source directory when unlinking a local dev extension
-          const storeDir = normalizeExtensionStoreDir(record?.installedFrom || ext.storeDir);
-          if (storeDir && !isLinkedDevRecord(record) && !isBuiltinStoreDir(storeDir)) {
-            try {
-              const target = resolveExtensionStoragePath(storeDir);
-              await fs.delete(target);
-            } catch (err) {
-              console.error(`[ExtensionStore] Delete failed for ${id}:`, err);
+          const clearUninstalling = () => {
+            set((prev) => {
+              if (!prev.uninstallingMap[id]) return prev;
+              const nextMap = { ...prev.uninstallingMap };
+              delete nextMap[id];
+              return { uninstallingMap: nextMap };
+            });
+          };
+
+          setDrain(100);
+          const drainTimer = setInterval(() => {
+            const cur = get().uninstallingMap[id]?.progress;
+            if (cur === undefined || cur <= 15) return;
+            setDrain(Math.max(15, cur - 14));
+          }, 80);
+
+          try {
+            await new Promise((r) => setTimeout(r, 40));
+            setDrain(82);
+
+            await ExtensionHost.deactivateExtension(id);
+            clearExtensionNlsState(id);
+            setDrain(52);
+
+            // Never delete the user's source directory when unlinking a local dev extension
+            const storeDir = normalizeExtensionStoreDir(record?.installedFrom || ext.storeDir);
+            if (storeDir && !isLinkedDevRecord(record) && !isBuiltinStoreDir(storeDir)) {
+              try {
+                const target = resolveExtensionStoragePath(storeDir);
+                await fs.delete(target);
+              } catch (err) {
+                console.error(`[ExtensionStore] Delete failed for ${id}:`, err);
+              }
             }
+
+            setDrain(18);
+            const elapsed = Date.now() - startedAt;
+            const minDrainMs = 560;
+            if (elapsed < minDrainMs) {
+              await new Promise((r) => setTimeout(r, minDrainMs - elapsed));
+            }
+            setDrain(0);
+            await new Promise((r) => setTimeout(r, 140));
+
+            const nextRecords = { ...get().records };
+            delete nextRecords[id];
+            const nextExtensions = get().allExtensions.filter((e) => e.id !== id);
+            const nextUninstalling = { ...get().uninstallingMap };
+            delete nextUninstalling[id];
+
+            set({
+              records: nextRecords,
+              allExtensions: nextExtensions,
+              uninstallingMap: nextUninstalling,
+            });
+            await syncConfigs(nextExtensions, nextRecords);
+          } catch (err) {
+            console.error(`[ExtensionStore] Uninstall failed for ${id}:`, err);
+            clearUninstalling();
+          } finally {
+            clearInterval(drainTimer);
           }
-
-          const nextRecords = { ...get().records };
-          delete nextRecords[id];
-          const nextExtensions = get().allExtensions.filter((e) => e.id !== id);
-
-          set({ records: nextRecords, allExtensions: nextExtensions });
-          await syncConfigs(nextExtensions, nextRecords);
         },
 
         updateExtension: async (id) => {

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "panels": {
+    "explorer": {
+      "expanded": {
+        "symbols": false
+      },
+      "heights": {}
+    },
+    "extensions": {
+      "expanded": {
+        "store": true
+      },
+      "heights": {
+        "store": 419
+      }
+    }
+  }
+}

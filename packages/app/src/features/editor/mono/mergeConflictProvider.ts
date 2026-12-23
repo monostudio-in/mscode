@@ -5,7 +5,7 @@ import {
   languages,
   type IModelDeltaDecoration,
   type IMonoEditor,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { t } from '@/core/l10n';
 import { useTabStore } from '@/store/tabStore';
 

@@ -2,7 +2,7 @@
 // State & helpers for the Compare modal and Compare Diff Editor tabs.
 
 import { create } from 'zustand';
-import { editor as monoEditorApi } from '@mono/editor';
+import { editor as monoEditorApi } from '@monostudio/editor';
 import { fs } from '@/core/fileSystem';
 import { useTabStore, type Tab } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';

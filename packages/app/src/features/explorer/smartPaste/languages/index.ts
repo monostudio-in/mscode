@@ -1,5 +1,5 @@
 // src/features/explorer/smartPaste/languages/index.ts
-// Combines @mono/editor language registry metadata with Smart Paste detection profiles.
+// Combines @monostudio/editor language registry metadata with Smart Paste detection profiles.
 
 import type { LanguageProfile } from '../types';
 import { getMonoLanguageCatalog } from './monoCatalog';

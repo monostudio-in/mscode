@@ -1,7 +1,7 @@
 // src/features/browser/components/BrowserMenu.tsx
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useBackButtonStore } from '@/store/backButtonStore';
 import { spawnClickShield } from '@/ui/utils/clickShield';

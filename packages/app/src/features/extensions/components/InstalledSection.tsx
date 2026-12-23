@@ -4,6 +4,7 @@ import React from 'react';
 import { useExtensionStore } from '../store/extensionStore';
 import { getSections } from '../store/selectors';
 import { ExtensionCard } from './ExtensionCard';
+import { ExtensionSkeletonList } from './ExtensionSkeleton';
 import { useTabStore } from '@/store/tabStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { t, useLocale } from '@/core/l10n';
@@ -32,7 +33,7 @@ export const InstalledSection: React.FC = () => {
   return (
     <div style={{ height: '100%', overflowY: 'auto' }}>
        {store.isLoading && installed.length === 0 && (
-        <div style={{ padding: 10, color: 'var(--ms-text-faded)', fontSize: 12 }}>{t('Loading local extensions...')}</div>
+        <ExtensionSkeletonList count={3} />
        )}
        {store.error && (
          <div className="ms-ext-status ms-ext-status--error">
@@ -49,6 +50,7 @@ export const InstalledSection: React.FC = () => {
             ext={ext}
             record={store.records[ext.id]}
             installProgress={store.installingMap[ext.id]}
+            uninstallProgress={store.uninstallingMap[ext.id]}
             hasUpdate={!!store.updatesAvailable[ext.id]}
             {...cardActions}
           />

@@ -33,6 +33,7 @@ import {
   getDisplayBaseName,
 } from '@/features/workspace/workspacePathResolver';
 import { explorerSyncService } from '../../services/explorerSyncService';
+import { getExplorerBaseName } from '../../services/explorerSyncHelpers';
 import { workspaceNameIndex } from '../../services/workspaceNameIndex';
 
 import './FileTree.css';
@@ -540,7 +541,7 @@ export const FileTree: React.FC = () => {
         visited.add(norm);
         const entries = loadedDirEntries[dirPath] || loadedDirEntries[norm] || [];
         for (const entry of entries) {
-          const entryName = entry.path.split('/').filter(Boolean).pop() || '';
+          const entryName = getExplorerBaseName(entry.path);
           if (
             entryName.toLowerCase().includes(normalizedQuery) ||
             entry.path.toLowerCase().includes(normalizedQuery)
@@ -598,6 +599,9 @@ export const FileTree: React.FC = () => {
 
   const isRootDropTarget = Boolean(workspacePath && dragOverPath === workspacePath);
   const isRootHasOpenFile = Boolean(workspacePath && openDirAncestors.has(normalizePath(workspacePath)));
+  const effectiveRootExpanded =
+    rootExpanded ||
+    Boolean(normalizedQuery && (deepFilterSummary.matchCount > 0 || visibleRootFiles.length > 0));
   const { folderName: displayWorkspaceName, pathHint: workspacePathHint } = useMemo(
     () => formatWorkspaceHeader(workspacePath, workspaceName),
     [workspacePath, workspaceName],
@@ -661,7 +665,7 @@ export const FileTree: React.FC = () => {
       {!isMultiRoot && workspacePath && (
         <div style={{ flex: 1 }}>
           <Collapsible
-            expanded={rootExpanded}
+            expanded={effectiveRootExpanded}
             onToggle={(next) => setRootExpanded(next)}
             hideIcon={showFolderIcon}
             titleStyle={showFolderIcon ? { paddingLeft: '6px' } : undefined}
@@ -695,7 +699,7 @@ export const FileTree: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: '0 1 auto' }}>
                   {showFolderIcon && (
                     <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-                      <FileIcon name={displayWorkspaceName} isDir={true} isOpen={true} scale={metrics.folderScale} />
+                      <FileIcon name={displayWorkspaceName} isDir={true} isOpen={effectiveRootExpanded} scale={metrics.folderScale} />
                     </div>
                   )}
                   <span

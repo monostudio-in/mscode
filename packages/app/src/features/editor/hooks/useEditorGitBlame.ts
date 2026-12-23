@@ -5,7 +5,7 @@ import {
   computeGutterDiffHunks,
   type IModelDeltaDecoration,
   type IMonoEditor,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { GitBackend } from '@/features/git/core/GitBackend';
 import { formatBlameRelativeTime, type GitBlameLine } from '@/features/git/core/modules/gitBlame';
 import { useGitStore } from '@/features/git/store/gitStore';

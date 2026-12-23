@@ -67,6 +67,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mscode" android:host="auth" />
+                <data android:scheme="mscode" android:host="extension" />
             </intent-filter>
 
             <!-- Android "Open With" for code, text, and config MIME types -->

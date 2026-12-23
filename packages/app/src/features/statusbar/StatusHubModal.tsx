@@ -1,6 +1,6 @@
 // src/features/statusbar/StatusHubModal.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { contextKeyService } from '@/core/keybindings/contextKeyService';

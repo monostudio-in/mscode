@@ -1,6 +1,6 @@
 // src/core/keybindings/monoKeybindingBridge.ts
 
-import type { IMonoEditor } from '@mono/editor';
+import type { IMonoEditor } from '@monostudio/editor';
 import { commands } from '../extensionAPI/registry/commandRegistry';
 import { contextKeyService } from './contextKeyService';
 import { keybindingManager, type Keybinding } from './keybindingManager';

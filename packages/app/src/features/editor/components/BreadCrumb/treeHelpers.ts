@@ -1,5 +1,5 @@
 // src/features/editor/components/BreadCrumb/treeHelpers.ts
-import type { DocumentSymbol, IBreadcrumbItem } from '@mono/editor';
+import type { DocumentSymbol, IBreadcrumbItem } from '@monostudio/editor';
 
 export interface DropdownRow {
   id: string;

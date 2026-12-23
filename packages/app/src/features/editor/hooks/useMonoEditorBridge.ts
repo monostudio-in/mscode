@@ -3,8 +3,8 @@
  */
 import { useEffect, useRef } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
-import type { IMonoEditor } from '@mono/editor';
-import { monoThemeService, registerBuiltinThemes } from '@mono/editor';
+import type { IMonoEditor } from '@monostudio/editor';
+import { monoThemeService, registerBuiltinThemes } from '@monostudio/editor';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { useTabStore } from '@/store/tabStore';

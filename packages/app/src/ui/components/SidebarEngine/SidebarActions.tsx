@@ -9,7 +9,7 @@
 //             or: "sidebar/<activityBarId>/header/actions"
 
 import React, { useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon }             from '@/ui/components/Icon/IconRegistry';
 import {
   getResolvedMenu,

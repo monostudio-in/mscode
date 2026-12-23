@@ -1,6 +1,6 @@
 // src/ui/components/QuickKeyboard/QuickKeyboardBar.tsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { haptic, MonoCommands, type IMonoEditor } from '@mono/editor';
+import { haptic, MonoCommands, type IMonoEditor } from '@monostudio/editor';
 import * as monaco from '@/core/mono';
 import {
   useQuickKeyboardStore,

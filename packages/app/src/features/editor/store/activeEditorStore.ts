@@ -1,6 +1,6 @@
 // src/features/editor/store/activeEditorStore.ts
 import { create } from 'zustand';
-import type { IMonoEditor } from '@mono/editor';
+import type { IMonoEditor } from '@monostudio/editor';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { getActiveTextEditorSnapshot, getVisibleTextEditorSnapshots } from '@/core/extensionAPI/modules/window/editorAPI';
 import { DEFAULT_GROUP_ID, makeViewKey, parseViewKey, type GroupId } from '@/features/workbench/types';

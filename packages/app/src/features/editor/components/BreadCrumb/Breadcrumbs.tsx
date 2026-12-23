@@ -1,6 +1,6 @@
 // src/features/editor/components/BreadCrumb/Breadcrumbs.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { attachPressFeedback, type IBreadcrumbItem, type IBreadcrumbsSnapshot, type IMonoEditor } from '@mono/editor';
+import { attachPressFeedback, type IBreadcrumbItem, type IBreadcrumbsSnapshot, type IMonoEditor } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { getSymbolIconName } from '@/core/symbols/utils/iconMap';

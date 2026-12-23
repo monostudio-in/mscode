@@ -2,7 +2,6 @@ node_modules/
 **/node_modules/
 .vercel
 .keystore
-packages/sdk
 Trust
 Trust2
 key.note

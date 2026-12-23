@@ -55,12 +55,13 @@ import { BrowserOverlay } from '@/features/browser/components/BrowserOverlay';
 import { useBrowserStore } from '@/features/browser/store/browserStore';
 import { SpotlightOverlay } from '@/features/onboarding';
 import { ExtensionModalHost } from '@/ui/components/Modal/ExtensionModalHost';
-import { initDeviceObservers, useDeviceStore } from '@/features/workbench/deviceStore';
+import { computeSizeClass, initDeviceObservers, useDeviceStore } from '@/features/workbench/deviceStore';
 import { EditorWorkbenchStage } from '@/features/workbench/components/EditorWorkbenchStage';
 import { DebugToolbar } from '@/features/debug/components/DebugToolbar';
 import { PhoneDebugSheet } from '@/features/debug/components/PhoneDebugSheet';
 import { DebugOverlays } from '@/features/debug/components/DebugOverlays';
 import { resolveRenderedSidebarPanelWidth } from '@/store/sidebarWidth';
+import { applyDpiScaleToDocument, clampDpiScale } from '@/core/display/dpiScale';
 import { Capacitor } from '@capacitor/core';
 import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
 import { DEFAULT_TEXT_EDITOR_ID } from '@/core/extensionAPI/registry/editorRegistry';
@@ -110,7 +111,6 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const hideStatusBarChrome = zenMode || (browserFullscreen && hideStatusBarInBrowserFs) || isPreviewTab;
 
   const currentTheme = settings['workbench.theme'] || 'dracula';
-  const clickOutsideAction = settings['workbench.sidebar.clickOutsideAction'] || 'collapse';
   const statusBarPosition = normalizeStatusBarPosition(settings['workbench.statusBar.position']);
   const statusBarSplit = normalizeStatusBarSplit(settings['workbench.statusBar.split']);
   const topBarPosition: 'top' | 'bottom' = settings['workbench.topBar.position'] === 'bottom' ? 'bottom' : 'top';
@@ -139,7 +139,29 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   );
   const embedActivityBar = !horizontalActivityBar && !separateActivityRail;
 
-  const isLargeScreen = viewportSizeClass !== 'compact';
+  const dpiScale = clampDpiScale(settings['workbench.display.dpiScale']);
+  const dpiFactor = dpiScale / 100;
+  const effectiveViewportWidth = viewportWidth > 0 ? Math.round(viewportWidth / dpiFactor) : viewportWidth;
+  const effectiveViewportSizeClass =
+    effectiveViewportWidth > 0 ? computeSizeClass(effectiveViewportWidth) : viewportSizeClass;
+
+  const isLargeScreen = effectiveViewportSizeClass !== 'compact';
+  const sidebarMode: 'auto' | 'float' | 'dock' =
+    settings['workbench.sidebar.mode'] === 'float'
+      ? 'float'
+      : settings['workbench.sidebar.mode'] === 'dock'
+        ? 'dock'
+        : 'auto';
+  const isDockedSidebar =
+    sidebarMode === 'dock' ? true : sidebarMode === 'float' ? false : isLargeScreen;
+  const rawClickOutsideAction = settings['workbench.sidebar.clickOutsideAction'];
+  const clickOutsideAction: 'hide' | 'collapse' | 'none' =
+    !rawClickOutsideAction || rawClickOutsideAction === 'auto'
+      ? isDockedSidebar
+        ? 'none'
+        : 'hide'
+      : rawClickOutsideAction;
+  const [isSidebarResizing, setIsSidebarResizing] = useState(false);
 
   // Framer Motion drag controllers
   const dragControls = useDragControls();
@@ -152,13 +174,20 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   const activityWidth = hasExplicitActivityBarWidth ? configuredActivityBarSize : themeActivityWidth;
   const absorbedActivityWidth = horizontalActivityBar ? activityWidth : 0;
   const embeddedActivityWidth = embedActivityBar ? activityWidth : 0;
-  const resolvedPanelW = resolveRenderedSidebarPanelWidth(
+  const rawResolvedPanelW = resolveRenderedSidebarPanelWidth(
     panelWidth,
-    isLargeScreen,
-    viewportWidth,
+    isDockedSidebar,
+    effectiveViewportWidth,
     embeddedActivityWidth,
     absorbedActivityWidth,
   );
+  const resolvedPanelW =
+    isDockedSidebar && effectiveViewportWidth > 0
+      ? Math.min(
+          rawResolvedPanelW,
+          Math.max(180, effectiveViewportWidth - embeddedActivityWidth - 72),
+        )
+      : rawResolvedPanelW;
   const SIDEBAR_WIDTH = embeddedActivityWidth + resolvedPanelW;
 
   useEffect(() => {
@@ -170,10 +199,18 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
     }
   }, [hasExplicitActivityBarWidth, configuredActivityBarSize]);
 
+  useEffect(() => {
+    applyDpiScaleToDocument(dpiScale);
+    const raf = requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [dpiScale]);
+
   const sidebarSpacerTargetWidth = (() => {
     if (sidebarState === 'hidden') return 0;
     if (sidebarState === 'collapsed') return embedActivityBar ? activityWidth : 0;
-    return isLargeScreen ? SIDEBAR_WIDTH : 0;
+    return isDockedSidebar ? SIDEBAR_WIDTH : 0;
   })();
 
   const [allowSidebarSpacerAnim, setAllowSidebarSpacerAnim] = useState(false);
@@ -241,8 +278,8 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
 
   const topBarProps = {
     activityWidth,
-    isLargeScreen,
-    allowSpacerAnim: allowSidebarSpacerAnim,
+    isLargeScreen: isDockedSidebar,
+    allowSpacerAnim: allowSidebarSpacerAnim && !isSidebarResizing,
     hamburgerSide,
     suppressExpandedHamburgerReserve: !embedActivityBar,
     iconSize: activityBarIconSize,
@@ -391,11 +428,11 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
   }, []);
 
   return (
-    <div className="ms-master-container" style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100dvh', width: '100vw', minHeight: 0 }}>
+    <div className="ms-master-container" style={{ position: 'relative', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       
       {/* OVERLAY DRAGGER: Sliding sidebar interactions via pointer events forwarded over the content overlay */}
       <AnimatePresence>
-        {sidebarState === 'expanded' && !isLargeScreen && (
+        {sidebarState === 'expanded' && !isDockedSidebar && (
           <motion.div 
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -468,7 +505,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
           <>
             <Sidebar
               dragControls={dragControls}
-              isLargeScreen={isLargeScreen}
+              isLargeScreen={isDockedSidebar}
               position="left"
               activityBarPosition={activityBarPosition}
               embedActivityBar={embedActivityBar}
@@ -478,11 +515,16 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
               iconSize={activityBarIconSize}
               topBarPosition={topBarPosition}
               onEdgePullProgress={renderOuterHorizontalActivityBar ? syncHorizontalActivitySlots : undefined}
+              onResizeStateChange={setIsSidebarResizing}
             />
             <motion.div
               initial={false}
               animate={{ width: sidebarSpacerTargetWidth }}
-              transition={allowSidebarSpacerAnim ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } : { duration: 0 }}
+              transition={
+                allowSidebarSpacerAnim && !isSidebarResizing
+                  ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 }
+                  : { duration: 0 }
+              }
               style={{ flexShrink: 0, height: '100%' }}
             />
           </>
@@ -623,12 +665,16 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
             <motion.div
               initial={false}
               animate={{ width: sidebarSpacerTargetWidth }}
-              transition={allowSidebarSpacerAnim ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 } : { duration: 0 }}
+              transition={
+                allowSidebarSpacerAnim && !isSidebarResizing
+                  ? { type: 'spring', damping: 25, stiffness: 400, mass: 0.5 }
+                  : { duration: 0 }
+              }
               style={{ flexShrink: 0, height: '100%' }}
             />
             <Sidebar
               dragControls={dragControls}
-              isLargeScreen={isLargeScreen}
+              isLargeScreen={isDockedSidebar}
               position="right"
               activityBarPosition={activityBarPosition}
               embedActivityBar={embedActivityBar}
@@ -638,6 +684,7 @@ export const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children 
               iconSize={activityBarIconSize}
               topBarPosition={topBarPosition}
               onEdgePullProgress={renderOuterHorizontalActivityBar ? syncHorizontalActivitySlots : undefined}
+              onResizeStateChange={setIsSidebarResizing}
             />
           </>
         )}

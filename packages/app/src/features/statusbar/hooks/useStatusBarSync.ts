@@ -1,7 +1,7 @@
 // src/features/statusbar/hooks/useStatusBarSync.ts
 
 import { useEffect } from 'react';
-import type { IMonoEditor, IMarker } from '@mono/editor';
+import type { IMonoEditor, IMarker } from '@monostudio/editor';
 import * as monaco from '@/core/mono';
 
 import { useStatusBarStore } from '../store/statusBarStore';

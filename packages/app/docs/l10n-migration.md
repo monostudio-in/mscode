@@ -31,7 +31,7 @@ Human-language localization (`@see packages/app/src/core/l10n/`) uses a zero-dep
 
 ## Canvas Editor Bidi / RTL Scope Note
 
-> **Out of Scope for Current Release:** Switching `workbench.language` to an RTL locale (`ar`, `ur`, `he`, `fa`) updates `<html dir="rtl">` and mirrors UI chrome via CSS logical properties (`margin-inline-*`, `padding-inline-*`, `inset-inline-*`, `border-inline-*`), while code blocks (`<code>`, `<pre>`) and the `@mono/editor` canvas remain explicitly isolated as LTR (`direction: ltr; unicode-bidi: isolate`). Full canvas-level bidirectional text layout (UAX #9 visual-order caret navigation, mixed RTL/LTR hit-testing, and shaped bidi glyph runs inside `packages/mono-editor`) is out of scope for now and tracked separately.
+> **Out of Scope for Current Release:** Switching `workbench.language` to an RTL locale (`ar`, `ur`, `he`, `fa`) updates `<html dir="rtl">` and mirrors UI chrome via CSS logical properties (`margin-inline-*`, `padding-inline-*`, `inset-inline-*`, `border-inline-*`), while code blocks (`<code>`, `<pre>`) and the `@monostudio/editor` canvas remain explicitly isolated as LTR (`direction: ltr; unicode-bidi: isolate`). Full canvas-level bidirectional text layout (UAX #9 visual-order caret navigation, mixed RTL/LTR hit-testing, and shaped bidi glyph runs inside `packages/mono-editor`) is out of scope for now and tracked separately.
 
 Hover widgets and canvas context menus inside `packages/mono-editor` receive localized strings via the optional `MonoEditorOptions.localize` callback injected by `packages/app`, leaving `mono-editor` independent of `packages/app` and its public API snapshot unchanged.
 

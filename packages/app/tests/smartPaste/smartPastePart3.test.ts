@@ -226,7 +226,7 @@ const y = 2;`;
     expect(res.candidates[0]?.name).toBe('আমার-বাংলা-নোট.md');
   });
 
-  it('§G: standalone createEngine works without @mono/editor and never throws on random inputs', () => {
+  it('§G: standalone createEngine works without @monostudio/editor and never throws on random inputs', () => {
     const engine = createEngine();
     for (let i = 0; i < 200; i++) {
       let noise = '';

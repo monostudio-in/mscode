@@ -102,23 +102,23 @@ describe('Suger CDN, Focal Zoom, Spotlight Onboarding, Fullscreen, & Notificatio
     });
   });
 
-  test('attaches Suger DevTools CDN directly on parent window for cross-origin iframes without blocking', async () => {
+  test('scopes Suger DevTools strictly to same-origin iframes and never attaches to host Mono Studio window', async () => {
     expect(CDN_SUGER_SRC).toBe('https://suger-cdn.vercel.app/suger-dev.min.js');
 
-    const calls: string[] = [];
-    const mockHostEl = { style: { zIndex: '', display: '' } };
+    const hostCalls: string[] = [];
+    const staleHostEl = { style: { zIndex: '', display: '' } };
     const prevDoc = g.document;
     const prevSuger = g.window?.suger;
 
     g.window!.suger = {
-      init: () => calls.push('init'),
-      show: (open?: boolean) => calls.push(`show:${String(open)}`),
-      hide: () => calls.push('hide'),
-      setTheme: (theme: string) => calls.push(`theme:${theme}`),
+      init: () => hostCalls.push('host:init'),
+      show: (open?: boolean) => hostCalls.push(`host:show:${String(open)}`),
+      hide: () => hostCalls.push('host:hide'),
+      setTheme: (theme: string) => hostCalls.push(`host:theme:${theme}`),
     };
     g.document = {
       ...(prevDoc as Record<string, unknown>),
-      getElementById: (id: string) => (id === 'my-devtool-host' ? mockHostEl : null),
+      getElementById: (id: string) => (id === 'my-devtool-host' ? staleHostEl : null),
       createElement: () => ({ id: '', textContent: '', setAttribute: () => {}, style: {} }),
       head: { appendChild: () => {} },
     };
@@ -133,16 +133,56 @@ describe('Suger CDN, Focal Zoom, Spotlight Onboarding, Fullscreen, & Notificatio
       },
     } as unknown as HTMLIFrameElement;
 
-    try {
-      const result = await openSugerDevtools(crossOriginFrame, 'dark');
-      expect(result).toEqual({ ok: true, mode: 'host' });
-      expect(calls).toContain('show:true');
-      expect(calls).toContain('theme:dark');
-      expect(mockHostEl.style.zIndex).toBe('200030');
+    // Simulate a same-origin / virtual srcdoc iframe with its own document & window.suger
+    const iframeCalls: string[] = [];
+    const iframeHostEl = { style: { zIndex: '', display: 'none' } };
+    const sameOriginDoc = {
+      body: {},
+      head: { appendChild: () => {} },
+      documentElement: { appendChild: () => {} },
+      getElementById: (id: string) => (id === 'my-devtool-host' ? iframeHostEl : null),
+      querySelector: () => null,
+      createElement: () => ({ id: '', textContent: '', setAttribute: () => {}, style: {} }),
+    };
+    const sameOriginWin = {
+      suger: {
+        init: () => iframeCalls.push('iframe:init'),
+        show: (open?: boolean) => iframeCalls.push(`iframe:show:${String(open)}`),
+        hide: () => iframeCalls.push('iframe:hide'),
+        setTheme: (theme: string) => iframeCalls.push(`iframe:theme:${theme}`),
+      },
+    };
+    const sameOriginFrame = {
+      contentDocument: sameOriginDoc,
+      contentWindow: sameOriginWin,
+    } as unknown as HTMLIFrameElement;
 
-      hideSugerDevtools(crossOriginFrame);
-      expect(calls).toContain('hide');
-      expect(mockHostEl.style.display).toBe('none');
+    try {
+      const crossRes = await openSugerDevtools(crossOriginFrame, 'dark');
+      expect(crossRes).toEqual({ ok: false, reason: 'cross-origin' });
+      expect(hostCalls).not.toContain('host:init');
+      expect(hostCalls).not.toContain('host:show:true');
+      expect(staleHostEl.style.display).toBe('none');
+
+      const sameRes = await openSugerDevtools(sameOriginFrame, 'dark');
+      expect(sameRes).toEqual({ ok: true, mode: 'iframe' });
+      expect(iframeCalls).toContain('iframe:show:true');
+      expect(iframeCalls).toContain('iframe:theme:dark');
+      expect(iframeHostEl.style.display).toBe('');
+      expect(iframeHostEl.style.zIndex).toBe('2147483647');
+
+      hideSugerDevtools(sameOriginFrame);
+      expect(iframeCalls).toContain('iframe:hide');
+      expect(iframeHostEl.style.display).toBe('none');
+
+      const bridgeSrc = readFileSync(
+        join(REPO_ROOT, 'packages/app/src/features/browser/services/localFileResolver.ts'),
+        'utf8',
+      );
+      expect(bridgeSrc).toContain('pan-x pan-y pinch-zoom');
+      expect(bridgeSrc).toContain('screenDist > 0.5');
+      expect(bridgeSrc).toContain('setPinchActive');
+      expect(bridgeSrc).toContain('Math.abs(factor - 1) >= 0.006');
     } finally {
       g.document = prevDoc;
       if (g.window) g.window.suger = prevSuger;

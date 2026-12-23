@@ -7,6 +7,11 @@ import {
   SIDEBAR_MAX_WIDTH,
   getDefaultSidebarWidth,
 } from '@/store/sidebarWidth';
+import {
+  DPI_SCALE_DEFAULT,
+  DPI_SCALE_MAX,
+  DPI_SCALE_MIN,
+} from '@/core/display/dpiScale';
 
 export function getDefaultExplorerInputMode(): 'inline' | 'modal' {
   if (
@@ -176,6 +181,19 @@ export const workbenchSection: IConfigurationSection = {
         label: opt.label,
         description: opt.description,
       })),
+    },
+
+    'workbench.display.dpiScale': {
+      title: 'Mono Studio DPI (%)',
+      subCategory: 'Appearance',
+      type: 'number',
+      defaultValue: DPI_SCALE_DEFAULT,
+      minimum: DPI_SCALE_MIN,
+      maximum: DPI_SCALE_MAX,
+      order: 22,
+      tags: ['dpi', 'scale', 'zoom', 'density', 'tablet', 'display', 'size'],
+      markdownDescription:
+        'Scales the entire Mono Studio interface (`60`–`150`, default `100`). Lower values fit more workspace on larger phones like a tablet; `100` keeps the exact default size.',
     },
 
     // --- Interaction & Haptics ---
@@ -393,6 +411,33 @@ export const workbenchSection: IConfigurationSection = {
         'Controls the sidebar panel width in pixels (`180`–`600`). On mobile screens, the initial width is automatically sized proportionally to the screen width (310px on a 424px screen) and can be customized anytime.',
     },
 
+    'workbench.sidebar.mode': {
+      title: 'Sidebar Mode',
+      subCategory: 'Sidebar',
+      type: 'image_select_option',
+      defaultValue: 'auto',
+      tags: ['sidebar', 'mode', 'float', 'dock', 'overlay', 'layout', 'space'],
+      markdownDescription:
+        'Choose whether the primary sidebar floats over the editor or docks by reserving layout space.\n\n- **Auto (Default):** Float on compact mobile screens, dock on larger screens.\n- **Float:** Always overlay above the editor without taking layout space.\n- **Dock:** Always reserve layout space beside the editor like on big screens.',
+      options: [
+        {
+          label: 'Auto (Default)',
+          value: 'auto',
+          description: 'Float on compact screens and dock on larger screens.',
+        },
+        {
+          label: 'Float',
+          value: 'float',
+          description: 'Always overlay above the editor without shifting layout.',
+        },
+        {
+          label: 'Dock',
+          value: 'dock',
+          description: 'Always take layout space beside the editor and resize via edge handle.',
+        },
+      ],
+    },
+
     'workbench.sidebar.hamburgerAction': {
       title: 'Hamburger Button Action',
       subCategory: 'Sidebar',
@@ -411,9 +456,11 @@ export const workbenchSection: IConfigurationSection = {
       title: 'Click Outside Action',
       subCategory: 'Sidebar',
       type: 'image_select_option',
-      defaultValue: 'hide',
-      markdownDescription: 'What happens when you click outside the sidebar in the editor area.',
+      defaultValue: 'auto',
+      markdownDescription:
+        'What happens when you click outside the sidebar in the editor area. **Auto** keeps the sidebar open when docked (taking layout space) and hides it when floating.',
       options: [
+        { label: 'Auto (Default)', value: 'auto', description: 'Keep open when docked; hide when floating.' },
         { label: 'Hide Sidebar', value: 'hide', description: 'Completely hide the sidebar when tapping the editor.' },
         { label: 'Icon Only', value: 'collapse', description: 'Collapse to the slim icon rail when tapping the editor.' },
         { label: 'Keep Open', value: 'none', description: 'Leave the sidebar open until manually closed.' }
@@ -589,6 +636,17 @@ export const workbenchSection: IConfigurationSection = {
       tags: ['activityBar', 'icon', 'size', 'scale'],
       markdownDescription:
         'Controls the size of icons inside the Activity Bar in pixels (`12`–`32`, default `16`).',
+    },
+
+    'workbench.activityBar.openSidebarOnBlankClick': {
+      title: 'Open Sidebar on Activity Bar Blank Area Click',
+      subCategory: 'Activity Bar',
+      type: 'boolean',
+      defaultValue: true,
+      order: 5,
+      tags: ['activityBar', 'sidebar', 'blank', 'click', 'open', 'toggle'],
+      markdownDescription:
+        'When enabled (default), clicking empty space on the Activity Bar opens the sidebar if it is collapsed or hidden. Disable to ignore blank area clicks.',
     },
 
     // --- Templates ---

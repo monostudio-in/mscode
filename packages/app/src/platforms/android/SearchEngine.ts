@@ -3,12 +3,47 @@
 import { registerPlugin } from '@capacitor/core';
 import type { ISearchEngine, SearchOptions, SearchResponse } from '@/core/services/searchService';
 
+export interface NativeWorkspaceEntry {
+  path: string;
+  name: string;
+  parentPath: string;
+  isDirectory: boolean;
+  size?: number;
+  mtime?: number;
+}
+
+export interface NativeListFilesOptions {
+  basePath: string;
+  ignoreDirs?: string[];
+  includeIgnored?: boolean;
+  maxEntries?: number;
+}
+
+export interface NativeListFilesResponse {
+  entries: NativeWorkspaceEntry[];
+  dirsScanned: number;
+  truncated: boolean;
+  cancelled?: boolean;
+}
+
 interface NativeSearchPlugin {
   search(options: Omit<SearchOptions, 'signal'>): Promise<SearchResponse & { cancelled?: boolean }>;
   cancelSearch(): Promise<void>;
+  listFiles(options: NativeListFilesOptions): Promise<NativeListFilesResponse>;
+  cancelListFiles(): Promise<void>;
 }
 
 const CapacitorNativeSearch = registerPlugin<NativeSearchPlugin>('NativeSearch');
+
+export async function nativeListWorkspaceFiles(
+  options: NativeListFilesOptions,
+): Promise<NativeListFilesResponse> {
+  return CapacitorNativeSearch.listFiles(options);
+}
+
+export function cancelNativeListWorkspaceFiles(): Promise<void> {
+  return CapacitorNativeSearch.cancelListFiles().catch(() => {});
+}
 
 export class AndroidSearchEngine implements ISearchEngine {
   private latestRequestId = 0;

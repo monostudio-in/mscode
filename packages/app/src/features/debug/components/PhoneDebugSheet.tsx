@@ -1,7 +1,7 @@
 // src/features/debug/components/PhoneDebugSheet.tsx
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import {
   useDebugStore,
   type DebugPanelLocation,

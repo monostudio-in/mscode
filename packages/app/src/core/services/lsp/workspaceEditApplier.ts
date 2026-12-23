@@ -4,7 +4,7 @@
 // CreateFile / RenameFile / DeleteFile resource operations with undo stops.
 
 import { Capacitor } from '@capacitor/core';
-import { getActiveMonoEditors, Uri, type IMonoEditor, type IRange } from '@mono/editor';
+import { getActiveMonoEditors, Uri, type IMonoEditor, type IRange } from '@monostudio/editor';
 import { fs } from '@/core/fileSystem';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';

@@ -1,6 +1,6 @@
 // src/features/debug/components/DebugToolbar.tsx
 import React, { useEffect, useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { debugSessionManager, useDebugStore } from '@/core/debug';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';

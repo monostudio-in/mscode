@@ -4,7 +4,7 @@ import {
   getActiveMonoEditors,
   TextModel,
   type DocumentSymbol as MonoDocumentSymbol,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { SymbolSource } from '../types';
 import type { SymbolProvider, DocumentSymbol, SymbolKind } from '../types';
 
@@ -23,7 +23,7 @@ function mapMonoSymbol(sym: MonoDocumentSymbol): DocumentSymbol {
 /**
  * S7: Native Mono Editor structure-backed document symbol provider.
  * Uses the active editor's `getStructure().getOutline()` when matching the model,
- * or builds a fresh `StructureTree` directly via `@mono/editor`.
+ * or builds a fresh `StructureTree` directly via `@monostudio/editor`.
  * Falls back to `null` when empty so legacy regex scanners still serve as fallback.
  */
 export const monoNativeProvider: SymbolProvider = {

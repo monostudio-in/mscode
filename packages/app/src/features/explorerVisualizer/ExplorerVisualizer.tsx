@@ -4,7 +4,7 @@
 // Reuses explorerSyncService, workspaceNameIndex, and openContextMenuWithExtras (no drag-and-drop move).
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { fs } from '@/core/fileSystem';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
@@ -19,6 +19,7 @@ import {
   buildIgnoreDirSet,
   DEFAULT_EXPLORER_IGNORE_DIRS,
   getExplorerBaseName,
+  getExplorerParentDir,
   normalizeExplorerPath,
   shouldIgnoreDirName,
 } from '@/features/explorer/services/explorerSyncHelpers';
@@ -381,16 +382,18 @@ export const ExplorerVisualizer: React.FC<ExplorerVisualizerProps> = ({ host = '
 
   // Ensure a directory's children are loaded via fs into shared explorerStore (reuses existing store!)
   const loadingDirsRef = useRef<Set<string>>(new Set());
-  const loadDirIntoStore = useCallback(async (dirPath: string) => {
+  const failedAutoLoadRef = useRef<Set<string>>(new Set());
+  const loadDirIntoStore = useCallback(async (dirPath: string): Promise<boolean> => {
     const norm = normalizeExplorerPath(dirPath);
-    if (!norm || loadingDirsRef.current.has(norm)) return;
+    if (!norm || loadingDirsRef.current.has(norm)) return false;
     loadingDirsRef.current.add(norm);
     try {
       const entries = await fs.readDir(norm);
       useExplorerStore.getState().registerLoadedDirStats(norm, entries);
       explorerSyncService.recordSignature(norm, entries);
+      return true;
     } catch {
-      /* ignore inaccessible directory */
+      return false;
     } finally {
       loadingDirsRef.current.delete(norm);
     }
@@ -424,6 +427,56 @@ export const ExplorerVisualizer: React.FC<ExplorerVisualizerProps> = ({ host = '
     }
     return map;
   }, [loadedDirStats, dirVersionByPath]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Reset failed auto-load cache whenever workspace, refresh nonce, or includeIgnored changes
+  useEffect(() => {
+    failedAutoLoadRef.current.clear();
+  }, [effectiveRoot, refreshId, includeIgnored]);
+
+  // Automatically load unloaded ancestor folders for deep search matches so the Visualizer
+  // expands directly to nested files/folders without requiring manual expand first.
+  useEffect(() => {
+    if (!effectiveRoot) return;
+    const q = filterQuery.trim();
+    if (!q) return;
+
+    void indexVersion;
+    const idxRes = workspaceNameIndex.search(effectiveRoot, q, 600);
+    if (idxRes.ancestorDirs.size === 0) return;
+
+    const toLoad: string[] = [];
+    for (const rawAnc of idxRes.ancestorDirs) {
+      const anc = normalizeExplorerPath(rawAnc);
+      if (!anc || normalizedDirMap.has(anc)) continue;
+      if (loadingDirsRef.current.has(anc) || failedAutoLoadRef.current.has(anc)) continue;
+      if (anc !== effectiveRoot) {
+        const dirName = getExplorerBaseName(anc);
+        if (shouldIgnoreDirName(dirName, ignoreSet) && !includeIgnored && !expandedIgnored[anc]) {
+          continue;
+        }
+      }
+      toLoad.push(anc);
+      if (toLoad.length >= 16) break;
+    }
+
+    if (toLoad.length === 0) return;
+    for (const dir of toLoad) {
+      void loadDirIntoStore(dir).then((ok) => {
+        if (!ok) {
+          failedAutoLoadRef.current.add(dir);
+        }
+      });
+    }
+  }, [
+    effectiveRoot,
+    filterQuery,
+    indexVersion,
+    normalizedDirMap,
+    ignoreSet,
+    includeIgnored,
+    expandedIgnored,
+    loadDirIntoStore,
+  ]);
 
   // Open file paths & bookmark paths sets
   const openFilePaths = useMemo(() => {
@@ -539,8 +592,9 @@ export const ExplorerVisualizer: React.FC<ExplorerVisualizerProps> = ({ host = '
         while (cur && guard < 40) {
           openAncestors.add(cur);
           if (cur === effectiveRoot || cur === '/') break;
-          const last = cur.lastIndexOf('/');
-          cur = last > 0 ? cur.slice(0, last) : '/';
+          const next = getExplorerParentDir(cur);
+          if (next === cur) break;
+          cur = next;
           guard++;
         }
       }
@@ -591,7 +645,13 @@ export const ExplorerVisualizer: React.FC<ExplorerVisualizerProps> = ({ host = '
       const hidden = depth > 0 && isHiddenName(name, hiddenPatterns);
       if (hidden && !showHidden) return;
 
-      const ignored = depth > 0 && isDir && shouldIgnoreDirName(name, ignoreSet) && !expandedIgnored[norm];
+      const autoExpand = q.length > 0 && virtualAncestors.has(norm);
+      const ignored =
+        depth > 0 &&
+        isDir &&
+        shouldIgnoreDirName(name, ignoreSet) &&
+        !expandedIgnored[norm] &&
+        !(autoExpand && includeIgnored);
       const rawChildren = isDir ? normalizedDirMap.get(norm) : undefined;
       const isLoaded = Boolean(rawChildren);
 
@@ -612,8 +672,7 @@ export const ExplorerVisualizer: React.FC<ExplorerVisualizerProps> = ({ host = '
       if (!isDir && size > maxSz) maxSz = size;
 
       const isCollapsedUser = Boolean(collapsed[norm]);
-      const autoExpand = q.length > 0 && virtualAncestors.has(norm);
-      const hitDepthLimit = depthLimit > 0 && depth >= depthLimit;
+      const hitDepthLimit = depthLimit > 0 && depth >= depthLimit && !autoExpand;
       const isCluster = ignored || (isDir && rawChildren && rawChildren.length > clusterThreshold && isCollapsedUser && !autoExpand);
 
       const nodeIdx = outNodes.length;
@@ -637,7 +696,7 @@ export const ExplorerVisualizer: React.FC<ExplorerVisualizerProps> = ({ host = '
         isVirtualGit,
         clusterCount: ignored ? (rawChildren?.length || undefined) : isCluster ? rawChildren?.length : undefined,
         flags: {
-          collapsed: isCollapsedUser || hitDepthLimit || ignored,
+          collapsed: (isCollapsedUser && !autoExpand) || hitDepthLimit || ignored,
           faded: isSubtreeFaded(norm, parentFaded),
           pinned: Boolean(pinned[norm]),
           matched,
@@ -759,6 +818,7 @@ export const ExplorerVisualizer: React.FC<ExplorerVisualizerProps> = ({ host = '
     hiddenPatterns,
     showHidden,
     ignoreSet,
+    includeIgnored,
     expandedIgnored,
     collapsed,
     faded,

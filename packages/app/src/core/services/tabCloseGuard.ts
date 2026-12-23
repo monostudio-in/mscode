@@ -2,7 +2,7 @@
 // Unified unsaved-changes confirmation guard for single tab close, Close Others,
 // Close All, and Open/Close Folder actions using the existing GlobalModal store.
 
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { useTabStore, type Tab } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useModalStore } from '@/store/modalStore';

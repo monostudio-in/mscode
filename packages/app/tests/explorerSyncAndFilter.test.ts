@@ -4,6 +4,8 @@ import {
   collectAncestorsUpToRoot,
   computeDirSignature,
   diffDirEntries,
+  getExplorerBaseName,
+  getExplorerParentDir,
   matchNameIndex,
   shouldIgnoreDirName,
   type DirEntryLike,
@@ -122,5 +124,59 @@ describe('explorerSyncHelpers', () => {
       '/wsA/a',
       '/wsA',
     ]);
+  });
+
+  it('resolves deeply nested Android SAF %2F-encoded ancestor folders and basenames', () => {
+    const root =
+      'content://com.android.externalstorage.documents/tree/primary%3AMyApp/document/primary%3AMyApp';
+    const src = `${root}%2Fsrc`;
+    const components = `${src}%2Fcomponents`;
+    const button = `${components}%2FMy%20Button.tsx`;
+
+    expect(getExplorerParentDir(button)).toBe(components);
+    expect(getExplorerParentDir(components)).toBe(src);
+    expect(getExplorerParentDir(src)).toBe(root);
+    expect(getExplorerParentDir(root)).toBe(root);
+    expect(getExplorerBaseName(button)).toBe('My Button.tsx');
+    expect(getExplorerBaseName(src)).toBe('src');
+
+    const safEntries: NameIndexEntry[] = [
+      {
+        path: button,
+        nameLower: 'my button.tsx',
+        pathLower: button.toLowerCase(),
+        isDirectory: false,
+      },
+    ];
+    const res = matchNameIndex(safEntries, 'button', root, 50);
+    expect(res.matchCount).toBe(1);
+    expect(res.matchedPaths.has(button)).toBe(true);
+    expect(res.ancestorDirs.has(components)).toBe(true);
+    expect(res.ancestorDirs.has(src)).toBe(true);
+    expect(res.ancestorDirs.has(root)).toBe(true);
+  });
+
+  it('walks explicit parentPath maps (as returned by native Java listing) for exact ancestor resolution', () => {
+    const root = 'content://custom.provider/tree/root/document/root';
+    const dirA = 'content://custom.provider/tree/root/document/opaque-id-dir-a';
+    const dirB = 'content://custom.provider/tree/root/document/opaque-id-dir-b';
+    const file = 'content://custom.provider/tree/root/document/opaque-id-file';
+
+    const entries: NameIndexEntry[] = [
+      { path: dirA, parentPath: root, nameLower: 'src', pathLower: dirA.toLowerCase(), isDirectory: true },
+      { path: dirB, parentPath: dirA, nameLower: 'nested', pathLower: dirB.toLowerCase(), isDirectory: true },
+      { path: file, parentPath: dirB, nameLower: 'target.ts', pathLower: file.toLowerCase(), isDirectory: false },
+    ];
+    const parentByPath = new Map<string, string>([
+      [dirA, root],
+      [dirB, dirA],
+      [file, dirB],
+    ]);
+
+    const res = matchNameIndex(entries, 'target', root, 50, parentByPath);
+    expect(res.matchedPaths.has(file)).toBe(true);
+    expect(res.ancestorDirs.has(dirB)).toBe(true);
+    expect(res.ancestorDirs.has(dirA)).toBe(true);
+    expect(res.ancestorDirs.has(root)).toBe(true);
   });
 });

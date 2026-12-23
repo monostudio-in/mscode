@@ -7,7 +7,7 @@ import {
   Uri,
   type IMonoEditor,
   type MonoEditorOptions,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { buildMonoEditorOptions } from './mono/monoOptions';
 

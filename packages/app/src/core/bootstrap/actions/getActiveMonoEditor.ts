@@ -1,5 +1,5 @@
 // src/core/bootstrap/actions/getActiveMonoEditor.ts
-import { getActiveMonoEditors, type IMonoEditor } from '@mono/editor';
+import { getActiveMonoEditors, type IMonoEditor } from '@monostudio/editor';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useTabStore } from '@/store/tabStore';
 

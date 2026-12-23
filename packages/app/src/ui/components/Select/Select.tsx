@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import './Select.css';
 import { Icon } from '../Icon/IconRegistry';
 

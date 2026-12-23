@@ -1,5 +1,5 @@
 // packages/app/src/features/explorer/smartPaste/index.ts
-// Thin facade re-exporting smart-name bound to @mono/editor's language catalog.
+// Thin facade re-exporting smart-name bound to @monostudio/editor's language catalog.
 
 import type { SmartPasteAnalysis, SmartPasteContext } from 'smart-name';
 import { getAppSmartNameEngine, getMonoSmartNameCatalog } from './adapter';

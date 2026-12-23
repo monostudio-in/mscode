@@ -4,7 +4,7 @@ import {
   MouseTargetType,
   type IModelDeltaDecoration,
   type IMonoEditor,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { debugPathsEqual, debugSessionManager, useDebugStore } from '@/core/debug';
 import type { DapExceptionInfoResponse } from '@/core/debug';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';

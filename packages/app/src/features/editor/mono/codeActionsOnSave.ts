@@ -2,7 +2,7 @@
 // Implements `editor.codeActionsOnSave` (e.g. source.organizeImports, source.fixAll)
 // during manual save and auto-save.
 
-import { languageFeatures, type IMonoEditor } from '@mono/editor';
+import { languageFeatures, type IMonoEditor } from '@monostudio/editor';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 
 export type CodeActionOnSaveSetting = 'explicit' | 'always' | 'never' | boolean;

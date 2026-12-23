@@ -7,7 +7,7 @@ import {
   type IGutterDiffHunk,
   type IModelDeltaDecoration,
   type IMonoEditor,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { GitBackend } from '@/features/git/core/GitBackend';
 import { useGitStore } from '@/features/git/store/gitStore';
 import { openGitDiff } from '@/features/git/components/GitChangesSection';

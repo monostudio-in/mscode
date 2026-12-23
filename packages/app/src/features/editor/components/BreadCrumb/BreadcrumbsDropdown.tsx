@@ -10,7 +10,7 @@ import {
   type IMonoEditor,
   type PickerPalette,
   type ResolvedBreadcrumbsOptions,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { getSymbolIconName } from '@/core/symbols/utils/iconMap';

@@ -49,7 +49,7 @@ function updateUrlMode(next: PreviewMode) {
 export const PreviewLauncher: React.FC = () => {
   const isNative = Capacitor.isNativePlatform();
   const [mode, setMode] = useState<PreviewMode>(readInitialMode);
-  const [editorSwitcherCollapsed, setEditorSwitcherCollapsed] = useState(false);
+  const [editorSwitcherHidden, setEditorSwitcherHidden] = useState(false);
 
   useEffect(() => {
     if (isNative) return;
@@ -162,7 +162,7 @@ export const PreviewLauncher: React.FC = () => {
           <LazyApp />
         </Suspense>
 
-        {!isNative && (
+        {!isNative && !editorSwitcherHidden && (
           <div
             style={{
               position: 'fixed',
@@ -172,7 +172,7 @@ export const PreviewLauncher: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              padding: editorSwitcherCollapsed ? '4px 8px' : '5px 8px',
+              padding: '5px 8px',
               background: 'rgba(17, 19, 25, 0.92)',
               backdropFilter: 'blur(10px)',
               border: '1px solid rgba(99, 102, 241, 0.45)',
@@ -183,74 +183,53 @@ export const PreviewLauncher: React.FC = () => {
               fontFamily: 'system-ui, -apple-system, sans-serif',
             }}
           >
-            {editorSwitcherCollapsed ? (
-              <button
-                type="button"
-                onClick={() => setEditorSwitcherCollapsed(false)}
-                title="Show Preview Switcher"
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#a5b4fc',
-                  cursor: 'pointer',
-                  padding: '2px 4px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                }}
-              >
-                Website
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => selectMode('website')}
-                  style={{
-                    background: '#6366f1',
-                    border: 'none',
-                    color: '#ffffff',
-                    cursor: 'pointer',
-                    padding: '4px 10px',
-                    borderRadius: '6px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                  }}
-                >
-                  Open Website
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectMode('chooser')}
-                  style={{
-                    background: 'rgba(255,255,255,0.08)',
-                    border: '1px solid rgba(255,255,255,0.14)',
-                    color: '#e4e4e7',
-                    cursor: 'pointer',
-                    padding: '4px 8px',
-                    borderRadius: '6px',
-                    fontSize: '12px',
-                  }}
-                >
-                  Menu
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditorSwitcherCollapsed(true)}
-                  aria-label="Minimize switcher"
-                  title="Minimize"
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#a1a1aa',
-                    cursor: 'pointer',
-                    padding: '2px 5px',
-                    fontSize: '13px',
-                  }}
-                >
-                  ×
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              onClick={() => selectMode('website')}
+              style={{
+                background: '#6366f1',
+                border: 'none',
+                color: '#ffffff',
+                cursor: 'pointer',
+                padding: '4px 10px',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: 600,
+              }}
+            >
+              Open Website
+            </button>
+            <button
+              type="button"
+              onClick={() => selectMode('chooser')}
+              style={{
+                background: 'rgba(255,255,255,0.08)',
+                border: '1px solid rgba(255,255,255,0.14)',
+                color: '#e4e4e7',
+                cursor: 'pointer',
+                padding: '4px 8px',
+                borderRadius: '6px',
+                fontSize: '12px',
+              }}
+            >
+              Menu
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditorSwitcherHidden(true)}
+              aria-label="Hide switcher"
+              title="Hide"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#a1a1aa',
+                cursor: 'pointer',
+                padding: '2px 5px',
+                fontSize: '13px',
+              }}
+            >
+              ×
+            </button>
           </div>
         )}
       </div>

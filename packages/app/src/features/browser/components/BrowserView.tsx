@@ -143,6 +143,8 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   const engineRef = useRef<IframeEngine | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
   const pinchStateRef = useRef<{ dist: number; midX: number; midY: number } | null>(null);
+  const pinchFloatZoomRef = useRef<{ tabId: string; zoom: number; lastAt: number } | null>(null);
+  const sugerReqIdRef = useRef(0);
   const stageLastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingZoomAnchorRef = useRef<{
@@ -339,25 +341,31 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
     stage.scrollTop = Math.round(computed.scrollTop);
   }, [activeTabZoom, activeTabDeviceZoom, activeTabDeviceEnabled, stageSize.width, stageSize.height]);
 
-  // Sync Suger DevTool visibility & theme (supports both local/same-origin AND cross-origin CDN)
+  // Sync Suger DevTool visibility & theme strictly for the active HTML page inside the iframe
   const syncSugerDevtools = useCallback(
     async (open: boolean) => {
+      const reqId = ++sugerReqIdRef.current;
       if (!open) {
         hideSugerDevtools(iframeRef.current);
         return;
       }
-      if (!activeTabUrl || isInternalBrowserUrl(activeTabUrl) || activeTabErrorPage) {
+      if (!activeTabIdVal || !activeTabUrl || isInternalBrowserUrl(activeTabUrl) || activeTabErrorPage) {
         toast.info(t('Open a web page or HTML preview to inspect'));
         toggleDevtools(false);
         return;
       }
       const result = await openSugerDevtools(iframeRef.current, sugerTheme);
+      if (reqId !== sugerReqIdRef.current) return;
       if (!result.ok) {
-        toast.error(t('Failed to load Suger DevTool'));
+        if (result.reason === 'cross-origin') {
+          toast.info(t('Suger DevTool can only inspect local or same-origin HTML pages'));
+        } else {
+          toast.error(t('Failed to load Suger DevTool'));
+        }
         toggleDevtools(false);
       }
     },
-    [activeTabUrl, activeTabErrorPage, sugerTheme, toggleDevtools],
+    [activeTabIdVal, activeTabUrl, activeTabErrorPage, sugerTheme, toggleDevtools],
   );
 
   useEffect(() => {
@@ -407,16 +415,31 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
       : (storeTab?.zoom ?? 100);
 
     if (gesture.kind === 'pinch') {
-      if (!pinchZoomEnabled) return;
+      if (!pinchZoomEnabled || !activeTabIdVal) return;
       const clampedFactor = Math.max(0.75, Math.min(1.35, gesture.factor));
-      if (Math.abs(clampedFactor - 1) < 0.02) return;
-      applyZoomWithFocus(curZoom * clampedFactor, vpX, vpY);
+      if (Math.abs(clampedFactor - 1) < 0.006) return;
+      const now = Date.now();
+      const prev = pinchFloatZoomRef.current;
+      const baseZoom =
+        prev &&
+        prev.tabId === activeTabIdVal &&
+        now - prev.lastAt < 280 &&
+        Math.abs(prev.zoom - curZoom) <= 2
+          ? prev.zoom
+          : curZoom;
+      const minZ = Number(settings['browser.zoom.min'] ?? 25) || 25;
+      const maxZ = Number(settings['browser.zoom.max'] ?? 500) || 500;
+      const nextFloat = Math.max(minZ, Math.min(maxZ, baseZoom * clampedFactor));
+      pinchFloatZoomRef.current = { tabId: activeTabIdVal, zoom: nextFloat, lastAt: now };
+      applyZoomWithFocus(nextFloat, vpX, vpY);
     } else if (gesture.kind === 'wheel') {
       if (!pinchZoomEnabled) return;
       const factor = Math.exp(-gesture.deltaY * 0.0025);
+      pinchFloatZoomRef.current = null;
       applyZoomWithFocus(curZoom * factor, vpX, vpY);
     } else if (gesture.kind === 'doubleTap') {
       if (!doubleTapZoomEnabled) return;
+      pinchFloatZoomRef.current = null;
       resetZoomWithFocus(vpX, vpY);
     }
   };
@@ -658,9 +681,11 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
         Number.isFinite(t1.screenX) &&
         Number.isFinite(t0.screenY) &&
         Number.isFinite(t1.screenY);
-      const dx = (useScreen ? t0.screenX : t0.clientX) - (useScreen ? t1.screenX : t1.clientX);
-      const dy = (useScreen ? t0.screenY : t0.clientY) - (useScreen ? t1.screenY : t1.clientY);
-      return Math.hypot(dx, dy);
+      if (useScreen) {
+        const screenDist = Math.hypot(t0.screenX - t1.screenX, t0.screenY - t1.screenY);
+        if (screenDist > 0.5) return screenDist;
+      }
+      return Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
     };
 
     const onStageTouchStart = (e: TouchEvent) => {
@@ -676,13 +701,13 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
       }
       const t0 = e.touches[0];
       const t1 = e.touches[1];
-      if (!isPointInsidePage(t0.clientX, t0.clientY) || !isPointInsidePage(t1.clientX, t1.clientY)) {
+      const midClientX = (t0.clientX + t1.clientX) / 2;
+      const midClientY = (t0.clientY + t1.clientY) / 2;
+      if (!isPointInsidePage(midClientX, midClientY)) {
         pinchStateRef.current = null;
         return;
       }
       const rect = stage.getBoundingClientRect();
-      const midClientX = (t0.clientX + t1.clientX) / 2;
-      const midClientY = (t0.clientY + t1.clientY) / 2;
       pinchStateRef.current = {
         dist: getTouchDistance(t0, t1),
         midX: midClientX - rect.left,
@@ -694,7 +719,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
       if (e.touches.length !== 2) return;
       if (e.cancelable) e.preventDefault();
       const ctx = stageGestureCtxRef.current;
-      if (!ctx.pinchZoomEnabled || ctx.isInternal || !pinchStateRef.current) return;
+      if (!ctx.pinchZoomEnabled || ctx.isInternal) return;
       const t0 = e.touches[0];
       const t1 = e.touches[1];
       const dist = getTouchDistance(t0, t1);
@@ -704,11 +729,28 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
       const vpX = midClientX - rect.left;
       const vpY = midClientY - rect.top;
 
-      const rawFactor = pinchStateRef.current.dist > 0 ? dist / pinchStateRef.current.dist : 1;
+      if (!pinchStateRef.current) {
+        if (!isPointInsidePage(midClientX, midClientY)) return;
+        pinchStateRef.current = { dist, midX: vpX, midY: vpY };
+        return;
+      }
+
+      const rawFactor = pinchStateRef.current.dist > 0 && dist > 0 ? dist / pinchStateRef.current.dist : 1;
       const factor = Math.max(0.75, Math.min(1.35, rawFactor));
-      if (Math.abs(factor - 1) >= 0.02) {
+      if (Math.abs(factor - 1) >= 0.006) {
         const curZoom = ctx.deviceEnabled ? ctx.deviceZoom : ctx.zoom;
-        ctx.applyZoomWithFocus(curZoom * factor, vpX, vpY);
+        const now = Date.now();
+        const prev = pinchFloatZoomRef.current;
+        const tabId = useBrowserStore.getState().activeTabId || '';
+        const baseZoom =
+          prev && prev.tabId === tabId && now - prev.lastAt < 280 && Math.abs(prev.zoom - curZoom) <= 2
+            ? prev.zoom
+            : curZoom;
+        const nextFloat = Math.max(25, Math.min(500, baseZoom * factor));
+        if (tabId) {
+          pinchFloatZoomRef.current = { tabId, zoom: nextFloat, lastAt: now };
+        }
+        ctx.applyZoomWithFocus(nextFloat, vpX, vpY);
         pinchStateRef.current = { dist, midX: vpX, midY: vpY };
       }
     };
@@ -716,6 +758,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
     const onStageTouchEnd = (e: TouchEvent) => {
       if (e.touches.length < 2) {
         pinchStateRef.current = null;
+        pinchFloatZoomRef.current = null;
       }
     };
 
@@ -1052,7 +1095,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
                   const nonce = nonceMatch?.[1] || `mb_${activeTab.id}`;
                   injectMonoBridgeIntoFrame(iframeRef.current, nonce, activeTab.id);
                   if (useBrowserStore.getState().devtoolsOpen) {
-                    void openSugerDevtools(iframeRef.current, sugerTheme);
+                    void syncSugerDevtools(true);
                   }
                 }}
                 onError={() =>

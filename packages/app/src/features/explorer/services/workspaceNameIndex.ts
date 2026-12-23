@@ -3,8 +3,13 @@
 // Built LAZILY on first filter focus/type (never at app startup), time-sliced, cancellable,
 // capped at `maxIndexedEntries`, and incrementally updated by Explorer auto-refresh diffs.
 
+import { Capacitor } from '@capacitor/core';
 import { fs } from '@/core/fileSystem';
 import type { FileStat } from '@/core/fileSystem/IFileSystem';
+import {
+  cancelNativeListWorkspaceFiles,
+  nativeListWorkspaceFiles,
+} from '@/platforms/android/SearchEngine';
 import {
   buildIgnoreDirSet,
   getExplorerBaseName,
@@ -29,6 +34,7 @@ interface RootIndexBucket {
   rootPath: string;
   entries: NameIndexEntry[];
   entryMap: Map<string, number>;
+  parentByPath: Map<string, string>;
   includeIgnored: boolean;
   maxEntries: number;
   status: WorkspaceIndexState['status'];
@@ -115,6 +121,9 @@ class WorkspaceNameIndex {
     if (bucket?.abortController) {
       bucket.abortController.abort();
       bucket.abortController = null;
+      if (Capacitor.isNativePlatform()) {
+        void cancelNativeListWorkspaceFiles();
+      }
       if (bucket.status === 'indexing') {
         bucket.status = 'idle';
         this.emit();
@@ -127,6 +136,9 @@ class WorkspaceNameIndex {
       for (const bucket of this.buckets.values()) {
         bucket.abortController?.abort();
       }
+      if (Capacitor.isNativePlatform()) {
+        void cancelNativeListWorkspaceFiles();
+      }
       this.buckets.clear();
       this.emit();
       return;
@@ -135,6 +147,9 @@ class WorkspaceNameIndex {
     const bucket = this.buckets.get(key);
     if (bucket) {
       bucket.abortController?.abort();
+      if (Capacitor.isNativePlatform()) {
+        void cancelNativeListWorkspaceFiles();
+      }
       this.buckets.delete(key);
       this.emit();
     }
@@ -176,6 +191,7 @@ class WorkspaceNameIndex {
       rootPath: key,
       entries: [],
       entryMap: new Map(),
+      parentByPath: new Map(),
       includeIgnored,
       maxEntries,
       status: 'indexing',
@@ -190,9 +206,16 @@ class WorkspaceNameIndex {
     void this.runCrawl(bucket, ignoreSet, abortController.signal);
   }
 
-  private addEntry(bucket: RootIndexBucket, item: { path: string; name?: string; isDirectory: boolean }): boolean {
+  private addEntry(
+    bucket: RootIndexBucket,
+    item: { path: string; name?: string; parentPath?: string; isDirectory: boolean },
+  ): boolean {
     const norm = normalizeExplorerPath(item.path);
     if (norm === bucket.rootPath) return true;
+    const normParent = item.parentPath ? normalizeExplorerPath(item.parentPath) : undefined;
+    if (normParent && normParent !== norm) {
+      bucket.parentByPath.set(norm, normParent);
+    }
     if (bucket.entryMap.has(norm)) return true;
     if (bucket.entries.length >= bucket.maxEntries) {
       bucket.status = 'truncated';
@@ -202,6 +225,7 @@ class WorkspaceNameIndex {
     bucket.entryMap.set(norm, bucket.entries.length);
     bucket.entries.push({
       path: norm,
+      parentPath: normParent,
       nameLower: name.toLowerCase(),
       pathLower: norm.toLowerCase(),
       isDirectory: item.isDirectory,
@@ -209,11 +233,67 @@ class WorkspaceNameIndex {
     return true;
   }
 
+  private async tryNativeIndex(
+    bucket: RootIndexBucket,
+    ignoreSet: Set<string>,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    if (!Capacitor.isNativePlatform()) return false;
+
+    const onAbort = () => {
+      void cancelNativeListWorkspaceFiles();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      const response = await nativeListWorkspaceFiles({
+        basePath: bucket.rootPath,
+        ignoreDirs: bucket.includeIgnored ? [] : Array.from(ignoreSet),
+        includeIgnored: bucket.includeIgnored,
+        maxEntries: bucket.maxEntries,
+      });
+
+      if (signal.aborted || response?.cancelled) {
+        return true;
+      }
+
+      if (!response || !Array.isArray(response.entries)) {
+        return false;
+      }
+
+      bucket.dirsScanned = typeof response.dirsScanned === 'number' ? response.dirsScanned : 0;
+      for (let i = 0; i < response.entries.length; i++) {
+        const entry = response.entries[i]!;
+        const ok = this.addEntry(bucket, {
+          path: entry.path,
+          name: entry.name,
+          parentPath: entry.parentPath,
+          isDirectory: Boolean(entry.isDirectory),
+        });
+        if (!ok) break;
+      }
+
+      bucket.status = response.truncated || bucket.status === 'truncated' ? 'truncated' : 'ready';
+      bucket.abortController = null;
+      bucket.version += 1;
+      this.emit();
+      return true;
+    } catch {
+      // Fallback seamlessly to JS fs.readDir crawl if native listing is unavailable or rejects.
+      return false;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
   private async runCrawl(
     bucket: RootIndexBucket,
     ignoreSet: Set<string>,
     signal: AbortSignal,
   ): Promise<void> {
+    const handledNatively = await this.tryNativeIndex(bucket, ignoreSet, signal);
+    if (handledNatively || signal.aborted) return;
+
     const queue: string[] = [bucket.rootPath];
     const visitedDirs = new Set<string>([bucket.rootPath]);
     let sliceStart = performance.now();
@@ -231,6 +311,7 @@ class WorkspaceNameIndex {
         for (const res of results) {
           if (res.status !== 'fulfilled') continue;
           bucket.dirsScanned += 1;
+          const parentDirPath = res.value.dirPath;
           const items = res.value.items;
           for (let i = 0; i < items.length; i++) {
             const child = items[i]!;
@@ -238,10 +319,10 @@ class WorkspaceNameIndex {
             if (!bucket.includeIgnored && child.isDirectory && shouldIgnoreDirName(child.name, ignoreSet)) {
               // Keep the ignored folder itself visible in the index so users can still find it by name,
               // but do NOT crawl inside it unless includeIgnored is enabled.
-              this.addEntry(bucket, child);
+              this.addEntry(bucket, { ...child, parentPath: parentDirPath });
               continue;
             }
-            const ok = this.addEntry(bucket, child);
+            const ok = this.addEntry(bucket, { ...child, parentPath: parentDirPath });
             if (!ok) break;
             if (child.isDirectory && !visitedDirs.has(normChild)) {
               visitedDirs.add(normChild);
@@ -310,6 +391,11 @@ class WorkspaceNameIndex {
       if (mutated) {
         bucket.entries = nextEntries;
         bucket.entryMap = nextMap;
+        for (const p of bucket.parentByPath.keys()) {
+          if (!nextMap.has(p)) {
+            bucket.parentByPath.delete(p);
+          }
+        }
       }
     }
 
@@ -348,7 +434,7 @@ class WorkspaceNameIndex {
     if (!bucket || bucket.entries.length === 0) {
       return { matchedPaths: new Set(), ancestorDirs: new Set(), matchCount: 0, truncated: false };
     }
-    return matchNameIndex(bucket.entries, query, bucket.rootPath, limit);
+    return matchNameIndex(bucket.entries, query, bucket.rootPath, limit, bucket.parentByPath);
   }
 }
 

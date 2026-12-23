@@ -1,7 +1,7 @@
 // src/ui/layouts/MainLayout/components/TopBar/HamburgerMenu.tsx
 import React from 'react';
 import { motion } from 'framer-motion';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useSidebarStore, shouldReserveTopBarHamburgerSpace } from '@/store/sidebarStore';
 import { useDeviceStore } from '@/features/workbench/deviceStore';

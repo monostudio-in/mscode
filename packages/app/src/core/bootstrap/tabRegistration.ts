@@ -62,6 +62,16 @@ const SearchEditorView = lazy(() =>
     default: m.SearchEditorView,
   })),
 );
+const ReleaseNotesTab = lazy(() =>
+  import('@/features/about/ReleaseNotesTab').then((m) => ({
+    default: m.ReleaseNotesTab,
+  })),
+);
+const ThirdPartyNoticesTab = lazy(() =>
+  import('@/features/about/ThirdPartyNoticesTab').then((m) => ({
+    default: m.ThirdPartyNoticesTab,
+  })),
+);
 
 export function bootstrapTab() {
   // 1. Menu Page
@@ -111,6 +121,10 @@ export function bootstrapTab() {
 
   // 4. Extension Management
   tabRegistry.registerTab('extension', ExtensionDetailPage);
+
+  // 5. About & Release Documentation
+  tabRegistry.registerTab('changelog', ReleaseNotesTab);
+  tabRegistry.registerTab('thirdPartyNotices', ThirdPartyNoticesTab);
 }
 
 /** Prefetch heavy secondary tabs on idle after app ready so first open stays instant. */

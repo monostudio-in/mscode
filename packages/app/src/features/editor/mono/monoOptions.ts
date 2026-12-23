@@ -1,5 +1,5 @@
 // src/features/editor/mono/monoOptions.ts
-// Maps MSCode IDE settings cleanly onto MonoEditorOptions (@mono/editor).
+// Maps MSCode IDE settings cleanly onto MonoEditorOptions (@monostudio/editor).
 
 import type {
   AutoClosingBehavior,
@@ -23,7 +23,7 @@ import type {
   RenderWhitespaceMode,
   WordWrapMode,
   WrappingIndentMode,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { t } from '@/core/l10n';
 
 function num(v: unknown, fallback: number): number {

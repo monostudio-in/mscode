@@ -9,7 +9,7 @@
 // and Acode quickTools sticky modifiers for the UX pattern.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { terminalProcessRegistry } from '../core/TerminalRegistry';
 import { applyModifiers, encodeTerminalKeyEvent } from '../core/terminalKeyEncoding';

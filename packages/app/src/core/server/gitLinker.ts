@@ -152,20 +152,71 @@ export async function handleAuthCallbackUrl(rawUrl: string): Promise<void> {
   }
 }
 
+export function parseStoreExtensionDeepLink(rawUrl: string): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const scheme = parsed.protocol.replace(/:$/, '').toLowerCase();
+  if (scheme !== 'mscode') return null;
+
+  const host = parsed.hostname.toLowerCase();
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  let candidate = '';
+
+  if (host === 'extension') {
+    candidate = parsed.searchParams.get('id') || segments[0] || '';
+  } else if (host === 'auth' && segments[0] === 'extension') {
+    candidate = parsed.searchParams.get('id') || segments[1] || '';
+  } else if (host === 'store' && segments[0] === 'item') {
+    candidate = parsed.searchParams.get('id') || '';
+  }
+
+  const clean = decodeURIComponent(candidate).trim();
+  if (!clean || !/^[a-zA-Z0-9._-]+$/.test(clean)) return null;
+  return clean;
+}
+
+async function openStoreExtensionFromDeepLink(extId: string): Promise<void> {
+  const [{ useExtensionStore }, { useTabStore }] = await Promise.all([
+    import('@/features/extensions/store/extensionStore'),
+    import('@/store/tabStore'),
+  ]);
+  const ext = await useExtensionStore.getState().ensureExtensionLoaded(extId);
+  const resolvedId = ext?.id || extId;
+  useTabStore.getState().addTab({
+    id: 'ms-ext-detail',
+    type: 'extension' as any,
+    title: ext?.name || resolvedId,
+    filePath: resolvedId,
+    icon: 'extensions',
+  });
+}
+
 /**
  * Central deep-link router for `mscode://` URIs.
  * - `mscode://auth/callback` → existing Supabase GitHub/Google PKCE/Implicit flow (unchanged)
+ * - `mscode://extension/<id>` / `mscode://auth/extension?id=<id>` → open extension detail tab
  * - `mscode://auth/ext/<extensionId>/...` or `mscode://ext/<extensionId>/...` → extension URI handler registry
  */
 export async function routeDeepLinkUrl(
   rawUrl: string,
   wakeUp?: (activationEvent: string) => Promise<void> | void,
-): Promise<'supabase' | 'extension' | 'ignored'> {
+): Promise<'supabase' | 'extension' | 'store-item' | 'ignored'> {
   if (!rawUrl || typeof rawUrl !== 'string') return 'ignored';
 
   if (rawUrl.includes('mscode://auth/callback')) {
     await handleAuthCallbackUrl(rawUrl);
     return 'supabase';
+  }
+
+  const storeExtId = parseStoreExtensionDeepLink(rawUrl);
+  if (storeExtId) {
+    await openStoreExtensionFromDeepLink(storeExtId);
+    return 'store-item';
   }
 
   const extResult = uriHandlerRegistry.dispatch(rawUrl, wakeUp);

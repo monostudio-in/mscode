@@ -1,7 +1,7 @@
 // src/ui/components/Modal/Modal.tsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon } from '../Icon/IconRegistry';
 import type { IconName } from '../Icon/IconRegistry';
 import { Button } from '../Button/Button';

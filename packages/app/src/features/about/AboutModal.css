@@ -1,0 +1,155 @@
+/* src/features/about/AboutModal.css */
+.ms-about-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 6px 5px 8px;
+  color: var(--ms-text-main, #e5e7eb);
+}
+
+.ms-about-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ms-about-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ms-about-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ms-text-main, #e5e7eb);
+}
+
+.ms-about-subtitle {
+  font-size: 12px;
+  color: var(--ms-text-faded, var(--ms-text-muted, #9ca3af));
+}
+
+.ms-about-version {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--ms-font-mono, monospace);
+  color: var(--ms-accent-text, var(--ms-text-main, #e5e7eb));
+  background: var(--ms-bg-elevated, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--ms-border-color, rgba(255, 255, 255, 0.14));
+}
+
+.ms-about-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ms-text-secondary, var(--ms-text-faded, #cbd5e1));
+}
+
+.ms-about-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ms-about-meta-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ms-bg-elevated, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--ms-border-subtle, var(--ms-border-color, rgba(255, 255, 255, 0.08)));
+}
+
+.ms-about-meta-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ms-accent, #3b82f6);
+  flex-shrink: 0;
+}
+
+.ms-about-meta-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ms-about-meta-label {
+  font-size: 11px;
+  color: var(--ms-text-faded, var(--ms-text-muted, #9ca3af));
+}
+
+.ms-about-meta-value {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ms-text-main, #e5e7eb);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-about-links-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-about-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ms-text-faded, var(--ms-text-muted, #9ca3af));
+}
+
+.ms-about-links-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ms-about-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ms-text-main, #e5e7eb);
+  background: var(--ms-bg-elevated, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--ms-border-color, rgba(255, 255, 255, 0.12));
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ms-about-link-btn:hover {
+  background: var(--ms-hover-bg, rgba(255, 255, 255, 0.1));
+  border-color: var(--ms-accent, rgba(59, 130, 246, 0.55));
+}
+
+.ms-about-doc-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--ms-border-subtle, var(--ms-border-color, rgba(255, 255, 255, 0.08)));
+}
+
+@media (max-width: 420px) {
+  .ms-about-meta-grid {
+    grid-template-columns: 1fr;
+  }
+}

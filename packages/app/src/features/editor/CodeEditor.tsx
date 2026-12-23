@@ -9,7 +9,7 @@ import {
   OPEN_IN_BROWSER_COMMAND,
   registerBuiltinThemes,
   Uri,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { useProblemsStore } from '@/features/termis/components/problems/store/problemsStore';
 import {
   getEffectiveSettingsForLanguage,

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import {
   isDockedLocation,
   useTermisStore,
@@ -24,6 +24,7 @@ import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore
 import { Modal } from '@/ui/components/Modal/Modal';
 import { useTerminalOnboardingStore } from './components/terminal/onboarding/terminalOnboardingStore';
 import { useLocale } from '@/core/l10n';
+import { readEffectiveElementScale } from '@/core/display/dpiScale';
 import './TermisPanel.css';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -235,11 +236,12 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
     const handleEl = e.currentTarget;
     const activePointerId = e.pointerId;
+    const scale = readEffectiveElementScale(panelRef.current);
     const rect = panelRef.current?.getBoundingClientRect();
     const startX = e.clientX;
     const startY = e.clientY;
-    const startHeight = rect && rect.height > 0 ? rect.height : panelHeight;
-    const startWidth = rect && rect.width > 0 ? rect.width : panelWidth;
+    const startHeight = rect && rect.height > 0 ? rect.height / scale : panelHeight;
+    const startWidth = rect && rect.width > 0 ? rect.width / scale : panelWidth;
     const dockAtStart = location;
     const isVerticalDock = dockAtStart !== 'left' && dockAtStart !== 'right';
     const minimizeSnapThreshold = resizeControl === 'handle' ? 54 : 44;
@@ -282,8 +284,8 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== activePointerId) return;
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
+      const dx = (ev.clientX - startX) / scale;
+      const dy = (ev.clientY - startY) / scale;
       if (!activated) {
         if (Math.hypot(dx, dy) < 5) return;
         // If user swiped horizontally on overflowing tabs, let tab strip scroll instead of resizing
@@ -672,6 +674,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
 
   const showDedicatedResizer =
     mode === 'panel' && !isPanelMinimized && (isSideDock || resizeControl === 'handle');
+  const showEdgeResizer = mode === 'panel' && !isPanelMinimized;
 
   const resizerElement = showDedicatedResizer ? (
     <div
@@ -683,6 +686,24 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
     >
       <span className="ms-panel-resizer-grip" aria-hidden="true" />
     </div>
+  ) : null;
+
+  const edgeResizerElement = showEdgeResizer ? (
+    <div
+      className={`ms-panel-edge-resizer${
+        isLeftDock
+          ? ' is-right-edge'
+          : isRightDock
+            ? ' is-left-edge'
+            : isTopDock
+              ? ' is-bottom-edge'
+              : ' is-top-edge'
+      }`}
+      role="separator"
+      aria-orientation={isSideDock ? 'vertical' : 'horizontal'}
+      aria-label="Resize Termis panel edge"
+      onPointerDown={handleResizePointerDown}
+    />
   ) : null;
 
   const availableTabsWidth =
@@ -717,6 +738,7 @@ export const TermisPanel: React.FC<{ mode?: 'panel' | 'fullscreen' }> = ({ mode 
         style={panelStyle}
       >
         {!isTopDock && !isLeftDock && resizerElement}
+        {edgeResizerElement}
 
         {isSideDock && isMinimizedBar ? (
           <div

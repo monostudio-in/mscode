@@ -1,7 +1,7 @@
 // src/ui/layouts/MainLayout/components/ActivityBar/ActivityBar.tsx
 
 import React, { useEffect, useRef, useState } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useSidebarStore } from '@/store/sidebarStore';
 import { useSecondarySidebarStore } from '@/store/secondarySidebarStore';
@@ -76,6 +76,7 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
   const {
     state: sidebarState,
     activePanel,
+    setState: setSidebarState,
     toggleMenu,
     clickActivityIcon,
   } = useSidebarStore();
@@ -88,6 +89,8 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
   const rawHamburgerOnOpen = useSettingsStore((s) => s.settings['workbench.sidebar.hamburgerOnOpen']);
   const rawTopBarPosition = useSettingsStore((s) => s.settings['workbench.topBar.position']);
   const rawSidebarPosition = useSettingsStore((s) => s.settings['workbench.sidebar.position']);
+  const openSidebarOnBlankClick =
+    useSettingsStore((s) => s.settings['workbench.activityBar.openSidebarOnBlankClick']) !== false;
   const topBarPosition: 'top' | 'bottom' = rawTopBarPosition === 'bottom' ? 'bottom' : 'top';
   const effectiveHamburgerSide =
     hamburgerSideProp ??
@@ -164,6 +167,14 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
     return activePanel === item.id && sidebarState === 'expanded';
   };
 
+  const handleBlankAreaClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!openSidebarOnBlankClick) return;
+    if (sidebarState === 'expanded') return;
+    e.stopPropagation();
+    haptic('light');
+    setSidebarState('expanded');
+  };
+
   const visibleTopItems = topItems.filter((item) => contextKeyService.evaluate(item.when));
   const rawBottomItems = bottomItems.filter((item) => contextKeyService.evaluate(item.when));
   const visibleBottomItems = reverseSecondary ? [...rawBottomItems].reverse() : rawBottomItems;
@@ -219,6 +230,7 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
           data-position={position}
           data-edge={effectiveEdge}
           style={{ userSelect: 'none' }}
+          onClick={handleBlankAreaClick}
         >
           {!isHamburgerRight && hamburgerButton}
 
@@ -239,6 +251,7 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
         data-position={position}
         data-edge={effectiveEdge}
         style={{ userSelect: 'none' }}
+        onClick={handleBlankAreaClick}
       >
         {!isHamburgerRight && hamburgerButton}
 
@@ -281,6 +294,7 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
         height: '100%',
         userSelect: 'none',
       }}
+      onClick={handleBlankAreaClick}
     >
       {/* Hamburger (top when top bar is at top) */}
       {topBarPosition === 'top' && hamburgerButton}

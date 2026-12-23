@@ -93,8 +93,8 @@ describe('Explorer Copy Tree (parent + folder + all nested contents)', () => {
   });
 });
 
-describe('Compare clipboard fallback & @mono/editor export', () => {
-  test('readClipboardText is exported from @mono/editor and matches platform helper', () => {
+describe('Compare clipboard fallback & @monostudio/editor export', () => {
+  test('readClipboardText is exported from @monostudio/editor and matches platform helper', () => {
     expect(exportedReadClipboardText).toBe(readMonoClipboardText);
   });
 

@@ -7,7 +7,7 @@ import {
   type IMonoEditor,
   monoThemeService,
   registerBuiltinThemes,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import { themeService } from '@/core/theme/service/themeService';
 import { useThemeStore } from '@/core/theme/store/themeStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
@@ -512,7 +512,7 @@ export const TopBarActionsVisualControl: React.FC<{
   );
 };
 
-// ─── Workbench Theme Swatches + Real Live Mini @mono/editor ─────────────────
+// ─── Workbench Theme Swatches + Real Live Mini @monostudio/editor ─────────────────
 
 const THEME_PREVIEW_SNIPPET = `// Live Workbench & Syntax Theme Preview
 interface ThemePalette {
@@ -1075,7 +1075,7 @@ export const CodeLensLivePreview: React.FC = () => {
   );
 };
 
-// ─── Exact Interactive Live Suggest Widget Demo (@mono/editor Spec) ───────────
+// ─── Exact Interactive Live Suggest Widget Demo (@monostudio/editor Spec) ───────────
 
 interface DemoSuggestItem {
   id: string;

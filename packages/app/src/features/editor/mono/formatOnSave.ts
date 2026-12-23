@@ -1,7 +1,7 @@
 // src/features/editor/mono/formatOnSave.ts
 // Implements `editor.formatOnSave` and `editor.formatOnSaveMode` ('file' | 'modifications' | 'modificationsIfAvailable').
 
-import { languageFeatures, type IMonoEditor, type IRange } from '@mono/editor';
+import { languageFeatures, type IMonoEditor, type IRange } from '@monostudio/editor';
 
 export type FormatOnSaveMode = 'file' | 'modifications' | 'modificationsIfAvailable';
 

@@ -1,6 +1,6 @@
 // src/features/workbench/components/EditorGroupTabBar.tsx
 import React, { useMemo, useRef } from 'react';
-import { haptic } from '@mono/editor';
+import { haptic } from '@monostudio/editor';
 import type { Tab } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
@@ -58,12 +58,30 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
   const wrapTabs = settings['workbench.editor.wrapTabs'] ?? false;
 
   const pointerStartRef = useRef<{
+    pointerId: number;
+    pointerType: string;
     tabId: string;
     title: string;
     x: number;
     y: number;
+    canScrollX: boolean;
+    cancelled: boolean;
     started: boolean;
   } | null>(null);
+  const movedOrScrollingRef = useRef(false);
+  const suppressClickRef = useRef(false);
+  const resetFlagsTimerRef = useRef<number | null>(null);
+
+  const scheduleResetTouchFlags = () => {
+    if (resetFlagsTimerRef.current != null) {
+      window.clearTimeout(resetFlagsTimerRef.current);
+    }
+    resetFlagsTimerRef.current = window.setTimeout(() => {
+      resetFlagsTimerRef.current = null;
+      movedOrScrollingRef.current = false;
+      suppressClickRef.current = false;
+    }, 180);
+  };
 
   const duplicateTitles = useMemo(() => {
     const counts = new Map<string, number>();
@@ -302,6 +320,10 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                 className={`ms-group-tab${isTabActive ? ' is-active' : ''}${isPinned ? ' is-pinned' : ''}${isPreview ? ' is-preview' : ''}${dirty && highlightModified ? ' is-dirty-highlight' : ''}`}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (suppressClickRef.current) {
+                    suppressClickRef.current = false;
+                    return;
+                  }
                   haptic('light');
                   useEditorPartStore.getState().setActiveEditor(tab.id, group.id);
                 }}
@@ -311,24 +333,71 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                     useEditorPartStore.getState().keepEditor(tab.id, group.id);
                   }
                 }}
-                onContextMenu={(e) => openTabMenu(e, tab)}
+                onContextMenu={(e) => {
+                  if (movedOrScrollingRef.current || pointerStartRef.current?.started) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                  }
+                  openTabMenu(e, tab);
+                }}
                 onPointerDown={(e) => {
                   if (e.button !== 0 && e.pointerType === 'mouse') return;
                   if ((e.target as HTMLElement).closest('.ms-group-tab-close')) return;
+                  if (resetFlagsTimerRef.current != null) {
+                    window.clearTimeout(resetFlagsTimerRef.current);
+                    resetFlagsTimerRef.current = null;
+                  }
+                  movedOrScrollingRef.current = false;
+                  suppressClickRef.current = false;
+                  const strip = (e.currentTarget as HTMLElement).closest('.ms-group-tab-strip');
+                  const canScrollX = Boolean(strip && strip.scrollWidth > strip.clientWidth + 2);
                   pointerStartRef.current = {
+                    pointerId: e.pointerId,
+                    pointerType: e.pointerType,
                     tabId: tab.id,
                     title: tab.title,
                     x: e.clientX,
                     y: e.clientY,
+                    canScrollX,
+                    cancelled: false,
                     started: false,
                   };
                 }}
                 onPointerMove={(e) => {
                   const p = pointerStartRef.current;
-                  if (!p || p.started || !onStartTabDrag) return;
-                  const dist = Math.hypot(e.clientX - p.x, e.clientY - p.y);
+                  if (!p || p.pointerId !== e.pointerId || p.cancelled || p.started) return;
+                  const dx = e.clientX - p.x;
+                  const dy = e.clientY - p.y;
+                  const dist = Math.hypot(dx, dy);
+                  if (dist > 6) {
+                    movedOrScrollingRef.current = true;
+                  }
+                  if (!onStartTabDrag) return;
+                  if (p.pointerType !== 'mouse') {
+                    // Horizontal gesture on overflowing strip → let native scroll win cleanly
+                    if (p.canScrollX && Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
+                      p.cancelled = true;
+                      suppressClickRef.current = true;
+                      return;
+                    }
+                    // On touch, only start drag-to-split on deliberate vertical pull away from the strip
+                    if (Math.abs(dy) > 20 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+                      p.started = true;
+                      suppressClickRef.current = true;
+                      onStartTabDrag({
+                        tabId: p.tabId,
+                        title: p.title,
+                        sourceGroupId: group.id,
+                        clientX: e.clientX,
+                        clientY: e.clientY,
+                      });
+                    }
+                    return;
+                  }
                   if (dist > 14) {
                     p.started = true;
+                    suppressClickRef.current = true;
                     onStartTabDrag({
                       tabId: p.tabId,
                       title: p.title,
@@ -338,11 +407,20 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                     });
                   }
                 }}
-                onPointerUp={() => {
-                  pointerStartRef.current = null;
+                onPointerUp={(e) => {
+                  if (pointerStartRef.current?.pointerId === e.pointerId) {
+                    const hadMoved = movedOrScrollingRef.current || pointerStartRef.current.started;
+                    pointerStartRef.current = null;
+                    if (hadMoved) scheduleResetTouchFlags();
+                  }
                 }}
-                onPointerCancel={() => {
-                  pointerStartRef.current = null;
+                onPointerCancel={(e) => {
+                  if (pointerStartRef.current?.pointerId === e.pointerId) {
+                    pointerStartRef.current = null;
+                    movedOrScrollingRef.current = true;
+                    suppressClickRef.current = true;
+                    scheduleResetTouchFlags();
+                  }
                 }}
                 title={tab.filePath || tab.title}
               >

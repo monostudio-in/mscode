@@ -9,26 +9,31 @@ import { resolveNlsForExtension } from '../services/extensionNls';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { t, useLocale } from '@/core/l10n';
 
-import type { ExtensionInstallProgress } from '../store/extensionStore';
+import type {
+  ExtensionInstallProgress,
+  ExtensionUninstallProgress,
+} from '../store/extensionStore';
 
 interface ExtensionCardProps {
-  ext:              Extension;
-  record:           ExtensionRecord | undefined;
-  installProgress?: ExtensionInstallProgress;
-  onInstall:        (id: string) => void;
-  onCancelInstall?: (id: string) => void;
-  onUninstall:      (id: string) => void;
-  onEnable:         (id: string) => void;
-  onDisable:        (id: string) => void;
-  onOpenDetail:     (id: string) => void;
-  onUpdate:         (id: string) => void;
-  hasUpdate:        boolean;
+  ext:                Extension;
+  record:             ExtensionRecord | undefined;
+  installProgress?:   ExtensionInstallProgress;
+  uninstallProgress?: ExtensionUninstallProgress;
+  onInstall:          (id: string) => void;
+  onCancelInstall?:   (id: string) => void;
+  onUninstall:        (id: string) => void;
+  onEnable:           (id: string) => void;
+  onDisable:          (id: string) => void;
+  onOpenDetail:       (id: string) => void;
+  onUpdate:           (id: string) => void;
+  hasUpdate:          boolean;
 }
 
 export const ExtensionCard: React.FC<ExtensionCardProps> = ({
   ext,
   record,
   installProgress,
+  uninstallProgress,
   onInstall,
   onCancelInstall,
   onUninstall,
@@ -42,8 +47,16 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
   const state = record?.state ?? 'not-installed';
   const isDisabled = state === 'installed-disabled';
   const isInstalling = Boolean(installProgress);
+  const isUninstalling = Boolean(uninstallProgress);
   const displayName = resolveNlsForExtension(ext.id, ext.name, ext.manifestNls) || ext.id;
   const displayDesc = resolveNlsForExtension(ext.id, ext.description, ext.manifestNls);
+
+  const installFillPct = installProgress
+    ? Math.max(8, Math.min(100, installProgress.progress))
+    : 0;
+  const uninstallEmptyPct = uninstallProgress
+    ? Math.max(0, Math.min(100, 100 - uninstallProgress.progress))
+    : 0;
 
   return (
     <div
@@ -87,124 +100,130 @@ export const ExtensionCard: React.FC<ExtensionCardProps> = ({
           </span>
           <span className="ms-ext-card__stat">{ext.rating.toFixed(1)}</span>
         </div>
-
-        {isInstalling && installProgress && (
-          <div
-            className="ms-ext-card__progress-wrap"
-            onClick={(e) => e.stopPropagation()}
-            title={`${installProgress.stage} (${installProgress.progress}%)`}
-          >
-            <div className="ms-ext-card__progress-track">
-              <div
-                className="ms-ext-card__progress-fill"
-                style={{ width: `${Math.max(10, Math.min(100, installProgress.progress))}%` }}
-              />
-              <button
-                type="button"
-                className="ms-ext-card__progress-cancel"
-                aria-label={t('Cancel installation')}
-                title={t('Cancel installation')}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCancelInstall?.(ext.id);
-                }}
-              >
-                ⊗
-              </button>
-            </div>
-            <span className="ms-ext-card__progress-label">
-              {installProgress.stage} · {installProgress.progress}%
-            </span>
-          </div>
-        )}
       </div>
 
       {/* ── Actions ── */}
-      {!isInstalling && (
-        <div
-          className="ms-ext-card__actions"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {hasUpdate ? (
-            <Button
-              variant="type1"
-              narrow
-              onClick={() => onUpdate(ext.id)}
-              className="ms-ext-btn-install"
-            >
-              {t('Update')}
-            </Button>
-          ) : (
-            <>
-              {/* NOT INSTALLED → Install button */}
-              {state === 'not-installed' && (
+      <div
+        className="ms-ext-card__actions"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {isInstalling && installProgress ? (
+          <button
+            type="button"
+            className="ms-ext-liquid-btn ms-ext-liquid-btn--install"
+            aria-label={t('Cancel installation')}
+            title={t('Tap to cancel installation')}
+            onClick={(e) => {
+              e.stopPropagation();
+              onCancelInstall?.(ext.id);
+            }}
+          >
+            <span
+              className="ms-ext-liquid-btn__fill"
+              style={{ width: `${installFillPct}%` }}
+              aria-hidden="true"
+            />
+            <span className="ms-ext-liquid-btn__label">
+              {installProgress.mode === 'update' ? t('Updating') : t('Installing')}
+              <Icon name="close" size={10} className="ms-ext-liquid-btn__icon" />
+            </span>
+          </button>
+        ) : isUninstalling && uninstallProgress ? (
+          <button
+            type="button"
+            className="ms-ext-liquid-btn ms-ext-liquid-btn--uninstall"
+            aria-label={t('Uninstalling')}
+            title={t('Uninstalling...')}
+            disabled
+          >
+            <span
+              className="ms-ext-liquid-btn__drain"
+              style={{ width: `${uninstallEmptyPct}%` }}
+              aria-hidden="true"
+            />
+            <span className="ms-ext-liquid-btn__label">
+              {t('Removing')}
+            </span>
+          </button>
+        ) : hasUpdate ? (
+          <Button
+            variant="type1"
+            narrow
+            onClick={() => onUpdate(ext.id)}
+            className="ms-ext-btn-install"
+          >
+            {t('Update')}
+          </Button>
+        ) : (
+          <>
+            {/* NOT INSTALLED → Install button */}
+            {state === 'not-installed' && (
+              <Button
+                variant="type1"
+                narrow
+                onClick={() => onInstall(ext.id)}
+                className="ms-ext-btn-install"
+              >
+                {t('Install')}
+              </Button>
+            )}
+
+            {/* INSTALLED ENABLED / DEV LINKED → settings + disable + uninstall */}
+            {(state === 'installed-enabled' || state === 'installed-dev') && (
+              <div className="ms-ext-card__installed-actions">
+                <Icon
+                  name="settings"
+                  size={14}
+                  className="ms-ext-action-icon"
+                  title={t('Extension Settings')}
+                  onClick={(e: React.MouseEvent) => {
+                    e.stopPropagation();
+                    commands.executeCommand('workbench.action.openSettings', `@ext:${ext.id}`);
+                  }}
+                />
+                {!ext.isBuiltIn && (
+                  <>
+                    <Icon
+                      name="circle-slash"
+                      size={14}
+                      className="ms-ext-action-icon"
+                      title={t('Disable')}
+                      onClick={() => onDisable(ext.id)}
+                    />
+                    <Icon
+                      name="trash"
+                      size={14}
+                      className="ms-ext-action-icon ms-ext-action-icon--danger"
+                      title={t('Uninstall')}
+                      onClick={() => onUninstall(ext.id)}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* INSTALLED DISABLED → Enable + Uninstall */}
+            {state === 'installed-disabled' && (
+              <div className="ms-ext-card__installed-actions">
                 <Button
-                  variant="type1"
+                  variant="type2"
                   narrow
-                  onClick={() => onInstall(ext.id)}
-                  className="ms-ext-btn-install"
+                  onClick={() => onEnable(ext.id)}
                 >
-                  {t('Install')}
+                  {t('Enable')}
                 </Button>
-              )}
-
-              {/* INSTALLED ENABLED / DEV LINKED → settings + disable + uninstall */}
-              {(state === 'installed-enabled' || state === 'installed-dev') && (
-                <div className="ms-ext-card__installed-actions">
-                  <Icon
-                    name="settings"
-                    size={14}
-                    className="ms-ext-action-icon"
-                    title={t('Extension Settings')}
-                    onClick={(e: React.MouseEvent) => {
-                      e.stopPropagation();
-                      commands.executeCommand('workbench.action.openSettings', `@ext:${ext.id}`);
-                    }}
-                  />
-                  {!ext.isBuiltIn && (
-                    <>
-                      <Icon
-                        name="circle-slash"
-                        size={14}
-                        className="ms-ext-action-icon"
-                        title={t('Disable')}
-                        onClick={() => onDisable(ext.id)}
-                      />
-                      <Icon
-                        name="trash"
-                        size={14}
-                        className="ms-ext-action-icon ms-ext-action-icon--danger"
-                        title={t('Uninstall')}
-                        onClick={() => onUninstall(ext.id)}
-                      />
-                    </>
-                  )}
-                </div>
-              )}
-
-              {/* INSTALLED DISABLED → Enable + Uninstall */}
-              {state === 'installed-disabled' && (
-                <div className="ms-ext-card__installed-actions">
-                  <Button
-                    variant="type2"
-                    narrow
-                    onClick={() => onEnable(ext.id)}
-                  >
-                    {t('Enable')}
-                  </Button>
-                  <Icon
-                    name="trash"
-                    size={14}
-                    className="ms-ext-action-icon ms-ext-action-icon--danger"
-                    title={t('Uninstall')}
-                    onClick={() => onUninstall(ext.id)}
-                  />
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+                <Icon
+                  name="trash"
+                  size={14}
+                  className="ms-ext-action-icon ms-ext-action-icon--danger"
+                  title={t('Uninstall')}
+                  onClick={() => onUninstall(ext.id)}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 };

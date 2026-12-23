@@ -1,12 +1,12 @@
 // src/features/explorer/smartPaste/languages/monoCatalog.ts
 // Single source of truth connecting Smart Paste extensions, filenames, and aliases
-// to @mono/editor's registered language registry.
+// to @monostudio/editor's registered language registry.
 
 import {
   getLanguages,
   registerDefaultLanguageConfigurations,
   type ILanguageExtensionPoint,
-} from '@mono/editor';
+} from '@monostudio/editor';
 
 export interface MonoLanguageCatalog {
   byId: Map<string, ILanguageExtensionPoint>;

@@ -5,12 +5,12 @@ import {
   monoThemeService,
   registerBuiltinThemes,
   Uri,
-} from '@mono/editor';
+} from '@monostudio/editor';
 import {
   createLiveMarkdownEditor,
   type LiveMarkdownEditor,
   type LiveMarkdownMode,
-} from '@mono/editor/preview';
+} from '@monostudio/editor/preview';
 import type { CustomEditorComponentProps } from '@/core/extensionAPI/registry/editorRegistry';
 import { useFileLoader } from '@/features/editor/hooks/useFileLoader';
 import { useMonoPaletteProviders } from '@/features/editor/hooks/useMonoPaletteProviders';

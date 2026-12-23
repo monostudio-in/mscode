@@ -1,4 +1,4 @@
-import { languageFeatures } from '@mono/editor';
+import { languageFeatures } from '@monostudio/editor';
 
 export function registerMonoHover(
   languageId: string,

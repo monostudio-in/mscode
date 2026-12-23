@@ -6,7 +6,7 @@
 //   3. ActivityBarItem exists but no component       → DefaultPanelFallback
 //   4. Nothing matches                               → null
 
-import React, { useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
+import React, { useEffect, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, useAnimation, AnimatePresence } from 'framer-motion';
 import { useBackButtonStore }     from '@/store/backButtonStore';
 import { useSidebarStore }        from '@/store/sidebarStore';
@@ -31,6 +31,7 @@ import {
   clampSidebarWidth,
   resolveRenderedSidebarPanelWidth,
 } from '@/store/sidebarWidth';
+import { readConfiguredDpiFactor, readEffectiveElementScale } from '@/core/display/dpiScale';
 import { t, useLocale }           from '@/core/l10n';
 
 function readThemeActivityWidth(): number {
@@ -77,6 +78,7 @@ interface SidebarProps {
   iconSize?: number;
   topBarPosition?: 'top' | 'bottom';
   onEdgePullProgress?: (progress: number | null) => void;
+  onResizeStateChange?: (resizing: boolean) => void;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -93,6 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   iconSize,
   topBarPosition = 'top',
   onEdgePullProgress,
+  onResizeStateChange,
 }) => {
   const {
     state: sidebarState,
@@ -123,14 +126,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const effectiveActivityWidth = activityWidthProp ?? themeActivityWidth;
   const COLLAPSED_W = embedActivityBar ? effectiveActivityWidth : 0;
   const absorbedActivityWidth = isActivityBarHorizontal(activityBarYAxis) ? effectiveActivityWidth : 0;
-  const resolvedPanelW = resolveRenderedSidebarPanelWidth(
+  const dpiFactor = readConfiguredDpiFactor();
+  const effectiveViewportWidth = viewportWidth > 0 ? Math.round(viewportWidth / dpiFactor) : viewportWidth;
+  const rawResolvedPanelW = resolveRenderedSidebarPanelWidth(
     panelWidth,
     Boolean(isLargeScreen),
-    viewportWidth,
+    effectiveViewportWidth,
     COLLAPSED_W,
     absorbedActivityWidth,
   );
+  const resolvedPanelW =
+    isLargeScreen && effectiveViewportWidth > 0
+      ? Math.min(rawResolvedPanelW, Math.max(SIDEBAR_MIN_WIDTH, effectiveViewportWidth - COLLAPSED_W - 72))
+      : rawResolvedPanelW;
   const SIDEBAR_W = COLLAPSED_W + resolvedPanelW;
+  const [isResizing, setIsResizing] = useState(false);
+  const [isResizeHovered, setIsResizeHovered] = useState(false);
+  const [snapCollapsePreview, setSnapCollapsePreview] = useState(false);
+  const isResizingRef = useRef(false);
   const dirSign = isRight ? 1 : -1;
   const insideHamburgerSide = resolveHamburgerSide(position, activityBarPosition, topBarPosition);
   const insideHorizontalSlots = useMemo(
@@ -194,7 +207,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     prevEmbedRef.current = embedActivityBar;
     prevInsideHorizontalRef.current = insideSidebarHorizontal;
 
-    if (!didMountRef.current || justHydrated || layoutSwitched) {
+    if (!didMountRef.current || justHydrated || layoutSwitched || isResizingRef.current) {
       didMountRef.current = true;
       controls.set(target);
       return;
@@ -282,30 +295,90 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onEdgePullProgress?.(null);
   };
 
-  // ── Resize handle ─────────────────────────────────────────────────────────
-  const handleResizeDown = (e: React.PointerEvent) => {
+  // ── Resize handle (invisible full-height edge strip + snap-to-collapse) ──
+  const handleResizeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
+    e.stopPropagation();
+
+    const handleEl = e.currentTarget;
+    const activePointerId = e.pointerId;
+    const scale = readEffectiveElementScale(handleEl);
     const startX = e.clientX;
-    const startWidth = clampSidebarWidth(panelWidth);
+    const startWidth = resolvedPanelW;
+    const layoutViewportW =
+      typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth / scale : effectiveViewportWidth;
     const maxPanelW = Math.max(
       SIDEBAR_MIN_WIDTH,
-      Math.min(SIDEBAR_MAX_WIDTH, window.innerWidth - COLLAPSED_W - absorbedActivityWidth - 220),
+      Math.min(SIDEBAR_MAX_WIDTH, Math.round(layoutViewportW - COLLAPSED_W - absorbedActivityWidth - 72)),
     );
-    let latestWidth = startWidth;
-    const onMove = (ev: PointerEvent) => {
-      const delta = isRight ? startX - ev.clientX : ev.clientX - startX;
-      latestWidth = Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxPanelW, Math.round(startWidth + delta)));
-      setPanelWidth(latestWidth, { syncSetting: false });
-    };
-    const onUp = () => {
+    const collapseThreshold = SIDEBAR_MIN_WIDTH - 48;
+    let latestWidth = clampSidebarWidth(startWidth);
+    let shouldCollapse = false;
+    let moved = false;
+
+    try {
+      handleEl.setPointerCapture?.(activePointerId);
+    } catch {
+      /* ignore unsupported pointer capture */
+    }
+
+    isResizingRef.current = true;
+    setIsResizing(true);
+    setSnapCollapsePreview(false);
+    onResizeStateChange?.(true);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const finish = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      document.body.style.cursor = 'default';
-      setPanelWidth(latestWidth, { syncSetting: true });
+      window.removeEventListener('pointercancel', onUp);
+      try {
+        handleEl.releasePointerCapture?.(activePointerId);
+      } catch {
+        /* ignore */
+      }
+      isResizingRef.current = false;
+      setIsResizing(false);
+      setSnapCollapsePreview(false);
+      onResizeStateChange?.(false);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
     };
-    window.addEventListener('pointermove', onMove);
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== activePointerId) return;
+      if (ev.cancelable) ev.preventDefault();
+      const delta = (isRight ? startX - ev.clientX : ev.clientX - startX) / scale;
+      if (Math.abs(delta) > 1) moved = true;
+      const rawWidth = startWidth + delta;
+      if (rawWidth < collapseThreshold) {
+        shouldCollapse = true;
+        setSnapCollapsePreview(true);
+        return;
+      }
+      shouldCollapse = false;
+      setSnapCollapsePreview(false);
+      latestWidth = Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxPanelW, Math.round(rawWidth)));
+      setPanelWidth(latestWidth, { syncSetting: false });
+      window.dispatchEvent(new Event('resize'));
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== activePointerId) return;
+      finish();
+      if (shouldCollapse) {
+        setSidebarState(insideSidebarHorizontal ? 'hidden' : 'collapsed');
+      } else if (moved) {
+        setPanelWidth(latestWidth, { syncSetting: true });
+      }
+      window.dispatchEvent(new Event('resize'));
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: false });
     window.addEventListener('pointerup', onUp);
-    document.body.style.cursor = 'col-resize';
+    window.addEventListener('pointercancel', onUp);
   };
 
   // ── Panel resolver ────────────────────────────────────────────────────────
@@ -411,26 +484,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             flexDirection: 'column',
           }}
         >
-          {/* Resize handle */}
-          {isLargeScreen && sidebarState === 'expanded' && (
-            <div
-              onPointerDown={handleResizeDown}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--ms-accent)')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-              style={{
-                position: 'absolute',
-                ...(isRight ? { left: -2 } : { right: -2 }),
-                top: 0,
-                bottom: 0,
-                width: '4px',
-                cursor: 'col-resize',
-                zIndex: 10,
-                backgroundColor: 'transparent',
-                transition: 'background-color 0.2s',
-              }}
-            />
-          )}
-
           {/* Inside-sidebar TOP horizontal Activity Bar */}
           {insideHorizontalSlots && insideHorizontalSlots.top !== 'none' && (
             <div className="activity-bar-horizontal-slot activity-bar-horizontal-slot--top activity-bar-horizontal-slot--inside">
@@ -510,6 +563,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
       </motion.aside>
+
+      {/* Unclipped invisible full-height resizer centered on the docked sidebar seam */}
+      {isLargeScreen && sidebarState === 'expanded' && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize Sidebar"
+          onPointerDown={handleResizeDown}
+          onMouseEnter={() => setIsResizeHovered(true)}
+          onMouseLeave={() => setIsResizeHovered(false)}
+          style={{
+            position: 'absolute',
+            top: 0,
+            bottom: 0,
+            ...(isRight
+              ? { right: `${Math.max(0, SIDEBAR_W - 8)}px` }
+              : { left: `${Math.max(0, SIDEBAR_W - 8)}px` }),
+            width: '16px',
+            cursor: 'col-resize',
+            zIndex: 100003,
+            backgroundColor: 'transparent',
+            touchAction: 'none',
+            userSelect: 'none',
+            display: 'flex',
+            alignItems: 'stretch',
+            justifyContent: 'center',
+          }}
+        >
+          <span
+            aria-hidden="true"
+            style={{
+              width: snapCollapsePreview || isResizing ? '2px' : '1px',
+              height: '100%',
+              backgroundColor:
+                snapCollapsePreview
+                  ? 'var(--ms-error, #f44747)'
+                  : isResizing || isResizeHovered
+                    ? 'var(--ms-accent)'
+                    : 'transparent',
+              opacity: isResizing || isResizeHovered || snapCollapsePreview ? 0.95 : 0,
+              transition: 'background-color 0.14s ease, opacity 0.14s ease',
+              pointerEvents: 'none',
+            }}
+          />
+        </div>
+      )}
     </>
   );
 };

@@ -130,9 +130,21 @@ export function registerSettingsActions(): void {
   );
 
   commands.registerCommand(
+    'workbench.action.showChangelog',
+    () => {
+      void import('@/ui/components/Modal/AboutDialog').then((m) => m.openChangelogTab());
+    },
+    {
+      title: 'Help: Show Release Notes / Changelog',
+      category: 'Help',
+      icon: 'book',
+    },
+  );
+
+  commands.registerCommand(
     'workbench.action.openThirdPartyNotices',
     () => {
-      void import('@/ui/components/Modal/AboutDialog').then((m) => m.openThirdPartyNoticesModal());
+      void import('@/ui/components/Modal/AboutDialog').then((m) => m.openThirdPartyNoticesTab());
     },
     {
       title: 'Help: Open Source Licenses / Third-Party Notices',

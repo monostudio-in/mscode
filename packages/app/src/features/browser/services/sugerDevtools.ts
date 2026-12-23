@@ -1,8 +1,15 @@
 // src/features/browser/services/sugerDevtools.ts
-// Integrates Sou6900/suger-devtool via CDN (https://suger-cdn.vercel.app/suger-dev.min.js)
-// with local /suger-dev.min.js fallback and seamless parent-host attachment on cross-origin pages.
+// Integrates Sou6900/suger-devtool strictly inside the target Mono Browser iframe document
+// using bundled /suger-dev.min.js first (offline/srcdoc safe) with CDN fallback.
+// Never injects onto the host Mono Studio window.
 
 export type SugerTheme = 'light' | 'dark' | 'darkamoled';
+
+export interface SugerOpenResult {
+  ok: boolean;
+  mode?: 'iframe';
+  reason?: 'no-frame' | 'cross-origin' | 'load-failed';
+}
 
 interface SugerWindowApi {
   init?: () => void;
@@ -22,6 +29,8 @@ export const CDN_SUGER_SRC = 'https://suger-cdn.vercel.app/suger-dev.min.js';
 export const LOCAL_SUGER_SRC = '/suger-dev.min.js';
 const DEVTOOL_HOST_ID = 'my-devtool-host';
 const DEVTOOL_ZINDEX_STYLE_ID = 'mono-suger-zindex-style';
+const SUGER_POLL_INTERVAL_MS = 50;
+const SUGER_POLL_TIMEOUT_MS = 4000;
 
 let cachedScriptSource: string | null = null;
 let loadingPromise: Promise<string | null> | null = null;
@@ -31,7 +40,7 @@ export async function loadSugerScriptSource(): Promise<string | null> {
   if (loadingPromise) return loadingPromise;
 
   loadingPromise = (async () => {
-    for (const url of [CDN_SUGER_SRC, LOCAL_SUGER_SRC]) {
+    for (const url of [LOCAL_SUGER_SRC, CDN_SUGER_SRC]) {
       try {
         const res = await fetch(url);
         if (!res.ok) continue;
@@ -58,15 +67,52 @@ function boostHostZIndex(doc: Document | null | undefined): void {
     if (!doc.getElementById(DEVTOOL_ZINDEX_STYLE_ID)) {
       const style = doc.createElement('style');
       style.id = DEVTOOL_ZINDEX_STYLE_ID;
-      style.textContent = `#${DEVTOOL_HOST_ID} { z-index: 200030 !important; }`;
+      style.textContent = `#${DEVTOOL_HOST_ID} { z-index: 2147483647 !important; }`;
       (doc.head || doc.documentElement)?.appendChild(style);
     }
     const host = doc.getElementById(DEVTOOL_HOST_ID);
     if (host) {
-      host.style.zIndex = '200030';
+      host.style.zIndex = '2147483647';
     }
   } catch {
     /* ignore */
+  }
+}
+
+function waitForDocumentBody(doc: Document, timeoutMs = 2000): Promise<boolean> {
+  if (doc.body) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      if (doc.body) {
+        window.clearInterval(timer);
+        resolve(true);
+        return;
+      }
+      if (Date.now() - start >= timeoutMs) {
+        window.clearInterval(timer);
+        resolve(Boolean(doc.body));
+      }
+    }, 30);
+  });
+}
+
+function showSugerOnTarget(doc: Document, win: SugerHostWindow, theme: SugerTheme): boolean {
+  try {
+    if (!win.suger) return false;
+    if (!doc.getElementById(DEVTOOL_HOST_ID)) {
+      win.suger.init?.();
+    }
+    win.suger.show?.(true);
+    win.suger.setTheme?.(theme);
+    boostHostZIndex(doc);
+    const host = doc.getElementById(DEVTOOL_HOST_ID);
+    if (host) {
+      host.style.display = '';
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -74,30 +120,27 @@ function waitAndShowSuger(
   doc: Document,
   win: SugerHostWindow,
   theme: SugerTheme,
-  delayMs = 100,
+  timeoutMs = SUGER_POLL_TIMEOUT_MS,
 ): Promise<boolean> {
   return new Promise((resolve) => {
-    window.setTimeout(() => {
-      try {
-        if (!win.suger) {
-          resolve(false);
-          return;
-        }
-        if (!doc.getElementById(DEVTOOL_HOST_ID)) {
-          win.suger.init?.();
-        }
-        win.suger.show?.(true);
-        win.suger.setTheme?.(theme);
-        boostHostZIndex(doc);
-        const host = doc.getElementById(DEVTOOL_HOST_ID);
-        if (host) {
-          host.style.display = '';
-        }
-        resolve(true);
-      } catch {
-        resolve(false);
+    if (win.suger && doc.body) {
+      resolve(showSugerOnTarget(doc, win, theme));
+      return;
+    }
+
+    const start = Date.now();
+    const tick = () => {
+      if (win.suger && doc.body) {
+        resolve(showSugerOnTarget(doc, win, theme));
+        return;
       }
-    }, delayMs);
+      if (Date.now() - start >= timeoutMs) {
+        resolve(false);
+        return;
+      }
+      window.setTimeout(tick, SUGER_POLL_INTERVAL_MS);
+    };
+    window.setTimeout(tick, 16);
   });
 }
 
@@ -105,7 +148,7 @@ function injectCdnScriptTag(doc: Document): Promise<boolean> {
   return new Promise((resolve) => {
     try {
       const existing = doc.querySelector<HTMLScriptElement>(
-        `script[data-suger-devtool="1"], script[src="${CDN_SUGER_SRC}"]`,
+        `script[data-suger-devtool-cdn="1"], script[src="${CDN_SUGER_SRC}"]`,
       );
       if (existing) {
         if ((doc.defaultView as SugerHostWindow | null)?.suger) {
@@ -116,14 +159,17 @@ function injectCdnScriptTag(doc: Document): Promise<boolean> {
         const onError = () => resolve(false);
         existing.addEventListener('load', onLoad, { once: true });
         existing.addEventListener('error', onError, { once: true });
-        window.setTimeout(() => resolve(Boolean((doc.defaultView as SugerHostWindow | null)?.suger)), 2500);
+        window.setTimeout(
+          () => resolve(Boolean((doc.defaultView as SugerHostWindow | null)?.suger)),
+          3000,
+        );
         return;
       }
 
       const script = doc.createElement('script');
       script.src = CDN_SUGER_SRC;
       script.async = true;
-      script.setAttribute('data-suger-devtool', '1');
+      script.setAttribute('data-suger-devtool-cdn', '1');
       script.onload = () => resolve(true);
       script.onerror = () => resolve(false);
       (doc.head || doc.documentElement || doc.body)?.appendChild(script);
@@ -133,33 +179,48 @@ function injectCdnScriptTag(doc: Document): Promise<boolean> {
   });
 }
 
-async function ensureSugerOnTarget(
+function injectInlineScriptSource(doc: Document, source: string): boolean {
+  try {
+    if (doc.querySelector('script[data-suger-devtool="1"]')) {
+      return true;
+    }
+    const script = doc.createElement('script');
+    script.setAttribute('data-suger-devtool', '1');
+    script.textContent = source;
+    (doc.head || doc.documentElement || doc.body)?.appendChild(script);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureSugerOnIframe(
   doc: Document,
   win: SugerHostWindow,
   theme: SugerTheme,
 ): Promise<boolean> {
+  await waitForDocumentBody(doc);
+  if (!doc.body) return false;
+
   if (win.suger) {
-    return await waitAndShowSuger(doc, win, theme, 16);
+    return showSugerOnTarget(doc, win, theme);
   }
 
-  const cdnLoaded = await injectCdnScriptTag(doc);
-  if (cdnLoaded && win.suger) {
-    return await waitAndShowSuger(doc, win, theme, 100);
-  }
-
+  // Prefer bundled local source injected inline so it executes strictly inside the iframe window
+  // (works offline, in Capacitor/Android WebView, and inside virtual srcdoc HTML previews).
   const source = await loadSugerScriptSource();
-  if (!source) return false;
-
-  try {
-    const fallbackScript = doc.createElement('script');
-    fallbackScript.setAttribute('data-suger-devtool-fallback', '1');
-    fallbackScript.textContent = source;
-    (doc.head || doc.documentElement || doc.body)?.appendChild(fallbackScript);
-  } catch {
-    return false;
+  if (source && injectInlineScriptSource(doc, source)) {
+    const shown = await waitAndShowSuger(doc, win, theme, SUGER_POLL_TIMEOUT_MS);
+    if (shown) return true;
   }
 
-  return await waitAndShowSuger(doc, win, theme, 100);
+  // Secondary fallback: load CDN script tag inside the iframe document only (never host window).
+  const cdnLoaded = await injectCdnScriptTag(doc);
+  if (cdnLoaded) {
+    return await waitAndShowSuger(doc, win, theme, SUGER_POLL_TIMEOUT_MS);
+  }
+
+  return false;
 }
 
 export function canAccessIframeDocument(iframe: HTMLIFrameElement | null): boolean {
@@ -172,21 +233,19 @@ export function canAccessIframeDocument(iframe: HTMLIFrameElement | null): boole
 }
 
 export function isSugerVisible(iframe: HTMLIFrameElement | null): boolean {
+  if (!iframe) return false;
   try {
-    const frameHost = iframe?.contentDocument?.getElementById(DEVTOOL_HOST_ID);
-    if (frameHost && frameHost.style.display !== 'none') return true;
-  } catch {
-    /* ignore cross-origin */
-  }
-  try {
-    const parentHost = typeof document !== 'undefined' ? document.getElementById(DEVTOOL_HOST_ID) : null;
-    return Boolean(parentHost && parentHost.style.display !== 'none');
+    const frameHost = iframe.contentDocument?.getElementById(DEVTOOL_HOST_ID);
+    return Boolean(frameHost && frameHost.style.display !== 'none');
   } catch {
     return false;
   }
 }
 
-function hideOnTarget(doc: Document | null | undefined, win: SugerHostWindow | null | undefined): void {
+function hideOnTarget(
+  doc: Document | null | undefined,
+  win: SugerHostWindow | null | undefined,
+): void {
   try {
     win?.suger?.hide?.();
   } catch {
@@ -202,10 +261,18 @@ function hideOnTarget(doc: Document | null | undefined, win: SugerHostWindow | n
   }
 }
 
+function hideStaleHostSuger(): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  hideOnTarget(document, window as SugerHostWindow);
+}
+
 export async function openSugerDevtools(
   iframe: HTMLIFrameElement | null,
   theme: SugerTheme = 'dark',
-): Promise<{ ok: boolean; mode?: 'iframe' | 'host'; reason?: 'no-frame' | 'load-failed' }> {
+): Promise<SugerOpenResult> {
+  // Always ensure Mono Studio's own host window never shows a stray Suger overlay.
+  hideStaleHostSuger();
+
   if (!iframe) return { ok: false, reason: 'no-frame' };
 
   let doc: Document | null = null;
@@ -214,25 +281,16 @@ export async function openSugerDevtools(
     doc = iframe.contentDocument;
     win = iframe.contentWindow as SugerHostWindow | null;
   } catch {
-    doc = null;
-    win = null;
+    return { ok: false, reason: 'cross-origin' };
   }
 
-  // Same-origin / virtual srcdoc: inject CDN script directly inside the page document
-  if (doc && win) {
-    hideOnTarget(typeof document !== 'undefined' ? document : null, typeof window !== 'undefined' ? (window as SugerHostWindow) : null);
-    const attached = await ensureSugerOnTarget(doc, win, theme);
-    if (attached) {
-      return { ok: true, mode: 'iframe' };
-    }
+  if (!doc || !win) {
+    return { ok: false, reason: 'cross-origin' };
   }
 
-  // Cross-origin external page (or frame fallback): attach Suger CDN directly on host window
-  if (typeof document !== 'undefined' && typeof window !== 'undefined') {
-    const attached = await ensureSugerOnTarget(document, window as SugerHostWindow, theme);
-    if (attached) {
-      return { ok: true, mode: 'host' };
-    }
+  const attached = await ensureSugerOnIframe(doc, win, theme);
+  if (attached) {
+    return { ok: true, mode: 'iframe' };
   }
 
   return { ok: false, reason: 'load-failed' };
@@ -246,25 +304,16 @@ export function hideSugerDevtools(iframe: HTMLIFrameElement | null): void {
       /* ignore cross-origin */
     }
   }
-  if (typeof document !== 'undefined' && typeof window !== 'undefined') {
-    hideOnTarget(document, window as SugerHostWindow);
-  }
+  hideStaleHostSuger();
 }
 
 export function setSugerTheme(iframe: HTMLIFrameElement | null, theme: SugerTheme): void {
-  if (iframe) {
-    try {
-      const win = iframe.contentWindow as SugerHostWindow | null;
-      win?.suger?.setTheme?.(theme);
-    } catch {
-      /* ignore cross-origin */
-    }
-  }
-  if (typeof window !== 'undefined') {
-    try {
-      (window as SugerHostWindow).suger?.setTheme?.(theme);
-    } catch {
-      /* ignore */
-    }
+  if (!iframe) return;
+  try {
+    const win = iframe.contentWindow as SugerHostWindow | null;
+    win?.suger?.setTheme?.(theme);
+  } catch {
+    /* ignore cross-origin */
   }
 }
+

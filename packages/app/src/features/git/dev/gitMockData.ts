@@ -98,11 +98,11 @@ export const MOCK_REPOSITORIES: GitRepository[] = [
 ];
 
 export const MOCK_COMMITS: GitCommit[] = [
-  { hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', shortHash: 'a1b2c3d', message: 'feat(git): add 3-way merge editor and reflog view', author: 'Subhajit', date: '18 mins ago' },
-  { hash: 'b2c3d4e5f60718293a4b5c6d7e8f9012345679', shortHash: 'b2c3d4e', message: 'feat(git): add author identity switcher & settings card', author: 'Subhajit', date: '2 hours ago' },
-  { hash: 'c3d4e5f60718293a4b5c6d7e8f901234567a', shortHash: 'c3d4e5f', message: 'Merge pull request #42 from monostudio/fix-tabs', author: 'Alex', date: '5 hours ago' },
-  { hash: 'd4e5f60718293a4b5c6d7e8f901234567b', shortHash: 'd4e5f60', message: 'fix: explorer badge propagation for staged files', author: 'Subhajit', date: '1 day ago' },
-  { hash: 'e5f60718293a4b5c6d7e8f901234567c', shortHash: 'e5f6071', message: 'chore: update dependencies and icon tokens', author: 'Maya', date: '2 days ago' },
+  { hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', shortHash: 'a1b2c3d', message: 'feat(git): add 3-way merge editor and reflog view', author: 'cranonic', date: '18 mins ago' },
+  { hash: 'b2c3d4e5f60718293a4b5c6d7e8f9012345679', shortHash: 'b2c3d4e', message: 'feat(git): add author identity switcher & settings card', author: 'monostudio-in', date: '2 hours ago' },
+  { hash: 'c3d4e5f60718293a4b5c6d7e8f901234567a', shortHash: 'c3d4e5f', message: 'Merge pull request #42 from monostudio/fix-tabs', author: 'cranonic', date: '5 hours ago' },
+  { hash: 'd4e5f60718293a4b5c6d7e8f901234567b', shortHash: 'd4e5f60', message: 'fix: explorer badge propagation for staged files', author: 'monostudio-in', date: '1 day ago' },
+  { hash: 'e5f60718293a4b5c6d7e8f901234567c', shortHash: 'e5f6071', message: 'chore: update dependencies and icon tokens', author: 'cranonic', date: '2 days ago' },
 ];
 
 export const MOCK_GRAPH_COMMITS: GitGraphCommit[] = [
@@ -217,14 +217,14 @@ export async function injectGitMock(): Promise<void> {
     commitMessage: '',
     sequencer: { kind: null, conflicts: 0 },
     authorIdentity: {
-      name: 'Subhajit Karmakar',
-      email: 'subhajit@monostudio.dev',
+      name: 'cranonic',
+      email: 'monostudio.com@gmail.com',
       scope: 'global',
       hasLocalOverride: false,
       localName: '',
       localEmail: '',
-      globalName: 'Subhajit Karmakar',
-      globalEmail: 'subhajit@monostudio.dev',
+      globalName: 'cranonic',
+      globalEmail: 'monostudio.com@gmail.com',
     },
   });
 

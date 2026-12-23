@@ -814,6 +814,63 @@ export const fetchExtensionRegistry = async (
   }
 };
 
+/**
+ * Searches the active marketplace catalog using explicit slim columns so users
+ * can discover extensions beyond the currently paginated slice.
+ */
+export const searchExtensionRegistry = async (
+  rawQuery: string,
+  limit: number = 50,
+): Promise<Extension[]> => {
+  const activeLocale = getLocale();
+  const sanitized = rawQuery
+    .trim()
+    .replace(/[,()*%\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!sanitized) return [];
+
+  const filterOffline = (): Extension[] => {
+    const q = sanitized.toLowerCase();
+    return readOfflineCatalogCache().filter(
+      (ext) =>
+        ext.name?.toLowerCase().includes(q) ||
+        ext.id?.toLowerCase().includes(q) ||
+        ext.publisher?.toLowerCase().includes(q) ||
+        ext.description?.toLowerCase().includes(q) ||
+        (Array.isArray(ext.tags) && ext.tags.some((tag) => tag.toLowerCase().includes(q))),
+    );
+  };
+
+  try {
+    const pattern = `%${sanitized}%`;
+    const { data, error } = await supabase
+      .from('extensions')
+      .select(
+        'id, publisher, name, short_description, category, tags, latest_version, icon_url, icon_url_large, icon_color, icon_letter, downloads_total, rating_avg, rating_count, is_verified, status, updated_at',
+      )
+      .eq('status', 'active')
+      .not('latest_version', 'is', null)
+      .or(
+        `name.ilike.${pattern},id.ilike.${pattern},publisher.ilike.${pattern},short_description.ilike.${pattern}`,
+      )
+      .order('downloads_total', { ascending: false })
+      .order('id', { ascending: true })
+      .limit(limit);
+
+    if (error || !Array.isArray(data)) {
+      console.error('Supabase catalog search error:', error);
+      return filterOffline();
+    }
+
+    return data.map((row: any) => mapSlimCatalogRow(row, activeLocale));
+  } catch (err) {
+    console.error('Failed to search marketplace catalog:', err);
+    return filterOffline();
+  }
+};
+
 async function resolveContributionData(storeDir: string, data: any, extId?: string, inlineNls?: unknown) {
   if (!data) return undefined;
   const applyNls = (payload: any) => {

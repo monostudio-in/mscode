@@ -24,6 +24,9 @@ import { useVirtualGitPromptStore } from '@/features/git/store/virtualGitPromptS
 import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
 import { useCommandPermissionStore } from '@/core/security/terminalCommandPermissionStore';
 import { useTemplateStore } from '@/features/templates/templateStore';
+import { useAboutModalStore } from '@/features/about/aboutModalStore';
+import { APP_INFO } from '@/features/about/aboutLinks';
+import { APP_VERSION } from '@/core/constants/paths';
 import { useAppPaletteProviders } from '@/features/editor/hooks/registerAppPaletteProviders';
 
 import { keybindingManager } from '@/core/keybindings/keybindingManager';
@@ -110,6 +113,11 @@ const LazyVirtualGitCleanupModal = lazy(() =>
     default: m.VirtualGitCleanupModal,
   })),
 );
+const LazyAboutModal = lazy(() =>
+  import('@/features/about/AboutModal').then((m) => ({
+    default: m.AboutModal,
+  })),
+);
 
 function useStickyOpen(isOpen: boolean): boolean {
   const [mounted, setMounted] = useState(isOpen);
@@ -158,15 +166,32 @@ const App = () => {
   const templatePageMounted = useStickyOpen(useTemplateStore((s) => s.isOpen));
   const templateStartupMounted = useStickyOpen(useTemplateStore((s) => s.startupPromptOpen));
   const templatePrefsMounted = useStickyOpen(useTemplateStore((s) => s.preferencesOpen));
+  const aboutModalMounted = useStickyOpen(useAboutModalStore((s) => s.isOpen));
 
   const [bootProgress, setBootProgress] = useState(4);
   const [loadingComponent, setLoadingComponent] = useState('Initializing workbench...');
   const [appReady, setAppReady] = useState(false);
   const [splashDone, setSplashDone] = useState(false);
 
-  // Trigger Starter Templates on first launch (full page) or empty returning launch (modal)
+  // Open Release Notes once per new APP_VERSION, else trigger Starter Templates on first/empty launch
   useEffect(() => {
     if (!appReady || !splashDone) return;
+
+    let shouldShowChangelog = false;
+    try {
+      shouldShowChangelog = localStorage.getItem(APP_INFO.CHANGELOG_STORAGE_KEY) !== APP_VERSION;
+      if (shouldShowChangelog) {
+        localStorage.setItem(APP_INFO.CHANGELOG_STORAGE_KEY, APP_VERSION);
+      }
+    } catch {
+      shouldShowChangelog = false;
+    }
+
+    if (shouldShowChangelog) {
+      void import('@/ui/components/Modal/AboutDialog').then((m) => m.openChangelogTab());
+      return;
+    }
+
     const tplStore = useTemplateStore.getState();
     const hasWorkspace = Boolean(useExplorerStore.getState().workspacePath);
     const hasOpenTabs = useTabStore.getState().tabs.length > 0;
@@ -545,6 +570,7 @@ const App = () => {
         {templateStartupMounted && <LazyTemplateStartupModal />}
         {templatePrefsMounted && <LazyTemplatePreferencesModal />}
         {compareMounted && <LazyCompareModal />}
+        {aboutModalMounted && <LazyAboutModal />}
         <LazyRenameFileModal />
       </Suspense>
       <ToastContainer />

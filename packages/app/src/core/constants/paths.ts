@@ -18,7 +18,7 @@ const MARKETPLACE_BASE_URL = (
   (import.meta as any).env?.VITE_MARKETPLACE_API_URL || 'https://monostudio-code.vercel.app'
 ).replace(/\/+$/, '');
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '3.0.0';
 
 export const PATHS = {
   APP_ORIGIN,
