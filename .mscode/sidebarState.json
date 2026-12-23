@@ -4,18 +4,25 @@
     "explorer": {
       "expanded": {
         "symbols": false,
-        "files": false,
+        "files": true,
         "explorer-visualizer": true
       },
-      "heights": {}
+      "heights": {
+        "files": 476
+      },
+      "hidden": {
+        "symbols": true,
+        "timeline": true
+      }
     },
     "extensions": {
       "expanded": {
         "store": true
       },
       "heights": {
-        "store": 419
-      }
+        "store": 506
+      },
+      "hidden": {}
     }
   }
 }

@@ -34,7 +34,7 @@ export const explorerVisualizerSection: IConfigurationSection = {
       title: 'Show Explorer Visualizer in Activity Bar',
       subCategory: 'General',
       type: 'boolean',
-      defaultValue: false,
+      defaultValue: true,
       order: 3,
       tags: ['visualizer', 'activitybar', 'sidebar', 'icon'],
       markdownDescription:
@@ -65,7 +65,7 @@ export const explorerVisualizerSection: IConfigurationSection = {
       title: 'Default Layout',
       subCategory: 'Layout',
       type: 'select',
-      defaultValue: 'tidyH',
+      defaultValue: 'indented',
       order: 10,
       tags: ['visualizer', 'layout', 'tree', 'radial', 'mindmap'],
       enum: ['tidyH', 'tidyV', 'radial', 'mindmap', 'indented', 'treemap', 'sunburst'],

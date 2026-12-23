@@ -44,7 +44,7 @@ const manifest = {
   id: EXT_ID,
   name: 'Explorer Visualizer',
   publisher: 'MS Code',
-  version: '1.0.0',
+  version: '1.1.0',
   description:
     'Interactive zoomable Canvas 2D project tree explorer with 7 layouts, zoom-adaptive sunburst, drag-and-drop move, filter wire highlights, minimap, and exports.',
   category: 'Visualization',
@@ -95,6 +95,11 @@ export const EXPLORER_VISUALIZER_BUILTIN: BuiltinExtensionEntry = {
       '- Export as PNG, SVG, Markdown, Mermaid, or JSON.',
     ].join('\n'),
     'CHANGELOG.md': [
+      '## 1.1.0',
+      '- Fixed DPI scaling (`workbench.display.dpiScale` / `body` zoom) for canvas sizing, pointer/touch hit-testing, and minimap navigation.',
+      '- Changed default layout on first install to `Indented Wire` (`indented`).',
+      '- Enabled Activity Bar icon by default (`explorerVisualizer.activityBar.show: true`).',
+      '',
       '## 1.0.0',
       '- Initial built-in extension release.',
       '- Settings moved under Extensions → Explorer Visualizer.',
