@@ -9,6 +9,7 @@ import { SidebarEngine } from '@/ui/components/SidebarEngine/SidebarEngine';
 import { PanelErrorBoundary } from '@/ui/components/ErrorBoundary/ErrorBoundary';
 import { useBackButtonStore } from '@/store/backButtonStore';
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth } from '@/store/sidebarWidth';
+import { t, useLocale } from '@/core/l10n';
 
 interface SecondarySidebarProps {
   isLargeScreen?: boolean;
@@ -16,6 +17,7 @@ interface SecondarySidebarProps {
 }
 
 export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({ isLargeScreen, side = 'right' }) => {
+  useLocale();
   const isOpen = useSecondarySidebarStore((s) => s.isOpen);
   const activePanel = useSecondarySidebarStore((s) => s.activePanel);
   const width = useSecondarySidebarStore((s) => s.width);
@@ -96,7 +98,7 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({ isLargeScree
             animate={isLargeScreen ? { width: renderedWidth, opacity: 1 } : { x: 0 }}
             exit={isLargeScreen ? { width: 0, opacity: 0.85 } : { x: mobileOffX }}
             transition={{ type: 'spring', damping: 30, stiffness: 420, mass: 0.5 }}
-            aria-label={panelDef.header?.title || activePanel || 'Secondary Sidebar'}
+            aria-label={panelDef.header?.title || activePanel || t('Secondary Sidebar')}
             style={
               isLargeScreen
                 ? {
@@ -141,7 +143,7 @@ export const SecondarySidebar: React.FC<SecondarySidebarProps> = ({ isLargeScree
               />
             )}
             <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
-              <PanelErrorBoundary title={panelDef.header?.title || activePanel || 'Secondary Panel'}>
+              <PanelErrorBoundary title={panelDef.header?.title || activePanel || t('Secondary Panel')}>
                 <SidebarEngine panelDef={panelDef} />
               </PanelErrorBoundary>
             </div>

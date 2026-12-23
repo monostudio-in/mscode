@@ -11,6 +11,7 @@ import {
   resolveNotificationIcon,
   type ResolvedNotificationIcon,
 } from './notificationIconResolver';
+import { t, useLocale } from '@/core/l10n';
 import './Notification.css';
 
 const notifImageCache = new Map<string, string>();
@@ -116,6 +117,7 @@ type NotificationCardProps = {
  * Distance-based fade + release momentum (YouTube-popup style). Below threshold → spring back.
  */
 const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) => {
+  useLocale();
   const { toggleCollapse, dismissToast, removeNotification } = useNotificationStore();
   const hasDetails = !!notif.fullMessage || !!notif.actions?.length;
 
@@ -302,8 +304,8 @@ const NotificationCard: React.FC<NotificationCardProps> = ({ notif, isToast }) =
         </div>
         <div className="ms-notif-controls">
           {hasDetails && (
-            <span className="ms-notif-expand-toggle" title={notif.collapsed ? 'Show More' : 'Show Less'}>
-              <span className="ms-notif-more-label">{notif.collapsed ? 'More' : 'Less'}</span>
+            <span className="ms-notif-expand-toggle" title={notif.collapsed ? t('Show More') : t('Show Less')}>
+              <span className="ms-notif-more-label">{notif.collapsed ? t('More') : t('Less')}</span>
               <Icon name={notif.collapsed ? 'chevron-down' : 'chevron-up'} size={14} className="ms-notif-expand-icon" />
             </span>
           )}
@@ -457,6 +459,7 @@ const ToastStack: React.FC<{ toasts: AppNotification[] }> = ({ toasts }) => {
 };
 
 export const NotificationUI: React.FC = () => {
+  useLocale();
   const { notifications, isCenterOpen, toggleCenter, clearAll } = useNotificationStore();
 
   const activeToasts = notifications.filter(n => n.isToast).slice(0, MAX_VISIBLE_TOASTS);
@@ -527,19 +530,19 @@ export const NotificationUI: React.FC = () => {
       {isCenterOpen && (
         <div className="ms-notif-center open">
           <div className="ms-notif-center-header">
-            <span>NOTIFICATIONS</span>
+            <span>{t('NOTIFICATIONS')}</span>
             <div style={{display: 'flex', gap: '10px'}}>
-              <span className="clickable" onClick={clearAll} title="Clear All" style={{ display: 'flex' }}>
+              <span className="clickable" onClick={clearAll} title={t('Clear All')} style={{ display: 'flex' }}>
                 <Icon name="clear-all" />
               </span>
-              <span className="clickable" onClick={toggleCenter} title="Close" style={{ display: 'flex' }}>
+              <span className="clickable" onClick={toggleCenter} title={t('Close')} style={{ display: 'flex' }}>
                 <Icon name="close" />
               </span>
             </div>
           </div>
           <div className="ms-notif-center-body">
             {notifications.length === 0 ? (
-              <div className="ms-notif-empty">No new notifications</div>
+              <div className="ms-notif-empty">{t('No new notifications')}</div>
             ) : (
               notifications.map(n => <NotificationCard key={n.id} notif={n} isToast={false} />)
             )}

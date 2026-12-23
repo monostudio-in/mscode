@@ -1,5 +1,6 @@
 // src/ui/components/ErrorBoundary/ErrorBoundary.tsx
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
+import { t } from '@/core/l10n';
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -74,7 +75,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
       return this.props.children;
     }
 
-    const msg = this.state.error?.message || 'An unexpected interface error occurred.';
+    const msg = this.state.error?.message || t('An unexpected interface error occurred.');
 
     return (
       <div
@@ -126,10 +127,10 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
             </span>
             <div>
               <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ms-text-bright, #ffffff)' }}>
-                Recovery Mode
+                {t('Recovery Mode')}
               </div>
               <div style={{ fontSize: '12px', color: 'var(--ms-text-faded, #9da1a6)' }}>
-                A view encountered an unexpected error.
+                {t('A view encountered an unexpected error.')}
               </div>
             </div>
           </div>
@@ -145,7 +146,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
               color: 'var(--ms-text-main, #d4d4d4)',
             }}
           >
-            Your settings, keybindings, project files, and unsaved edits remain safely preserved.
+            {t('Your settings, keybindings, project files, and unsaved edits remain safely preserved.')}
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -164,7 +165,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
                 cursor: 'pointer',
               }}
             >
-              Open in Safe Mode
+              {t('Open in Safe Mode')}
             </button>
             <button
               type="button"
@@ -181,7 +182,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
                 cursor: 'pointer',
               }}
             >
-              Reload Normally
+              {t('Reload Normally')}
             </button>
           </div>
 
@@ -199,7 +200,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
                 textDecoration: 'underline',
               }}
             >
-              {this.state.showDetails ? 'Hide error details' : 'Show error details'}
+              {this.state.showDetails ? t('Hide error details') : t('Show error details')}
             </button>
             {this.state.showDetails && (
               <pre
@@ -276,7 +277,7 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
     }
 
     const { title, inline = false, onClose } = this.props;
-    const message = this.state.error?.message || 'Failed to render component.';
+    const message = this.state.error?.message || t('Failed to render component.');
 
     if (inline) {
       return (
@@ -313,7 +314,7 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
               flexShrink: 0,
             }}
           >
-            Retry
+            {t('Retry')}
           </button>
         </div>
       );
@@ -337,7 +338,7 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
         }}
       >
         <div style={{ fontSize: '14px', fontWeight: 600, color: '#f48771' }}>
-          {title ? `${title} failed to render` : 'Panel failed to render'}
+          {title ? t('{0} failed to render', title) : t('Panel failed to render')}
         </div>
         <div
           style={{
@@ -364,7 +365,7 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
               cursor: 'pointer',
             }}
           >
-            Retry
+            {t('Retry')}
           </button>
           {onClose && (
             <button
@@ -380,7 +381,7 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
                 cursor: 'pointer',
               }}
             >
-              Close Tab
+              {t('Close Tab')}
             </button>
           )}
         </div>

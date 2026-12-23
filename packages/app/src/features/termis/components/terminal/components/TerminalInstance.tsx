@@ -6,6 +6,7 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { LIGHT_XTERM_THEME, resolveTerminalTheme } from '../core/XtermAdapter';
 import { TerminalExtraKeys } from './TerminalExtraKeys';
 import { readEffectiveElementScale } from '@/core/display/dpiScale';
+import { t, useLocale } from '@/core/l10n';
 
 interface TerminalInstanceProps {
   terminalId: string;
@@ -17,6 +18,7 @@ const LENS_H = 72;
 const LENS_ZOOM = 2.2;
 
 export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, isActive }) => {
+  useLocale();
   const {
     containerRef,
     focus,
@@ -423,7 +425,7 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
                   whiteSpace: 'nowrap',
                 }}
               >
-                Copy
+                {t('Copy')}
               </button>
               <div
                 style={{
@@ -454,7 +456,7 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
                   whiteSpace: 'nowrap',
                 }}
               >
-                Paste
+                {t('Paste')}
               </button>
               <div
                 style={{
@@ -485,7 +487,7 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
                   whiteSpace: 'nowrap',
                 }}
               >
-                Select All
+                {t('Select All')}
               </button>
             </div>
           )}
@@ -550,7 +552,7 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
                 whiteSpace: 'nowrap',
               }}
             >
-              Paste
+              {t('Paste')}
             </button>
             <div
               style={{
@@ -581,7 +583,7 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
                 whiteSpace: 'nowrap',
               }}
             >
-              Select All
+              {t('Select All')}
             </button>
             <div
               style={{
@@ -612,7 +614,7 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
                 whiteSpace: 'nowrap',
               }}
             >
-              Clear
+              {t('Clear')}
             </button>
           </div>
         </div>

@@ -13,6 +13,7 @@ import { haptic } from '@monostudio/editor';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { terminalProcessRegistry } from '../core/TerminalRegistry';
 import { applyModifiers, encodeTerminalKeyEvent } from '../core/terminalKeyEncoding';
+import { t, useLocale } from '@/core/l10n';
 import './TerminalExtraKeys.css';
 
 export type ExtraKeyId =
@@ -55,6 +56,7 @@ interface Props {
 }
 
 export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
+  useLocale();
   const settings = useSettingsStore(s => s.settings);
   const enabled = settings['terminal.integrated.extraKeys.enabled'] !== false;
   const custom = settings['terminal.integrated.extraKeys.layout'] as ExtraKeyDef[][] | undefined;
@@ -223,7 +225,7 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
       <div
         className={`ms-term-extra-keys${collapsed ? ' collapsed' : ''}`}
         role="toolbar"
-        aria-label="Terminal extra keys"
+        aria-label={t('Terminal extra keys')}
         aria-hidden={collapsed}
         onPointerDown={handleBarPointerDown}
         onPointerMove={handleBarPointerMove}
@@ -270,8 +272,8 @@ export const TerminalExtraKeys: React.FC<Props> = ({ terminalId }) => {
       <button
         type="button"
         tabIndex={-1}
-        aria-label="Show terminal quick keys"
-        title="Show terminal quick keys"
+        aria-label={t('Show terminal quick keys')}
+        title={t('Show terminal quick keys')}
         className={`ms-term-extra-keys-toggle${collapsed ? ' visible' : ''}`}
         onPointerDown={handleRestorePointerDown}
         onPointerMove={handleRestorePointerMove}

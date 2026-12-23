@@ -52,6 +52,8 @@ export const BUILTIN_LOCALES: readonly LocaleDescriptor[] = [
   { id: 'de', englishName: 'German', nativeName: 'Deutsch' },
   { id: 'pt-BR', englishName: 'Portuguese (Brazil)', nativeName: 'Português (Brasil)' },
   { id: 'ru', englishName: 'Russian', nativeName: 'Русский' },
+  { id: 'zh-CN', englishName: 'Chinese (Simplified)', nativeName: '中文 (简体)' },
+  { id: 'ja', englishName: 'Japanese', nativeName: '日本語' },
 ] as const;
 
 const BUILTIN_LOCALE_IDS = new Map<string, LocaleDescriptor>(

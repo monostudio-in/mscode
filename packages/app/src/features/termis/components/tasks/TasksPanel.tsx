@@ -12,6 +12,7 @@ import type { TaskRecord } from '@/core/extensionAPI/tasks/taskManager';
 import { useOutputStore } from '../output/store/outputStore';
 import { useTermisStore } from '../../store/termisStore';
 import { Icon }           from '@/ui/components/Icon/IconRegistry';
+import { t, useLocale }   from '@/core/l10n';
 
 // ─── Status pill ──────────────────────────────────────────────────────────────
 
@@ -23,6 +24,7 @@ const STATUS_META: Record<TaskRecord['status'], { label: string; color: string; 
 };
 
 const StatusPill: React.FC<{ status: TaskRecord['status'] }> = ({ status }) => {
+  useLocale();
   const m = STATUS_META[status];
   return (
     <span style={{
@@ -39,7 +41,7 @@ const StatusPill: React.FC<{ status: TaskRecord['status'] }> = ({ status }) => {
       flexShrink:   0,
     }}>
       <Icon name={m.icon as any} size={10} style={{ animation: status === 'running' ? 'spin 1.2s linear infinite' : 'none' }} />
-      {m.label}
+      {t(m.label)}
     </span>
   );
 };
@@ -111,7 +113,7 @@ const TaskRow: React.FC<{ task: TaskRecord }> = ({ task }) => {
           {task.channel && (
             <span
               onClick={handleChannelClick}
-              title={`Open "${task.channel}" in Output panel`}
+              title={t('Open "{0}" in Output panel', task.channel)}
               style={{
                 fontSize:    '10px',
                 color:       'var(--ms-accent)',
@@ -127,7 +129,7 @@ const TaskRow: React.FC<{ task: TaskRecord }> = ({ task }) => {
           </span>
           {task.exitCode !== undefined && (
             <span style={{ fontSize: '10px', color: STATUS_META[task.status].color }}>
-              exit {task.exitCode}
+              {t('exit {0}', task.exitCode)}
             </span>
           )}
         </div>
@@ -142,7 +144,7 @@ const TaskRow: React.FC<{ task: TaskRecord }> = ({ task }) => {
       {canKill && (
         <span
           onClick={handleKill}
-          title="Kill Task"
+          title={t('Kill Task')}
           style={{
             display:    'flex',
             alignItems: 'center',
@@ -163,6 +165,7 @@ const TaskRow: React.FC<{ task: TaskRecord }> = ({ task }) => {
 // ─── Panel ────────────────────────────────────────────────────────────────────
 
 export const TasksPanel: React.FC = () => {
+  useLocale();
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
 
   useEffect(() => {
@@ -187,7 +190,7 @@ export const TasksPanel: React.FC = () => {
         padding:        '32px 16px',
       }}>
         <Icon name="checklist" size={32} style={{ opacity: 0.2 }} />
-        <p style={{ margin: 0 }}>No tasks have run in this session.</p>
+        <p style={{ margin: 0 }}>{t('No tasks have run in this session.')}</p>
       </div>
     );
   }
@@ -207,10 +210,10 @@ export const TasksPanel: React.FC = () => {
       }}>
         <Icon name="list-tree" size={12} />
         <span>
-          {tasks.length} task{tasks.length !== 1 ? 's' : ''}
+          {tasks.length === 1 ? t('{0} task', tasks.length) : t('{0} tasks', tasks.length)}
           {runningCount > 0 && (
             <span style={{ color: '#4fc1ff', marginLeft: '6px' }}>
-              ({runningCount} running)
+              ({t('{0} running', runningCount)})
             </span>
           )}
         </span>

@@ -4,6 +4,7 @@ import type { Tab } from '@/store/tabStore';
 import { tabRegistry } from '@/core/extensionAPI/registry/tabRegistry';
 import { customPreviewerRegistry } from '@/core/extensionAPI/registry/previewerRegistry';
 import { customEditorRegistry, DEFAULT_TEXT_EDITOR_ID } from '@/core/extensionAPI/registry/editorRegistry';
+import { t, useLocale } from '@/core/l10n';
 import type { GroupBounds, GroupId, SizeClass } from '../types';
 
 export interface EditorViewResolverProps {
@@ -22,6 +23,7 @@ export interface EditorViewResolverProps {
  */
 export const EditorViewResolver: React.FC<EditorViewResolverProps> = React.memo(
   ({ tab, groupId, isActive, isVisible, sizeClass, bounds }) => {
+    useLocale();
     // Re-render automatically whenever core bootstrap or extensions register/unregister tab views, previewers, or editors
     useSyncExternalStore(tabRegistry.subscribe, tabRegistry.getVersion);
     useSyncExternalStore(customPreviewerRegistry.subscribe, customPreviewerRegistry.getVersion);
@@ -104,7 +106,7 @@ export const EditorViewResolver: React.FC<EditorViewResolverProps> = React.memo(
     // LAYER 3: Ultimate Fallback if view isn't registered
     return (
       <div style={{ padding: '20px', color: 'var(--ms-text-faded)' }}>
-        No view registered for tab type: <b>{tab.type}</b>
+        {t('No view registered for tab type: {0}', tab.type)}
       </div>
     );
   },

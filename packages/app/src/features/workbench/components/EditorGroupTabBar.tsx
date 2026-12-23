@@ -9,6 +9,7 @@ import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { useEditorPartStore } from '../editorPartStore';
+import { t, useLocale } from '@/core/l10n';
 import type { EditorGroup, GroupId } from '../types';
 
 export interface DraggingTabPayload {
@@ -47,6 +48,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
   onExpandFromStrip,
   onStartTabDrag,
 }) => {
+  useLocale();
   const viewStates = useEditorViewStateStore((s) => s.viewStates);
   const settings = useSettingsStore((s) => s.settings);
   const decorations = useDecorationStore((s) => s.decorations);
@@ -107,34 +109,34 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
     const items: any[] = [
       {
         id: 'grp-tab-close',
-        label: 'Close',
+        label: t('Close'),
         onClick: () => store.closeEditor(tab.id, group.id),
       },
       {
         id: 'grp-tab-close-others',
-        label: 'Close Others',
+        label: t('Close Others'),
         onClick: () => store.closeOtherEditors(tab.id, group.id),
       },
       {
         id: 'grp-tab-close-right',
-        label: 'Close to the Right',
+        label: t('Close to the Right'),
         onClick: () => store.closeEditorsToRight(tab.id, group.id),
       },
       {
         id: 'grp-tab-close-left',
-        label: 'Close to the Left',
+        label: t('Close to the Left'),
         onClick: () => store.closeEditorsToLeft(tab.id, group.id),
       },
       {
         id: 'grp-tab-close-saved',
-        label: 'Close Saved in Group',
+        label: t('Close Saved in Group'),
         onClick: () => store.closeUnmodifiedEditors(group.id),
       },
       ...(closedCount > 0
         ? [
             {
               id: 'grp-tab-reopen',
-              label: 'Reopen Closed Editor',
+              label: t('Reopen Closed Editor'),
               onClick: () => store.reopenClosedEditor(),
             },
           ]
@@ -142,7 +144,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
       { id: 'grp-tab-sep-pin', type: 'separator', label: '' },
       {
         id: 'grp-tab-pin',
-        label: isPinned ? 'Unpin Tab' : 'Pin Tab',
+        label: isPinned ? t('Unpin Tab') : t('Pin Tab'),
         icon: 'pin',
         onClick: () => store.togglePinEditor(tab.id, group.id),
       },
@@ -150,7 +152,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
         ? [
             {
               id: 'grp-tab-keep',
-              label: 'Keep Open',
+              label: t('Keep Open'),
               onClick: () => store.keepEditor(tab.id, group.id),
             },
           ]
@@ -158,22 +160,22 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
       { id: 'grp-tab-sep-split', type: 'separator', label: '' },
       {
         id: 'grp-tab-split-right',
-        label: 'Split Right',
+        label: t('Split Right'),
         onClick: () => store.splitEditor('right', group.id, tab.id),
       },
       {
         id: 'grp-tab-split-down',
-        label: 'Split Down',
+        label: t('Split Down'),
         onClick: () => store.splitEditor('down', group.id, tab.id),
       },
       {
         id: 'grp-tab-split-left',
-        label: 'Split Left',
+        label: t('Split Left'),
         onClick: () => store.splitEditor('left', group.id, tab.id),
       },
       {
         id: 'grp-tab-split-up',
-        label: 'Split Up',
+        label: t('Split Up'),
         onClick: () => store.splitEditor('up', group.id, tab.id),
       },
       ...(totalGroups > 1
@@ -181,12 +183,12 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
             { id: 'grp-tab-sep-move', type: 'separator', label: '' },
             {
               id: 'grp-tab-move-next',
-              label: 'Move into Next Group',
+              label: t('Move into Next Group'),
               onClick: () => store.moveEditor(tab.id, group.id, 'next'),
             },
             {
               id: 'grp-tab-move-prev',
-              label: 'Move into Previous Group',
+              label: t('Move into Previous Group'),
               onClick: () => store.moveEditor(tab.id, group.id, 'previous'),
             },
           ]
@@ -205,52 +207,52 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
     const items: any[] = [
       {
         id: 'grp-split-right',
-        label: 'Split Editor Right',
+        label: t('Split Editor Right'),
         onClick: () => store.splitEditor('right', group.id),
       },
       {
         id: 'grp-split-down',
-        label: 'Split Editor Down',
+        label: t('Split Editor Down'),
         onClick: () => store.splitEditor('down', group.id),
       },
       { id: 'grp-sep-1', type: 'separator', label: '' },
       {
         id: 'grp-maximize',
-        label: group.maximized ? 'Restore Group Size' : 'Maximize Editor Group',
+        label: group.maximized ? t('Restore Group Size') : t('Maximize Editor Group'),
         onClick: () => store.toggleMaximizeGroup(group.id),
       },
       {
         id: 'grp-lock',
-        label: group.locked ? 'Unlock Editor Group' : 'Lock Editor Group',
+        label: group.locked ? t('Unlock Editor Group') : t('Lock Editor Group'),
         icon: group.locked ? 'unlock' : 'lock',
         onClick: () => store.toggleGroupLocked(group.id),
       },
       {
         id: 'grp-even',
-        label: 'Reset Editor Group Sizes',
+        label: t('Reset Editor Group Sizes'),
         onClick: () => store.evenGroupSizes(),
       },
       {
         id: 'grp-flip',
-        label: 'Flip Layout Orientation',
+        label: t('Flip Layout Orientation'),
         onClick: () => store.toggleGroupOrientation(),
       },
       { id: 'grp-sep-2', type: 'separator', label: '' },
       {
         id: 'grp-join-all',
-        label: 'Join All Groups',
+        label: t('Join All Groups'),
         onClick: () => store.joinAllGroups(),
       },
       {
         id: 'grp-close-all-in-group',
-        label: 'Close All in Group',
+        label: t('Close All in Group'),
         onClick: () => store.closeEditorsInGroup(group.id),
       },
       ...(totalGroups > 1
         ? [
             {
               id: 'grp-close-group',
-              label: 'Close Group',
+              label: t('Close Group'),
               onClick: () => store.closeGroup(group.id),
             },
           ]
@@ -282,9 +284,9 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
             : <FileIcon name={activeEditor.title} isDir={false} />
         )}
         <span className="ms-group-collapsed-title">
-          {activeEditor ? activeEditor.title : `Empty Group ${groupIndex}`}
+          {activeEditor ? activeEditor.title : t('Empty Group {0}', groupIndex)}
         </span>
-        <span className="ms-group-collapsed-hint">Tap to focus</span>
+        <span className="ms-group-collapsed-hint">{t('Tap to focus')}</span>
       </div>
     );
   }
@@ -302,7 +304,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
     >
       <div className="ms-group-tab-strip" role="tablist">
         {group.editors.length === 0 ? (
-          <div className="ms-group-empty-label">Group {groupIndex}</div>
+          <div className="ms-group-empty-label">{t('Group {0}', groupIndex)}</div>
         ) : (
           group.editors.map((tab) => {
             const isTabActive = group.activeEditorId === tab.id;
@@ -425,7 +427,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                 title={tab.filePath || tab.title}
               >
                 {isPinned && (
-                  <span className="ms-group-tab-pin" title="Pinned">
+                  <span className="ms-group-tab-pin" title={t('Pinned')}>
                     <Icon name="pin" size={11} />
                   </span>
                 )}
@@ -449,7 +451,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                 <button
                   type="button"
                   className="ms-group-tab-close"
-                  aria-label={isPinned ? `Unpin ${tab.title}` : `Close ${tab.title}`}
+                  aria-label={isPinned ? t('Unpin {0}', tab.title) : t('Close {0}', tab.title)}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (isPinned) {
@@ -476,7 +478,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
           <button
             type="button"
             className="ms-group-action-btn is-toggled"
-            title="Group Locked (click to unlock)"
+            title={t('Group Locked (click to unlock)')}
             onClick={(e) => {
               e.stopPropagation();
               useEditorPartStore.getState().toggleGroupLocked(group.id);
@@ -489,7 +491,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
           <button
             type="button"
             className="ms-group-action-btn is-toggled"
-            title="Restore Group Size"
+            title={t('Restore Group Size')}
             onClick={(e) => {
               e.stopPropagation();
               useEditorPartStore.getState().restoreGroup();
@@ -501,7 +503,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
         <button
           type="button"
           className="ms-group-action-btn"
-          title="Split Editor Right"
+          title={t('Split Editor Right')}
           onClick={(e) => {
             e.stopPropagation();
             haptic('light');
@@ -513,7 +515,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
         <button
           type="button"
           className="ms-group-action-btn"
-          title="More Editor Group Actions"
+          title={t('More Editor Group Actions')}
           onClick={openGroupMenu}
         >
           <Icon name="more" size={14} />

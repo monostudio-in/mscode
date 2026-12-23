@@ -19,6 +19,7 @@ import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
+import { t, useLocale } from '@/core/l10n';
 
 import './ProblemsPanel.css';
 
@@ -161,6 +162,7 @@ function formatAllGroupedLogs(groups: GroupedProblemEntry[]): string {
  * grouped by real file paths with accurate click-to-jump navigation.
  */
 export const ProblemsPanel: React.FC = () => {
+  useLocale();
   const allMarkers = useProblemsStore((s) => s.markers);
   const showErrors = useProblemsStore((s) => s.showErrors);
   const showWarnings = useProblemsStore((s) => s.showWarnings);
@@ -362,14 +364,14 @@ export const ProblemsPanel: React.FC = () => {
       const menuItems: MenuItem[] = [
         {
           id: 'copy-msg',
-          label: 'Copy Message',
+          label: t('Copy Message'),
           onClick: () => {
             void copyTextToClipboard(marker.message);
           },
         },
         {
           id: 'copy-full',
-          label: 'Copy Full Diagnostic',
+          label: t('Copy Full Diagnostic'),
           onClick: () => {
             void copyTextToClipboard(summary);
           },
@@ -377,7 +379,7 @@ export const ProblemsPanel: React.FC = () => {
         { type: 'separator', id: 'sep-open' },
         {
           id: 'open-loc',
-          label: 'Go to Problem',
+          label: t('Go to Problem'),
           onClick: () => openLocation(filePath, marker.startLineNumber, marker.startColumn),
         },
       ];
@@ -409,14 +411,14 @@ export const ProblemsPanel: React.FC = () => {
       const menuItems: MenuItem[] = [
         {
           id: 'copy-file-logs',
-          label: 'Copy Logs',
+          label: t('Copy Logs'),
           onClick: () => {
             void copyTextToClipboard(formatFileGroupLogs(group, false));
           },
         },
         {
           id: 'copy-file-logs-with-name',
-          label: 'Copy Logs with File Names',
+          label: t('Copy Logs with File Names'),
           onClick: () => {
             void copyTextToClipboard(formatFileGroupLogs(group, true));
           },
@@ -434,20 +436,20 @@ export const ProblemsPanel: React.FC = () => {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
 
     const menuItems: MenuItem[] = [
-      { id: 'toggle-errors', label: 'Show Errors', checked: showErrors, onClick: toggleErrors },
-      { id: 'toggle-warnings', label: 'Show Warnings', checked: showWarnings, onClick: toggleWarnings },
-      { id: 'toggle-infos', label: 'Show Infos', checked: showInfos, onClick: toggleInfos },
-      { id: 'toggle-hints', label: 'Show Hints', checked: showHints, onClick: toggleHints },
+      { id: 'toggle-errors', label: t('Show Errors'), checked: showErrors, onClick: toggleErrors },
+      { id: 'toggle-warnings', label: t('Show Warnings'), checked: showWarnings, onClick: toggleWarnings },
+      { id: 'toggle-infos', label: t('Show Infos'), checked: showInfos, onClick: toggleInfos },
+      { id: 'toggle-hints', label: t('Show Hints'), checked: showHints, onClick: toggleHints },
       { type: 'separator', id: 'sep0' },
       {
         id: 'toggle-active-only',
-        label: 'Show Active File Only',
+        label: t('Show Active File Only'),
         checked: activeFileOnly,
         onClick: toggleActiveFileOnly,
       },
       { type: 'separator', id: 'sep1' },
-      { id: 'toggle-include', label: 'Include Files...', checked: showIncludeInput, onClick: toggleIncludeInput },
-      { id: 'toggle-exclude', label: 'Exclude Files...', checked: showExcludeInput, onClick: toggleExcludeInput },
+      { id: 'toggle-include', label: t('Include Files...'), checked: showIncludeInput, onClick: toggleIncludeInput },
+      { id: 'toggle-exclude', label: t('Exclude Files...'), checked: showExcludeInput, onClick: toggleExcludeInput },
     ];
 
     openMenu('termis/problems/filter', rect.left - 130, rect.top, menuItems, 'top-right', {
@@ -460,7 +462,7 @@ export const ProblemsPanel: React.FC = () => {
       {/* ── Filter bar ── */}
       <div className="ms-problems-filterbar">
         <InputBox
-          placeholder="Filter. E.g. text, **/*.ts, !**/node_modules"
+          placeholder={t('Filter. E.g. text, **/*.ts, !**/node_modules')}
           value={filterText}
           onChange={setFilterText}
           insideIcons={
@@ -488,9 +490,9 @@ export const ProblemsPanel: React.FC = () => {
 
         {showIncludeInput && (
           <div className="ms-problems-filter-extra">
-            <span className="ms-problems-filter-label">files to include</span>
+            <span className="ms-problems-filter-label">{t('files to include')}</span>
             <InputBox
-              placeholder="e.g. src/**/*.ts"
+              placeholder={t('e.g. src/**/*.ts')}
               value={includeFilter}
               onChange={setIncludeFilter}
             />
@@ -499,9 +501,9 @@ export const ProblemsPanel: React.FC = () => {
 
         {showExcludeInput && (
           <div className="ms-problems-filter-extra">
-            <span className="ms-problems-filter-label">files to exclude</span>
+            <span className="ms-problems-filter-label">{t('files to exclude')}</span>
             <InputBox
-              placeholder="e.g. out/**"
+              placeholder={t('e.g. out/**')}
               value={excludeFilter}
               onChange={setExcludeFilter}
             />
@@ -516,7 +518,7 @@ export const ProblemsPanel: React.FC = () => {
             type="button"
             className={`ms-problems-summary-btn ${showErrors ? 'is-active' : 'is-muted'}`}
             onClick={toggleErrors}
-            title="Toggle Errors"
+            title={t('Toggle Errors')}
           >
             <Icon name="error" size={12} color="var(--ms-problems-error, #f48771)" />
             <span>{totalCounts.errors}</span>
@@ -526,7 +528,7 @@ export const ProblemsPanel: React.FC = () => {
             type="button"
             className={`ms-problems-summary-btn ${showWarnings ? 'is-active' : 'is-muted'}`}
             onClick={toggleWarnings}
-            title="Toggle Warnings"
+            title={t('Toggle Warnings')}
           >
             <Icon name="warning" size={12} color="var(--ms-problems-warning, #cca700)" />
             <span>{totalCounts.warnings}</span>
@@ -537,7 +539,7 @@ export const ProblemsPanel: React.FC = () => {
               type="button"
               className={`ms-problems-summary-btn ${showInfos ? 'is-active' : 'is-muted'}`}
               onClick={toggleInfos}
-              title="Toggle Infos & Hints"
+              title={t('Toggle Infos & Hints')}
             >
               <Icon name="info" size={12} color="var(--ms-problems-info, #75beff)" />
               <span>{totalCounts.infos}</span>
@@ -545,7 +547,9 @@ export const ProblemsPanel: React.FC = () => {
           )}
 
           <span className="ms-problems-summary-files">
-            {groupedEntries.length} {groupedEntries.length === 1 ? 'file' : 'files'}
+            {groupedEntries.length === 1
+              ? t('{0} file', groupedEntries.length)
+              : t('{0} files', groupedEntries.length)}
           </span>
 
           <div className="ms-problems-summary-actions">
@@ -554,8 +558,8 @@ export const ProblemsPanel: React.FC = () => {
               className={`ms-problems-copy-btn ${copiedAll ? 'is-copied' : ''}`}
               onClick={handleCopyAllLogs}
               disabled={groupedEntries.length === 0}
-              title={copiedAll ? 'Copied full diagnostic logs' : 'Copy Full Logs (all diagnostics)'}
-              aria-label="Copy Full Logs"
+              title={copiedAll ? t('Copied full diagnostic logs') : t('Copy Full Logs (all diagnostics)')}
+              aria-label={t('Copy Full Logs')}
             >
               {copiedAll ? (
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -593,9 +597,9 @@ export const ProblemsPanel: React.FC = () => {
                 type="button"
                 className={`ms-problems-scope-btn ${activeFileOnly ? 'is-active' : ''}`}
                 onClick={toggleActiveFileOnly}
-                title={activeFileOnly ? 'Showing active file only' : 'Show active file only'}
+                title={activeFileOnly ? t('Showing active file only') : t('Show active file only')}
               >
-                Active File
+                {t('Active File')}
               </button>
             )}
           </div>
@@ -607,8 +611,8 @@ export const ProblemsPanel: React.FC = () => {
         {groupedEntries.length === 0 ? (
           <div className="ms-problems-empty">
             {allMarkers.length > 0
-              ? 'No problems match the current filter.'
-              : 'No problems have been detected in the workspace.'}
+              ? t('No problems match the current filter.')
+              : t('No problems have been detected in the workspace.')}
           </div>
         ) : (
           groupedEntries.map((group) => {

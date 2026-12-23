@@ -40,10 +40,12 @@ const LAZY_SETTINGS_LOCALE_LOADERS: Record<string, LocaleLoader> = {
   fr: () => import('./locales/settings/fr.json'),
   hi: () => import('./locales/settings/hi.json'),
   it: () => import('./locales/settings/it.json'),
+  ja: () => import('./locales/settings/ja.json'),
   pl: () => import('./locales/settings/pl.json'),
   'pt-BR': () => import('./locales/settings/pt-BR.json'),
   ru: () => import('./locales/settings/ru.json'),
   ur: () => import('./locales/settings/ur.json'),
+  'zh-CN': () => import('./locales/settings/zh-CN.json'),
 };
 
 const LAZY_WORKBENCH_LOCALE_LOADERS: Record<string, LocaleLoader> = {
@@ -53,9 +55,11 @@ const LAZY_WORKBENCH_LOCALE_LOADERS: Record<string, LocaleLoader> = {
   es: () => import('./locales/workbench/es.json'),
   fr: () => import('./locales/workbench/fr.json'),
   hi: () => import('./locales/workbench/hi.json'),
+  ja: () => import('./locales/workbench/ja.json'),
   'pt-BR': () => import('./locales/workbench/pt-BR.json'),
   ru: () => import('./locales/workbench/ru.json'),
   ur: () => import('./locales/workbench/ur.json'),
+  'zh-CN': () => import('./locales/workbench/zh-CN.json'),
 };
 
 const CORE_BUNDLE_CACHE = new Map<string, BundleData>();

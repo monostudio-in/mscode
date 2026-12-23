@@ -5,6 +5,7 @@ import { Collapsible }  from '@/ui/components/Collapsible/Collapsible';
 import { Icon }         from '@/ui/components/Icon/IconRegistry';
 import type { TreeItem, TreeDataProvider } from '@/core/extensionAPI/registry/treeViewRegistry';
 import { ROW_HEIGHT }   from '../FileTree/constant/constants';
+import { t, useLocale } from '@/core/l10n';
 
 // ─── Types & Contract Definitions ───────────────────────────────────────────
 
@@ -48,7 +49,7 @@ const GenericNode: React.FC<{
   /** Incremental hierarchy placement index utilized to apply incremental padding offsets. */
   depth: number;
 }> = ({ item, provider, depth }) => {
-
+  useLocale();
   const [state, setState] = useState<TreeNodeState>({
     item,
     children:  [],
@@ -177,7 +178,7 @@ const GenericNode: React.FC<{
     >
       {state.isLoading && (
         <div style={{ paddingLeft: `${(depth + 1) * 12 + 4}px`, fontSize: '12px', color: 'var(--ms-text-faded)' }}>
-          Loading…
+          {t('Loading…')}
         </div>
       )}
 
@@ -247,6 +248,7 @@ const GenericNode: React.FC<{
  * @category Explorer Subsystems
  */
 export const GenericTreeView: React.FC<GenericTreeViewProps> = ({ provider }) => {
+  useLocale();
   const [roots, setRoots]       = useState<TreeItem[]>([]);
   const [isLoading, setLoading] = useState(true);
 
@@ -266,7 +268,7 @@ export const GenericTreeView: React.FC<GenericTreeViewProps> = ({ provider }) =>
   if (isLoading) {
     return (
       <div style={{ padding: '8px 16px', fontSize: '12px', color: 'var(--ms-text-faded)' }}>
-        Loading…
+        {t('Loading…')}
       </div>
     );
   }
@@ -274,7 +276,7 @@ export const GenericTreeView: React.FC<GenericTreeViewProps> = ({ provider }) =>
   if (roots.length === 0) {
     return (
       <div style={{ padding: '8px 16px', fontSize: '12px', color: 'var(--ms-text-faded)' }}>
-        No items.
+        {t('No items.')}
       </div>
     );
   }

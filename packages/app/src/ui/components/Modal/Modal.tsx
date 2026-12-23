@@ -6,6 +6,7 @@ import { Icon } from '../Icon/IconRegistry';
 import type { IconName } from '../Icon/IconRegistry';
 import { Button } from '../Button/Button';
 import { getZoomedVisualViewport } from '@/core/display/dpiScale';
+import { t, useLocale } from '@/core/l10n';
 import './Modal.css';
 
 export type ModalPresentation = 'modal' | 'page';
@@ -131,6 +132,7 @@ export const Modal: React.FC<ModalProps> = ({
   className = '',
   bodyClassName = '',
 }) => {
+  useLocale();
   const [mounted, setMounted] = useState(isOpen);
   const [closing, setClosing] = useState(false);
   const [attentionActive, setAttentionActive] = useState(false);
@@ -301,8 +303,8 @@ export const Modal: React.FC<ModalProps> = ({
                   iconOnly
                   className="ms-modal-header-btn"
                   onClick={() => !closing && onClose()}
-                  title="Close"
-                  aria-label="Close"
+                  title={t('Close')}
+                  aria-label={t('Close')}
                 >
                   <CloseSvgIcon />
                 </Button>

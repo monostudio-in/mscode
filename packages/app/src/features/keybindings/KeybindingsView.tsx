@@ -7,6 +7,7 @@ import { userKeybindingStore } from '@/core/keybindings/userKeybindingStore';
 import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
 import { Modal } from '@/ui/components/Modal/Modal';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { t, useLocale } from '@/core/l10n';
 import './KeybindingsView.css';
 
 interface KeybindingRow {
@@ -22,6 +23,7 @@ interface KeybindingRow {
 }
 
 export const KeybindingsView: React.FC = () => {
+  useLocale();
   const [searchQuery, setSearchQuery] = useState('');
   const [rows, setRows] = useState<KeybindingRow[]>([]);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
@@ -205,7 +207,7 @@ export const KeybindingsView: React.FC = () => {
         <InputBox
           value={searchQuery}
           onChange={setSearchQuery}
-          placeholder="Search keybindings, commands, or sources (e.g. 'ctrl+g', 'Mono Editor')"
+          placeholder={t("Search keybindings, commands, or sources (e.g. 'ctrl+g', 'Mono Editor')")}
           leftInsideIcon={<Icon name="search" size={16} />}
           rightInsideIcons={
             searchQuery ? <InputAction icon={<Icon name="clear-all" size={14} />} onClick={() => setSearchQuery('')} /> : null
@@ -218,11 +220,11 @@ export const KeybindingsView: React.FC = () => {
           <thead>
             <tr>
               <th style={{ width: '84px' }}></th>
-              <th>Command Title</th>
-              <th>Command ID</th>
-              <th>Keybinding</th>
-              <th>When</th>
-              <th>Source</th>
+              <th>{t('Command Title')}</th>
+              <th>{t('Command ID')}</th>
+              <th>{t('Keybinding')}</th>
+              <th>{t('When')}</th>
+              <th>{t('Source')}</th>
             </tr>
           </thead>
           <tbody>
@@ -235,7 +237,7 @@ export const KeybindingsView: React.FC = () => {
               >
                 <td>
                   <div className="ms-kb-row-actions">
-                    <span title="Edit Keybinding">
+                    <span title={t('Edit Keybinding')}>
                       <Icon
                         name="edit"
                         size={14}
@@ -247,7 +249,7 @@ export const KeybindingsView: React.FC = () => {
                       />
                     </span>
                     {row.key && (
-                      <span title="Remove Keybinding">
+                      <span title={t('Remove Keybinding')}>
                         <Icon
                           name="close"
                           size={14}
@@ -260,7 +262,7 @@ export const KeybindingsView: React.FC = () => {
                       </span>
                     )}
                     {row.isModified && (
-                      <span title="Reset Keybinding">
+                      <span title={t('Reset Keybinding')}>
                         <Icon
                           name="undo"
                           size={14}
@@ -278,7 +280,7 @@ export const KeybindingsView: React.FC = () => {
 
                 <td>
                   <code
-                    title="Click to copy Command ID"
+                    title={t('Click to copy Command ID')}
                     onClick={(e) => {
                       e.stopPropagation();
                       void navigator.clipboard.writeText(row.command);
@@ -304,7 +306,7 @@ export const KeybindingsView: React.FC = () => {
                   </div>
                 </td>
                 <td style={{ color: 'var(--ms-text-muted)' }}>{row.when}</td>
-                <td className={row.source.startsWith('User') ? 'ms-kb-source-user' : 'ms-kb-source-default'}>{row.source}</td>
+                <td className={row.source.startsWith('User') ? 'ms-kb-source-user' : 'ms-kb-source-default'}>{t(row.source)}</td>
               </tr>
             ))}
           </tbody>
@@ -313,7 +315,7 @@ export const KeybindingsView: React.FC = () => {
 
       <Modal
         isOpen={isModalOpen}
-        title="Edit Keybinding"
+        title={t('Edit Keybinding')}
         iconName="keyboard"
         onClose={() => setIsModalOpen(false)}
         footerActions={
@@ -335,7 +337,7 @@ export const KeybindingsView: React.FC = () => {
                   }
                 }}
               >
-                Remove
+                {t('Remove')}
               </button>
             )}
             {editingRow?.isModified && (
@@ -355,7 +357,7 @@ export const KeybindingsView: React.FC = () => {
                   }
                 }}
               >
-                Reset
+                {t('Reset')}
               </button>
             )}
             <button
@@ -369,14 +371,14 @@ export const KeybindingsView: React.FC = () => {
               }}
               onClick={handleSave}
             >
-              Save Keybinding
+              {t('Save Keybinding')}
             </button>
           </div>
         }
       >
         <div style={{ padding: '20px' }}>
           <div style={{ marginBottom: '10px' }}>
-            {isRecording ? 'Press desired key combination:' : 'Type desired key combination (leave empty to remove):'}
+            {isRecording ? t('Press desired key combination:') : t('Type desired key combination (leave empty to remove):')}
           </div>
 
           <div onKeyDown={handleKeyDown} tabIndex={0} style={{ outline: 'none' }}>
@@ -385,7 +387,7 @@ export const KeybindingsView: React.FC = () => {
               onChange={(val) => {
                 if (!isRecording) setCapturedKey(val);
               }}
-              placeholder={isRecording ? 'Listening for keys...' : 'Type here (e.g. ctrl+s)'}
+              placeholder={isRecording ? t('Listening for keys...') : t('Type here (e.g. ctrl+s)')}
               rightInsideIcons={
                 <>
                   {capturedKey && (
@@ -408,18 +410,18 @@ export const KeybindingsView: React.FC = () => {
           </div>
 
           <div style={{ marginTop: '14px', marginBottom: '6px', fontSize: '12px', color: 'var(--ms-text-muted)' }}>
-            When Expression (optional):
+            {t('When Expression (optional):')}
           </div>
           <InputBox
             value={capturedWhen}
             onChange={setCapturedWhen}
-            placeholder="e.g. editorTextFocus || !editorTextFocus"
+            placeholder={t('e.g. editorTextFocus || !editorTextFocus')}
             rightInsideIcons={
               capturedWhen ? <InputAction icon={<Icon name="clear-all" size={14} />} onClick={() => setCapturedWhen('')} /> : null
             }
           />
 
-          <div style={{ marginTop: '10px', color: 'var(--ms-text-muted)' }}>For {editingRow?.title}</div>
+          <div style={{ marginTop: '10px', color: 'var(--ms-text-muted)' }}>{t('For {0}', editingRow?.title ?? '')}</div>
 
           {/* Conflict Warning */}
           {conflicts.length > 0 && (
@@ -431,7 +433,7 @@ export const KeybindingsView: React.FC = () => {
               }}
             >
               <Icon name="info" size={14} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
-              {conflicts.length} existing command{conflicts.length > 1 ? 's' : ''} use this keybinding
+              {t('{0} existing command(s) use this keybinding', conflicts.length)}
             </div>
           )}
         </div>

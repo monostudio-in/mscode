@@ -35,6 +35,7 @@ import {
   formatFriendlyPath,
   resolveRelativePath,
 } from '@/features/workspace/workspacePathResolver';
+import { t, useLocale } from '@/core/l10n';
 
 const TabActionBtn: React.FC<{ isDirty: boolean; onClose: (e: React.MouseEvent) => void }> = ({ isDirty, onClose }) => (
   <span className="tab-action-btn" onClick={onClose}>
@@ -82,6 +83,7 @@ export const Tabs: React.FC<TabsProps> = ({
   autoHideControlsOnScroll = false,
   onAutoHideControlsChange,
 }) => {
+  useLocale();
   const {
     tabs,
     activeTabId,
@@ -1102,7 +1104,9 @@ export const Tabs: React.FC<TabsProps> = ({
         updateTab(tabId, { readOnly: nextReadOnly });
         haptic('light');
         toast.info(
-          nextReadOnly ? `Read-only mode enabled (${targetTab.title})` : `Read-only mode disabled (${targetTab.title})`,
+          nextReadOnly
+            ? t('Read-only mode enabled ({0})', targetTab.title)
+            : t('Read-only mode disabled ({0})', targetTab.title),
         );
       }
       return;
@@ -1144,34 +1148,34 @@ export const Tabs: React.FC<TabsProps> = ({
       const menuItems: any[] = [
         {
           id: 'tab-close',
-          label: 'Close',
+          label: t('Close'),
           onClick: () => { void requestCloseTab(tab.id); },
         },
         {
           id: 'tab-close-others',
-          label: 'Close Others',
+          label: t('Close Others'),
           onClick: () => { void requestCloseOtherTabs(tab.id); },
         },
         {
           id: 'tab-close-right',
-          label: 'Close to the Right',
+          label: t('Close to the Right'),
           onClick: () => { useEditorPartStore.getState().closeEditorsToRight(tab.id, ownerGroupId); },
         },
         {
           id: 'tab-close-saved',
-          label: 'Close Saved',
+          label: t('Close Saved'),
           onClick: () => { useEditorPartStore.getState().closeUnmodifiedEditors(ownerGroupId); },
         },
         {
           id: 'tab-close-all',
-          label: 'Close All',
+          label: t('Close All'),
           onClick: () => { void requestCloseAllTabs(); },
         },
         ...(hasClosed
           ? [
               {
                 id: 'tab-reopen-closed',
-                label: 'Reopen Closed Editor',
+                label: t('Reopen Closed Editor'),
                 onClick: () => { useEditorPartStore.getState().reopenClosedEditor(); },
               },
             ]
@@ -1179,17 +1183,17 @@ export const Tabs: React.FC<TabsProps> = ({
         { id: 'tab-sep-split', type: 'separator', label: '' },
         {
           id: 'tab-split-right',
-          label: 'Split Right',
+          label: t('Split Right'),
           onClick: () => { useEditorPartStore.getState().splitEditor('right', ownerGroupId, tab.id); },
         },
         {
           id: 'tab-split-down',
-          label: 'Split Down',
+          label: t('Split Down'),
           onClick: () => { useEditorPartStore.getState().splitEditor('down', ownerGroupId, tab.id); },
         },
         {
           id: 'tab-toggle-pin',
-          label: isPinned ? 'Unpin Tab' : 'Pin Tab',
+          label: isPinned ? t('Unpin Tab') : t('Pin Tab'),
           icon: 'pin',
           onClick: () => { useEditorPartStore.getState().togglePinEditor(tab.id, ownerGroupId); },
         },
@@ -1198,13 +1202,15 @@ export const Tabs: React.FC<TabsProps> = ({
               { id: 'tab-sep-ro', type: 'separator', label: '' },
               {
                 id: 'tab-toggle-readonly',
-                label: tab.readOnly ? 'Disable Read-Only Mode' : 'Enable Read-Only Mode',
+                label: tab.readOnly ? t('Disable Read-Only Mode') : t('Enable Read-Only Mode'),
                 icon: tab.readOnly ? 'unlock' : 'lock',
                 onClick: () => {
                   const nextRo = !tab.readOnly;
                   updateTab(tab.id, { readOnly: nextRo });
                   toast.info(
-                    nextRo ? `Read-only mode enabled (${tab.title})` : `Read-only mode disabled (${tab.title})`,
+                    nextRo
+                      ? t('Read-only mode enabled ({0})', tab.title)
+                      : t('Read-only mode disabled ({0})', tab.title),
                   );
                 },
               },
@@ -1215,7 +1221,7 @@ export const Tabs: React.FC<TabsProps> = ({
               { id: 'tab-sep-history', type: 'separator', label: '' },
               {
                 id: 'tab-file-history',
-                label: 'File History',
+                label: t('File History'),
                 icon: 'history',
                 onClick: () => {
                   void commands.executeCommand('workbench.action.showFileHistory', tab.filePath);
@@ -1226,17 +1232,17 @@ export const Tabs: React.FC<TabsProps> = ({
         { id: 'tab-sep-1', type: 'separator', label: '' },
         {
           id: 'tab-copy-path',
-          label: 'Copy Path',
+          label: t('Copy Path'),
           onClick: () => copyText(filePath),
         },
         {
           id: 'tab-copy-rel-path',
-          label: 'Copy Relative Path',
+          label: t('Copy Relative Path'),
           onClick: () => copyText(relPath),
         },
         {
           id: 'tab-copy-breadcrumbs-path',
-          label: 'Copy Breadcrumbs Path',
+          label: t('Copy Breadcrumbs Path'),
           onClick: () => {
             const ed = useActiveEditorStore.getState().getEditorForTab(tab.id);
             const bcPath = ed?.getBreadcrumbs?.()?.getCopyPath?.();
@@ -1282,7 +1288,7 @@ export const Tabs: React.FC<TabsProps> = ({
           {tab.title}
         </span>
         {tab.readOnly && (
-          <span className="tab-readonly-badge" title="Read-Only (double-tap active tab to unlock)">
+          <span className="tab-readonly-badge" title={t('Read-Only (double-tap active tab to unlock)')}>
             <Icon name="lock" size={11} />
           </span>
         )}
@@ -1328,7 +1334,7 @@ export const Tabs: React.FC<TabsProps> = ({
             e.preventDefault();
           }
         }}
-        title="Pull down to see all tabs · Double-tap active tab for read-only · Long-press a tab to reorder"
+        title={t('Pull down to see all tabs · Double-tap active tab for read-only · Long-press a tab to reorder')}
       >
         {(() => {
           const activeIndex = activeTabId ? displayIds.indexOf(activeTabId) : -1;
@@ -1424,7 +1430,7 @@ export const Tabs: React.FC<TabsProps> = ({
 
       {showOverview && tabOverviewStyle === 'wrap' && (
         <div className="tab-bar-overview-header" data-mono-keep-focus="true" onClick={() => !isDesktop && setShowOverview(false)}>
-          <span className="tab-bar-overview-title">OPEN EDITORS</span>
+          <span className="tab-bar-overview-title">{t('OPEN EDITORS')}</span>
           <span className="tab-bar-overview-count">{tabs.length}</span>
           <span className="tab-bar-overview-close-btn" onClick={(e) => { e.stopPropagation(); setShowOverview(false); }}>
             <Icon name="close" size={16} />
@@ -1434,7 +1440,7 @@ export const Tabs: React.FC<TabsProps> = ({
 
       {!showOverview && peekTab && (
         <div className="tab-bar-peek-header" data-mono-keep-focus="true">
-          <div className="tab-bar-peek-tab" title="Peeked from Open Editors — tap × to return to previous file">
+          <div className="tab-bar-peek-tab" title={t('Peeked from Open Editors — tap × to return to previous file')}>
             {showTabsIcon && (
               peekTab.icon
                 ? <Icon name={peekTab.icon as any} size={14} style={{ opacity: 0.85 }} />
@@ -1450,14 +1456,14 @@ export const Tabs: React.FC<TabsProps> = ({
               {peekTab.title}
             </span>
             {peekTab.readOnly && (
-              <span className="tab-readonly-badge" title="Read-Only">
+              <span className="tab-readonly-badge" title={t('Read-Only')}>
                 <Icon name="lock" size={11} />
               </span>
             )}
             {isDirty(peekTab.id) && <span className="tab-dirty-indicator" />}
             <span
               className="tab-bar-peek-close-btn"
-              title="Return to previous file"
+              title={t('Return to previous file')}
               onClick={(e) => {
                 e.stopPropagation();
                 haptic('light');
@@ -1497,7 +1503,7 @@ export const Tabs: React.FC<TabsProps> = ({
               <div style={dynamicBgStyle} />
 
               <div className="tab-overview-list">
-                {tabs.length === 0 && <div className="no-tabs">No open tabs</div>}
+                {tabs.length === 0 && <div className="no-tabs">{t('No open tabs')}</div>}
 
                 {tabs.map(tab => {
                   const dirty = isDirty(tab.id);
@@ -1566,7 +1572,7 @@ export const Tabs: React.FC<TabsProps> = ({
                       </span>
 
                       {tab.readOnly && (
-                        <span className="tab-readonly-badge" title="Read-Only">
+                        <span className="tab-readonly-badge" title={t('Read-Only')}>
                           <Icon name="lock" size={11} />
                         </span>
                       )}

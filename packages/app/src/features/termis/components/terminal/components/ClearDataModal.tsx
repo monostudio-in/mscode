@@ -5,6 +5,7 @@ import { Modal } from '@/ui/components/Modal/Modal';
 import { Button } from '@/ui/components/Button/Button';
 import { Checkbox } from '@/ui/components/Checkbox/Checkbox';
 import { useNotificationStore } from '@/store/notificationStore';
+import { t, useLocale } from '@/core/l10n';
 
 const NativeTerminal = registerPlugin<any>('NativeTerminal');
 
@@ -23,6 +24,7 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
   open,
   onClose,
 }) => {
+  useLocale();
   const visible = isOpen ?? open ?? false;
   const [packages, setPackages] = useState<string[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -32,8 +34,8 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
 
   const title =
     execType === 'proot'
-      ? 'Clear Data — Linux (Alpine)'
-      : 'Clear Data — Android (native)';
+      ? t('Clear Data — Linux (Alpine)')
+      : t('Clear Data — Android (native)');
 
   useEffect(() => {
     if (!visible) return;
@@ -50,7 +52,7 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
       })
       .catch((e: any) => {
         setPackages([]);
-        setError(e?.message || 'Could not list packages');
+        setError(e?.message || t('Could not list packages'));
       })
       .finally(() => setLoading(false));
   }, [visible, execType]);
@@ -70,9 +72,9 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
     if (!Capacitor.isNativePlatform()) {
       useNotificationStore.getState().addNotification({
         type: 'info',
-        title: 'Clear Data',
-        source: 'Terminal',
-        message: 'Clear Data is only available on the Android app.',
+        title: t('Clear Data'),
+        source: t('Terminal'),
+        message: t('Clear Data is only available on the Android app.'),
       });
       return;
     }
@@ -86,9 +88,9 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
       });
       useNotificationStore.getState().addNotification({
         type: 'success',
-        title: 'Clear Data',
-        source: 'Terminal',
-        message: ret?.message || 'Done',
+        title: t('Clear Data'),
+        source: t('Terminal'),
+        message: ret?.message || t('Done'),
       });
       onClose();
     } catch (e: any) {
@@ -96,12 +98,12 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
       setError(msg);
       useNotificationStore.getState().addNotification({
         type: 'info',
-        title: 'Clear Data',
-        source: 'Terminal',
+        title: t('Clear Data'),
+        source: t('Terminal'),
         message:
           msg.includes('apk del') || msg.includes('terminal')
             ? msg
-            : `Could not remove from UI. Open the terminal and remove the package(s) manually.\n${msg}`,
+            : t('Could not remove from UI. Open the terminal and remove the package(s) manually.\n{0}', msg),
       });
     } finally {
       setBusy(false);
@@ -117,32 +119,33 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
       footerActions={
         <>
           <Button variant="type2" onClick={onClose} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button variant="type1" onClick={runClear} disabled={busy}>
             {busy
-              ? 'Working…'
+              ? t('Working…')
               : hasSelection
-                ? `Clear package${selected.size > 1 ? 's' : ''}`
-                : 'Clear Data'}
+                ? selected.size > 1
+                  ? t('Clear packages')
+                  : t('Clear package')
+                : t('Clear Data')}
           </Button>
         </>
       }
     >
       <p style={{ margin: '0 0 12px', fontSize: 13, opacity: 0.85, lineHeight: 1.45 }}>
-        Select packages to remove. Leave none selected to wipe the whole
-        {execType === 'proot' ? ' Alpine rootfs' : ' native $PREFIX'} — next open will
-        reinstall from scratch.
+        {execType === 'proot'
+          ? t('Select packages to remove. Leave none selected to wipe the whole Alpine rootfs — next open will reinstall from scratch.')
+          : t('Select packages to remove. Leave none selected to wipe the whole native $PREFIX — next open will reinstall from scratch.')}
       </p>
 
       {loading && (
-        <p style={{ fontSize: 13, opacity: 0.7 }}>Loading packages…</p>
+        <p style={{ fontSize: 13, opacity: 0.7 }}>{t('Loading packages…')}</p>
       )}
 
       {!loading && packages.length === 0 && (
         <p style={{ fontSize: 13, opacity: 0.7 }}>
-          No packages listed (not set up yet, or empty). You can still use{' '}
-          <strong>Clear Data</strong> to reset this backend.
+          {t('No packages listed (not set up yet, or empty). You can still use Clear Data to reset this backend.')}
         </p>
       )}
 

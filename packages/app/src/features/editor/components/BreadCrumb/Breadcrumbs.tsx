@@ -9,6 +9,7 @@ import { BreadcrumbsDropdown } from './BreadcrumbsDropdown';
 import { useBreadcrumbPalette } from './hooks/useBreadcrumbPalette';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { getZoomedClientRect, type ScaledRect } from '@/core/display/dpiScale';
+import { t, useLocale } from '@/core/l10n';
 import './Breadcrumbs.css';
 
 export interface BreadcrumbsProps {
@@ -22,6 +23,7 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
   filePath = '',
   showBreadcrumb = true,
 }) => {
+  useLocale();
   const palette = useBreadcrumbPalette();
   const useEditorFontFamily = useSettingsStore((s) => Boolean(s.settings['breadcrumbs.useEditorFontFamily']));
   const menuAnimation = useSettingsStore((s) => String(s.settings['workbench.contextMenu.animation'] ?? 'spring'));
@@ -244,7 +246,7 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
       <nav
         ref={barRef}
         className={`ms-breadcrumbs-container${useEditorFontFamily ? ' ms-bc-editor-font' : ''}`}
-        aria-label="Breadcrumbs"
+        aria-label={t('Breadcrumbs')}
         onKeyDown={handleBarKeyDown}
       >
         {items.map((item, idx) => {

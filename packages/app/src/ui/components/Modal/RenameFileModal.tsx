@@ -10,8 +10,10 @@ import { migrateFileMetadata } from '@/core/services/fileMetadataService';
 import { isUntitledPath, saveTabById } from '@/core/services/fileSaveService';
 import { fs } from '@/core/fileSystem';
 import { ExplorerNameInput } from '@/features/explorer/components/FileTree/components/ExplorerNameInput';
+import { t, useLocale } from '@/core/l10n';
 
 export const RenameFileModal: React.FC = () => {
+  useLocale();
   const [isOpen, setIsOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const { activeTabId, tabs, updateTabPaths } = useTabStore();
@@ -74,7 +76,7 @@ export const RenameFileModal: React.FC = () => {
   return (
     <Modal 
       isOpen={isOpen} 
-      title="Rename File" 
+      title={t('Rename File')} 
       iconName="edit" 
       onClose={() => setIsOpen(false)}
     >
@@ -94,7 +96,7 @@ export const RenameFileModal: React.FC = () => {
             kind="rename"
             parentPath={parentPath}
             initialValue={oldName}
-            placeholder="Enter new name..."
+            placeholder={t('Enter new name...')}
             autoFocus={true}
             selectBaseName={true}
             variant="modal"
@@ -124,7 +126,7 @@ export const RenameFileModal: React.FC = () => {
         }}>
           <Icon name="info" size={14} />
           <span>
-            {oldName} <span style={{ opacity: 0.6 }}>rename into</span> <b style={{ color: 'var(--ms-text-main)' }}>{newName}</b>
+            {oldName} <span style={{ opacity: 0.6 }}>{t('rename into')}</span> <b style={{ color: 'var(--ms-text-main)' }}>{newName}</b>
           </span>
         </div>
       </div>

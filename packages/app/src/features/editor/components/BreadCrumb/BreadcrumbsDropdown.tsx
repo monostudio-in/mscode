@@ -17,6 +17,7 @@ import { getSymbolIconName } from '@/core/symbols/utils/iconMap';
 import { createAppBreadcrumbsPathProvider, readBreadcrumbDirectory } from './pathProvider';
 import { spawnClickShield } from '@/ui/utils/clickShield';
 import { getZoomedViewportSize, type ScaledRect } from '@/core/display/dpiScale';
+import { t, useLocale } from '@/core/l10n';
 import {
   buildPathTreeRows,
   buildSymbolTreeRows,
@@ -95,6 +96,7 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
   onClose,
   onStepSegment,
 }) => {
+  useLocale();
   const containerRef = useRef<HTMLDivElement>(null);
   const animRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -835,7 +837,7 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
         style={{ ...cssVars, left: placed.left, top, width: placed.width }}
         tabIndex={-1}
         role="dialog"
-        aria-label={isSymbolMode ? 'Document symbols outline' : 'Folder siblings'}
+        aria-label={isSymbolMode ? t('Document symbols outline') : t('Folder siblings')}
         onKeyDown={handleKeyDown}
       >
         <div
@@ -856,7 +858,7 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
                 <button
                   type="button"
                   className="ms-bc-back-btn"
-                  aria-label="Go up a folder"
+                  aria-label={t('Go up a folder')}
                   onClick={() => void stepUpFolder()}
                 >
                   <Icon name="chevron-left" size={14} />
@@ -868,14 +870,14 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
                 className="ms-bc-filter-input"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
-                placeholder={isSymbolMode ? 'Filter symbols...' : 'Filter files...'}
-                aria-label={isSymbolMode ? 'Filter symbols' : 'Filter files'}
+                placeholder={isSymbolMode ? t('Filter symbols...') : t('Filter files...')}
+                aria-label={isSymbolMode ? t('Filter symbols') : t('Filter files')}
               />
               {filter && (
                 <button
                   type="button"
                   className="ms-bc-clear-btn"
-                  aria-label="Clear filter"
+                  aria-label={t('Clear filter')}
                   onClick={() => {
                     setFilter('');
                     inputRef.current?.focus();
@@ -900,12 +902,12 @@ export const BreadcrumbsDropdown: React.FC<BreadcrumbsDropdownProps> = ({
                 ref={listRef}
                 className="ms-bc-list"
                 role="listbox"
-                aria-label={isSymbolMode ? 'Outline symbols' : 'Files and folders'}
+                aria-label={isSymbolMode ? t('Outline symbols') : t('Files and folders')}
                 onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
               >
-                {loading && <div className="ms-bc-empty">Loading…</div>}
+                {loading && <div className="ms-bc-empty">{t('Loading…')}</div>}
                 {!loading && filteredRows.length === 0 && (
-                  <div className="ms-bc-empty">No matching items</div>
+                  <div className="ms-bc-empty">{t('No matching items')}</div>
                 )}
                 {!loading && filteredRows.map((row, idx) => renderTreeRow(row, idx, false))}
               </div>

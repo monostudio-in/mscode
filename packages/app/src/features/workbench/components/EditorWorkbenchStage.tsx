@@ -24,6 +24,7 @@ import { EditorViewResolver } from './EditorViewResolver';
 import { readEffectiveElementScale } from '@/core/display/dpiScale';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
+import { t, useLocale } from '@/core/l10n';
 import './EditorWorkbenchStage.css';
 
 interface SplitterOverlayRect {
@@ -75,6 +76,7 @@ function getDropOverlayStyle(zone: DropZone): React.CSSProperties {
 }
 
 export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
+  useLocale();
   const grid = useEditorPartStore((s) => s.grid);
   const groups = useEditorPartStore((s) => s.groups);
   const activeGroupId = useEditorPartStore((s) => s.activeGroupId);
@@ -577,7 +579,7 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
             <StartPage />
           ) : isGroupEmpty ? (
             <div className="ms-group-empty-surface">
-              <span>Empty Editor Group {idx}</span>
+              <span>{t('Empty Editor Group {0}', idx)}</span>
               <div className="ms-group-empty-actions">
                 <button
                   type="button"
@@ -587,7 +589,7 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
                     useEditorPartStore.getState().closeGroup(groupId);
                   }}
                 >
-                  Close Group
+                  {t('Close Group')}
                 </button>
               </div>
             </div>
@@ -695,7 +697,7 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
                   }}
                 >
                   <span>G{idx + 1}</span>
-                  <span>{act ? act.title : 'Empty'}</span>
+                  <span>{act ? act.title : t('Empty')}</span>
                 </button>
               );
             })}
@@ -829,7 +831,7 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
                 key={s.key}
                 role="separator"
                 aria-orientation={s.orientation === 'h' ? 'vertical' : 'horizontal'}
-                aria-label="Resize Editor Split"
+                aria-label={t('Resize Editor Split')}
                 className={`ms-grid-splitter-hit ms-grid-splitter-hit--${s.orientation}${isDragging ? ' is-dragging' : ''}`}
                 style={hitStyle}
                 onPointerDown={(e) => {

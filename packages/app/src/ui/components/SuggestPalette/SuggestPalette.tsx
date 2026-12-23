@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { getZoomedClientRect, getZoomedViewportSize } from '@/core/display/dpiScale';
+import { t, useLocale } from '@/core/l10n';
 import './SuggestPalette.css';
 
 export interface SuggestPaletteItem {
@@ -53,12 +54,15 @@ export const SuggestPalette: React.FC<SuggestPaletteProps> = ({
   anchorRef,
   anchorEl,
   placement = 'top',
-  footerHint = 'Tab to insert · Enter to run',
-  ariaLabel = 'Suggestions',
+  footerHint,
+  ariaLabel,
   onSelectIndex,
   onAccept,
   onInteractStart,
 }) => {
+  useLocale();
+  const resolvedFooterHint = footerHint ?? t('Tab to insert · Enter to run');
+  const resolvedAriaLabel = ariaLabel ?? t('Suggestions');
   const paletteRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; width: number; above: boolean } | null>(null);
 
@@ -115,7 +119,7 @@ export const SuggestPalette: React.FC<SuggestPaletteProps> = ({
       ref={paletteRef}
       className={`ms-suggest-palette${pos.above ? ' ms-suggest-palette--above' : ''}`}
       role="listbox"
-      aria-label={ariaLabel}
+      aria-label={resolvedAriaLabel}
       style={{
         left: `${pos.left}px`,
         top: `${pos.top}px`,
@@ -168,7 +172,7 @@ export const SuggestPalette: React.FC<SuggestPaletteProps> = ({
       <div className="ms-suggest-palette-footer">
         <span>
           <Icon name="sparkle" size={11} />
-          <span>{footerHint}</span>
+          <span>{resolvedFooterHint}</span>
         </span>
         <span className="ms-suggest-palette-count">
           {safeIndex + 1}/{items.length}

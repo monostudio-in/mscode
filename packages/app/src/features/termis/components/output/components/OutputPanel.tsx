@@ -20,6 +20,7 @@ import { Select } from '@/ui/components/Select/Select';
 import { InputBox } from '@/ui/components/InputBox/InputBox';
 import { rectToMenuAnchor, useMenuStore } from '@/store/menuStore';
 import { ensureLogLanguageRegistered } from '../utils/logTokensProvider';
+import { t, useLocale } from '@/core/l10n';
 import './OutputPanel.css';
 
 ensureLogLanguageRegistered();
@@ -34,6 +35,7 @@ function getOrCreateFilterModel(): IStandaloneTextModel {
 }
 
 export const OutputPanel: React.FC = () => {
+  useLocale();
   const {
     channels,
     activeChannel,
@@ -208,19 +210,19 @@ export const OutputPanel: React.FC = () => {
     const items: any[] = [
       {
         id: 'toggle-wrap',
-        label: wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap',
+        label: wordWrap ? t('Disable Word Wrap') : t('Enable Word Wrap'),
         icon: 'word-wrap',
         onClick: () => setWordWrap((w) => !w),
       },
       {
         id: 'open-editor',
-        label: 'Open Log in Editor',
+        label: t('Open Log in Editor'),
         icon: 'file-code',
         onClick: () => openInEditor(activeChannel),
       },
       {
         id: 'save-log',
-        label: 'Save Output Logs',
+        label: t('Save Output Logs'),
         icon: 'save',
         onClick: () => saveLog(activeChannel),
       },
@@ -229,7 +231,7 @@ export const OutputPanel: React.FC = () => {
       items.push({ id: 'sep-kill', type: 'separator' });
       items.push({
         id: 'kill-process',
-        label: 'Kill Process',
+        label: t('Kill Process'),
         icon: 'circle-slash',
         onClick: () => triggerKill(activeChannel),
       });
@@ -254,7 +256,7 @@ export const OutputPanel: React.FC = () => {
           <InputBox
             value={filter}
             onChange={setFilter}
-            placeholder="Filter logs..."
+            placeholder={t('Filter logs...')}
             leftInsideIcon={<Icon name="filter" size={13} color="var(--ms-text-faded)" />}
           />
         </div>
@@ -262,27 +264,27 @@ export const OutputPanel: React.FC = () => {
           {killHandlers[activeChannel] && (
             <button
               className="ms-output-stop-btn"
-              title={`Stop ${activeChannel}`}
+              title={t('Stop {0}', activeChannel)}
               onClick={() => triggerKill(activeChannel)}
             >
               <Icon name="circle-slash" size={14} />
-              <span>Stop</span>
+              <span>{t('Stop')}</span>
             </button>
           )}
           <button
-            title={wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap'}
+            title={wordWrap ? t('Disable Word Wrap') : t('Enable Word Wrap')}
             onClick={() => setWordWrap((w) => !w)}
             style={wordWrap ? { color: 'var(--ms-accent)' } : undefined}
           >
             <Icon name="word-wrap" size={14} />
           </button>
-          <button title="Clear Output" onClick={() => clearChannel(activeChannel)}>
+          <button title={t('Clear Output')} onClick={() => clearChannel(activeChannel)}>
             <Icon name="clear-all" size={14} />
           </button>
-          <button title="Save Output Logs" onClick={() => saveLog(activeChannel)}>
+          <button title={t('Save Output Logs')} onClick={() => saveLog(activeChannel)}>
             <Icon name="save" size={14} />
           </button>
-          <button title="More Actions..." onClick={handleMoreClick}>
+          <button title={t('More Actions...')} onClick={handleMoreClick}>
             <Icon name="more" size={14} />
           </button>
         </div>
