@@ -191,7 +191,6 @@ export const ProblemsPanel: React.FC = () => {
   const recentTabIds = useTabStore((s) => s.recentTabIds);
   const currentWorkspacePath = useTabStore((s) => s.currentWorkspacePath);
   const addTab = useTabStore((s) => s.addTab);
-  const setActiveTab = useTabStore((s) => s.setActiveTab);
   const setNavigation = useNavigationStore((s) => s.setNavigation);
 
   const [collapsedPaths, setCollapsedPaths] = useState<Record<string, boolean>>({});
@@ -339,20 +338,16 @@ export const ProblemsPanel: React.FC = () => {
 
       setNavigation(resolvedPath, Math.max(1, line || 1), Math.max(1, column || 1));
 
-      if (existingTab) {
-        setActiveTab(existingTab.id);
-      } else {
-        addTab({
-          id: resolvedPath,
-          type: 'code',
-          title: filename,
-          filePath: resolvedPath,
-        });
-      }
+      addTab({
+        id: resolvedPath,
+        type: 'code',
+        title: filename,
+        filePath: resolvedPath,
+      });
 
       maybeMinimizeFloatingTermisOnErrorClick();
     },
-    [addTab, setActiveTab, setNavigation, currentWorkspacePath],
+    [addTab, setNavigation, currentWorkspacePath],
   );
 
   const handleMarkerContextMenu = useCallback(

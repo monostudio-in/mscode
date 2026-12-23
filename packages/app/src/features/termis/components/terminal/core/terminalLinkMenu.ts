@@ -9,6 +9,7 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useMenuStore } from '@/store/menuStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { t } from '@/core/l10n';
+import { getZoomedViewportSize } from '@/core/display/dpiScale';
 
 /** Validate and normalize a clicked terminal link to an http(s) URL. */
 export function normalizeTerminalWebUrl(raw: string): string | null {
@@ -114,8 +115,9 @@ export function openTerminalLinkChoiceMenu(
 
   swallowTrailingClick();
 
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 360;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 640;
+  const { width: vw, height: vh } = typeof window !== 'undefined'
+    ? getZoomedViewportSize()
+    : { width: 360, height: 640 };
   const hasCoords =
     typeof event?.clientX === 'number' &&
     typeof event?.clientY === 'number' &&

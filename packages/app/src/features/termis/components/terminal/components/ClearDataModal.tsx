@@ -149,7 +149,7 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
       {!loading && packages.length > 0 && (
         <div
           style={{
-            maxHeight: '40vh',
+            maxHeight: 'calc(40vh / var(--ms-dpi-scale, 1))',
             overflow: 'auto',
             display: 'flex',
             flexDirection: 'column',

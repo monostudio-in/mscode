@@ -73,6 +73,7 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
     editor: monoEditor,
     tabId,
     filePath,
+    groupId,
     settings: settings as Record<string, unknown>,
     isLoading,
     tabReadOnly,

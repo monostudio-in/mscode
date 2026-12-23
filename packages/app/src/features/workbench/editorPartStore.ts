@@ -538,17 +538,6 @@ export const useEditorPartStore = create<EditorPartState>((set, get) => {
         }
       }
 
-      // Reveal if already open in another group when `workbench.editor.revealIfOpen` is enabled
-      const revealIfOpen = Boolean(useSettingsStore.getState().settings['workbench.editor.revealIfOpen']);
-      if (revealIfOpen && !groupSpec) {
-        const existingGroupId = getLeafGroupIds(nextGrid).find((gid) =>
-          nextGroups[gid]?.editors.some((e) => e.id === processedTab.id),
-        );
-        if (existingGroupId) {
-          targetGroupId = existingGroupId;
-        }
-      }
-
       const normTabPath = (p?: string) =>
         (p || '').replace(/^file:\/\//, '').replace(/\/+/g, '/').replace(/\/$/, '');
       const sameCodeTarget = (e: Tab) => {
@@ -567,6 +556,18 @@ export const useEditorPartStore = create<EditorPartState>((set, get) => {
         }
         return false;
       };
+
+      // Reveal if already open in another group when `workbench.editor.revealIfOpen` is enabled,
+      // while always keeping the currently focused group if it already contains the tab.
+      const revealIfOpen = Boolean(useSettingsStore.getState().settings['workbench.editor.revealIfOpen']);
+      if (revealIfOpen && !groupSpec && !nextGroups[targetGroupId]?.editors.some(sameCodeTarget)) {
+        const existingGroupId = getLeafGroupIds(nextGrid).find((gid) =>
+          nextGroups[gid]?.editors.some(sameCodeTarget),
+        );
+        if (existingGroupId) {
+          targetGroupId = existingGroupId;
+        }
+      }
 
       const group = nextGroups[targetGroupId] ?? createEmptyGroup(targetGroupId);
       const existingIdx = group.editors.findIndex(sameCodeTarget);

@@ -21,6 +21,7 @@ import {
   requestCloseAllTabs,
 } from '@/core/services/tabCloseGuard';
 import { useEditorPartStore } from '@/features/workbench/editorPartStore';
+import { getLeafGroupIds } from '@/features/workbench/gridUtils';
 import {
   canScrollInTouchDelta,
   computeTabControlOverlap,
@@ -1131,8 +1132,13 @@ export const Tabs: React.FC<TabsProps> = ({
       const relPath = resolveRelativePath(rawFilePath, wsRoot);
 
       const partState = useEditorPartStore.getState();
-      const activeGroup = partState.groups[partState.activeGroupId];
-      const isPinned = Boolean(activeGroup?.pinnedIds.includes(tab.id));
+      const orderedGroupIds = getLeafGroupIds(partState.grid);
+      const ownerGroupId = partState.groups[partState.activeGroupId]?.editors.some((ed) => ed.id === tab.id)
+        ? partState.activeGroupId
+        : orderedGroupIds.find((gid) => partState.groups[gid]?.editors.some((ed) => ed.id === tab.id))
+          ?? partState.activeGroupId;
+      const ownerGroup = partState.groups[ownerGroupId];
+      const isPinned = Boolean(ownerGroup?.pinnedIds.includes(tab.id));
       const hasClosed = partState.closedEditorStack.length > 0;
 
       const menuItems: any[] = [
@@ -1149,12 +1155,12 @@ export const Tabs: React.FC<TabsProps> = ({
         {
           id: 'tab-close-right',
           label: 'Close to the Right',
-          onClick: () => { useEditorPartStore.getState().closeEditorsToRight(tab.id); },
+          onClick: () => { useEditorPartStore.getState().closeEditorsToRight(tab.id, ownerGroupId); },
         },
         {
           id: 'tab-close-saved',
           label: 'Close Saved',
-          onClick: () => { useEditorPartStore.getState().closeUnmodifiedEditors(); },
+          onClick: () => { useEditorPartStore.getState().closeUnmodifiedEditors(ownerGroupId); },
         },
         {
           id: 'tab-close-all',
@@ -1174,18 +1180,18 @@ export const Tabs: React.FC<TabsProps> = ({
         {
           id: 'tab-split-right',
           label: 'Split Right',
-          onClick: () => { useEditorPartStore.getState().splitEditor('right', undefined, tab.id); },
+          onClick: () => { useEditorPartStore.getState().splitEditor('right', ownerGroupId, tab.id); },
         },
         {
           id: 'tab-split-down',
           label: 'Split Down',
-          onClick: () => { useEditorPartStore.getState().splitEditor('down', undefined, tab.id); },
+          onClick: () => { useEditorPartStore.getState().splitEditor('down', ownerGroupId, tab.id); },
         },
         {
           id: 'tab-toggle-pin',
           label: isPinned ? 'Unpin Tab' : 'Pin Tab',
           icon: 'pin',
-          onClick: () => { useEditorPartStore.getState().togglePinEditor(tab.id); },
+          onClick: () => { useEditorPartStore.getState().togglePinEditor(tab.id, ownerGroupId); },
         },
         ...(tab.type === 'code'
           ? [

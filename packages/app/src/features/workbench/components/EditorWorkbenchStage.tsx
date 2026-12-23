@@ -22,6 +22,8 @@ import {
 import { EditorGroupTabBar, type DraggingTabPayload } from './EditorGroupTabBar';
 import { EditorViewResolver } from './EditorViewResolver';
 import { readEffectiveElementScale } from '@/core/display/dpiScale';
+import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import './EditorWorkbenchStage.css';
 
 interface SplitterOverlayRect {
@@ -98,6 +100,35 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
 
   const stageRef = useRef<HTMLDivElement>(null);
   const [splitterOverlays, setSplitterOverlays] = useState<SplitterOverlayRect[]>([]);
+
+  const activeGroupEditorId = groups[activeGroupId]?.activeEditorId ?? null;
+  // Keep activeEditorStore and DOM focus aligned with the focused split group
+  // (prevents an unfocused group's textarea from staying focused and stealing activeGroupId).
+  useEffect(() => {
+    const activeEl = document.activeElement;
+    if (activeEl instanceof HTMLElement) {
+      const slotEl = activeEl.closest<HTMLElement>('.ms-editor-host-slot[data-group-id]');
+      const elGroupId = slotEl?.getAttribute('data-group-id');
+      if (elGroupId && elGroupId !== activeGroupId) {
+        activeEl.blur();
+      }
+    }
+
+    const activeStore = useActiveEditorStore.getState();
+    const targetEditor = activeGroupEditorId
+      ? activeStore.getEditorForView(activeGroupId, activeGroupEditorId)
+      : null;
+
+    if (
+      activeStore.activeGroupId !== activeGroupId ||
+      activeStore.activeTabId !== activeGroupEditorId ||
+      activeStore.activeEditor !== targetEditor
+    ) {
+      activeStore.setActiveEditor(targetEditor, activeGroupEditorId, activeGroupId);
+      commands.setActiveEditor?.((targetEditor ?? null) as any);
+      (window as any).__monoEditor = targetEditor ?? null;
+    }
+  }, [activeGroupId, activeGroupEditorId]);
 
   // Pin active background media tab so LRU cannot unmount it
   const [pinnedMediaTabId, setPinnedMediaTabId] = useState<string | null>(() =>

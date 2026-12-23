@@ -89,7 +89,7 @@ export function openTerminalFileLocation(rawPath: string, line: number, column =
   const resolved = resolveTerminalFilePath(rawPath, workspacePath);
   if (!resolved) return;
 
-  const { tabs, addTab, setActiveTab } = useTabStore.getState();
+  const { tabs, addTab } = useTabStore.getState();
   const existing = tabs.find(
     (t) => t.type === 'code' && (t.filePath === resolved || t.id === resolved),
   );
@@ -97,16 +97,12 @@ export function openTerminalFileLocation(rawPath: string, line: number, column =
   const title = existing?.title || targetPath.split('/').pop() || 'File';
 
   useNavigationStore.getState().setNavigation(targetPath, Math.max(1, line), Math.max(1, column));
-  if (existing) {
-    setActiveTab(existing.id);
-  } else {
-    addTab({
-      id: targetPath,
-      type: 'code',
-      title,
-      filePath: targetPath,
-    });
-  }
+  addTab({
+    id: targetPath,
+    type: 'code',
+    title,
+    filePath: targetPath,
+  });
   maybeMinimizeFloatingTermisOnErrorClick();
 }
 

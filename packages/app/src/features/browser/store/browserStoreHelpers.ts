@@ -88,17 +88,22 @@ export function ensureBrowserWorkspaceTab(focus = true): void {
   const tabStore = useTabStore.getState();
   const existing = tabStore.tabs.find((t) => t.id === MONO_BROWSER_TAB_ID || t.type === 'browser');
   if (existing) {
-    if (focus) tabStore.setActiveTab(existing.id);
+    if (focus) {
+      tabStore.addTab({ ...existing });
+    }
     return;
   }
-  tabStore.addTab({
-    id: MONO_BROWSER_TAB_ID,
-    type: 'browser',
-    title: 'Mono Browser',
-    icon: 'globe',
-    showStatusBar: false,
-    showBreadcrumb: false,
-  });
+  tabStore.addTab(
+    {
+      id: MONO_BROWSER_TAB_ID,
+      type: 'browser',
+      title: 'Mono Browser',
+      icon: 'globe',
+      showStatusBar: false,
+      showBreadcrumb: false,
+    },
+    focus ? undefined : { preserveFocus: true },
+  );
 }
 
 export function resolveInitialDeviceMode(input?: Partial<BrowserDeviceModeState> | string): BrowserDeviceModeState {

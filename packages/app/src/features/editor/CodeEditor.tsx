@@ -152,6 +152,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     editor: paletteHost,
     tabId,
     filePath,
+    groupId,
     settings: settings as Record<string, unknown>,
     isLoading,
     tabReadOnly,

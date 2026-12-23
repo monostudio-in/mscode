@@ -28,11 +28,13 @@ import {
 import { buildMonoEditorOptions } from '../mono/monoOptions';
 import { getEffectiveSettingsForLanguage } from '@/features/settings/store/settingsStore';
 import { useLocale } from '@/core/l10n';
+import { useEditorPartStore } from '@/features/workbench/editorPartStore';
 
 export interface UseMonoEditorBridgeParams {
   editor: IMonoEditor | null;
   tabId: string;
   filePath: string;
+  groupId?: string;
   settings: Record<string, unknown>;
   isLoading: boolean;
   tabReadOnly?: boolean;
@@ -88,12 +90,14 @@ export function useMonoEditorBridge({
   editor,
   tabId,
   filePath,
+  groupId,
   settings,
   isLoading,
   tabReadOnly = false,
 }: UseMonoEditorBridgeParams): void {
   const updateViewState = useEditorViewStateStore((s) => s.updateViewState);
   const activeTabId = useTabStore((s) => s.activeTabId);
+  const activeGroupId = useEditorPartStore((s) => s.activeGroupId);
   const localeKey = useLocale();
   const savedVersionRef = useRef<number>(0);
   const restoredRef = useRef<string | null>(null);
@@ -105,23 +109,28 @@ export function useMonoEditorBridge({
   // Active editor + focus
   useEffect(() => {
     if (!editor || isLoading) return;
-    try {
-      commands.setActiveEditor?.(editor as any);
-    } catch {
-      /* ignore */
+    const part = useEditorPartStore.getState();
+    const isFocusedGroup = !groupId || part.activeGroupId === groupId;
+    const isGroupActiveTab = !groupId || part.groups[groupId]?.activeEditorId === tabId;
+    if (isFocusedGroup && isGroupActiveTab) {
+      try {
+        commands.setActiveEditor?.(editor as any);
+      } catch {
+        /* ignore */
+      }
     }
     const dFocus = editor.onDidFocusEditorText?.(() => {
       try {
         commands.setActiveEditor?.(editor as any);
         import('@/features/editor/store/activeEditorStore').then(({ useActiveEditorStore }) => {
-          useActiveEditorStore.getState().setActiveEditor(editor, tabId);
+          useActiveEditorStore.getState().setActiveEditor(editor, tabId, groupId);
         });
       } catch {
         /* ignore */
       }
     });
     return () => dFocus?.dispose();
-  }, [editor, isLoading, tabId]);
+  }, [editor, isLoading, tabId, groupId]);
 
   // Restore view state (folds, cursor, selection, scrollTop, scrollLeft) once per file mount
   useEffect(() => {
@@ -260,6 +269,7 @@ export function useMonoEditorBridge({
   useEffect(() => {
     if (!editor || isLoading || !pendingNavigation) return;
     if (activeTabId !== tabId) return;
+    if (groupId && activeGroupId !== groupId) return;
     const navKey = diagnosticPathMatchKey(pendingNavigation.path);
     const fileKey = diagnosticPathMatchKey(filePath);
     if (!navKey || !fileKey || navKey !== fileKey) return;
@@ -283,7 +293,7 @@ export function useMonoEditorBridge({
     });
 
     return () => cancelAnimationFrame(rafId);
-  }, [editor, isLoading, pendingNavigation, activeTabId, tabId, filePath]);
+  }, [editor, isLoading, pendingNavigation, activeTabId, activeGroupId, groupId, tabId, filePath]);
 
   // Persist cursor, selection, scrollTop, scrollLeft, code folds & pinch-zoom fontSize
   useEffect(() => {

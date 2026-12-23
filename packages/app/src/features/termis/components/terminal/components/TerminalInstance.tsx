@@ -5,6 +5,7 @@ import { StartDropSVG, EndDropSVG, DROP_W } from '@/features/editor/components/T
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { LIGHT_XTERM_THEME, resolveTerminalTheme } from '../core/XtermAdapter';
 import { TerminalExtraKeys } from './TerminalExtraKeys';
+import { readEffectiveElementScale } from '@/core/display/dpiScale';
 
 interface TerminalInstanceProps {
   terminalId: string;
@@ -65,9 +66,10 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
       return;
     }
 
+    const dpiScale = readEffectiveElementScale(container);
     const cr = container.getBoundingClientRect();
-    const localX = clientX - cr.left;
-    const localY = clientY - cr.top;
+    const localX = (clientX - cr.left) / dpiScale;
+    const localY = (clientY - cr.top) / dpiScale;
 
     // Map CSS pixels → canvas bitmap pixels
     const scaleX = canvas.width / (canvas.clientWidth || canvas.width || 1);
@@ -79,9 +81,9 @@ export const TerminalInstance: React.FC<TerminalInstanceProps> = ({ terminalId, 
     const srcW = srcCssW * scaleX;
     const srcH = srcCssH * scaleY;
 
-    const above = clientY > cr.top + 100;
-    const lx = clientX;
-    const ly = above ? clientY - LENS_H - 28 : clientY + 36;
+    const above = (clientY - cr.top) / dpiScale > 100;
+    const lx = clientX / dpiScale;
+    const ly = above ? clientY / dpiScale - LENS_H - 28 : clientY / dpiScale + 36;
 
     setLens({ x: lx, y: ly, srcX, srcY });
 

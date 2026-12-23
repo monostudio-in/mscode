@@ -18,6 +18,7 @@ import type { TerminalProcess } from './TerminalProcess';
 import { registerTracebackLinkProvider } from './tracebackLinkProvider';
 import { openTerminalLinkChoiceMenu } from './terminalLinkMenu';
 import { encodeTerminalKeyEvent } from './terminalKeyEncoding';
+import { readEffectiveElementScale } from '@/core/display/dpiScale';
 
 // ─── Theme Type ───────────────────────────────────────────────────────────────
 
@@ -285,9 +286,47 @@ export class XtermAdapter {
     } catch {}
   }
 
+  private _computeFittedDimensions(): { cols: number; rows: number } | null {
+    if (!this.xterm) return null;
+    const dpiScale = readEffectiveElementScale(this.container);
+    const rect = this.container.getBoundingClientRect();
+    const cw = this.container.clientWidth > 0 ? this.container.clientWidth : rect.width / dpiScale;
+    const ch = this.container.clientHeight > 0 ? this.container.clientHeight : rect.height / dpiScale;
+    if (!Number.isFinite(cw) || !Number.isFinite(ch) || cw <= 0 || ch <= 0) return null;
+
+    const core = (this.xterm as any)._core;
+    const cell = core?._renderService?.dimensions?.css?.cell;
+    const cellW = cell?.width > 0 ? cell.width : 0;
+    const cellH = cell?.height > 0 ? cell.height : 0;
+    if (cellW <= 0 || cellH <= 0) return null;
+
+    const termEl = this.xterm.element as HTMLElement | null;
+    const cs = termEl ? window.getComputedStyle(termEl) : null;
+    const padTop = cs ? parseFloat(cs.paddingTop) || 0 : 0;
+    const padBottom = cs ? parseFloat(cs.paddingBottom) || 0 : 0;
+    const padLeft = cs ? parseFloat(cs.paddingLeft) || 0 : 0;
+    const padRight = cs ? parseFloat(cs.paddingRight) || 0 : 0;
+    const scrollbarW =
+      this.xterm.options.scrollback === 0
+        ? 0
+        : (this.xterm.options.overviewRuler?.width || 14);
+
+    const cols = Math.max(2, Math.floor((cw - padLeft - padRight - scrollbarW) / cellW));
+    const rows = Math.max(1, Math.floor((ch - padTop - padBottom) / cellH));
+    return { cols, rows };
+  }
+
   private _fitAndSyncPty(force = false): void {
     try {
-      this.fitAddon?.fit();
+      const dims = this._computeFittedDimensions();
+      if (dims && this.xterm) {
+        if (this.xterm.cols !== dims.cols || this.xterm.rows !== dims.rows) {
+          try { (this.xterm as any)._core?._renderService?.clear?.(); } catch {}
+          this.xterm.resize(dims.cols, dims.rows);
+        }
+      } else {
+        this.fitAddon?.fit();
+      }
       const cols = this.xterm?.cols;
       const rows = this.xterm?.rows;
       if (cols && rows && (force || cols !== this._lastSentCols || rows !== this._lastSentRows)) {
@@ -457,7 +496,7 @@ export class XtermAdapter {
   }
 
   private _setupResizeObserver(): void {
-    if (!this.fitAddon) return;
+    if (!this.fitAddon && !this.xterm) return;
 
     const doFit = () => {
       clearTimeout(this._fitTimer);
@@ -467,8 +506,34 @@ export class XtermAdapter {
       }, 40);
     };
 
+    const doDpiRefit = () => {
+      clearTimeout(this._fitTimer);
+      this._fitTimer = setTimeout(() => {
+        try {
+          const core = (this.xterm as any)?._core;
+          core?._charSizeService?.measure?.();
+          this.webglAddon?.clearTextureAtlas?.();
+          core?._renderService?.clear?.();
+        } catch {}
+        this._fitAndSyncPty(true);
+        this._ensureAutowrap();
+        try {
+          if (this.xterm && typeof this.xterm.refresh === 'function') {
+            this.xterm.refresh(0, Math.max(0, (this.xterm.rows || 1) - 1));
+          }
+        } catch {}
+      }, 40);
+    };
+
     this.resizeObserver = new ResizeObserver(doFit);
     this.resizeObserver.observe(this.container);
+
+    const dpiObserver = new MutationObserver(doDpiRefit);
+    dpiObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style', 'data-dpi-scaled'],
+    });
+    this.disposables.push({ dispose: () => dpiObserver.disconnect() });
 
     const onWindowResize = () => {
       doFit();
@@ -514,8 +579,9 @@ export class XtermAdapter {
 
     const onTouchMove = (e: TouchEvent) => {
       if (e.touches.length === 1 && this.xterm) {
+        const dpiScale = readEffectiveElementScale(this.container);
         const currentY = e.touches[0].clientY;
-        const deltaY = lastY - currentY;
+        const deltaY = (lastY - currentY) / dpiScale;
 
         const lineHeight = (this.options.fontSize || 14) * 1.2;
 
@@ -527,7 +593,7 @@ export class XtermAdapter {
           const linesToScroll = Math.trunc(deltaY / lineHeight);
 
           this.xterm.scrollLines(linesToScroll);
-          lastY -= (linesToScroll * lineHeight);
+          lastY -= linesToScroll * lineHeight * dpiScale;
         }
       }
     };
@@ -572,16 +638,17 @@ export class XtermAdapter {
 
     const getCellAtClient = (clientX: number, clientY: number) => {
       if (!this.xterm) return null;
+      const dpiScale = readEffectiveElementScale(this.container);
       const rect = this.container.getBoundingClientRect();
       const { cellW, cellH, padX, padY } = this._getCellSize();
       if (cellW <= 0 || cellH <= 0) return null;
       const col = Math.max(0, Math.min(
         this.xterm.cols - 1,
-        Math.floor((clientX - rect.left - padX) / cellW)
+        Math.floor(((clientX - rect.left) / dpiScale - padX) / cellW)
       ));
       const rowInViewport = Math.max(0, Math.min(
         this.xterm.rows - 1,
-        Math.floor((clientY - rect.top - padY) / cellH)
+        Math.floor(((clientY - rect.top) / dpiScale - padY) / cellH)
       ));
       const bufferRow = rowInViewport + this.xterm.buffer.active.viewportY;
       return { col, bufferRow };
@@ -751,10 +818,11 @@ export class XtermAdapter {
         // Fallback: measure .xterm-screen or canvas offset within container
         const screen = this.container.querySelector('.xterm-screen, canvas') as HTMLElement | null;
         if (screen) {
+          const dpiScale = readEffectiveElementScale(this.container);
           const cr = this.container.getBoundingClientRect();
           const sr = screen.getBoundingClientRect();
-          padX = Math.max(0, sr.left - cr.left);
-          padY = Math.max(0, sr.top - cr.top);
+          padX = Math.max(0, (sr.left - cr.left) / dpiScale);
+          padY = Math.max(0, (sr.top - cr.top) / dpiScale);
         }
       }
     } catch {}

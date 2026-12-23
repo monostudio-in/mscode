@@ -39,11 +39,6 @@ function getParentHint(filePath: string, workspacePath: string | null): string {
 
 function openFileByPath(path: string, name: string): void {
   const tabStore = useTabStore.getState();
-  const existing = tabStore.tabs.find((tab) => tab.filePath === path || tab.id === path);
-  if (existing) {
-    tabStore.setActiveTab(existing.id);
-    return;
-  }
   tabStore.addTab({
     id: path,
     type: 'code',

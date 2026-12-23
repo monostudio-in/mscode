@@ -7,6 +7,7 @@ import { useTerminalStore } from '../store/terminalStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { terminalSessionManager } from '../core/TerminalSessionManager';
 import { Clipboard } from '@capacitor/clipboard';
+import { readEffectiveElementScale } from '@/core/display/dpiScale';
 
 interface UseTerminalInstanceOptions {
   terminalId: string;
@@ -151,6 +152,7 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
     const el = containerRef.current;
     if (!xterm || !el || !adapter) return null;
 
+    const dpiScale = readEffectiveElementScale(el);
     const rect = el.getBoundingClientRect();
     const cell = adapter.getCellMetrics?.() || { cellW: 8, cellH: 16, padX: 0, padY: 0 };
     const cellW = cell.cellW || el.clientWidth / Math.max(1, xterm.cols);
@@ -159,8 +161,8 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
     const padY = (cell as any).padY || 0;
 
     // Subtract screen padding so coords match cell grid
-    const localX = clientX - rect.left - padX;
-    const localY = clientY - rect.top - padY;
+    const localX = (clientX - rect.left) / dpiScale - padX;
+    const localY = (clientY - rect.top) / dpiScale - padY;
 
     const col = Math.max(0, Math.min(
       xterm.cols,
@@ -311,13 +313,14 @@ export function useTerminalInstance({ terminalId }: UseTerminalInstanceOptions) 
       adapter.setOnBlankPress((clientX: number, clientY: number) => {
         const el = containerRef.current;
         if (!el) return;
+        const dpiScale = readEffectiveElementScale(el);
         const rect = el.getBoundingClientRect();
         anchorRef.current = null;
         setSelection(null);
         setMenuReady(false);
         setBlankMenu({
-          x: Math.max(0, Math.min(el.clientWidth, clientX - rect.left)),
-          y: Math.max(0, Math.min(el.clientHeight, clientY - rect.top)),
+          x: Math.max(0, Math.min(el.clientWidth, (clientX - rect.left) / dpiScale)),
+          y: Math.max(0, Math.min(el.clientHeight, (clientY - rect.top) / dpiScale)),
         });
       });
 
