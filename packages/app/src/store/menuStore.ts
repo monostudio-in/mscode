@@ -16,6 +16,7 @@ export interface MenuItem {
   icon?: string | any;
   checked?: boolean;
   disabled?: boolean;
+  spin?: boolean;
   shortcut?: string;
   description?: string;
   when?: string | boolean;
@@ -146,6 +147,8 @@ const normalizeMenuItem = (item: MenuItem): MenuItem => {
         id: `${normalized.id}.children-1`,
         label: normalized.label,
         icon: normalized.icon,
+        disabled: normalized.disabled,
+        spin: normalized.spin,
         onClick: normalized.onClick,
         // We do not inherit order here because parent order handles UI placement
       }
