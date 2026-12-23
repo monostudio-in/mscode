@@ -762,10 +762,21 @@
   background: rgba(0, 0, 0, 0.55);
 }
 
+body[data-dpi-scaled="true"] .ms-tpl-modal-backdrop {
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: calc(100vw / var(--ms-dpi-scale, 1));
+  height: calc(100vh / var(--ms-dpi-scale, 1));
+  height: calc(100dvh / var(--ms-dpi-scale, 1));
+}
+
 .ms-tpl-modal-card {
   width: 100%;
   max-width: 420px;
-  max-height: 85vh;
+  max-height: calc(85vh / var(--ms-dpi-scale, 1));
+  max-height: calc(85dvh / var(--ms-dpi-scale, 1));
   display: flex;
   flex-direction: column;
   gap: 14px;

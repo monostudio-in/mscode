@@ -10,6 +10,16 @@
   padding-top: 5px;
 }
 
+body[data-dpi-scaled="true"] .ms-palette-overlay {
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: calc(100vw / var(--ms-dpi-scale, 1));
+  height: calc(100vh / var(--ms-dpi-scale, 1));
+  height: calc(100dvh / var(--ms-dpi-scale, 1));
+}
+
 .ms-palette-container {
   width: 88%;
   max-width: 600px;
@@ -68,7 +78,7 @@
 }
 
 .ms-palette-list {
-  max-height: min(308px, calc(72vh - 46px));
+  max-height: min(308px, calc(72vh / var(--ms-dpi-scale, 1) - 46px));
   overflow-y: auto;
   padding: 0 6px 6px;
 }

@@ -16,6 +16,16 @@
   animation: ms-modal-backdrop-in 220ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
+body[data-dpi-scaled="true"] .ms-modal-backdrop {
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: calc(100vw / var(--ms-dpi-scale, 1));
+  height: calc(100vh / var(--ms-dpi-scale, 1));
+  height: calc(100dvh / var(--ms-dpi-scale, 1));
+}
+
 .ms-modal-backdrop.ms-modal-backdrop--closing {
   animation: ms-modal-backdrop-out 175ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
   pointer-events: none;
@@ -48,9 +58,10 @@
   background: var(--ms-bg-main);
   border: none;
   border-radius: 12px;
-  width: min(94vw, 540px);
+  width: min(calc(94vw / var(--ms-dpi-scale, 1)), 540px);
   max-width: 100%;
-  max-height: min(88dvh, 88vh);
+  max-height: calc(88vh / var(--ms-dpi-scale, 1));
+  max-height: calc(88dvh / var(--ms-dpi-scale, 1));
   box-shadow: 0 12px 40px var(--ms-shadow, rgba(0, 0, 0, 0.45));
   display: flex;
   flex-direction: column;
@@ -177,14 +188,16 @@
 }
 
 .ms-modal-dialog--large {
-  width: min(94vw, 920px);
-  height: min(76dvh, 720px);
+  width: min(calc(94vw / var(--ms-dpi-scale, 1)), 920px);
+  height: min(calc(76vh / var(--ms-dpi-scale, 1)), 720px);
+  height: min(calc(76dvh / var(--ms-dpi-scale, 1)), 720px);
   border-radius: 16px;
 }
 
 .ms-modal-dialog--fullscreen {
-  width: 96vw;
-  height: min(92dvh, 92vh);
+  width: calc(96vw / var(--ms-dpi-scale, 1));
+  height: calc(92vh / var(--ms-dpi-scale, 1));
+  height: calc(92dvh / var(--ms-dpi-scale, 1));
 }
 
 .ms-modal-body {
@@ -199,7 +212,8 @@
 
 .ms-modal-dialog .ms-modal-body {
   min-height: 120px;
-  max-height: calc(min(84dvh, 84vh) - 104px);
+  max-height: calc(84vh / var(--ms-dpi-scale, 1) - 104px);
+  max-height: calc(84dvh / var(--ms-dpi-scale, 1) - 104px);
 }
 
 .ms-modal-dialog--large .ms-modal-body,
@@ -250,8 +264,9 @@
 
 @media (max-width: 600px) {
   .ms-modal-dialog--large {
-    width: 94vw;
-    height: min(72dvh, 620px);
+    width: calc(94vw / var(--ms-dpi-scale, 1));
+    height: min(calc(72vh / var(--ms-dpi-scale, 1)), 620px);
+    height: min(calc(72dvh / var(--ms-dpi-scale, 1)), 620px);
     border-radius: 16px;
   }
   .ms-ext-modal-footer-btn {

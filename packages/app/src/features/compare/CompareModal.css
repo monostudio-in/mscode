@@ -137,7 +137,7 @@
 }
 
 .ms-compare-editor-frame {
-  height: min(48vh, 360px);
+  height: min(calc(48vh / var(--ms-dpi-scale, 1)), 360px);
   min-height: 200px;
   border: 1px solid var(--ms-border-light);
   border-radius: 4px;

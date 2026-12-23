@@ -520,12 +520,23 @@
   background: rgba(0, 0, 0, 0.22);
 }
 
+body[data-dpi-scaled="true"] .ms-browser-menu-backdrop,
+body[data-dpi-scaled="true"] .ms-browser-sheet-backdrop {
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: calc(100vw / var(--ms-dpi-scale, 1));
+  height: calc(100vh / var(--ms-dpi-scale, 1));
+  height: calc(100dvh / var(--ms-dpi-scale, 1));
+}
+
 .ms-browser-menu-dropdown {
   position: fixed;
   top: 84px;
   right: 10px;
   width: 272px;
-  max-height: min(76vh, 560px);
+  max-height: min(calc(76vh / var(--ms-dpi-scale, 1)), 560px);
   overflow-y: auto;
   z-index: 99996;
   background-color: var(--ms-bg-surface);

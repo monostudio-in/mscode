@@ -18,6 +18,16 @@
   animation: ms-status-hub-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+body[data-dpi-scaled="true"] .ms-status-hub-backdrop {
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: calc(100vw / var(--ms-dpi-scale, 1));
+  height: calc(100vh / var(--ms-dpi-scale, 1));
+  height: calc(100dvh / var(--ms-dpi-scale, 1));
+}
+
 .ms-status-hub-backdrop--closing {
   animation: ms-status-hub-fade-out 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
   pointer-events: none;

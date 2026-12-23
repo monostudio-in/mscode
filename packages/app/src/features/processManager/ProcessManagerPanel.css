@@ -10,14 +10,16 @@
 }
 
 .ms-modal-dialog.ms-pm-modal.ms-modal-dialog--large {
-  width: min(96vw, 1020px);
-  height: min(86dvh, 760px);
+  width: min(calc(96vw / var(--ms-dpi-scale, 1)), 1020px);
+  height: min(calc(86vh / var(--ms-dpi-scale, 1)), 760px);
+  height: min(calc(86dvh / var(--ms-dpi-scale, 1)), 760px);
 }
 
 @media (max-width: 600px) {
   .ms-modal-dialog.ms-pm-modal.ms-modal-dialog--large {
-    width: 96vw;
-    height: min(88dvh, 720px);
+    width: calc(96vw / var(--ms-dpi-scale, 1));
+    height: min(calc(88vh / var(--ms-dpi-scale, 1)), 720px);
+    height: min(calc(88dvh / var(--ms-dpi-scale, 1)), 720px);
     border-radius: 2px;
   }
 }
