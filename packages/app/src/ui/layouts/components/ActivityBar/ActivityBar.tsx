@@ -169,10 +169,9 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({
 
   const handleBlankAreaClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!openSidebarOnBlankClick) return;
-    if (sidebarState === 'expanded') return;
     e.stopPropagation();
     haptic('light');
-    setSidebarState('expanded');
+    setSidebarState(sidebarState === 'expanded' ? 'collapsed' : 'expanded');
   };
 
   const visibleTopItems = topItems.filter((item) => contextKeyService.evaluate(item.when));

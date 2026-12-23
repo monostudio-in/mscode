@@ -639,14 +639,14 @@ export const workbenchSection: IConfigurationSection = {
     },
 
     'workbench.activityBar.openSidebarOnBlankClick': {
-      title: 'Open Sidebar on Activity Bar Blank Area Click',
+      title: 'Toggle Sidebar on Activity Bar Blank Area Click',
       subCategory: 'Activity Bar',
       type: 'boolean',
       defaultValue: true,
       order: 5,
-      tags: ['activityBar', 'sidebar', 'blank', 'click', 'open', 'toggle'],
+      tags: ['activityBar', 'sidebar', 'blank', 'click', 'open', 'toggle', 'collapse'],
       markdownDescription:
-        'When enabled (default), clicking empty space on the Activity Bar opens the sidebar if it is collapsed or hidden. Disable to ignore blank area clicks.',
+        'When enabled (default), clicking empty space on the Activity Bar toggles the sidebar between open and collapsed while keeping Activity Bar icons visible. Disable to ignore blank area clicks.',
     },
 
     // --- Templates ---
