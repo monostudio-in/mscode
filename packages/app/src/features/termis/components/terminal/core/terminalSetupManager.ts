@@ -1,10 +1,12 @@
 // packages/app/src/features/termis/components/terminal/core/terminalSetupManager.ts
 // Shared, idempotent bootstrapper for Native and Alpine (proot) terminal environments.
-// Prevents concurrent initSetup/ensureProotRootfs races between app boot and starter templates.
+// Prevents concurrent initSetup/ensureProotRootfs races and shows a global progress modal
+// whenever real terminal download/installation runs.
 
 import { Capacitor } from '@capacitor/core';
 import { NativeTerminal } from './TerminalProcess';
 import type { ExecMode } from '../common/config';
+import { useTerminalSetupModalStore } from './terminalSetupModalStore';
 
 export interface TerminalSetupOptions {
   runtime?: ExecMode;
@@ -20,14 +22,23 @@ export interface TerminalSetupResult {
 }
 
 type LogListener = (line: string) => void;
+type AlpineProbeState = 'ready' | 'missing' | 'unknown';
+
+const MODAL_PROBE_DELAY_MS = 220;
 
 const activeLogListeners = new Set<LogListener>();
 let activeRunPromise: Promise<{ ok: boolean; alreadyReady?: boolean; error?: string }> | null = null;
 let activeRunRequiresProot = false;
+let knownAlpineReady: boolean | null = null;
 
 function broadcastLog(line: string): void {
   const clean = String(line ?? '').trim();
   if (!clean) return;
+  try {
+    useTerminalSetupModalStore.getState().setSetupLog(clean);
+  } catch {
+    /* ignore modal update errors */
+  }
   for (const listener of activeLogListeners) {
     try {
       listener(clean);
@@ -37,18 +48,42 @@ function broadcastLog(line: string): void {
   }
 }
 
+async function probeAlpineState(
+  setup?: { alpineReady?: boolean } | null,
+): Promise<AlpineProbeState> {
+  if (typeof setup?.alpineReady === 'boolean') {
+    knownAlpineReady = setup.alpineReady;
+    return setup.alpineReady ? 'ready' : 'missing';
+  }
+  if (knownAlpineReady === true) {
+    return 'ready';
+  }
+  if (typeof NativeTerminal.getAlpineInfo === 'function') {
+    try {
+      const info = await NativeTerminal.getAlpineInfo();
+      if (info && typeof info.installed === 'boolean') {
+        knownAlpineReady = info.installed;
+        return info.installed ? 'ready' : 'missing';
+      }
+    } catch {
+      /* older APKs throw UNIMPLEMENTED because Capacitor proxies all methods */
+    }
+  }
+  return 'unknown';
+}
+
 export async function isTerminalEnvironmentReady(runtime: ExecMode = 'proot'): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) return true;
   try {
     const setup = await NativeTerminal.checkSetup();
-    if (!setup?.isReady) return false;
-    if (runtime === 'proot' && typeof NativeTerminal.getAlpineInfo === 'function') {
-      try {
-        const info = await NativeTerminal.getAlpineInfo();
-        if (info && info.installed === false) return false;
-      } catch {
-        /* ignore if getAlpineInfo is unsupported on older APKs */
-      }
+    if (!setup?.isReady) {
+      if (runtime === 'proot') knownAlpineReady = false;
+      return false;
+    }
+    if (runtime === 'proot') {
+      const state = await probeAlpineState(setup);
+      // Never assume Alpine is installed when getAlpineInfo is unimplemented/unavailable.
+      return state === 'ready';
     }
     return true;
   } catch {
@@ -79,6 +114,28 @@ async function waitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Prom
 
 async function runNativeBootstrap(runtime: ExecMode): Promise<{ ok: boolean; alreadyReady?: boolean; error?: string }> {
   let logHandle: { remove?: () => Promise<void> | void } | null = null;
+  let modalTimer: ReturnType<typeof setTimeout> | null = null;
+  let modalOpened = false;
+
+  const openModalNow = (msg?: string) => {
+    if (modalTimer) {
+      clearTimeout(modalTimer);
+      modalTimer = null;
+    }
+    if (!modalOpened) {
+      modalOpened = true;
+      useTerminalSetupModalStore.getState().openSetupModal(runtime, msg);
+    }
+  };
+
+  const scheduleModalIfSlow = (msg?: string) => {
+    if (modalOpened || modalTimer) return;
+    modalTimer = setTimeout(() => {
+      modalTimer = null;
+      openModalNow(msg);
+    }, MODAL_PROBE_DELAY_MS);
+  };
+
   try {
     try {
       logHandle = await NativeTerminal.addListener('onLog', (info: { message: string }) => {
@@ -90,20 +147,23 @@ async function runNativeBootstrap(runtime: ExecMode): Promise<{ ok: boolean; alr
 
     const setup = await NativeTerminal.checkSetup();
     let baseReady = Boolean(setup?.isReady);
-    let alpineInstalled = true;
+    let alpineState: AlpineProbeState = 'ready';
 
-    if (runtime === 'proot' && typeof NativeTerminal.getAlpineInfo === 'function') {
-      try {
-        const info = await NativeTerminal.getAlpineInfo();
-        alpineInstalled = Boolean(info?.installed);
-      } catch {
-        /* fall back to ensureProotRootfs when unsure */
-        alpineInstalled = baseReady;
-      }
+    if (runtime === 'proot') {
+      alpineState = await probeAlpineState(setup);
     }
 
-    if (baseReady && (runtime !== 'proot' || alpineInstalled)) {
+    if (baseReady && (runtime !== 'proot' || alpineState === 'ready')) {
       return { ok: true, alreadyReady: true };
+    }
+
+    // If base runtime is missing or Alpine is confirmed missing, show the setup modal immediately.
+    // If Alpine state is 'unknown' (older APK without alpineReady/getAlpineInfo), delay briefly so
+    // an already-extracted rootfs returns silently with zero modal flicker.
+    if (!baseReady || alpineState === 'missing') {
+      openModalNow();
+    } else {
+      scheduleModalIfSlow();
     }
 
     if (!baseReady) {
@@ -116,23 +176,53 @@ async function runNativeBootstrap(runtime: ExecMode): Promise<{ ok: boolean; alr
       broadcastLog('Installing Alpine Linux root filesystem…');
       const rootfsRes = await NativeTerminal.ensureProotRootfs({});
       if (rootfsRes && rootfsRes.ready === false) {
-        return { ok: false, error: 'Alpine Linux rootfs setup did not complete.' };
+        knownAlpineReady = false;
+        const errMsg = 'Alpine Linux rootfs setup did not complete.';
+        if (!modalOpened) openModalNow();
+        useTerminalSetupModalStore.getState().finishSetupModal({ ok: false, error: errMsg });
+        return { ok: false, error: errMsg };
       }
+      knownAlpineReady = true;
     }
 
     const finalCheck = await NativeTerminal.checkSetup().catch(() => null);
     if (finalCheck && !finalCheck.isReady) {
-      return { ok: false, error: 'Terminal environment setup did not complete.' };
+      const errMsg = 'Terminal environment setup did not complete.';
+      if (!modalOpened) openModalNow();
+      useTerminalSetupModalStore.getState().finishSetupModal({ ok: false, error: errMsg });
+      return { ok: false, error: errMsg };
     }
 
-    return { ok: true, alreadyReady: false };
+    if (modalTimer) {
+      clearTimeout(modalTimer);
+      modalTimer = null;
+    }
+
+    if (modalOpened) {
+      useTerminalSetupModalStore.getState().finishSetupModal({ ok: true });
+      return { ok: true, alreadyReady: false };
+    }
+
+    // Returned faster than MODAL_PROBE_DELAY_MS while probing an older APK -> already installed.
+    return { ok: true, alreadyReady: true };
   } catch (err: unknown) {
+    if (modalTimer) {
+      clearTimeout(modalTimer);
+      modalTimer = null;
+    }
     const message = err instanceof Error ? err.message : undefined;
+    const errMsg = message || 'Terminal environment setup failed.';
+    if (!modalOpened) openModalNow();
+    useTerminalSetupModalStore.getState().finishSetupModal({ ok: false, error: errMsg });
     return {
       ok: false,
-      error: message || 'Terminal environment setup failed.',
+      error: errMsg,
     };
   } finally {
+    if (modalTimer) {
+      clearTimeout(modalTimer);
+      modalTimer = null;
+    }
     try {
       await logHandle?.remove?.();
     } catch {

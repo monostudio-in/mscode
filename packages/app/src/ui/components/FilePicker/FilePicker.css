@@ -311,6 +311,20 @@
   cursor: not-allowed;
 }
 
+.ms-filepicker-item.locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ms-filepicker-lock-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ms-text-faded);
+  opacity: 0.9;
+}
+
 /* ~130% scaled file/folder icon container */
 .ms-filepicker-icon-wrap {
   width: 28px;

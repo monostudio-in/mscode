@@ -1240,6 +1240,16 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
     tags: ['filePicker', 'recent'],
     markdownDescription: 'Show the Recent tab next to Storage Locations on the File Picker root page.',
   },
+  'workbench.filePicker.unlockSystemRoot': {
+    title: 'Unlock System Root Folder',
+    subCategory: 'File Picker',
+    type: 'string',
+    defaultValue: '',
+    order: 9,
+    tags: ['filePicker', 'system', 'root', 'data', 'developer', 'unlock', 'storage'],
+    markdownDescription:
+      'This storage option is for developers. To unlock the **MS System (Data)** system root folder in the File Picker, type `monostudio` below. Clear this input to lock it again.',
+  },
   
   // --- Explorer ---
     'workbench.explorer.openMode': {

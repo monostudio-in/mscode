@@ -64,8 +64,51 @@ export async function runPassive(
   }
 }
 
+function stripLeadingConfigFlags(command: string): string {
+  const len = command.length;
+  let i = 0;
+
+  const skipSpaces = () => {
+    while (i < len && (command[i] === ' ' || command[i] === '\t' || command[i] === '\n' || command[i] === '\r')) {
+      i += 1;
+    }
+  };
+
+  const skipShellToken = () => {
+    while (i < len) {
+      const ch = command[i];
+      if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') break;
+      if (ch === '"' || ch === "'") {
+        const quote = ch;
+        i += 1;
+        while (i < len && command[i] !== quote) {
+          if (quote === '"' && command[i] === '\\' && i + 1 < len) {
+            i += 2;
+          } else {
+            i += 1;
+          }
+        }
+        if (i < len) i += 1;
+      } else if (ch === '\\' && i + 1 < len) {
+        i += 2;
+      } else {
+        i += 1;
+      }
+    }
+  };
+
+  skipSpaces();
+  while (i + 2 <= len && command[i] === '-' && command[i + 1] === 'c' && (i + 2 === len || command[i + 2] === ' ' || command[i + 2] === '\t')) {
+    i += 2;
+    skipSpaces();
+    skipShellToken();
+    skipSpaces();
+  }
+  return command.slice(i);
+}
+
 function isLikelyReadCommand(command: string): boolean {
-  const cleaned = command.replace(/^\s*(?:-c\s+(?:"[^"]*"|'[^']*'|\S+)\s+)*/g, '').trim();
+  const cleaned = stripLeadingConfigFlags(command).trim();
   const first = cleaned.split(/\s+/)[0] || '';
   return new Set([
     'status', 'log', 'show', 'diff', 'blame', 'rev-parse', 'rev-list',
@@ -104,7 +147,8 @@ export async function run(
   }
 
   const safeCwd = getSafeCwd(cwd);
-  const isInitOrClone = /^\s*(?:-c\s+(?:[^\s"']+|"[^"]*"|'[^']*')+\s+)*(?:init|clone)\b/.test(command);
+  const subCmd = stripLeadingConfigFlags(command);
+  const isInitOrClone = /^(?:init|clone)\b/.test(subCmd);
   const readonly = isLikelyReadCommand(command);
   const virtualArgs =
     activeVirtualGitDir && !isInitOrClone

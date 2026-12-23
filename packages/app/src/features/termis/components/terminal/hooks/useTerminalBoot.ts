@@ -54,65 +54,22 @@ export function useTerminalBoot(): void {
           return;
         }
 
-        // 2. Show setup progress notification
-        const notifId = 'term-setup-boot';
-        const isProot = execMode === 'proot';
-        const label = isProot ? 'Alpine Linux' : 'Native Terminal';
-        useNotificationStore.getState().addNotification({
-          id: notifId,
-          type: 'loading',
-          title: label,
-          source: 'System',
-          message: isProot
-            ? 'Alpine minirootfs 3.24.4\nDownloading / extracting rootfs…\nThis may take a minute on first launch.'
-            : 'Initializing native terminal runtime…\nThis may take a minute on first launch.',
-          progress: 15,
-        });
-
+        // 2. Run shared bootstrap (displays the global Terminal Setup modal with live progress)
         const res = await ensureTerminalEnvironmentReady({
           runtime: execMode,
-          onLog: (line) => {
-            if (cancelled) return;
-            try {
-              const lower = line.toLowerCase();
-              const progress = lower.includes('rootfs') || lower.includes('alpine')
-                ? 70
-                : lower.includes('extract') || lower.includes('install')
-                  ? 55
-                  : 40;
-              useNotificationStore.getState().updateNotification(notifId, {
-                progress,
-                message: isProot ? `Alpine Linux 3.24.4\n${line}` : line,
-              });
-            } catch {
-              /* ignore */
-            }
-          },
         });
 
         if (cancelled) return;
 
         if (!res.ok) {
-          useNotificationStore.getState().updateNotification(notifId, {
+          useNotificationStore.getState().addNotification({
             type: 'error',
             title: 'Terminal Setup Failed',
+            source: 'System',
             message: res.error || 'An unknown error occurred during setup.',
           });
           return;
         }
-
-        useNotificationStore.getState().updateNotification(notifId, {
-          type: 'success',
-          title: isProot ? 'Alpine Linux Ready' : 'Native Terminal Ready',
-          message: isProot
-            ? 'Alpine 3.24.4 is installed. Linux terminal is ready.'
-            : 'Native terminal environment is ready.',
-          progress: 100,
-        });
-
-        setTimeout(() => {
-          useNotificationStore.getState().dismissToast(notifId);
-        }, 3000);
 
         scheduleAlpineUpdateCheck();
       } catch (error: any) {

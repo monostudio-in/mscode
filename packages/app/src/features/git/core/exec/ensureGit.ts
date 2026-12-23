@@ -23,27 +23,9 @@ export async function ensurePreferredTerminalReady(preferred: GitExecMode): Prom
 
   const notif = useNotificationStore.getState();
   const isProot = preferred === 'proot';
-  const setupNotifId = notif.addNotification({
-    type: 'loading',
-    title: isProot ? 'Alpine Linux Setup' : 'Terminal Setup',
-    source: 'Git',
-    message: isProot
-      ? 'Alpine Linux is not installed yet. Setting up Alpine rootfs before installing Git…'
-      : 'Preparing native Android terminal environment…',
-  });
-
   const res = await ensureTerminalEnvironmentReady({ runtime: preferred });
-  notif.removeNotification(setupNotifId);
 
   if (res.ok) {
-    if (isProot && !res.alreadyReady) {
-      notif.addNotification({
-        type: 'success',
-        title: 'Alpine Linux Ready',
-        source: 'Git',
-        message: 'Alpine Linux setup finished. Continuing Git setup…',
-      });
-    }
     return;
   }
 

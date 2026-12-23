@@ -22,6 +22,7 @@ import { useFilePickerStore } from '@/store/filePickerStore';
 import { useCompareModalStore } from '@/features/compare/compareModalStore';
 import { useVirtualGitPromptStore } from '@/features/git/store/virtualGitPromptStore';
 import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
+import { useTerminalSetupModalStore } from '@/features/termis/components/terminal/core/terminalSetupModalStore';
 import { useCommandPermissionStore } from '@/core/security/terminalCommandPermissionStore';
 import { useTemplateStore } from '@/features/templates/templateStore';
 import { useAboutModalStore } from '@/features/about/aboutModalStore';
@@ -98,6 +99,11 @@ const LazyTerminalModeOnboardingModal = lazy(() =>
     default: m.TerminalModeOnboardingModal,
   })),
 );
+const LazyTerminalSetupModal = lazy(() =>
+  import('@/features/termis/components/terminal/components/TerminalSetupModal').then((m) => ({
+    default: m.TerminalSetupModal,
+  })),
+);
 const LazyTerminalCommandPermissionModal = lazy(() =>
   import('@/core/security/TerminalCommandPermissionModal').then((m) => ({
     default: m.TerminalCommandPermissionModal,
@@ -162,6 +168,7 @@ const App = () => {
   const largeGitMounted = useStickyOpen(useVirtualGitPromptStore((s) => Boolean(s.activeLargeGitPrompt)));
   const virtualGitCleanupMounted = useStickyOpen(useVirtualGitPromptStore((s) => s.cleanupModalOpen));
   const termOnboardingMounted = useStickyOpen(useTerminalOnboardingStore((s) => s.isOpen));
+  const termSetupMounted = useStickyOpen(useTerminalSetupModalStore((s) => s.isOpen));
   const termPermMounted = useStickyOpen(useCommandPermissionStore((s) => Boolean(s.activePrompt)));
   const templatePageMounted = useStickyOpen(useTemplateStore((s) => s.isOpen));
   const templateStartupMounted = useStickyOpen(useTemplateStore((s) => s.startupPromptOpen));
@@ -562,6 +569,7 @@ const App = () => {
       <GitP0Modals />
       <Suspense fallback={null}>
         {termOnboardingMounted && <LazyTerminalModeOnboardingModal />}
+        {termSetupMounted && <LazyTerminalSetupModal />}
         {termPermMounted && <LazyTerminalCommandPermissionModal />}
         {largeGitMounted && <LazyLargeGitImportModal />}
         {virtualGitCleanupMounted && <LazyVirtualGitCleanupModal />}

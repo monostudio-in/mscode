@@ -184,6 +184,10 @@ export const FilePickerModal: React.FC = () => {
   const showFolderSize = settings['workbench.filePicker.showFolderSize'] ?? true;
   const showBookmarksBar = settings['workbench.filePicker.showBookmarksBar'] ?? true;
   const showRecentTab = settings['workbench.filePicker.showRecentTab'] ?? true;
+  const isSystemRootUnlocked =
+    String(settings['workbench.filePicker.unlockSystemRoot'] ?? '')
+      .trim()
+      .toLowerCase() === 'monostudio';
 
   const { openMenu } = useMenuStore(); 
   
@@ -456,6 +460,30 @@ export const FilePickerModal: React.FC = () => {
     if (/\/com\.editor\.mscode\/files$/.test(norm)) return true;
     if (/\/com\.editor\.mscode\/files\/projects$/.test(norm)) return true;
     return false;
+  };
+
+  const isLockedSystemRoot = (item: FileStat): boolean => {
+    if (isSystemRootUnlocked) return false;
+    if (item.name === 'MS System (Data)') return true;
+    const norm = item.path.replace(/\/+$/, '');
+    return /\/com\.editor\.mscode\/files$/.test(norm);
+  };
+
+  const lockedSystemPaths = useMemo(() => {
+    if (isSystemRootUnlocked) return undefined;
+    return rootStorages
+      .filter((r) => isLockedSystemRoot(r))
+      .map((r) => r.path);
+  }, [isSystemRootUnlocked, rootStorages]);
+
+  const handleLockedItemClick = () => {
+    setDialogState({
+      kind: 'notice',
+      title: t('MS System (Data) Locked'),
+      message: t(
+        'This storage option is for developers. To unlock the system root folder, open Settings > Workbench > File Picker > "Unlock System Root Folder" and type "monostudio".',
+      ),
+    });
   };
 
   /** Map content:// tree URIs to real paths when document id encodes one (e.g. Termux). */
@@ -962,6 +990,10 @@ export const FilePickerModal: React.FC = () => {
   const handleItemClick = (item: FileStat) => {
     if (!isOpen || !options) return;
     if (Date.now() < justSwipedUntilRef.current) return;
+    if (currentPath === 'ROOT' && isLockedSystemRoot(item)) {
+      handleLockedItemClick();
+      return;
+    }
     if (options.mode === 'multiFile') {
       // Folders: navigate in (keep existing marks). Files: toggle mark.
       if (item.isDirectory) {
@@ -1001,6 +1033,7 @@ export const FilePickerModal: React.FC = () => {
 
   const handleItemDoubleClick = (item: FileStat) => {
     if (!isOpen || !options) return;
+    if (currentPath === 'ROOT' && isLockedSystemRoot(item)) return;
     if (openMode === 'doubleClick') {
       if (item.isDirectory) {
         navigateTo(item.path.startsWith('content://') ? item.path : resolveContentUri(item.path));
@@ -1596,6 +1629,7 @@ export const FilePickerModal: React.FC = () => {
             selectedPaths={EMPTY_SELECTED_PATHS}
             disabledPaths={activeOptions.disabledPaths}
             disabledBadge={activeOptions.disabledBadge}
+            lockedPaths={lockedSystemPaths}
             refreshVersion={refreshVersion}
             inlineEdit={null}
             onItemClick={NOOP}
@@ -1998,6 +2032,8 @@ export const FilePickerModal: React.FC = () => {
                 selectedPaths={selectedPaths}
                 disabledPaths={activeOptions.disabledPaths}
                 disabledBadge={activeOptions.disabledBadge}
+                lockedPaths={currentPath === 'ROOT' ? lockedSystemPaths : undefined}
+                onLockedItemClick={handleLockedItemClick}
                 lastReturnedPath={lastReturnedPath}
                 refreshVersion={refreshVersion}
                 pendingScrollTop={pendingScrollTop}

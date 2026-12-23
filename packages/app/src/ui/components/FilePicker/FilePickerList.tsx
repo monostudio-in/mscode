@@ -88,6 +88,10 @@ interface FileListProps {
   selectedPaths: Set<string>;
   disabledPaths?: string[];
   disabledBadge?: string;
+  /** Storage/folder paths that appear faded with a lock icon until unlocked in Settings. */
+  lockedPaths?: string[];
+  /** Called when the user taps a locked row (e.g. to explain how to unlock it). */
+  onLockedItemClick?: (item: FileStat) => void;
   /** Folder path the user just navigated back from — receives a subtle highlight. */
   lastReturnedPath?: string | null;
   /** Incrementing token to force re-scanning visible folder stats (e.g., on manual refresh). */
@@ -138,6 +142,7 @@ interface RowProps {
   isSelected: boolean;
   isLastReturned: boolean;
   isDisabled: boolean;
+  isLocked: boolean;
   disabledBadge?: string;
   isEditing: boolean;
   showCheck: boolean;
@@ -148,8 +153,8 @@ interface RowProps {
   onInlineBlur: (e: React.FocusEvent<HTMLInputElement>) => void;
   onInlineEditSubmit: (val: string) => void;
   onInlineEditCancel: () => void;
-  onRowClick: (item: FileStat, isDisabled: boolean) => void;
-  onRowDoubleClick: (item: FileStat, isDisabled: boolean) => void;
+  onRowClick: (item: FileStat, isDisabled: boolean, isLocked: boolean) => void;
+  onRowDoubleClick: (item: FileStat, isDisabled: boolean, isLocked: boolean) => void;
   onRowContextMenu: (e: React.MouseEvent, item: FileStat) => void;
   onRowTouchStart: (e: React.TouchEvent, item: FileStat) => void;
   onRowTouchMove: (e: React.TouchEvent) => void;
@@ -168,6 +173,7 @@ const FilePickerRow = React.memo<RowProps>(
     isSelected,
     isLastReturned,
     isDisabled,
+    isLocked,
     disabledBadge,
     isEditing,
     showCheck,
@@ -231,10 +237,10 @@ const FilePickerRow = React.memo<RowProps>(
       >
         <div
           onClick={() => {
-            if (!isEditing) onRowClick(item, isDisabled);
+            if (!isEditing) onRowClick(item, isDisabled, isLocked);
           }}
           onDoubleClick={() => {
-            if (!isEditing) onRowDoubleClick(item, isDisabled);
+            if (!isEditing) onRowDoubleClick(item, isDisabled, isLocked);
           }}
           onContextMenu={(e) => {
             if (!isEditing) onRowContextMenu(e, item);
@@ -251,6 +257,7 @@ const FilePickerRow = React.memo<RowProps>(
             isSelected ? 'selected' : '',
             isLastReturned && !isSelected ? 'last-visited' : '',
             isDisabled ? 'disabled' : '',
+            isLocked ? 'locked' : '',
           ]
             .filter(Boolean)
             .join(' ')}
@@ -339,6 +346,11 @@ const FilePickerRow = React.memo<RowProps>(
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {isRoot && ROOT_STORAGE_LABELS.has(item.name) ? t(item.name) : item.name}
                 </span>
+                {isLocked && (
+                  <span className="ms-filepicker-lock-icon" aria-label={t('Locked')}>
+                    <Icon name="lock" size={13} />
+                  </span>
+                )}
                 {isDisabled && disabledBadge && (
                   <span
                     style={{
@@ -414,6 +426,8 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
       selectedPaths,
       disabledPaths,
       disabledBadge,
+      lockedPaths,
+      onLockedItemClick,
       lastReturnedPath = null,
       refreshVersion = 0,
       pendingScrollTop = null,
@@ -703,20 +717,26 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
     );
 
     const handleRowClick = useCallback(
-      (item: FileStat, isDisabled: boolean) => {
+      (item: FileStat, isDisabled: boolean, isLocked: boolean) => {
         if (longPressFired.current) {
           longPressFired.current = false;
+          return;
+        }
+        if (isLocked) {
+          haptic('soft');
+          onLockedItemClick?.(item);
           return;
         }
         if (isDisabled) return;
         haptic('soft');
         onItemClick(item);
       },
-      [onItemClick],
+      [onItemClick, onLockedItemClick],
     );
 
     const handleRowDoubleClick = useCallback(
-      (item: FileStat, isDisabled: boolean) => {
+      (item: FileStat, isDisabled: boolean, isLocked: boolean) => {
+        if (isLocked) return;
         if (!isDisabled) onItemDoubleClick(item);
       },
       [onItemDoubleClick],
@@ -796,6 +816,17 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
         }),
       );
     }, [disabledPaths]);
+    const lockedSet = useMemo(() => {
+      if (!lockedPaths || lockedPaths.length === 0) return null;
+      return new Set(
+        lockedPaths.map((p) => {
+          const clean = p.replace(/\\/g, '/').replace(/\/+$/, '');
+          return clean === '/sdcard' || clean.startsWith('/sdcard/')
+            ? `/storage/emulated/0${clean.slice('/sdcard'.length)}`
+            : clean;
+        }),
+      );
+    }, [lockedPaths]);
     const showCheckBase = (markMode || mode === 'multiFile' || mode === 'multiFolder') && !isRoot;
     const totalHeight = totalCount * ROW_HEIGHT;
 
@@ -811,6 +842,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
           ? `/storage/emulated/0${normItemPath.slice('/sdcard'.length)}`
           : normItemPath;
       const isAlreadyInWorkspace = Boolean(disabledSet && disabledSet.has(canonicalItemPath));
+      const isLocked = Boolean(lockedSet && lockedSet.has(canonicalItemPath));
       const isEditing = Boolean(inlineEdit && !inlineEdit.isNew && inlineEdit.targetPath === item.path);
       const isSelected = selectedPaths.has(item.path);
       const isLastReturned = Boolean(lastReturnedPath && item.path === lastReturnedPath);
@@ -834,6 +866,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
           isSelected={isSelected}
           isLastReturned={isLastReturned}
           isDisabled={isDisabled}
+          isLocked={isLocked}
           disabledBadge={isAlreadyInWorkspace ? (disabledBadge || t('In workspace')) : undefined}
           isEditing={isEditing}
           showCheck={showCheck}
@@ -931,6 +964,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
                     ? `/storage/emulated/0${gNormPath.slice('/sdcard'.length)}`
                     : gNormPath;
                 const gAlreadyInWorkspace = Boolean(disabledSet && disabledSet.has(gCanonicalPath));
+                const gIsLocked = Boolean(lockedSet && lockedSet.has(gCanonicalPath));
                 const gIsSelected = outgoingPage.selectedPaths.has(gItem.path);
                 const gIsLastReturned = Boolean(
                   outgoingPage.lastReturnedPath && gItem.path === outgoingPage.lastReturnedPath,
@@ -951,6 +985,7 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
                         gIsSelected ? 'selected' : '',
                         gIsLastReturned && !gIsSelected ? 'last-visited' : '',
                         gIsDisabled ? 'disabled' : '',
+                        gIsLocked ? 'locked' : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
@@ -987,6 +1022,11 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {outgoingPage.isRoot && ROOT_STORAGE_LABELS.has(gItem.name) ? t(gItem.name) : gItem.name}
                           </span>
+                          {gIsLocked && (
+                            <span className="ms-filepicker-lock-icon" aria-label={t('Locked')}>
+                              <Icon name="lock" size={13} />
+                            </span>
+                          )}
                           {gIsDisabled && gAlreadyInWorkspace && (
                             <span
                               style={{

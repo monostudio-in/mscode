@@ -633,24 +633,18 @@ class LspProcessManager {
       if (!onboarding.hasCompletedTerminalOnboarding()) {
         await onboarding.waitForTerminalOnboarding();
       }
-      if (typeof NativeTerminal.ensureProotRootfs === 'function') {
-        await NativeTerminal.ensureProotRootfs({});
-        this.log(channel, '[Alpine] ensureProotRootfs OK');
-        return;
-      }
-      // Fallback: open a short proot background command that forces rootfs extract
-      const probe = taskManager.execute(
-        'test -f /etc/alpine-release && cat /etc/alpine-release || echo missing',
-        '/',
-        (d) => this.log(channel, d),
-        channel,
-        'proot',
+      const { ensureTerminalEnvironmentReady } = await import(
+        '@/features/termis/components/terminal/core/terminalSetupManager'
       );
-      const { exitCode } = await probe.result;
-      if (exitCode !== 0) {
-        throw new Error('Alpine rootfs not ready');
+      const setupRes = await ensureTerminalEnvironmentReady({
+        runtime: 'proot',
+        onLog: (line) => this.log(channel, `[Alpine] ${line}`),
+      });
+      if (!setupRes.ok) {
+        throw new Error(setupRes.error || 'Alpine rootfs not ready');
       }
-      this.log(channel, '[Alpine] rootfs ready');
+      this.log(channel, '[Alpine] ensureProotRootfs OK');
+      return;
     } catch (e: any) {
       this.log(channel, `[Alpine] setup error: ${e?.message || e}`);
       throw e;

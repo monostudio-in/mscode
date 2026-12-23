@@ -1,0 +1,189 @@
+/* packages/app/src/features/termis/components/terminal/components/TerminalSetupModal.css */
+
+.ms-term-setup-modal .ms-modal-body {
+  padding-top: 8px;
+  padding-bottom: 12px;
+}
+
+.ms-term-setup-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ms-term-setup-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ms-term-setup-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid var(--ms-border-light);
+  background: var(--ms-bg-main);
+}
+
+.ms-term-setup-logo svg {
+  width: 34px;
+  height: 34px;
+  display: block;
+}
+
+.ms-term-setup-logo--proot {
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(13, 89, 127, 0.16);
+}
+
+.ms-term-setup-logo--native {
+  border-color: rgba(61, 220, 132, 0.35);
+  background: rgba(61, 220, 132, 0.1);
+}
+
+.ms-term-setup-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.ms-term-setup-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ms-text-bright);
+  line-height: 1.3;
+}
+
+.ms-term-setup-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ms-text-faded);
+}
+
+.ms-term-setup-sub--done {
+  color: var(--ms-success, #3ddc84);
+}
+
+.ms-term-setup-sub--error {
+  color: var(--ms-error, #f14c4c);
+}
+
+.ms-term-setup-bar-track {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ms-bg-main);
+  border: 1px solid var(--ms-border-light);
+}
+
+.ms-term-setup-bar-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  transition: width 280ms ease, background-color 220ms ease;
+}
+
+.ms-term-setup-bar-fill--running {
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    var(--ms-accent) 0%,
+    #38bdf8 45%,
+    var(--ms-accent) 100%
+  );
+  background-size: 200% 100%;
+  animation: ms-term-setup-flow 1.8s linear infinite;
+}
+
+.ms-term-setup-bar-fill--running::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.52) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: ms-term-setup-shine 1.35s ease-in-out infinite;
+}
+
+.ms-term-setup-bar-fill--proot.ms-term-setup-bar-fill--running {
+  background: linear-gradient(90deg, #0d597f 0%, #38bdf8 50%, #0d597f 100%);
+  background-size: 200% 100%;
+}
+
+.ms-term-setup-bar-fill--native.ms-term-setup-bar-fill--running {
+  background: linear-gradient(90deg, #1b8a5a 0%, #3ddc84 50%, #1b8a5a 100%);
+  background-size: 200% 100%;
+}
+
+.ms-term-setup-bar-fill--done {
+  width: 100%;
+  background: var(--ms-success, #3ddc84);
+}
+
+.ms-term-setup-bar-fill--error {
+  width: 100%;
+  background: var(--ms-error, #f14c4c);
+}
+
+@keyframes ms-term-setup-flow {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes ms-term-setup-shine {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.ms-term-setup-log {
+  font-family: var(--ms-font-mono, monospace);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ms-text-faded);
+  background: var(--ms-bg-main);
+  border: 1px solid var(--ms-border-light);
+  border-radius: 6px;
+  padding: 7px 10px;
+  word-break: break-word;
+}
+
+.ms-term-setup-note {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ms-text-faded);
+  opacity: 0.88;
+}
+
+.ms-term-setup-footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-term-setup-bar-fill--running,
+  .ms-term-setup-bar-fill--running::after {
+    animation: none;
+  }
+}

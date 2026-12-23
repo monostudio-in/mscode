@@ -132,8 +132,12 @@ function createDefaultExecutor(): DebugRuntimeExecutor {
       return await job.result;
     },
     async ensureProotRootfs() {
-      if (typeof NativeTerminal.ensureProotRootfs === 'function') {
-        await NativeTerminal.ensureProotRootfs({});
+      const { ensureTerminalEnvironmentReady } = await import(
+        '@/features/termis/components/terminal/core/terminalSetupManager'
+      );
+      const res = await ensureTerminalEnvironmentReady({ runtime: 'proot' });
+      if (!res.ok) {
+        throw new Error(res.error || 'Alpine Linux rootfs setup failed.');
       }
     },
     async pkgInstall(packages) {

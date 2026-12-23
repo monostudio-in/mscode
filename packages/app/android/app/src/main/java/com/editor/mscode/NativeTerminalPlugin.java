@@ -159,10 +159,36 @@ public class NativeTerminalPlugin extends Plugin {
     @PluginMethod
     public void checkSetup(PluginCall call) {
         if (!checkService(call)) return;
+        RootfsManager rootfsMgr = new RootfsManager(getContext());
         JSObject ret = new JSObject();
         ret.put("isReady", terminalService.isRootfsReady());
         ret.put("bootstrapReady", terminalService.isBootstrapReady());
+        ret.put("alpineReady", rootfsMgr.isAlpineReady());
         ret.put("prefix", terminalService.getPrefixPath());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getAlpineInfo(PluginCall call) {
+        RootfsManager rootfsMgr = new RootfsManager(getContext());
+        boolean installed = rootfsMgr.isAlpineReady();
+        String version = "";
+        if (installed) {
+            try {
+                java.io.File releaseFile = new java.io.File(rootfsMgr.getRootfsPath(), "etc/alpine-release");
+                if (releaseFile.isFile()) {
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(releaseFile))) {
+                        String line = br.readLine();
+                        if (line != null) version = line.trim();
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        String arch = getArch();
+        JSObject ret = new JSObject();
+        ret.put("installed", installed);
+        if (!version.isEmpty()) ret.put("version", version);
+        if (arch != null) ret.put("arch", arch);
         call.resolve(ret);
     }
 
@@ -646,8 +672,18 @@ public class NativeTerminalPlugin extends Plugin {
         new Thread(() -> {
             try {
                 RootfsManager rootfsMgr = new RootfsManager(getContext());
+                boolean alreadyAlpineReady = rootfsMgr.isAlpineReady();
+                if (!alreadyAlpineReady) {
+                    emitSetupLog("Checking Alpine Linux runtime binaries…");
+                }
                 rootfsMgr.ensureBinaries(arch);
+                if (!alreadyAlpineReady) {
+                    emitSetupLog("Downloading & extracting Alpine Linux rootfs…");
+                }
                 rootfsMgr.ensureRootfs(arch);
+                if (!alreadyAlpineReady && rootfsMgr.isAlpineReady()) {
+                    emitSetupLog("Alpine Linux rootfs installed.");
+                }
                 JSObject ret = new JSObject();
                 ret.put("ready", rootfsMgr.isAlpineReady());
                 ret.put("path", rootfsMgr.getRootfsPath());
@@ -657,6 +693,12 @@ public class NativeTerminalPlugin extends Plugin {
                 call.reject("ensureProotRootfs failed: " + e.getMessage(), e);
             }
         }, "ensure-proot-rootfs").start();
+    }
+
+    private void emitSetupLog(String message) {
+        JSObject o = new JSObject();
+        o.put("message", message);
+        notifyListeners("onLog", o);
     }
 
     @PluginMethod

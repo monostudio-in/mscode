@@ -160,18 +160,11 @@ async function ensureBackendReadyWithoutGlobalSwitch(backend: TerminalBackend): 
     if (!onboarding.hasCompletedTerminalOnboarding()) {
       await onboarding.waitForTerminalOnboarding();
     }
-    try {
-      const ready = await NativeTerminal.ensureProotRootfs?.({});
-      if (ready && ready.ready === false) return true;
-    } catch {
-      useNotificationStore.getState().addNotification({
-        type: 'info',
-        title: 'Linux setup',
-        source: 'Terminal',
-        message: 'Setting up Alpine Linux… Progress is shown in Terminal.',
-      });
-      return true;
-    }
+    const { ensureTerminalEnvironmentReady } = await import(
+      '@/features/termis/components/terminal/core/terminalSetupManager'
+    );
+    const res = await ensureTerminalEnvironmentReady({ runtime: 'proot' });
+    return !res.ok;
   }
   return false;
 }

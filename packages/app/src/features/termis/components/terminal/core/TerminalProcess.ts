@@ -57,7 +57,12 @@ interface NativeTerminalPlugin {
    * 
    * @returns Analytical structure detailing system environment state profiles.
    */
-  checkSetup(): Promise<{ isReady: boolean }>;
+  checkSetup(): Promise<{
+    isReady: boolean;
+    bootstrapReady?: boolean;
+    alpineReady?: boolean;
+    prefix?: string;
+  }>;
 
   /**
    * Compiles, structures, or constructs environment paths during early lifecycle execution phases.
