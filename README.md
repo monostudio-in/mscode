@@ -1,7 +1,7 @@
 <div align="center">
   <img src="packages/app/public/mono-default.png" alt="Mono Studio Logo" width="128">
   <h1>Mono Studio v3</h1>
-  <p>A next-generation mobile IDE and powerful extension ecosystem.</p>
+  <p>A simple mobile IDE with extension ecosystem.</p>
 
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
   [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/monostudio-org/mscode/pulls)
@@ -12,7 +12,7 @@
 
 ## Overview
  
-Mono Studio is an advanced code editor designed like vscode alternative. Built with a highly modular architecture, Integrated Git version control, Language Server Protocol (LSP) support, Extension Environements and Dual terminal environment.
+Mono Studio is an code editor designed like vscode. Git SCM, LSP, Extensions and Dual terminal environment.
 
 ## Mono Studio (MS Code)
 #### Features & Docs Overview
@@ -103,32 +103,26 @@ Join [Telegram](https://t.me/monostudio_in) for Latest Release , Support & Updat
 
 ## Key Features
 
-Based on a strictly typed, modular architecture, Mono Studio offers the following core capabilities:
+Based on typed, modular architecture, Mono Studio offers the following core capabilities:
 
-* **Advanced Editor (Mono Editor based):** 
-  * Full-featured code editor with syntax highlighting and auto-completion.
-  * Mobile-first touch interactions (Teardrops, Touch Scroll, Touch Interceptors).
+* **Editor:** 
+  * Code editor with syntax highlighting , auto save and auto completion.
   * Diff Editor, Breadcrumbs, Minimap, and Sticky Highlights.
-  * Auto-save and background backup state management.
-* **Integrated Explorer:**
-  * File tree with inline input and empty workspace handling.
-  * Workspace symbol navigation and generic tree view capabilities.
-* **Extension Ecosystem:**
-  * Dedicated Extension Host and API runtime.
-  * In-app Marketplace for searching, installing, and managing `.msxt` extensions.
-  * Support for dynamic contributions and custom runtime configurations.
+* **Explorer:**
+  * File tree view with icons view.
+* **Extension:**
+  * Search , Install Extensions.
 * **Version Control (Git):**
-  * Built-in Git backend with branch management and remote synchronization.
-  * Commit history tracking, changed file viewing, and Git status indicators.
+  * Git backend with branch management and remote sync.
+  * Commit history tracking, changed file viewing, and Git status.
 * **Language Server Protocol (LSP):**
-  * Built-in process managers for multiple language servers.
-  * First-class support for C/C++, Python, HTML, CSS, JSON, and JS/TS.
+  * Process managers for multiple language servers.
 * **Termis (Terminal & Output):**
-  * Integrated Terminal (Alpine Based)
-  * Output panels, problem matchers, and automated task execution.
+  * Integrated Terminal (Alpine | Termux Bootstrap)
+  * Output panels, problem, and task.
 * **Customization:**
-  * Comprehensive settings UI with schema validation.
-  * Configurable keybindings and a dynamic status bar.
+  * Widget & live settings easily understandable for newbie
+  * keybindings and status bar.
 
 ## Architecture
 
