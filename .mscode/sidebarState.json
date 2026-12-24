@@ -12,7 +12,8 @@
       },
       "hidden": {
         "symbols": true,
-        "timeline": true
+        "timeline": true,
+        "recent-opened": true
       }
     },
     "extensions": {

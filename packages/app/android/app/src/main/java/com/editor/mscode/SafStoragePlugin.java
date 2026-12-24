@@ -194,7 +194,7 @@ public class SafStoragePlugin extends Plugin {
     }
 
     /**
-     * Delete a SAF document or folder URI.
+     * Delete a SAF document or folder URI (falls back to bottom-up recursive delete for non-empty dirs).
      */
     @PluginMethod
     public void deleteDocument(PluginCall call) {
@@ -205,7 +205,9 @@ public class SafStoragePlugin extends Plugin {
         }
         try {
             ContentResolver resolver = getContext().getContentResolver();
-            boolean deleted = DocumentsContract.deleteDocument(resolver, Uri.parse(uriStr));
+            boolean deleted = SafDocumentIo.deleteDocumentRecursive(
+                getContext(), resolver, Uri.parse(uriStr)
+            );
             if (!deleted) {
                 call.reject("delete_returned_false");
                 return;
@@ -219,7 +221,7 @@ public class SafStoragePlugin extends Plugin {
     }
 
     /**
-     * Rename a SAF document or folder URI.
+     * Rename a SAF document or folder URI (falls back to raw-byte copy + delete when provider rejects rename).
      */
     @PluginMethod
     public void renameDocument(PluginCall call) {
@@ -236,8 +238,54 @@ public class SafStoragePlugin extends Plugin {
             ret.put("ok", true);
             ret.put("uri", renamed != null ? renamed.toString() : uriStr);
             call.resolve(ret);
+        } catch (Exception renameErr) {
+            try {
+                call.resolve(SafDocumentIo.moveDocument(getContext(), uriStr, null, newName));
+            } catch (Exception ignored) {
+                call.reject(renameErr.getMessage() != null ? renameErr.getMessage() : "saf_rename_failed");
+            }
+        }
+    }
+
+    /**
+     * Move (or rename) a SAF document or directory URI into destUri.
+     * Uses native renameDocument / moveDocument first, then falls back to raw-byte copy + delete.
+     */
+    @PluginMethod
+    public void moveDocument(PluginCall call) {
+        String uriStr = call.getString("uri");
+        String destUriStr = call.getString("destUri");
+        String newName = call.getString("newName");
+        if (uriStr == null || uriStr.isEmpty()) {
+            call.reject("uri required");
+            return;
+        }
+        if ((destUriStr == null || destUriStr.isEmpty()) && (newName == null || newName.isEmpty())) {
+            call.reject("destUri or newName required");
+            return;
+        }
+        try {
+            call.resolve(SafDocumentIo.moveDocument(getContext(), uriStr, destUriStr, newName));
         } catch (Exception e) {
-            call.reject(e.getMessage() != null ? e.getMessage() : "saf_rename_failed");
+            call.reject(e.getMessage() != null ? e.getMessage() : "saf_move_failed");
+        }
+    }
+
+    /**
+     * Recursively copy a SAF document or directory URI to destUri using raw byte streams.
+     */
+    @PluginMethod
+    public void copyDocument(PluginCall call) {
+        String uriStr = call.getString("uri");
+        String destUriStr = call.getString("destUri");
+        if (uriStr == null || uriStr.isEmpty() || destUriStr == null || destUriStr.isEmpty()) {
+            call.reject("uri and destUri required");
+            return;
+        }
+        try {
+            call.resolve(SafDocumentIo.copyDocument(getContext(), uriStr, destUriStr));
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "saf_copy_failed");
         }
     }
 

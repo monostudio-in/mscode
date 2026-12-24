@@ -24,21 +24,71 @@ export function normalizePath(p: string): string {
   return cleaned;
 }
 
-/** Return the parent directory of a normalized path. */
+function decodeSafDocId(uri: string): string | null {
+  if (!uri.startsWith('content://')) return null;
+  const docIdx = uri.indexOf('/document/');
+  const raw =
+    docIdx !== -1
+      ? uri.slice(docIdx + '/document/'.length)
+      : uri.includes('/tree/')
+        ? uri.slice(uri.indexOf('/tree/') + '/tree/'.length)
+        : null;
+  if (raw === null) return null;
+  try {
+    return decodeURIComponent(raw).replace(/\/+$/, '');
+  } catch {
+    return raw.replace(/\/+$/, '');
+  }
+}
+
+/** Return the parent directory of a normalized path (including SAF `content://` URIs). */
 export function getParentDirPath(p: string): string {
   const norm = normalizePath(p);
+  if (norm.startsWith('content://')) {
+    const docMarker = norm.indexOf('/document/');
+    if (docMarker !== -1) {
+      const prefix = norm.slice(0, docMarker + '/document/'.length);
+      const encodedDocId = norm.slice(docMarker + '/document/'.length);
+      const syntheticSlash = encodedDocId.lastIndexOf('/');
+      if (syntheticSlash > 0) {
+        return prefix + encodedDocId.slice(0, syntheticSlash);
+      }
+      const lower = encodedDocId.toLowerCase();
+      const lastSep = lower.lastIndexOf('%2f');
+      if (lastSep > 0) {
+        return prefix + encodedDocId.slice(0, lastSep);
+      }
+      const colonIdx = lower.lastIndexOf('%3a');
+      if (colonIdx !== -1 && encodedDocId.length > colonIdx + 3) {
+        return prefix + encodedDocId.slice(0, colonIdx + 3);
+      }
+    }
+    return norm;
+  }
   const idx = norm.lastIndexOf('/');
   if (idx <= 0) return '/';
   return norm.slice(0, idx);
 }
 
-/** True when `candidate` is strictly inside `ancestor` directory. */
+/** True when `candidate` is strictly inside `ancestor` directory (including SAF URIs). */
 export function isDescendantPath(ancestor: string, candidate: string): boolean {
   const a = normalizePath(ancestor);
   const c = normalizePath(candidate);
   if (a === c) return false;
   if (a === '/') return c.startsWith('/');
-  return c.startsWith(`${a}/`);
+  if (c.startsWith(`${a}/`)) return true;
+  if (a.startsWith('content://') && c.startsWith('content://')) {
+    const aAuth = a.slice('content://'.length).split('/')[0];
+    const cAuth = c.slice('content://'.length).split('/')[0];
+    if (aAuth === cAuth) {
+      const aId = decodeSafDocId(a);
+      const cId = decodeSafDocId(c);
+      if (aId && cId) {
+        return cId !== aId && cId.startsWith(`${aId}/`);
+      }
+    }
+  }
+  return false;
 }
 
 /**

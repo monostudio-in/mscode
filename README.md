@@ -1,6 +1,6 @@
 <div align="center">
   <img src="packages/app/public/mono-default.png" alt="Mono Studio Logo" width="128">
-  <h1>Mono Studio</h1>
+  <h1>Mono Studio v3</h1>
   <p>A next-generation mobile IDE and powerful extension ecosystem.</p>
 
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
@@ -12,7 +12,7 @@
 
 ## Overview
  
-Mono Studio is an advanced, cross-platform code editor designed to bring desktop-grade development capabilities to mobile and web environments. Built with a highly modular architecture, it features a robust extension ecosystem, integrated Git version control, Language Server Protocol (LSP) support, and a comprehensive terminal environment.
+Mono Studio is an advanced code editor designed like vscode alternative. Built with a highly modular architecture, Integrated Git version control, Language Server Protocol (LSP) support, Extension Environements and Dual terminal environment.
 
 ## Mono Studio (MS Code)
 #### Features & Docs Overview
@@ -23,11 +23,78 @@ Join [Telegram](https://t.me/monostudio_in) for Latest Release , Support & Updat
 
 --- 
 
-![Title Image Description](packages/app/public/title_image.png)
+<!-- ![Title Image Description](packages/app/public/title_image.png) -->
+
+<img width="1080" height="632" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/7862141c-449b-4846-8996-92462f0f2458" />
+
+<br>
+<hr> 
+<br>
+
+- Dual Terminal (on tablet preview)
+
+<img width="938" height="1247" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/a588cde3-c58e-4ad4-a84b-4c1a2fbc2773" />
+
+<br>
+<hr>
+<br>
+
+- Dual Terminal (on phone preview)
+
+<img width="1078" height="2357" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/2fb01a81-3644-40b2-a604-d52dfcc8cd05" />
+
+
+<br>
+<hr>
+<br>
+
+- LSP & Code Runner 
+
+<img width="1080" height="2400" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/7da87a7f-b85a-4014-a1c2-3e567c8ad319" />
+
+<br>
+<hr>
+<br>
+
+- Extensions
 
 <center>
   
-![Plugins_Mono_Studio_IDE](https://i.postimg.cc/vHhSDK7V/Screenshot-2026-07-30-17-18-30-83-6c6e2fc27b4df03aef2a9154790f7eee.jpg)
+<img width="1080" height="2353" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/2b56dcd2-127f-4d16-b08b-e98e15669d07" />
+
+<br>
+<hr>
+<br>
+
+- Split Preview - Explorer , Explorer Visualizer , Edtor Split (with preview) , Terminal
+
+<img width="1079" height="2352" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/03368ccc-e768-40eb-acc3-a1a55ecc2f89" />
+
+<br>
+<hr>
+<br>
+
+- Search with Explorer Visualizer
+
+<img width="1080" height="2400" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/9d1932c4-6c18-45fa-a314-3a06f6f87d55" />
+
+<br>
+<hr>
+<br>
+
+- Customizable , Visual Live Widgets and Settings
+
+<img width="1080" height="2252" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/b8b6090b-7629-4df3-a5ad-990f0661fff9" />
+
+
+<br>
+<hr>
+<br>
+
+- Search Editor (Top Performance) 
+
+<img width="1079" height="2244" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/b963f4e6-0e18-4231-94c1-28dfe99ec4bb" />
+
 
 </center>
 
@@ -56,9 +123,6 @@ Based on a strictly typed, modular architecture, Mono Studio offers the followin
 * **Termis (Terminal & Output):**
   * Integrated Terminal (Alpine Based)
   * Output panels, problem matchers, and automated task execution.
-* **Cross-Platform Core:**
-  * Platform-agnostic interfaces for File Systems and Search Engines.
-  * Native implementations for both Android and Web environments.
 * **Customization:**
   * Comprehensive settings UI with schema validation.
   * Configurable keybindings and a dynamic status bar.
@@ -143,7 +207,6 @@ If you find a bug or have an idea for a new feature, please use our issue tracke
 
 ## License
 
-This project is proprietary. All rights are reserved by Mono Studio. 
-Commercial use, modification, distribution, or publishing of this software (including but not limited to app stores) is strictly prohibited without explicit written permission.
+This project is open-source and licensed under the [MIT License](LICENSE).
 
-See the `LICENSE.txt` file for complete details.
+Copyright (c) 2026 Mono Studio.

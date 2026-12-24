@@ -4,6 +4,7 @@
 import { create } from 'zustand';
 import { ANALYTICS_STORES, openAnalyticsDb } from '@/core/services/analyticsDb';
 import { formatTime, t } from '@/core/l10n';
+import { getDisplayBaseName } from '@/features/workspace/workspacePathResolver';
 
 export interface FileMetadataRecord {
   path: string;
@@ -27,9 +28,20 @@ export interface FileAnalyticsSummary {
 
 const STORE_NAME = ANALYTICS_STORES.FILE_METADATA;
 
+const RAW_ENCODED_NAME_RE = /%2[fF]|%252[fF]|%3[aA]|^content:\/+/i;
+
 export function normalizeMetadataPath(rawPath: string): string {
   if (!rawPath) return '';
-  const cleaned = rawPath.replace(/\\/g, '/').replace(/\/+/g, '/');
+  const trimmed = rawPath.trim().replace(/\\/g, '/');
+  if (/^content:\/+/i.test(trimmed)) {
+    const rest = trimmed.replace(/^content:\/+/i, '').replace(/\/+/g, '/');
+    return `content://${rest.length > 1 ? rest.replace(/\/+$/, '') : rest}`;
+  }
+  if (/^file:\/+/i.test(trimmed)) {
+    const rest = trimmed.replace(/^file:\/+/i, '').replace(/\/+/g, '/');
+    return `file:///${rest.replace(/^\/+/, '').replace(/\/+$/, '')}`;
+  }
+  const cleaned = trimmed.replace(/\/+/g, '/');
   if (cleaned === '/') return '/';
   return cleaned.replace(/\/+$/, '');
 }
@@ -42,10 +54,19 @@ export function isTrackableFilePath(filePath?: string | null): filePath is strin
   return true;
 }
 
-function getFileName(path: string): string {
+function resolveCleanMetadataName(path: string, existingName?: string): string {
+  if (existingName && !RAW_ENCODED_NAME_RE.test(existingName)) {
+    return existingName;
+  }
+  const decoded = getDisplayBaseName(path);
+  if (decoded) return decoded;
   const norm = normalizeMetadataPath(path);
   const idx = norm.lastIndexOf('/');
   return idx >= 0 ? norm.slice(idx + 1) || norm : norm;
+}
+
+function getFileName(path: string): string {
+  return resolveCleanMetadataName(path);
 }
 
 // Fast in-memory cache (source of truth after hydration)
@@ -110,14 +131,20 @@ export async function initFileMetadataService(): Promise<void> {
       });
 
       const mergedSnapshot: Record<string, FileMetadataRecord> = {};
+      const staleKeysToDelete: string[] = [];
       for (const rec of all) {
         const normPath = normalizeMetadataPath(rec.path);
+        const cleanRecName = resolveCleanMetadataName(normPath, rec.name);
+        const needsRepair = normPath !== rec.path || cleanRecName !== rec.name;
+        if (normPath !== rec.path) {
+          staleKeysToDelete.push(rec.path);
+        }
         const existingInMem = memoryCache.get(normPath);
         if (existingInMem) {
           // Merge records written in-memory before hydration finished
           const merged: FileMetadataRecord = {
             path: normPath,
-            name: existingInMem.name || rec.name || getFileName(normPath),
+            name: resolveCleanMetadataName(normPath, existingInMem.name || cleanRecName),
             workspacePath: existingInMem.workspacePath ?? rec.workspacePath ?? null,
             createdAt: Math.min(existingInMem.createdAt, rec.createdAt || existingInMem.createdAt),
             lastOpened: Math.max(existingInMem.lastOpened ?? 0, rec.lastOpened ?? 0) || undefined,
@@ -129,10 +156,20 @@ export async function initFileMetadataService(): Promise<void> {
           mergedSnapshot[normPath] = merged;
           void persistRecord(merged);
         } else {
-          const normalizedRec = { ...rec, path: normPath };
+          const normalizedRec: FileMetadataRecord = {
+            ...rec,
+            path: normPath,
+            name: cleanRecName,
+          };
           memoryCache.set(normPath, normalizedRec);
           mergedSnapshot[normPath] = normalizedRec;
+          if (needsRepair) {
+            void persistRecord(normalizedRec);
+          }
         }
+      }
+      if (staleKeysToDelete.length > 0) {
+        void deleteKeysFromDb(staleKeysToDelete);
       }
 
       for (const [key, val] of memoryCache.entries()) {
@@ -203,6 +240,7 @@ export function recordFileOpened(
   const next: FileMetadataRecord = prev
     ? {
         ...prev,
+        name: resolveCleanMetadataName(norm, prev.name),
         workspacePath: workspacePath ?? prev.workspacePath,
         lastOpened: now,
         openCount: prev.openCount + 1,
@@ -235,6 +273,7 @@ export function recordFileEdited(
   const next: FileMetadataRecord = prev
     ? {
         ...prev,
+        name: resolveCleanMetadataName(norm, prev.name),
         workspacePath: workspacePath ?? prev.workspacePath,
         lastEdited: now,
         lastOpened: prev.lastOpened ?? now,

@@ -7,6 +7,7 @@ import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { getSymbolIconName, getSymbolCategoryName } from '@/core/symbols/utils/iconMap';
 import { getFlatSymbols, getActiveEditor } from '@/core/services/symbolService';
 import { useRecentStore } from '@/store/recentStore';
+import { formatFriendlyPath, getDisplayBaseName } from '@/features/workspace/workspacePathResolver';
 import { useExplorerStore } from '@/features/explorer/store/exploreStore';
 import { keybindingManager } from '@/core/keybindings/keybindingManager';
 
@@ -94,11 +95,22 @@ export function usePaletteProviders(editor: any) {
 
         const normalizedSearch = search.toLowerCase();
         const items = recents
-          .filter(w => w.name.toLowerCase().includes(normalizedSearch) || w.path.toLowerCase().includes(normalizedSearch))
-          .map(w => ({
+          .map(w => {
+            const friendlyPath = formatFriendlyPath(w.path) || w.path;
+            const decodedName = getDisplayBaseName(w.path, w.name) || w.name;
+            const cleanName = w.name && !/%2[fF]|%252[fF]|%3[aA]|^content:\/+/i.test(w.name)
+              ? w.name
+              : decodedName;
+            return { w, cleanName, friendlyPath };
+          })
+          .filter(({ cleanName, friendlyPath }) =>
+            cleanName.toLowerCase().includes(normalizedSearch) ||
+            friendlyPath.toLowerCase().includes(normalizedSearch),
+          )
+          .map(({ w, cleanName, friendlyPath }) => ({
             id: `recent-${w.path}`,
-            label: w.name,
-            description: w.path,
+            label: cleanName,
+            description: friendlyPath,
             leftIcon: 'folder',
             onSelect: async () => {
               const { setWorkspace, triggerRefresh } = useExplorerStore.getState();

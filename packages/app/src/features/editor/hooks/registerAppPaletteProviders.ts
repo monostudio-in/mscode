@@ -30,10 +30,12 @@ import {
   getAllFileMetadata,
   formatLastEditedLabel,
   initFileMetadataService,
+  normalizeMetadataPath,
 } from '@/core/services/fileMetadataService';
 import { confirmAndOpenFileWithBinaryGuard } from '@/core/services/binaryFileGuard';
 import { detectMediaMode } from '@/core/media/mediaKinds';
 import {
+  formatFriendlyPath,
   getDisplayBaseName,
   resolveRelativePath,
 } from '@/features/workspace/workspacePathResolver';
@@ -66,8 +68,18 @@ let workspaceFileCache: CachedWorkspaceFiles | null = null;
 const WORKSPACE_CACHE_TTL_MS = 12_000;
 const MAX_WALK_FILES = 1200;
 
+const ENCODED_LABEL_RE = /%2[fF]|%252[fF]|%3[aA]|^content:\/+/i;
+
+function resolveCleanLabel(filePath: string, candidate?: string): string {
+  if (candidate && !ENCODED_LABEL_RE.test(candidate)) {
+    return candidate;
+  }
+  return getDisplayBaseName(filePath, candidate || filePath);
+}
+
 function toRelativePath(fullPath: string, root: string | null): string {
-  return resolveRelativePath(fullPath, root);
+  const rel = resolveRelativePath(fullPath, root);
+  return formatFriendlyPath(rel) || rel;
 }
 
 function getFileName(filePath: string): string {
@@ -384,23 +396,26 @@ async function buildRecentFilesItems(filter: string, maxItems = 50): Promise<Qui
 
   for (const rec of getAllFileMetadata()) {
     if (!rec.path || rec.path.startsWith('mscode://') || rec.path.startsWith('untitled')) continue;
+    const normPath = normalizeMetadataPath(rec.path);
     const ts = Math.max(rec.lastOpened ?? 0, rec.lastEdited ?? 0, rec.createdAt ?? 0);
-    byPath.set(rec.path, {
-      path: rec.path,
-      name: rec.name || getFileName(rec.path),
-      ts,
-      isOpen: false,
-      isDirty: false,
+    const prev = byPath.get(normPath);
+    byPath.set(normPath, {
+      path: normPath,
+      name: resolveCleanLabel(normPath, rec.name || prev?.name),
+      ts: Math.max(prev?.ts ?? 0, ts),
+      isOpen: Boolean(prev?.isOpen),
+      isDirty: Boolean(prev?.isDirty),
     });
   }
 
   for (const tab of openTabs) {
     if (!tab.filePath || tab.filePath.startsWith('mscode://')) continue;
-    const prev = byPath.get(tab.filePath);
+    const normPath = normalizeMetadataPath(tab.filePath);
+    const prev = byPath.get(normPath);
     const isDirty = Boolean(viewStates[tab.id]?.isDirty);
-    byPath.set(tab.filePath, {
-      path: tab.filePath,
-      name: tab.title || getFileName(tab.filePath),
+    byPath.set(normPath, {
+      path: normPath,
+      name: resolveCleanLabel(normPath, tab.title || prev?.name),
       ts: Math.max(prev?.ts ?? 0, Date.now() - 1),
       isOpen: true,
       isDirty,
@@ -626,22 +641,25 @@ export function useAppPaletteProviders() {
 
         // Also include recent files outside current workspace if matched
         for (const rec of recentMeta) {
-          if (!rec.path || seen.has(rec.path)) continue;
-          const rel = toRelativePath(rec.path, root);
-          const best = Math.max(fuzzyScore(fileQuery, rec.name) * 1.3, fuzzyScore(fileQuery, rel));
+          if (!rec.path) continue;
+          const normPath = normalizeMetadataPath(rec.path);
+          if (seen.has(normPath)) continue;
+          const rel = toRelativePath(normPath, root);
+          const cleanName = resolveCleanLabel(normPath, rec.name);
+          const best = Math.max(fuzzyScore(fileQuery, cleanName) * 1.3, fuzzyScore(fileQuery, rel));
           if (best < 0) continue;
-          seen.add(rec.path);
+          seen.add(normPath);
           results.push({
             score: best,
             item: {
-              id: `recent-file-${rec.path}`,
-              label: rec.name,
+              id: `recent-file-${normPath}`,
+              label: cleanName,
               inlineDetail: targetLine ? `:${targetLine}` : undefined,
               description: getParentDir(rel) || rel,
               suffix: t('recent'),
-              fileIconName: rec.name,
-              fileIconPath: rec.path,
-              onSelect: () => openFileAndJump(rec.path, targetLine, targetCol),
+              fileIconName: cleanName,
+              fileIconPath: normPath,
+              onSelect: () => openFileAndJump(normPath, targetLine, targetCol),
             },
           });
         }
@@ -989,12 +1007,13 @@ export function useAppPaletteProviders() {
         return filtered.map(({ tab, rel }) => {
           const isDirty = Boolean(viewStates[tab.id]?.isDirty);
           const isActive = tab.id === activeTabId;
+          const cleanTitle = tab.filePath ? resolveCleanLabel(tab.filePath, tab.title) : tab.title;
           return {
             id: `edt-${tab.id}`,
-            label: tab.title,
+            label: cleanTitle,
             inlineDetail: isDirty ? t('● unsaved') : isActive ? t('active') : undefined,
             description: rel ? getParentDir(rel) || rel : tab.type,
-            fileIconName: tab.type === 'code' ? tab.title : undefined,
+            fileIconName: tab.type === 'code' ? cleanTitle : undefined,
             fileIconPath: tab.filePath,
             leftIcon: tab.type !== 'code' ? tab.icon || 'file' : undefined,
             rightIcon: 'close',

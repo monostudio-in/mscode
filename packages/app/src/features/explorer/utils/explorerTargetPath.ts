@@ -7,11 +7,20 @@ export interface ExplorerSelectedItemRef {
   isDirectory: boolean;
 }
 
-const VIRTUAL_URI_SCHEME_RE = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//;
+const VIRTUAL_URI_SCHEME_RE = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/+/;
 const ALLOWED_DISK_URI_SCHEMES = new Set(['file', 'ms-storage', 'content']);
 
 function normSlashes(raw: string): string {
-  const cleaned = raw.replace(/\\/g, '/').replace(/\/+/g, '/');
+  const replaced = raw.replace(/\\/g, '/');
+  const schemeMatch = VIRTUAL_URI_SCHEME_RE.exec(replaced);
+  let cleaned: string;
+  if (schemeMatch) {
+    const scheme = schemeMatch[1]!;
+    const rest = replaced.slice(schemeMatch[0].length).replace(/\/+/g, '/');
+    cleaned = `${scheme}://${rest}`;
+  } else {
+    cleaned = replaced.replace(/\/+/g, '/');
+  }
   if (cleaned.length > 1 && cleaned.endsWith('/')) {
     return cleaned.slice(0, -1);
   }
@@ -40,6 +49,28 @@ export function isVirtualOrInternalPath(rawPath?: string | null): boolean {
   return false;
 }
 
+function decodeSafIdForCompare(uri: string): string {
+  const docIdx = uri.indexOf('/document/');
+  if (docIdx !== -1) {
+    const rest = uri.slice(docIdx + '/document/'.length);
+    try {
+      return decodeURIComponent(rest).replace(/\/+$/, '');
+    } catch {
+      return rest.replace(/\/+$/, '');
+    }
+  }
+  const treeIdx = uri.indexOf('/tree/');
+  if (treeIdx !== -1) {
+    const rest = uri.slice(treeIdx + '/tree/'.length);
+    try {
+      return decodeURIComponent(rest).replace(/\/+$/, '');
+    } catch {
+      return rest.replace(/\/+$/, '');
+    }
+  }
+  return uri;
+}
+
 /**
  * Checks whether `candidatePath` is a valid real filesystem path belonging to
  * `workspacePath` (or any real path if `workspacePath` is null).
@@ -55,11 +86,60 @@ export function isSelectableExplorerPath(
   const normWs = normSlashes(workspacePath.trim());
   if (!normCandidate || !normWs) return false;
   if (normWs === '/') return normCandidate.startsWith('/');
-  return normCandidate === normWs || normCandidate.startsWith(`${normWs}/`);
+  if (normCandidate === normWs || normCandidate.startsWith(`${normWs}/`)) return true;
+
+  if (normCandidate.startsWith('content://') && normWs.startsWith('content://')) {
+    const candAuth = normCandidate.slice('content://'.length).split('/')[0];
+    const wsAuth = normWs.slice('content://'.length).split('/')[0];
+    if (candAuth === wsAuth) {
+      const candId = decodeSafIdForCompare(normCandidate);
+      const wsId = decodeSafIdForCompare(normWs);
+      return candId === wsId || candId.startsWith(`${wsId}/`);
+    }
+  }
+  return false;
 }
 
 function parentDirOf(rawPath: string): string {
   const norm = normSlashes(rawPath);
+  if (norm.startsWith('content://')) {
+    const docMarker = norm.indexOf('/document/');
+    if (docMarker !== -1) {
+      const prefix = norm.slice(0, docMarker + '/document/'.length);
+      const encodedDocId = norm.slice(docMarker + '/document/'.length);
+      const syntheticSlash = encodedDocId.lastIndexOf('/');
+      if (syntheticSlash > 0) {
+        return prefix + encodedDocId.slice(0, syntheticSlash);
+      }
+      const treeMarker = norm.indexOf('/tree/');
+      const treeDocId =
+        treeMarker !== -1 && treeMarker < docMarker
+          ? norm.slice(treeMarker + '/tree/'.length, docMarker)
+          : null;
+      const lowerDocId = encodedDocId.toLowerCase();
+      if (treeDocId && lowerDocId === treeDocId.toLowerCase()) {
+        return norm;
+      }
+      const lastSep = lowerDocId.lastIndexOf('%2f');
+      if (lastSep > 0) {
+        const candidate = encodedDocId.slice(0, lastSep);
+        if (treeDocId && candidate.length < treeDocId.length) {
+          return prefix + treeDocId;
+        }
+        return prefix + candidate;
+      }
+      const colonIdx = lowerDocId.lastIndexOf('%3a');
+      if (colonIdx !== -1 && encodedDocId.length > colonIdx + 3) {
+        const candidate = encodedDocId.slice(0, colonIdx + 3);
+        if (treeDocId && candidate.length < treeDocId.length) {
+          return prefix + treeDocId;
+        }
+        return prefix + candidate;
+      }
+      return norm;
+    }
+    return norm;
+  }
   const schemeMatch = VIRTUAL_URI_SCHEME_RE.exec(norm);
   if (schemeMatch) {
     const prefix = `${schemeMatch[1]}://`;

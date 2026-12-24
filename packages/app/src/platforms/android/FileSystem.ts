@@ -58,6 +58,8 @@ interface SafStorageBridge {
   createDirectory: (opts: { uri: string }) => Promise<{ ok: boolean; uri?: string }>;
   deleteDocument: (opts: { uri: string }) => Promise<{ ok: boolean }>;
   renameDocument: (opts: { uri: string; newName: string }) => Promise<{ ok: boolean; uri?: string }>;
+  moveDocument?: (opts: { uri: string; destUri: string; newName: string }) => Promise<{ ok: boolean; uri?: string }>;
+  copyDocument?: (opts: { uri: string; destUri: string }) => Promise<{ ok: boolean; uri?: string }>;
   copyUriToPath: (opts: { uri: string; destPath: string; recursive?: boolean }) => Promise<{ ok: boolean; path?: string }>;
 }
 
@@ -74,24 +76,186 @@ function safeDecodeURIComponent(value: string): string {
   }
 }
 
+/** Matches canonical `content://...` and corrupted single-slash `content:/...` URIs. */
+function isSafUri(path: string): boolean {
+  return /^content:\/+/i.test(path);
+}
+
+/**
+ * Repairs `content:/...` scheme collapse caused by generic slash normalization
+ * and trims redundant trailing slashes outside the scheme prefix.
+ */
+function normalizeSafUri(path: string): string {
+  let clean = path.trim().replace(/\\/g, '/');
+  if (/^content:\/+/i.test(clean)) {
+    clean = clean.replace(/^content:\/+/i, 'content://');
+  }
+  while (clean.length > 'content://'.length && clean.endsWith('/')) {
+    clean = clean.slice(0, -1);
+  }
+  return clean;
+}
+
+function getSafAuthority(uri: string): string {
+  const norm = normalizeSafUri(uri);
+  const rest = norm.slice('content://'.length);
+  const slash = rest.indexOf('/');
+  return slash === -1 ? rest : rest.slice(0, slash);
+}
+
+function decodeSafDocId(uri: string): string | null {
+  const norm = normalizeSafUri(uri);
+  if (!isSafUri(norm)) return null;
+  const docIdx = norm.indexOf('/document/');
+  if (docIdx !== -1) {
+    const raw = norm.slice(docIdx + '/document/'.length);
+    const slashIdx = raw.indexOf('/');
+    if (slashIdx > 0 && slashIdx < raw.length - 1) {
+      const base = safeDecodeURIComponent(raw.slice(0, slashIdx));
+      const tail = raw.slice(slashIdx + 1).replace(/^\/+|\/+$/g, '');
+      const sep = base.endsWith('/') || base.endsWith(':') ? '' : '/';
+      return `${base}${sep}${tail}`;
+    }
+    return safeDecodeURIComponent(slashIdx > 0 ? raw.slice(0, slashIdx) : raw);
+  }
+  const treeIdx = norm.indexOf('/tree/');
+  if (treeIdx !== -1) {
+    const raw = norm.slice(treeIdx + '/tree/'.length);
+    const slashIdx = raw.indexOf('/');
+    if (slashIdx > 0 && slashIdx < raw.length - 1) {
+      const base = safeDecodeURIComponent(raw.slice(0, slashIdx));
+      const tail = raw.slice(slashIdx + 1).replace(/^\/+|\/+$/g, '');
+      const sep = base.endsWith('/') || base.endsWith(':') ? '' : '/';
+      return `${base}${sep}${tail}`;
+    }
+    return safeDecodeURIComponent(slashIdx > 0 ? raw.slice(0, slashIdx) : raw);
+  }
+  return null;
+}
+
+function getSafParentUri(uri: string): string | null {
+  const norm = normalizeSafUri(uri);
+  if (!isSafUri(norm)) return null;
+
+  const docMarker = '/document/';
+  const docIdx = norm.indexOf(docMarker);
+  if (docIdx !== -1) {
+    const prefix = norm.slice(0, docIdx + docMarker.length);
+    const afterDoc = norm.slice(docIdx + docMarker.length);
+    // Synthetic `<parentDocUri>/<childRelPath>`
+    const syntheticSlash = afterDoc.indexOf('/');
+    if (syntheticSlash > 0 && syntheticSlash < afterDoc.length - 1) {
+      const rel = afterDoc.slice(syntheticSlash + 1);
+      const lastRelSlash = rel.lastIndexOf('/');
+      if (lastRelSlash > 0) {
+        return `${prefix}${afterDoc.slice(0, syntheticSlash)}/${rel.slice(0, lastRelSlash)}`;
+      }
+      return `${prefix}${afterDoc.slice(0, syntheticSlash)}`;
+    }
+    // Canonical encoded doc ID (`...%2Fchild` or `...%3Achild`)
+    const lower = afterDoc.toLowerCase();
+    const lastEncSlash = lower.lastIndexOf('%2f');
+    const lastEncColon = lower.lastIndexOf('%3a');
+    if (lastEncSlash > lastEncColon) {
+      return `${prefix}${afterDoc.slice(0, lastEncSlash)}`;
+    }
+    if (lastEncColon > 0) {
+      return `${prefix}${afterDoc.slice(0, lastEncColon + 3)}`;
+    }
+    return null;
+  }
+
+  const treeMarker = '/tree/';
+  const treeIdx = norm.indexOf(treeMarker);
+  if (treeIdx !== -1) {
+    const prefix = norm.slice(0, treeIdx + treeMarker.length);
+    const afterTree = norm.slice(treeIdx + treeMarker.length);
+    const syntheticSlash = afterTree.indexOf('/');
+    if (syntheticSlash > 0 && syntheticSlash < afterTree.length - 1) {
+      const rel = afterTree.slice(syntheticSlash + 1);
+      const lastRelSlash = rel.lastIndexOf('/');
+      if (lastRelSlash > 0) {
+        return `${prefix}${afterTree.slice(0, syntheticSlash)}/${rel.slice(0, lastRelSlash)}`;
+      }
+      return `${prefix}${afterTree.slice(0, syntheticSlash)}`;
+    }
+  }
+  return null;
+}
+
+function isSameSafParent(oldUri: string, newUri: string): boolean {
+  if (getSafAuthority(oldUri) !== getSafAuthority(newUri)) return false;
+  const oldParent = getSafParentUri(oldUri);
+  const newParent = getSafParentUri(newUri);
+  if (!oldParent || !newParent) return false;
+  const oldId = decodeSafDocId(oldParent);
+  const newId = decodeSafDocId(newParent);
+  if (oldId !== null && newId !== null) {
+    return oldId.replace(/\/+$/, '') === newId.replace(/\/+$/, '');
+  }
+  return oldParent === newParent;
+}
+
+function isSafDescendantUri(ancestorUri: string, candidateUri: string): boolean {
+  if (getSafAuthority(ancestorUri) !== getSafAuthority(candidateUri)) return false;
+  const ancestorId = decodeSafDocId(ancestorUri);
+  const candidateId = decodeSafDocId(candidateUri);
+  if (!ancestorId || !candidateId) return false;
+  const a = ancestorId.replace(/\/+$/, '');
+  const c = candidateId.replace(/\/+$/, '');
+  return c === a || c.startsWith(`${a}/`) || (a.endsWith(':') && c.startsWith(a));
+}
+
 function extractDisplayName(cleanPath: string): string {
-  if (cleanPath.startsWith('content://')) {
-    const docIdx = cleanPath.indexOf('/document/');
+  if (isSafUri(cleanPath)) {
+    const norm = normalizeSafUri(cleanPath);
+    const docIdx = norm.indexOf('/document/');
     if (docIdx !== -1) {
-      const encodedId = cleanPath.slice(docIdx + '/document/'.length);
-      const lower = encodedId.toLowerCase();
+      const afterDoc = norm.slice(docIdx + '/document/'.length);
+      const syntheticSlash = afterDoc.indexOf('/');
+      if (syntheticSlash > 0 && syntheticSlash < afterDoc.length - 1) {
+        const rel = afterDoc.slice(syntheticSlash + 1);
+        const tail = rel.split('/').filter(Boolean).pop() || rel;
+        return safeDecodeURIComponent(tail);
+      }
+      const lower = afterDoc.toLowerCase();
       const sepIdx = lower.lastIndexOf('%2f');
       if (sepIdx >= 0) {
-        return safeDecodeURIComponent(encodedId.slice(sepIdx + 3));
+        return safeDecodeURIComponent(afterDoc.slice(sepIdx + 3));
       }
       const colonIdx = lower.lastIndexOf('%3a');
       if (colonIdx >= 0) {
-        return safeDecodeURIComponent(encodedId.slice(colonIdx + 3));
+        return safeDecodeURIComponent(afterDoc.slice(colonIdx + 3));
       }
-      return safeDecodeURIComponent(encodedId);
+      return safeDecodeURIComponent(afterDoc);
+    }
+    const treeIdx = norm.indexOf('/tree/');
+    if (treeIdx !== -1) {
+      const afterTree = norm.slice(treeIdx + '/tree/'.length);
+      const syntheticSlash = afterTree.indexOf('/');
+      if (syntheticSlash > 0 && syntheticSlash < afterTree.length - 1) {
+        const rel = afterTree.slice(syntheticSlash + 1);
+        const tail = rel.split('/').filter(Boolean).pop() || rel;
+        return safeDecodeURIComponent(tail);
+      }
+      const lower = afterTree.toLowerCase();
+      const sepIdx = lower.lastIndexOf('%2f');
+      if (sepIdx >= 0) {
+        return safeDecodeURIComponent(afterTree.slice(sepIdx + 3));
+      }
+      const colonIdx = lower.lastIndexOf('%3a');
+      if (colonIdx >= 0) {
+        return safeDecodeURIComponent(afterTree.slice(colonIdx + 3));
+      }
+      return safeDecodeURIComponent(afterTree);
     }
   }
   return cleanPath.split('/').filter(Boolean).pop() || cleanPath;
+}
+
+function joinSafSyntheticChild(parentUri: string, childName: string): string {
+  const norm = normalizeSafUri(parentUri);
+  return `${norm}/${childName}`;
 }
 
 /**
@@ -187,6 +351,51 @@ export class AndroidFileSystem implements IFileSystem {
   }
 
   /**
+   * Raw SAF copy fallback for providers (such as Termux DocumentsProvider) that do not
+   * implement native rename/move, or older APKs without native moveDocument/copyDocument.
+   * Always copies bytes in base64 mode so binary files are never corrupted.
+   */
+  private async copySafTreeFallback(
+    srcUri: string,
+    destUri: string,
+    knownIsDir?: boolean,
+  ): Promise<string> {
+    const SafStorage = this.getSafStorage();
+    const src = normalizeSafUri(srcUri);
+    const dest = normalizeSafUri(destUri);
+
+    if (src === dest) return src;
+    if (isSafDescendantUri(src, dest)) {
+      throw new Error('Cannot copy or move a folder into itself');
+    }
+
+    let isDir = knownIsDir;
+    if (isDir === undefined) {
+      const st = await this.stat(src);
+      isDir = !!st?.isDirectory;
+    }
+
+    if (isDir) {
+      const created = await SafStorage.createDirectory({ uri: dest });
+      const createdDirUri = normalizeSafUri(created?.uri || dest);
+      const children = await this.listSafChildren(src);
+      for (const child of children) {
+        const childDest = joinSafSyntheticChild(createdDirUri, child.name);
+        await this.copySafTreeFallback(child.path, childDest, child.isDirectory);
+      }
+      return createdDirUri;
+    }
+
+    const readRes = await SafStorage.readFile({ uri: src, isBase64: true });
+    const writeRes = await SafStorage.writeFile({
+      uri: dest,
+      data: readRes?.data ?? '',
+      isBase64: true,
+    });
+    return normalizeSafUri(writeRes?.uri || dest);
+  }
+
+  /**
    * Opens the system Document Tree picker (SAF) so the user can grant access
    * to any storage volume (SD card, USB, Downloads, …).
    */
@@ -225,10 +434,10 @@ export class AndroidFileSystem implements IFileSystem {
 
   /** Release a previously persisted SAF directory tree permission. */
   async releaseSafTree(uri: string): Promise<void> {
-    if (!uri || !uri.startsWith('content://')) return;
+    if (!uri || !isSafUri(uri)) return;
     try {
       const SafStorage = this.getSafStorage();
-      await SafStorage.releaseTree({ uri });
+      await SafStorage.releaseTree({ uri: normalizeSafUri(uri) });
     } catch {
       // Ignore if permission was already revoked or not a persisted grant.
     }
@@ -236,12 +445,14 @@ export class AndroidFileSystem implements IFileSystem {
 
   /** List a SAF tree / document URI via DocumentFile, falling back to Capacitor Filesystem.readdir. */
   async listSafChildren(uri: string, childUri?: string): Promise<FileStat[]> {
+    const safeUri = isSafUri(uri) ? normalizeSafUri(uri) : uri;
+    const safeChildUri = childUri && isSafUri(childUri) ? normalizeSafUri(childUri) : childUri;
     try {
       return await this.withSafFallback(
         'listSafChildren',
         async () => {
           const SafStorage = this.getSafStorage();
-          const res = await SafStorage.listChildren({ uri, childUri });
+          const res = await SafStorage.listChildren({ uri: safeUri, childUri: safeChildUri });
           const files: FileStat[] = (res?.files || []).map((f) => ({
             name: f.name,
             path: f.uri || f.path,
@@ -253,7 +464,7 @@ export class AndroidFileSystem implements IFileSystem {
           return this.sortEntries(files);
         },
         async () => {
-          const target = childUri || uri;
+          const target = safeChildUri || safeUri;
           const result = await Filesystem.readdir({ path: target });
           const files: FileStat[] = result.files.map((file) => {
             const mtime = normalizeEpochMs(file.mtime);
@@ -284,8 +495,8 @@ export class AndroidFileSystem implements IFileSystem {
    * Retrieves structural folder listings from device or internal app storage boundaries.
    */
   async readDir(path: string): Promise<FileStat[]> {
-    if (path.startsWith('content://')) {
-      return this.listSafChildren(path);
+    if (isSafUri(path)) {
+      return this.listSafChildren(normalizeSafUri(path));
     }
     try {
       const locationOpts = this.buildLocationOptions(path);
@@ -316,12 +527,39 @@ export class AndroidFileSystem implements IFileSystem {
    */
   async stat(path: string): Promise<FileStat | null> {
     if (!path) return null;
-    const clean = path.endsWith('/') && path.length > 1 && !path.endsWith('://')
-      ? path.slice(0, -1)
-      : path;
-    const name = extractDisplayName(clean);
+    if (isSafUri(path)) {
+      const clean = normalizeSafUri(path);
+      const name = extractDisplayName(clean);
 
-    if (clean.startsWith('content://')) {
+      // Prefer parent listing first: accurately detects empty directories and binary files
+      // without reading file contents or triggering unsupported Filesystem.stat errors.
+      const parentUri = getSafParentUri(clean);
+      if (parentUri) {
+        try {
+          const siblings = await this.listSafChildren(parentUri);
+          const cleanDocId = decodeSafDocId(clean)?.replace(/\/+$/, '');
+          const match = siblings.find((entry) => {
+            if (normalizeSafUri(entry.path) === clean) return true;
+            const entryDocId = decodeSafDocId(entry.path)?.replace(/\/+$/, '');
+            if (cleanDocId && entryDocId && cleanDocId === entryDocId) return true;
+            return entry.name === name;
+          });
+          if (match) {
+            return {
+              ...match,
+              name: match.name || name,
+              path: match.path || clean,
+            };
+          }
+          // If parent listed cleanly and the child is not there, it does not exist.
+          if (siblings.length > 0) {
+            return null;
+          }
+        } catch {
+          /* fall through to direct probing below */
+        }
+      }
+
       try {
         const st = await Filesystem.stat({ path: clean });
         const mtime = normalizeEpochMs(st.mtime);
@@ -337,8 +575,9 @@ export class AndroidFileSystem implements IFileSystem {
         /* fallback to SAF probing below */
       }
       try {
-        const entries = await this.listSafChildren(clean);
-        if (entries.length > 0) {
+        const SafStorage = this.getSafStorage();
+        const res = await SafStorage.listChildren({ uri: clean });
+        if (Array.isArray(res?.files) && res.files.length > 0) {
           return { name, path: clean, isDirectory: true };
         }
       } catch {
@@ -351,6 +590,11 @@ export class AndroidFileSystem implements IFileSystem {
         return null;
       }
     }
+
+    const clean = path.endsWith('/') && path.length > 1 && !path.endsWith('://')
+      ? path.slice(0, -1)
+      : path;
+    const name = extractDisplayName(clean);
 
     try {
       const st = await Filesystem.stat(this.buildLocationOptions(clean));
@@ -371,16 +615,17 @@ export class AndroidFileSystem implements IFileSystem {
   async readFile(path: string): Promise<string> {
     const isBinary = isBinaryFilePath(path);
 
-    if (path.startsWith('content://')) {
+    if (isSafUri(path)) {
+      const safePath = normalizeSafUri(path);
       return this.withSafFallback(
         'readFile',
         async () => {
           const SafStorage = this.getSafStorage();
-          const res = await SafStorage.readFile({ uri: path, isBase64: isBinary });
+          const res = await SafStorage.readFile({ uri: safePath, isBase64: isBinary });
           return res?.data ?? '';
         },
         async () => {
-          const fallbackOpts: { path: string; encoding?: Encoding } = { path };
+          const fallbackOpts: { path: string; encoding?: Encoding } = { path: safePath };
           if (!isBinary) fallbackOpts.encoding = Encoding.UTF8;
           const result = await Filesystem.readFile(fallbackOpts);
           return (result.data as string) ?? '';
@@ -402,20 +647,21 @@ export class AndroidFileSystem implements IFileSystem {
     const isBinary = isBinaryFilePath(path);
     const safeContent = content ?? '';
 
-    if (path.startsWith('content://')) {
+    if (isSafUri(path)) {
+      const safePath = normalizeSafUri(path);
       await this.withSafFallback(
         'writeFile',
         async () => {
           const SafStorage = this.getSafStorage();
           await SafStorage.writeFile({
-            uri: path,
+            uri: safePath,
             data: safeContent,
             isBase64: isBinary,
           });
         },
         async () => {
           const fallbackOpts: { path: string; data: string; recursive: boolean; encoding?: Encoding } = {
-            path,
+            path: safePath,
             data: safeContent,
             recursive: true,
           };
@@ -450,15 +696,16 @@ export class AndroidFileSystem implements IFileSystem {
    * Provisions a directory path on external storage or private app storage (`ms-storage://`).
    */
   async mkdir(path: string): Promise<void> {
-    if (path.startsWith('content://')) {
+    if (isSafUri(path)) {
+      const safePath = normalizeSafUri(path);
       await this.withSafFallback(
         'mkdir',
         async () => {
           const SafStorage = this.getSafStorage();
-          await SafStorage.createDirectory({ uri: path });
+          await SafStorage.createDirectory({ uri: safePath });
         },
         async () => {
-          await Filesystem.mkdir({ path, recursive: true });
+          await Filesystem.mkdir({ path: safePath, recursive: true });
         },
       );
       return;
@@ -473,20 +720,21 @@ export class AndroidFileSystem implements IFileSystem {
    * Executes a recursive deletion on external storage or private app storage (`ms-storage://`).
    */
   async delete(path: string): Promise<void> {
-    if (path.startsWith('content://')) {
+    if (isSafUri(path)) {
+      const safePath = normalizeSafUri(path);
       const SafStorage = this.getSafStorage();
       try {
-        await SafStorage.deleteDocument({ uri: path });
+        await SafStorage.deleteDocument({ uri: safePath });
         return;
       } catch (safErr) {
         // On Android SAF, deleting a non-empty folder directly often fails.
         // Fall back to Linux-style level-by-level bottom-up deletion (deepest children first).
         try {
-          const children = await this.listSafChildren(path);
+          const children = await this.listSafChildren(safePath);
           if (children.length > 0) {
             const levels: SafFileEntry[][] = [];
             let currentLevel: { path: string; isDirectory: boolean; name: string }[] = children;
-            const visited = new Set<string>([path]);
+            const visited = new Set<string>([safePath]);
             while (currentLevel.length > 0) {
               const mapped: SafFileEntry[] = currentLevel.map((c) => ({
                 name: c.name,
@@ -515,7 +763,7 @@ export class AndroidFileSystem implements IFileSystem {
                 );
               }
             }
-            await SafStorage.deleteDocument({ uri: path });
+            await SafStorage.deleteDocument({ uri: safePath });
             return;
           }
         } catch {
@@ -523,11 +771,11 @@ export class AndroidFileSystem implements IFileSystem {
         }
 
         try {
-          await Filesystem.deleteFile({ path });
+          await Filesystem.deleteFile({ path: safePath });
           return;
         } catch {
           try {
-            await Filesystem.rmdir({ path, recursive: true });
+            await Filesystem.rmdir({ path: safePath, recursive: true });
             return;
           } catch (fallbackErr) {
             console.warn('[AndroidFileSystem] delete failed on SAF and Filesystem fallback', {
@@ -562,19 +810,55 @@ export class AndroidFileSystem implements IFileSystem {
    * Renames or moves files/directories on external storage or internal `ms-storage://` storage.
    */
   async rename(oldPath: string, newPath: string): Promise<void> {
-    if (oldPath.startsWith('content://')) {
-      const decodedTail = safeDecodeURIComponent(newPath.split('/').filter(Boolean).pop() || '');
-      const newName = decodedTail.split('/').filter(Boolean).pop() || decodedTail;
-      await this.withSafFallback(
-        'rename',
-        async () => {
-          const SafStorage = this.getSafStorage();
-          await SafStorage.renameDocument({ uri: oldPath, newName });
-        },
-        async () => {
-          await Filesystem.rename({ from: oldPath, to: newPath });
-        },
-      );
+    if (isSafUri(oldPath)) {
+      const src = normalizeSafUri(oldPath);
+      const dest = isSafUri(newPath) ? normalizeSafUri(newPath) : newPath;
+      const newName = extractDisplayName(dest).trim();
+      const oldName = extractDisplayName(src).trim();
+
+      if (!newName) {
+        throw new Error('Invalid destination name');
+      }
+      if (src === dest || (isSafUri(dest) && isSameSafParent(src, dest) && oldName === newName)) {
+        return;
+      }
+
+      const SafStorage = this.getSafStorage();
+      const sameParent = isSafUri(dest) && isSameSafParent(src, dest);
+
+      if (sameParent) {
+        try {
+          await SafStorage.renameDocument({ uri: src, newName });
+          return;
+        } catch {
+          // Termux and several third-party DocumentsProviders throw "Rename not supported".
+          // Try native moveDocument (if present in APK), then fall back to raw-byte copy + delete.
+        }
+      }
+
+      if (isSafUri(dest) && isSafDescendantUri(src, dest)) {
+        throw new Error('Cannot move a folder into itself');
+      }
+
+      if (isSafUri(dest) && typeof SafStorage.moveDocument === 'function') {
+        try {
+          await SafStorage.moveDocument({ uri: src, destUri: dest, newName });
+          return;
+        } catch {
+          // Older APK without moveDocument or provider rejected native move; fall back below.
+        }
+      }
+
+      if (isSafUri(dest)) {
+        // Safe copy + delete fallback: never delete source until copy fully succeeds.
+        await this.copySafTreeFallback(src, dest);
+        await this.delete(src);
+        return;
+      }
+
+      // Cross-storage SAF -> local/internal path move: copy then delete source only on success.
+      await this.copy(src, dest);
+      await this.delete(src);
       return;
     }
 
@@ -598,18 +882,32 @@ export class AndroidFileSystem implements IFileSystem {
    * Recursively duplicates files or directories across external or internal `ms-storage://` storage.
    */
   async copy(fromPath: string, toPath: string): Promise<void> {
-    if (fromPath.startsWith('content://')) {
-      if (toPath.startsWith('content://')) {
-        // Copying SAF -> SAF: read content and write directly (both use SAF + Filesystem fallback).
-        const data = await this.readFile(fromPath);
-        await this.writeFile(toPath, data);
+    if (isSafUri(fromPath)) {
+      const src = normalizeSafUri(fromPath);
+      const dest = isSafUri(toPath) ? normalizeSafUri(toPath) : toPath;
+
+      if (isSafUri(dest)) {
+        if (src === dest) return;
+        if (isSafDescendantUri(src, dest)) {
+          throw new Error('Cannot copy a folder into itself');
+        }
+        const SafStorage = this.getSafStorage();
+        if (typeof SafStorage.copyDocument === 'function') {
+          try {
+            await SafStorage.copyDocument({ uri: src, destUri: dest });
+            return;
+          } catch {
+            // Older APK without copyDocument or native copy rejected; fall back to raw-byte JS copy.
+          }
+        }
+        await this.copySafTreeFallback(src, dest);
         return;
       }
 
-      let destPath = this.getFullPath(toPath);
-      if (this.isInternal(toPath)) {
+      let destPath = this.getFullPath(dest);
+      if (this.isInternal(dest)) {
         const uriRes = await Filesystem.getUri({
-          path: this.getInternalPath(toPath),
+          path: this.getInternalPath(dest),
           directory: Directory.Data,
         });
         destPath = safeDecodeURIComponent(uriRes.uri.replace(/^file:\/\//i, ''));
@@ -619,20 +917,20 @@ export class AndroidFileSystem implements IFileSystem {
         'copy',
         async () => {
           const SafStorage = this.getSafStorage();
-          await SafStorage.copyUriToPath({ uri: fromPath, destPath, recursive: true });
+          await SafStorage.copyUriToPath({ uri: src, destPath, recursive: true });
         },
         async () => {
           try {
-            const toOpts = this.buildLocationOptions(toPath);
+            const toOpts = this.buildLocationOptions(dest);
             await Filesystem.copy({
-              from: fromPath,
+              from: src,
               to: toOpts.path,
               ...(toOpts.directory ? { toDirectory: toOpts.directory } : {}),
             });
           } catch {
             // Single-file fallback when direct URI copy is unsupported.
-            const data = await this.readFile(fromPath);
-            await this.writeFile(toPath, data);
+            const data = await this.readFile(src);
+            await this.writeFile(dest, data);
           }
         },
       );
