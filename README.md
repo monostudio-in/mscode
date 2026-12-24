@@ -25,6 +25,9 @@ Join [Telegram](https://t.me/monostudio_in) for Latest Release , Support & Updat
 
 <!-- ![Title Image Description](packages/app/public/title_image.png) -->
 
+<img width="1080" height="588" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/674975fe-edde-44d5-88fc-560b42eeeee4" />
+
+
 <img width="1080" height="632" alt="clipboard_img_thumb" src="https://github.com/user-attachments/assets/7862141c-449b-4846-8996-92462f0f2458" />
 
 <br>
