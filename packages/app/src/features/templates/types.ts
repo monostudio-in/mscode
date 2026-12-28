@@ -60,11 +60,23 @@ export interface TemplateFilesConfig {
   bundledFiles?: TemplateBundledFile[];
 }
 
+export interface TemplateBackgroundConfig {
+  type?: 'color' | 'gradient' | 'image';
+  color?: string;
+  colors?: [string, string] | string[];
+  angle?: number;
+  image?: string;
+  size?: string;
+  position?: string;
+  overlay?: string;
+}
+
 export interface TemplateThumbnailConfig {
   urls?: string[];
   width?: number;
   height?: number;
   gradient?: [string, string];
+  background?: string | TemplateBackgroundConfig;
   glyph?: string;
   accent?: string;
 }
@@ -108,6 +120,7 @@ export interface TemplateDefinition {
   runtimes: {
     recommended: TemplateRuntime;
     supported: TemplateRuntime[];
+    disabled?: TemplateRuntime[];
   };
   runtimePackages?: {
     alpine?: string[];

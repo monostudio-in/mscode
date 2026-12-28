@@ -186,17 +186,40 @@ function mergeHydratedViewStates(
 
     if (lsIsFresher && lsEntry) {
       combined = { ...(fsEntry || {}), ...lsEntry };
-      // If localStorage recorded a large dirty buffer without inline content, retain Filesystem dirty content
+      // If localStorage omitted content (quota fallback or size cap), retain Filesystem content
+      // for dirty buffers AND untitled/virtual buffers so drafts are never lost on restart.
       if (
-        lsEntry.isDirty === true &&
+        (lsEntry.isDirty === true || isUntitledOrVirtualKey(key)) &&
         lsEntry.content === undefined &&
-        fsEntry?.isDirty === true &&
-        typeof fsEntry.content === 'string'
+        (fsEntry?.isDirty === true || isUntitledOrVirtualKey(key)) &&
+        typeof fsEntry?.content === 'string'
       ) {
         combined.content = fsEntry.content;
+        if (isUntitledOrVirtualKey(key) && fsEntry.content.length > 0 && combined.isDirty === undefined) {
+          combined.isDirty = true;
+        }
+      }
+      // Guard against empty untitled LS snapshot overwriting non-empty FS draft that has a newer modification timestamp
+      if (
+        isUntitledOrVirtualKey(key) &&
+        typeof fsEntry?.content === 'string' &&
+        fsEntry.content.length > 0 &&
+        combined.content === '' &&
+        (fsEntry.lastModifiedAt ?? 0) > (lsEntry.lastModifiedAt ?? 0)
+      ) {
+        combined.content = fsEntry.content;
+        combined.isDirty = true;
       }
     } else if (fsEntry) {
       combined = { ...(lsEntry || {}), ...fsEntry };
+      if (
+        (fsEntry.isDirty === true || isUntitledOrVirtualKey(key)) &&
+        fsEntry.content === undefined &&
+        (lsEntry?.isDirty === true || isUntitledOrVirtualKey(key)) &&
+        typeof lsEntry?.content === 'string'
+      ) {
+        combined.content = lsEntry.content;
+      }
     } else if (lsEntry) {
       combined = { ...lsEntry };
     } else {

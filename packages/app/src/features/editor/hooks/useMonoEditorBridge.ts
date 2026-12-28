@@ -139,9 +139,22 @@ export function useMonoEditorBridge({
     if (restoredRef.current === key) return;
     restoredRef.current = key;
 
-    const vs =
-      useEditorViewStateStore.getState().viewStates[tabId] ??
-      useEditorViewStateStore.getState().viewStates[filePath];
+    const allViewStates = useEditorViewStateStore.getState().viewStates;
+    const tabVs = allViewStates[tabId];
+    const pathVs = filePath && filePath !== tabId ? allViewStates[filePath] : undefined;
+    const vs = tabVs || pathVs ? {
+      ...(pathVs || {}),
+      ...(tabVs || {}),
+      cursorLine: tabVs?.cursorLine ?? pathVs?.cursorLine,
+      cursorColumn: tabVs?.cursorColumn ?? pathVs?.cursorColumn,
+      selection: tabVs?.selection ?? pathVs?.selection,
+      scrollPos: tabVs?.scrollPos ?? pathVs?.scrollPos,
+      scrollLeft: tabVs?.scrollLeft ?? pathVs?.scrollLeft,
+      collapsedLines:
+        Array.isArray(tabVs?.collapsedLines) && tabVs.collapsedLines.length > 0
+          ? tabVs.collapsedLines
+          : pathVs?.collapsedLines,
+    } : undefined;
 
     const restoreFolds = settings['workbench.session.restoreEditorFolds'] !== false;
     const restoreCursor = settings['workbench.session.restoreEditorCursor'] !== false;
@@ -346,7 +359,7 @@ export function useMonoEditorBridge({
       persistPatch({ scrollPos: scrollTop, scrollLeft, collapsedLines }, immediate);
     };
 
-    const captureCursorAndSelection = () => {
+    const captureCursorAndSelection = (immediate = false) => {
       if (restoringViewRef.current) return;
       if (scrollSaveTimer) {
         clearTimeout(scrollSaveTimer);
@@ -370,18 +383,39 @@ export function useMonoEditorBridge({
             positionColumn: sel.positionColumn,
           }
         : undefined;
-      persistPatch({
-        cursorLine: pos.lineNumber,
-        cursorColumn: pos.column,
-        selection: selectionSnapshot,
-        scrollPos: scrollTop,
-        scrollLeft,
-        collapsedLines,
-      });
+      persistPatch(
+        {
+          cursorLine: pos.lineNumber,
+          cursorColumn: pos.column,
+          selection: selectionSnapshot,
+          scrollPos: scrollTop,
+          scrollLeft,
+          collapsedLines,
+        },
+        immediate,
+      );
     };
 
-    const dCursor = editor.onDidChangeCursorPosition(() => captureCursorAndSelection());
-    const dSelection = editor.onDidChangeCursorSelection?.(() => captureCursorAndSelection());
+    const flushCurrentViewState = () => {
+      if (restoringViewRef.current) return;
+      captureCursorAndSelection(true);
+      if (isUntitledPath(filePath)) {
+        try {
+          const val = editor.getValue();
+          if (val.length > 0) {
+            const ws = getCanonicalWorkspacePath();
+            updateViewState(tabId, { content: val, isDirty: true, lastModifiedAt: Date.now() });
+            useEditorViewStateStore.getState().flushSaveToStorage();
+            void saveFileBackup(ws, filePath, val);
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+
+    const dCursor = editor.onDidChangeCursorPosition(() => captureCursorAndSelection(false));
+    const dSelection = editor.onDidChangeCursorSelection?.(() => captureCursorAndSelection(false));
     const dScroll = editor.onDidScrollChange(() => {
       if (restoringViewRef.current) return;
       if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
@@ -400,13 +434,33 @@ export function useMonoEditorBridge({
     domNode?.addEventListener('keyup', scheduleFoldCapture, { passive: true });
 
     const onHide = () => {
-      if (document.visibilityState === 'hidden') captureFoldsIfChanged(true);
+      if (document.visibilityState === 'hidden') flushCurrentViewState();
     };
-    const onPageHide = () => captureFoldsIfChanged(true);
+    const onPageHide = () => flushCurrentViewState();
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', onPageHide);
 
+    let disposedPersist = false;
+    let appBgSub: { remove?: () => Promise<void> | void } | null = null;
+    try {
+      void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (!isActive && !disposedPersist) flushCurrentViewState();
+      })
+        .then((handle) => {
+          if (disposedPersist) {
+            void handle.remove?.();
+          } else {
+            appBgSub = handle;
+          }
+        })
+        .catch(() => {});
+    } catch {
+      /* ignore when Capacitor plugin unavailable */
+    }
+
     return () => {
+      disposedPersist = true;
+      void appBgSub?.remove?.();
       dCursor.dispose();
       dSelection?.dispose();
       dScroll.dispose();
@@ -427,13 +481,27 @@ export function useMonoEditorBridge({
       if (!restoringViewRef.current) {
         try {
           const pos = editor.getPosition();
+          const sel = editor.getSelection?.();
           const scrollTop = Math.max(0, Math.round(editor.getScrollTop()));
           const scrollLeft = Math.max(0, Math.round(editor.getScrollLeft()));
           const collapsedLines = readCollapsedLinesFromEditor(editor);
+          const selectionSnapshot = sel
+            ? {
+                startLineNumber: sel.startLineNumber,
+                startColumn: sel.startColumn,
+                endLineNumber: sel.endLineNumber,
+                endColumn: sel.endColumn,
+                selectionStartLineNumber: sel.selectionStartLineNumber,
+                selectionStartColumn: sel.selectionStartColumn,
+                positionLineNumber: sel.positionLineNumber,
+                positionColumn: sel.positionColumn,
+              }
+            : undefined;
           persistPatch(
             {
               cursorLine: pos.lineNumber,
               cursorColumn: pos.column,
+              ...(selectionSnapshot ? { selection: selectionSnapshot } : {}),
               scrollPos: scrollTop,
               scrollLeft,
               collapsedLines,

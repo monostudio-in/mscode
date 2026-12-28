@@ -99,16 +99,42 @@ export const loadGlobalState = async () => {
 };
 
 // LAYER 4: WORKSPACE STATE (Open Tabs, Active Tab, LRU)
-export const saveWorkspaceState = async (workspacePath: string | null, data: any) => {
+let workspaceStateWriteChain: Promise<void> = Promise.resolve();
+let editorViewStateWriteChain: Promise<void> = Promise.resolve();
+
+async function writeJsonWithRetry(path: string, data: any, label: string): Promise<void> {
+  const payload = JSON.stringify(data, null, 2);
   try {
+    await Filesystem.writeFile({
+      path, data: payload, directory: Directory.Data,
+      encoding: Encoding.UTF8, recursive: true,
+    });
+  } catch (e: any) {
+    const msg = String(e?.message || e || '');
+    if (msg.includes('already exist')) {
+      try {
+        await Filesystem.writeFile({
+          path, data: payload, directory: Directory.Data,
+          encoding: Encoding.UTF8, recursive: false,
+        });
+        return;
+      } catch (retryErr) {
+        console.error(`Failed to save ${label}:`, retryErr);
+        return;
+      }
+    }
+    console.error(`Failed to save ${label}:`, e);
+  }
+}
+
+export const saveWorkspaceState = async (workspacePath: string | null, data: any) => {
+  const runWrite = async () => {
     const hash = await getWorkspaceHash(workspacePath);
     const path = `storage/workspaces/${hash}/state.json`;
-    
-    await Filesystem.writeFile({
-      path, data: JSON.stringify(data, null, 2), directory: Directory.Data,
-      encoding: Encoding.UTF8, recursive: true
-    });
-  } catch (e) { console.error("Failed to save workspace state:", e); }
+    await writeJsonWithRetry(path, data, 'workspace state');
+  };
+  workspaceStateWriteChain = workspaceStateWriteChain.then(runWrite, runWrite);
+  return workspaceStateWriteChain;
 };
 
 export const loadWorkspaceState = async (workspacePath: string | null) => {
@@ -124,15 +150,13 @@ export const loadWorkspaceState = async (workspacePath: string | null) => {
 
 // LAYER 5: EDITOR VIEW STATE (Cursor, Scroll, Folds per file)
 export const saveEditorViewState = async (workspacePath: string | null, data: any) => {
-  try {
+  const runWrite = async () => {
     const hash = await getWorkspaceHash(workspacePath);
     const path = `storage/workspaces/${hash}/editorState.json`;
-    
-    await Filesystem.writeFile({
-      path, data: JSON.stringify(data, null, 2), directory: Directory.Data,
-      encoding: Encoding.UTF8, recursive: true
-    });
-  } catch (e) { console.error("Failed to save editor view state:", e); }
+    await writeJsonWithRetry(path, data, 'editor view state');
+  };
+  editorViewStateWriteChain = editorViewStateWriteChain.then(runWrite, runWrite);
+  return editorViewStateWriteChain;
 };
 
 export const loadEditorViewState = async (workspacePath: string | null) => {

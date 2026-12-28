@@ -18,6 +18,7 @@ import {
   getLocalizedTemplateText,
   normalizeBlankExtension,
   resolveProjectFolderPath,
+  resolveTemplateRuntimeState,
   resolveTemplateScaffoldCommand,
   suggestNextProjectName,
   validateProjectName,
@@ -86,13 +87,12 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
   const settingsDefaultExecMode = useSettingsStore(
     (s) => s.userOverrides?.['terminal.defaultExecMode'] ?? s.settings['terminal.defaultExecMode'],
   );
-  const defaultRuntimeFromSettings: TemplateRuntime =
-    settingsDefaultExecMode === 'native'
-      ? 'native'
-      : settingsDefaultExecMode === 'proot'
-        ? 'alpine'
-        : template.runtimes.recommended || 'alpine';
-
+  const defaultSaveFolder = useSettingsStore((s) =>
+    typeof s.settings['templates.defaultSaveFolder'] === 'string'
+      ? s.settings['templates.defaultSaveFolder'].trim()
+      : '',
+  );
+  const hasCustomDefaultSaveFolder = defaultSaveFolder.length > 0;
   const isBlankTemplate = template.kind === 'blank';
   const blankExtensionOptions = useMemo(
     () =>
@@ -117,7 +117,16 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
     isBlankTemplate ? 'untitled' : `${template.namePrefix || template.id}_1`,
   );
   const [runtimeOverride, setRuntimeOverride] = useState<TemplateRuntime | null>(null);
-  const runtime: TemplateRuntime = runtimeOverride ?? defaultRuntimeFromSettings;
+  const runtimeState = useMemo(
+    () =>
+      resolveTemplateRuntimeState(
+        template,
+        typeof settingsDefaultExecMode === 'string' ? settingsDefaultExecMode : null,
+        runtimeOverride,
+      ),
+    [template, settingsDefaultExecMode, runtimeOverride],
+  );
+  const runtime: TemplateRuntime = runtimeState.effectiveRuntime;
   const [openFolderAfterCreate, setOpenFolderAfterCreate] = useState(true);
   const [selectedExtIds, setSelectedExtIds] = useState<string[]>(() =>
     template.extensions.map((e) => formatExtensionKey(e)),
@@ -189,7 +198,9 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
       const root = await resolveMsProjectsRoot();
       if (!active) return;
       setMsProjectsRoot(root);
-      const { parentDir } = resolveProjectFolderPath(root, null, effectiveCategory, '');
+      const { parentDir } = resolveProjectFolderPath(root, null, effectiveCategory, '', {
+        rawDisplayPath: hasCustomDefaultSaveFolder,
+      });
       const names = await listExistingFolderNames(parentDir);
       if (!active) return;
       setExistingNames(names);
@@ -208,7 +219,7 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
     return () => {
       active = false;
     };
-  }, [effectiveCategory, isBlankTemplate, template.id, template.namePrefix]);
+  }, [effectiveCategory, isBlankTemplate, template.id, template.namePrefix, defaultSaveFolder, hasCustomDefaultSaveFolder]);
 
   // Refresh existing folder names whenever custom folder changes
   useEffect(() => {
@@ -252,8 +263,9 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
         customFolderPath,
         effectiveCategory,
         isBlankTemplate ? blankFileName : projectName,
+        { rawDisplayPath: hasCustomDefaultSaveFolder },
       ),
-    [msProjectsRoot, customFolderPath, effectiveCategory, isBlankTemplate, blankFileName, projectName],
+    [msProjectsRoot, customFolderPath, effectiveCategory, isBlankTemplate, blankFileName, projectName, hasCustomDefaultSaveFolder],
   );
 
   const nameValidation = useMemo(
@@ -468,21 +480,25 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
               </div>
 
               {(['alpine', 'native'] as TemplateRuntime[]).map((rt) => {
-                const selected = runtime === rt;
-                const isRec = template.runtimes.recommended === rt;
-                const isSupported = template.runtimes.supported.includes(rt);
+                const isDisabled = runtimeState.isRuntimeDisabled(rt);
+                const selected = !isDisabled && runtime === rt;
+                const isRec = !isDisabled && template.runtimes.recommended === rt;
+                const isSupported = !isDisabled && template.runtimes.supported.includes(rt);
                 return (
                   <div
                     key={rt}
                     role="radio"
                     aria-checked={selected}
-                    tabIndex={0}
-                    className={`ms-tpl-radio-option${selected ? ' ms-tpl-radio-option--selected' : ''}`}
+                    aria-disabled={isDisabled || undefined}
+                    tabIndex={isDisabled ? -1 : 0}
+                    className={`ms-tpl-radio-option${selected ? ' ms-tpl-radio-option--selected' : ''}${isDisabled ? ' ms-tpl-radio-option--disabled' : ''}`}
                     onClick={() => {
+                      if (isDisabled) return;
                       markTouched();
                       setRuntimeOverride(rt);
                     }}
                     onKeyDown={(e) => {
+                      if (isDisabled) return;
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         markTouched();
@@ -493,21 +509,28 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         <span>{rt === 'alpine' ? t('Alpine') : t('Native')}</span>
+                        {isDisabled && (
+                          <span style={{ fontSize: '10px', color: 'var(--ms-text-faded)', fontWeight: 500 }}>
+                            {t('Unavailable')}
+                          </span>
+                        )}
                         {isRec && (
                           <span style={{ fontSize: '10px', color: 'var(--ms-accent)', fontWeight: 600 }}>
                             {t('Recommended')}
                           </span>
                         )}
-                        {!isSupported && (
+                        {!isDisabled && !isSupported && (
                           <span style={{ fontSize: '10px', color: 'var(--ms-warning, #e5b822)' }}>
                             {t('Limited support')}
                           </span>
                         )}
                       </div>
                       <div className="ms-tpl-row-desc" style={{ marginTop: '2px' }}>
-                        {rt === 'alpine'
-                          ? t('Recommended for beginners & web/scripting; sandboxed, small.')
-                          : t('For Dart, Java, Kotlin & advanced; faster bootstrap.')}
+                        {isDisabled
+                          ? t('Disabled for this template.')
+                          : rt === 'alpine'
+                            ? t('Recommended for beginners & web/scripting; sandboxed, small.')
+                            : t('For Dart, Java, Kotlin & advanced; faster bootstrap.')}
                       </div>
                     </div>
                     <div className={`ms-tpl-radio-dot${selected ? ' ms-tpl-radio-dot--checked' : ''}`} />

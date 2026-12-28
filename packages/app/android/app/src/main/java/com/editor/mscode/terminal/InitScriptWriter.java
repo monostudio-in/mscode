@@ -58,7 +58,20 @@ public class InitScriptWriter {
             "export LANG=C.UTF-8\n" +
             "export PIP_BREAK_SYSTEM_PACKAGES=1\n" +
             "export MSCODE_EXEC_MODE=proot\n" +
-            "mkdir -p /tmp /etc/profile.d\n" +
+            "mkdir -p /tmp /etc/profile.d /root\n" +
+            // Guard Node.js os.networkInterfaces() against Android proot error 13 (EACCES)
+            "if [ ! -f /root/.mscode-fix-net.js ]; then\n" +
+            "  cat > /root/.mscode-fix-net.js << 'MSCODE_NETFIX_EOF'\n" +
+            "const os = require('os');\n" +
+            "const _origNI = os.networkInterfaces;\n" +
+            "os.networkInterfaces = function () {\n" +
+            "  try { return _origNI.call(os); } catch (e) {\n" +
+            "    return { lo: [{ address: '127.0.0.1', netmask: '255.0.0.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: true, cidr: '127.0.0.1/8' }] };\n" +
+            "  }\n" +
+            "};\n" +
+            "MSCODE_NETFIX_EOF\n" +
+            "fi\n" +
+            "case \" ${NODE_OPTIONS:-} \" in *'--require /root/.mscode-fix-net.js'*) ;; *) export NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--require /root/.mscode-fix-net.js\" ;; esac\n" +
             // DNS fallback
             "if [ ! -s /etc/resolv.conf ]; then\n" +
             "    echo 'nameserver 8.8.8.8' > /etc/resolv.conf\n" +

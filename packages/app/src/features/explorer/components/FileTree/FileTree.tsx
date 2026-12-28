@@ -33,7 +33,10 @@ import {
   getDisplayBaseName,
 } from '@/features/workspace/workspacePathResolver';
 import { explorerSyncService } from '../../services/explorerSyncService';
-import { getExplorerBaseName } from '../../services/explorerSyncHelpers';
+import {
+  filterHiddenEntries,
+  getExplorerBaseName,
+} from '../../services/explorerSyncHelpers';
 import { workspaceNameIndex } from '../../services/workspaceNameIndex';
 
 import './FileTree.css';
@@ -132,6 +135,7 @@ export const FileTree: React.FC = () => {
 
   const settings = useSettingsStore(s => s.settings);
   const showFolderIcon = settings['workbench.explorer.showFolderIcons'] ?? true;
+  const showHiddenFiles = settings['explorer.showHiddenFiles'] !== false;
   const showLastEdited = settings['workbench.explorer.showLastEdited'] ?? true;
   const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
   const explorerInputMode = settings['workbench.explorer.inputMode'] === 'modal' ? 'modal' : 'inline';
@@ -558,10 +562,10 @@ export const FileTree: React.FC = () => {
     [normalizedQuery, loadedDirEntries, deepSearchEnabled, deepFilterSummary],
   );
 
-  const visibleRootFiles = useMemo(
-    () => (normalizedQuery ? rootFiles.filter(matchesFilter) : rootFiles),
-    [normalizedQuery, rootFiles, matchesFilter],
-  );
+  const visibleRootFiles = useMemo(() => {
+    const base = filterHiddenEntries(rootFiles, showHiddenFiles);
+    return normalizedQuery ? base.filter(matchesFilter) : base;
+  }, [normalizedQuery, rootFiles, showHiddenFiles, matchesFilter]);
 
   const handleRootDragOver = (e: React.DragEvent) => {
     if (!workspacePath) return;
@@ -710,26 +714,58 @@ export const FileTree: React.FC = () => {
                     {displayWorkspaceName}
                   </span>
                 </div>
-                {workspacePathHint && (
-                  <span
-                    style={{
-                      fontSize: '10.5px',
-                      color: 'var(--ms-text-faded)',
-                      opacity: 0.72,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      maxWidth: '58%',
-                      flexShrink: 1,
-                      fontWeight: 400,
-                      textTransform: 'none',
-                      letterSpacing: 0,
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flexShrink: 1 }}>
+                  {workspacePathHint && (
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        color: 'var(--ms-text-faded)',
+                        opacity: 0.72,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        maxWidth: '100%',
+                        flexShrink: 1,
+                        fontWeight: 400,
+                        textTransform: 'none',
+                        letterSpacing: 0,
+                      }}
+                      title={workspacePath}
+                    >
+                      {workspacePathHint}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={t('Workspace folder actions')}
+                    title={t('Folder actions')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedItem({ path: workspacePath, isDirectory: true });
+                      handleContextMenu(
+                        e,
+                        { path: workspacePath, isDirectory: true, name: displayWorkspaceName } as FileStat,
+                        workspacePath,
+                      );
                     }}
-                    title={workspacePath}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '22px',
+                      height: '22px',
+                      padding: 0,
+                      border: 'none',
+                      borderRadius: '4px',
+                      background: 'transparent',
+                      color: 'var(--ms-text-faded)',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
                   >
-                    {workspacePathHint}
-                  </span>
-                )}
+                    <Icon name="more-vertical" size={14} />
+                  </button>
+                </div>
               </div>
             }
             onHeaderClick={e => {

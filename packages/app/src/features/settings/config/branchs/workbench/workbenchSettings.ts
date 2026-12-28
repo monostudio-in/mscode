@@ -12,6 +12,7 @@ import {
   DPI_SCALE_MAX,
   DPI_SCALE_MIN,
 } from '@/core/display/dpiScale';
+import { DEFAULT_EXPLORER_COPY_TREE_IGNORE } from '@/features/explorer/services/explorerSyncHelpers';
 
 export function getDefaultExplorerInputMode(): 'inline' | 'modal' {
   if (
@@ -676,6 +677,16 @@ export const workbenchSection: IConfigurationSection = {
       tags: ['templates', 'registry', 'remote', 'catalog', 'url'],
       markdownDescription:
         'URL of the remote Starter Templates catalog JSON. Bundled HTML and Vanilla JS templates remain available offline even if this URL cannot be reached.',
+    },
+    'templates.defaultSaveFolder': {
+      title: 'Default Save Folder',
+      subCategory: 'Templates',
+      type: 'string',
+      defaultValue: '',
+      order: 3,
+      tags: ['templates', 'folder', 'directory', 'save', 'path', 'projects', 'location'],
+      markdownDescription:
+        'Default folder path where new template projects are saved. Leave empty to use the app default MS Projects directory.',
     },
     // ── Quick Keyboard (Mobile) ──────────────────────────────────────────────
     'workbench.editor.quickKeyboard.singleRowKeys': {
@@ -1543,6 +1554,22 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       ],
       tags: ['explorer', 'refresh', 'ignore', 'performance'],
       markdownDescription: 'Directory names skipped during automatic refresh and default deep filter indexing.',
+    },
+    'explorer.showHiddenFiles': {
+      title: 'Show Hidden Files & Folders',
+      subCategory: 'Explorer',
+      type: 'boolean',
+      defaultValue: true,
+      tags: ['explorer', 'hidden', 'dotfiles', 'files', 'folders'],
+      markdownDescription: 'Show or hide dot-prefixed hidden files and folders (such as `.git`, `.env`, `.vscode`) in the Explorer tree.',
+    },
+    'explorer.copyTree.ignore': {
+      title: 'Copy Tree Ignore List',
+      subCategory: 'Explorer',
+      type: 'array',
+      defaultValue: [...DEFAULT_EXPLORER_COPY_TREE_IGNORE],
+      tags: ['explorer', 'copy', 'tree', 'ignore', 'exclude', 'glob'],
+      markdownDescription: 'File names, folder names, or glob patterns (e.g. `node_modules`, `.git`, `*.log`) ignored when copying a folder tree from Explorer.',
     },
     'explorer.highlightNewItems': {
       title: 'Highlight Newly Detected Items',

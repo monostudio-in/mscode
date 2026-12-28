@@ -407,6 +407,7 @@ export function useExplorerActions() {
 
     const isMsxt = Boolean(clickedFile && !clickedFile.isDirectory && isMsxtFile(clickedFile.name));
     const appSettings = useSettingsStore.getState().settings;
+    const showHiddenFiles = appSettings['explorer.showHiddenFiles'] !== false;
     const browserExplorerEnabled =
       appSettings['browser.enabled'] !== false &&
       appSettings['browser.preview.explorerMenuItem'] !== false;
@@ -547,19 +548,41 @@ export function useExplorerActions() {
         ]
       },
       {
-        options: clickedFile && !isRoot ? [
+        options: clickedFile ? [
           {
             id: 'copy-path-menu',
-            label: 'Copy Path',
-            icon: 'link',
-            children: [
+            label: isRoot ? t('Copy') : 'Copy Path',
+            icon: isRoot ? 'copy' : 'link',
+            children: isRoot ? [
+              { id: 'copypath',    label: t('Copy Path'),             icon: 'link',      onClick: () => void handleCopyPath(clickedFile.path) },
+              {
+                id: 'copytree',
+                label: t('Copy Full Tree'),
+                icon: 'list-tree',
+                onClick: () =>
+                  void copySelectedTree([clickedFile.path], {
+                    rootPath: clickedFile.path,
+                    rootName: clickedFile.name,
+                  }),
+              },
+              {
+                id: 'copytree-md',
+                label: t('Copy Tree as Markdown'),
+                icon: 'markdown',
+                onClick: () =>
+                  void copySelectedTreeAsMarkdown([clickedFile.path], {
+                    rootPath: clickedFile.path,
+                    rootName: clickedFile.name,
+                  }),
+              },
+            ] : [
               { id: 'copypath',    label: 'Copy Path',             icon: 'link',      onClick: () => void handleCopyPath(clickedFile.path) },
               { id: 'copyrel',     label: 'Copy Relative Path',    icon: 'link',      onClick: () => void handleCopyRelativePath(clickedFile.path) },
               { id: 'copytree',    label: 'Copy Tree',             icon: 'list-tree', onClick: () => void copySelectedTree([clickedFile.path]) },
               { id: 'copytree-md', label: 'Copy Tree as Markdown', icon: 'markdown',  onClick: () => void copySelectedTreeAsMarkdown([clickedFile.path]) },
             ],
           },
-          ...(useGitStore.getState().isGitRepo ? [{
+          ...(!isRoot && useGitStore.getState().isGitRepo ? [{
             id: 'add-to-gitignore',
             label: 'Add to .gitignore',
             icon: 'eye-closed',
@@ -605,6 +628,16 @@ export function useExplorerActions() {
       },
       {
         options: isRoot ? [
+          {
+            id: 'toggle-hidden-files',
+            label: showHiddenFiles ? t('Hide Hidden Files') : t('Show Hidden Files'),
+            icon: showHiddenFiles ? 'eye-closed' : 'eye',
+            checked: showHiddenFiles,
+            onClick: () => {
+              const current = useSettingsStore.getState().settings['explorer.showHiddenFiles'] !== false;
+              useSettingsStore.getState().updateSetting('explorer.showHiddenFiles', !current);
+            },
+          },
           { id: 'of', label: 'Open Folder',  icon: 'folder-opened', onClick: () => commands.executeCommand('workbench.action.files.openFolder') },
           { id: 'cf', label: 'Close Folder', icon: 'close',         onClick: () => commands.executeCommand('workbench.action.closeFolder') },
         ] : (clickedFile ? [

@@ -17,6 +17,9 @@ import {
   buildBlankFileName,
   formatExtensionKey,
   interpolateTemplatePlaceholders,
+  isCreateExpoAppCommand,
+  prepareScaffoldCommand,
+  resolveEffectiveTemplatesRoot,
   resolveProjectFolderPath,
   resolveTemplateScaffoldCommand,
   trimTrailingSlash,
@@ -58,6 +61,16 @@ export function cancelActiveTemplateSetup(): void {
 }
 
 export async function resolveMsProjectsRoot(): Promise<string> {
+  const configured = useSettingsStore.getState().settings['templates.defaultSaveFolder'];
+  if (typeof configured === 'string' && configured.trim()) {
+    const { root } = resolveEffectiveTemplatesRoot(configured, DEFAULT_MS_PROJECTS_PATH);
+    try {
+      await ensureDirRecursive(root);
+    } catch {
+      /* directory may be created on setup or via SAF */
+    }
+    return root;
+  }
   try {
     const uriRes = await Filesystem.getUri({ directory: Directory.Data, path: '' });
     const dataPath = uriRes.uri.replace('file://', '');
@@ -470,18 +483,22 @@ export async function runTemplateSetup(
   const blankFileName = isBlankTemplate
     ? buildBlankFileName(options.projectName, options.blankExtension || options.template.defaultBlankExtension || '.txt')
     : '';
+  const configuredRoot = useSettingsStore.getState().settings['templates.defaultSaveFolder'];
+  const rawDisplayPath = typeof configuredRoot === 'string' && configuredRoot.trim().length > 0;
   const { parentDir, fullPath } = isBlankTemplate
     ? resolveProjectFolderPath(
         options.msProjectsRoot,
         options.customFolderPath,
         'files',
         blankFileName,
+        { rawDisplayPath },
       )
     : resolveProjectFolderPath(
         options.msProjectsRoot,
         options.customFolderPath,
         options.template.category,
         options.projectName,
+        { rawDisplayPath },
       );
 
   let run = createInitialRun(options, fullPath);
@@ -634,10 +651,14 @@ export async function runTemplateSetup(
         await writeProjectFile(`${fullPath}/${file.path}`, content);
       }
     } else if (options.template.kind === 'terminal-scaffold' || scaffoldCommand) {
-      await writeProjectFile(
-        `${fullPath}/README.md`,
-        `# ${options.projectName}\n\nScaffolding command:\n\n\`\`\`bash\n${scaffoldCommand || ''}\n\`\`\`\n`,
-      );
+      if (!isCreateExpoAppCommand(scaffoldCommand)) {
+        await writeProjectFile(
+          `${fullPath}/README.md`,
+          `# ${options.projectName}\n\nScaffolding command:\n\n\`\`\`bash\n${scaffoldCommand || ''}\n\`\`\`\n`,
+        );
+      } else {
+        pushLog(t('Keeping project directory clean for create-expo-app…'));
+      }
     } else {
       throw new Error(
         t('Remote template package is not cached yet. Connect to the internet and try again.'),
@@ -695,8 +716,9 @@ export async function runTemplateSetup(
     }
     updateStep('open', { status: 'done' });
 
-    // Optional terminal-driven scaffold execution (e.g. Mono Studio Extension via @monostudio/msce)
+    // Optional terminal-driven scaffold execution (e.g. Mono Studio Extension via @monostudio/msce, Expo)
     if (scaffoldCommand && (options.template.kind === 'terminal-scaffold' || options.sourceMode === 'bundled')) {
+      const preparedCmd = prepareScaffoldCommand(scaffoldCommand, options.runtime);
       pushLog(t('Launching terminal: {0}', scaffoldCommand));
       const execMode = options.runtime === 'native' ? 'native' : 'proot';
       const spawnRes = useTerminalStore.getState().requestSpawn(execMode, {
@@ -705,13 +727,13 @@ export async function runTemplateSetup(
       });
       if (spawnRes.ok && spawnRes.id) {
         useTerminalStore.getState().setActive(spawnRes.id);
-        terminalProcessRegistry.enqueueOrWrite(spawnRes.id, `cd "${fullPath.replace(/"/g, '\\"')}" && ${scaffoldCommand}\r`);
+        terminalProcessRegistry.enqueueOrWrite(spawnRes.id, `cd "${fullPath.replace(/"/g, '\\"')}" && ${preparedCmd}\r`);
         useTermisStore.getState().openTermis('terminal', 'auto');
       } else {
         // Fallback: open Termis so user can run it in the active terminal
         const activeId = useTerminalStore.getState().activeId;
         if (activeId) {
-          terminalProcessRegistry.enqueueOrWrite(activeId, `cd "${fullPath.replace(/"/g, '\\"')}" && ${scaffoldCommand}\r`);
+          terminalProcessRegistry.enqueueOrWrite(activeId, `cd "${fullPath.replace(/"/g, '\\"')}" && ${preparedCmd}\r`);
         }
         useTermisStore.getState().openTermis('terminal', 'auto');
       }

@@ -57,6 +57,30 @@ const NORMAL_FILES_ACTIONS: MenuItem[] = [
     when:    'workspacePath != null',
     onClick: () => commands.executeCommand('explorer.collapseAll'),
   },
+  {
+    id:      'explorer-copy-full-tree',
+    label:   'Copy Full Tree',
+    icon:    'list-tree',
+    when:    'workspacePath != null',
+    onClick: () => {
+      const { workspacePath, workspaceName } = useExplorerStore.getState();
+      if (!workspacePath) return;
+      void copySelectedTree([workspacePath], {
+        rootPath: workspacePath,
+        rootName: workspaceName,
+      });
+    },
+  },
+  {
+    id:      'explorer-toggle-hidden',
+    label:   'Hide Hidden Files',
+    icon:    'eye-closed',
+    when:    'workspacePath != null',
+    onClick: () => {
+      const current = useSettingsStore.getState().settings['explorer.showHiddenFiles'] !== false;
+      useSettingsStore.getState().updateSetting('explorer.showHiddenFiles', !current);
+    },
+  },
   { type: 'separator', id: 'files-sep' },
   {
     id:      'files-open-folder',
@@ -304,11 +328,21 @@ export function bootstrapExplorer() {
   const buildNormalFilesActions = (): MenuItem[] => {
     const folderCount = useWorkspaceFoldersStore.getState().folders.length;
     const multiRootOn = isMultiRootEnabled();
+    const showHiddenFiles =
+      useSettingsStore.getState().settings['explorer.showHiddenFiles'] !== false;
     return NORMAL_FILES_ACTIONS.map((item) => {
       if (item.id === 'files-close-folder') {
         return {
           ...item,
           label: multiRootOn && folderCount >= 2 ? 'Close Workspace' : 'Close Folder',
+        };
+      }
+      if (item.id === 'explorer-toggle-hidden') {
+        return {
+          ...item,
+          label: showHiddenFiles ? t('Hide Hidden Files') : t('Show Hidden Files'),
+          icon: showHiddenFiles ? 'eye-closed' : 'eye',
+          checked: showHiddenFiles,
         };
       }
       return item;
@@ -375,7 +409,9 @@ export function bootstrapExplorer() {
   useSettingsStore.subscribe((state, prevState) => {
     if (
       state.settings['workbench.experimental.multiRootWorkspace'] !==
-      prevState.settings['workbench.experimental.multiRootWorkspace']
+        prevState.settings['workbench.experimental.multiRootWorkspace'] ||
+      state.settings['explorer.showHiddenFiles'] !==
+        prevState.settings['explorer.showHiddenFiles']
     ) {
       syncFilesSectionHeader();
     }

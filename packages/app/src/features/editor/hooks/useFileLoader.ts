@@ -94,9 +94,14 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
       const hasDirtyBuffer = Boolean(
         isRealDiskFile && currentViewState?.isDirty && currentViewState?.content !== undefined,
       );
+      const hasUntitledCachedContent = Boolean(
+        isUntitled && typeof currentViewState?.content === 'string' && currentViewState.content.length > 0,
+      );
       let content = isRealDiskFile
         ? (hasDirtyBuffer ? currentViewState!.content : undefined)
-        : currentViewState?.content;
+        : isUntitled
+          ? (hasUntitledCachedContent ? currentViewState!.content : undefined)
+          : currentViewState?.content;
 
       if (content === undefined) {
         let diskReadSucceeded = false;
@@ -123,8 +128,10 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
           return;
         }
         if (mounted) {
-          // Check whether a preserved hot-exit dirty backup exists (e.g. after crash or Safe Mode)
-          const preservedBackup = isRealDiskFile ? await loadBackupWithFallback(filePath) : null;
+          // Check whether a preserved hot-exit dirty backup exists (for real files AND untitled drafts)
+          const preservedBackup = (isRealDiskFile || isUntitled)
+            ? await loadBackupWithFallback(filePath)
+            : null;
           if (!mounted) return;
 
           const diskFp = diskReadSucceeded ? computeContentFingerprint(content) : undefined;
@@ -132,16 +139,21 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
           if (preservedBackup !== null && preservedBackup !== content) {
             const diskSnapshot = content;
             content = preservedBackup;
-            setCleanContentFingerprint(tabId, diskSnapshot);
+            if (!isUntitled) {
+              setCleanContentFingerprint(tabId, diskSnapshot);
+            } else {
+              setCleanContentFingerprint(tabId, '');
+            }
             const prevBaseFp = currentViewState?.baseContentFingerprint;
             const diskChangedExternally = Boolean(
-              diskFp && prevBaseFp && !fingerprintsEqual(prevBaseFp, diskFp),
+              isRealDiskFile && diskFp && prevBaseFp && !fingerprintsEqual(prevBaseFp, diskFp),
             );
             updateViewState(tabId, {
               content: preservedBackup,
               isDirty: true,
               ...(diskFp && !prevBaseFp ? { baseContentFingerprint: diskFp } : {}),
             });
+            useEditorViewStateStore.getState().scheduleSaveToStorage();
             if (diskChangedExternally) {
               reportExternalConflict(tabId, filePath, diskSnapshot, 'startup');
             } else {
@@ -227,18 +239,20 @@ export function useFileLoader({ tabId, filePath }: UseFileLoaderOptions) {
         });
         return;
       }
+      const isUntitledBuf = !filePath || filePath.startsWith('untitled');
       const now = Date.now();
-      const resolvedToDisk = reconcileExternalConflictWithBuffer(tabId, filePath, value);
+      const resolvedToDisk = isUntitledBuf ? false : reconcileExternalConflictWithBuffer(tabId, filePath, value);
       const hasExternalConflict =
         !resolvedToDisk && Boolean(useExternalConflictStore.getState().conflicts[tabId]);
-      const matchesClean =
-        resolvedToDisk ||
-        (!hasExternalConflict &&
-          hasCleanContentFingerprint(tabId) &&
-          matchesCleanContentFingerprint(tabId, value));
+      const matchesClean = isUntitledBuf
+        ? value.length === 0
+        : resolvedToDisk ||
+          (!hasExternalConflict &&
+            hasCleanContentFingerprint(tabId) &&
+            matchesCleanContentFingerprint(tabId, value));
       const isDirty = !matchesClean;
 
-      if (resolvedToDisk) {
+      if (resolvedToDisk || (isUntitledBuf && value.length === 0)) {
         void deleteBackupWithFallback(filePath);
       }
       if (isDirty) {

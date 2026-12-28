@@ -20,7 +20,13 @@ import {
   normalizePath,
   pruneRedundantDescendants,
 } from './explorerTreeCopy';
-import { getExplorerParentDir } from '../services/explorerSyncHelpers';
+import {
+  getExplorerParentDir,
+  isHiddenEntryName,
+  matchesTreeIgnorePattern,
+  normalizeTreeIgnorePatterns,
+} from '../services/explorerSyncHelpers';
+import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import {
   formatFriendlyPath,
   getDisplayBaseName,
@@ -1002,12 +1008,25 @@ export async function copySelectedRelativePaths(explicitPaths?: string[]): Promi
   );
 }
 
-/** Copy an ASCII tree (root + parent/ancestor folders + selected items + all nested children of selected folders) to clipboard. */
-export async function copySelectedTree(explicitPaths?: string[]): Promise<void> {
-  const { selectedPaths, workspacePath, workspaceName, loadedDirEntries } =
-    useExplorerStore.getState();
-  const paths = explicitPaths ?? selectedPaths;
-  if (paths.length === 0) return;
+export interface CopyTreeOptions {
+  rootPath?: string | null;
+  rootName?: string | null;
+  ignoreList?: string[];
+  includeHidden?: boolean;
+}
+
+async function buildExpandedTreeText(
+  paths: string[],
+  opts?: CopyTreeOptions,
+): Promise<{ treeText: string; truncated: boolean } | null> {
+  const { workspacePath, workspaceName, loadedDirEntries } = useExplorerStore.getState();
+  const settings = useSettingsStore.getState().settings;
+  const effectiveRootPath = opts?.rootPath ?? workspacePath;
+  const effectiveRootName = opts?.rootName ?? (opts?.rootPath ? null : workspaceName);
+  const ignorePatterns = normalizeTreeIgnorePatterns(
+    opts?.ignoreList ?? settings['explorer.copyTree.ignore'],
+  );
+  const showHidden = opts?.includeHidden ?? settings['explorer.showHiddenFiles'] !== false;
 
   const initialDirLookup: Record<string, boolean> = {};
   for (const entries of Object.values(loadedDirEntries)) {
@@ -1015,85 +1034,88 @@ export async function copySelectedTree(explicitPaths?: string[]): Promise<void> 
       initialDirLookup[normalizePath(entry.path)] = entry.isDirectory;
     }
   }
+  if (effectiveRootPath) {
+    initialDirLookup[normalizePath(effectiveRootPath)] = true;
+  }
 
   const expanded = await collectRecursiveTreePaths(
     paths,
     initialDirLookup,
     async (dirPath) => {
       const entries = await fs.readDir(dirPath);
-      return entries.map((e) => ({ path: e.path, isDirectory: e.isDirectory }));
+      return entries.map((e) => ({ name: e.name, path: e.path, isDirectory: e.isDirectory }));
     },
     {
+      rootPath: effectiveRootPath,
       isDirectoryFallback: async (targetPath) => {
         if (typeof fs.stat !== 'function') return false;
         const st = await fs.stat(targetPath);
         return Boolean(st?.isDirectory);
+      },
+      shouldIgnore: (_entry, name, relPath) => {
+        if (!showHidden && isHiddenEntryName(name)) return true;
+        return matchesTreeIgnorePattern(name, relPath, ignorePatterns);
       },
     },
   );
 
   const treeText = buildSelectedTree(
     expanded.paths,
-    workspacePath,
-    workspaceName,
+    effectiveRootPath,
+    effectiveRootName,
     expanded.dirLookup,
   );
-  if (!treeText) return;
+  if (!treeText) return null;
+  return { treeText, truncated: expanded.truncated };
+}
 
-  await copyTextToClipboard(treeText);
+/** Copy an ASCII tree (root + parent/ancestor folders + selected items + nested non-ignored children) to clipboard. */
+export async function copySelectedTree(
+  explicitPaths?: string[],
+  opts?: CopyTreeOptions,
+): Promise<void> {
+  const { selectedPaths } = useExplorerStore.getState();
+  const paths = explicitPaths ?? selectedPaths;
+  if (paths.length === 0) return;
+
+  const result = await buildExpandedTreeText(paths, opts);
+  if (!result) return;
+
+  await copyTextToClipboard(result.treeText);
+  const isRootCopy =
+    paths.length === 1 &&
+    opts?.rootPath &&
+    normalizePath(paths[0]!) === normalizePath(opts.rootPath);
+  const targetLabel = opts?.rootName || getDisplayBaseName(paths[0]!, 'folder');
   showQuickToast(
     t('Copied Tree'),
-    expanded.truncated
+    result.truncated
       ? t('Copied tree structure (truncated at 2,000 entries).')
-      : tn('Copied tree structure for {0} selected item.', 'Copied tree structure for {0} selected items.', paths.length),
-    expanded.truncated ? 'warning' : 'success',
+      : isRootCopy
+        ? t('Copied full tree for "{0}".', targetLabel)
+        : tn('Copied tree structure for {0} selected item.', 'Copied tree structure for {0} selected items.', paths.length),
+    result.truncated ? 'warning' : 'success',
   );
 }
 
 /** Copy the selected file/folder tree formatted as a Markdown fenced code block. */
-export async function copySelectedTreeAsMarkdown(explicitPaths?: string[]): Promise<void> {
-  const { selectedPaths, workspacePath, workspaceName, loadedDirEntries } =
-    useExplorerStore.getState();
+export async function copySelectedTreeAsMarkdown(
+  explicitPaths?: string[],
+  opts?: CopyTreeOptions,
+): Promise<void> {
+  const { selectedPaths } = useExplorerStore.getState();
   const paths = explicitPaths ?? selectedPaths;
   if (paths.length === 0) return;
 
-  const initialDirLookup: Record<string, boolean> = {};
-  for (const entries of Object.values(loadedDirEntries)) {
-    for (const entry of entries) {
-      initialDirLookup[normalizePath(entry.path)] = entry.isDirectory;
-    }
-  }
+  const result = await buildExpandedTreeText(paths, opts);
+  if (!result) return;
 
-  const expanded = await collectRecursiveTreePaths(
-    paths,
-    initialDirLookup,
-    async (dirPath) => {
-      const entries = await fs.readDir(dirPath);
-      return entries.map((e) => ({ path: e.path, isDirectory: e.isDirectory }));
-    },
-    {
-      isDirectoryFallback: async (targetPath) => {
-        if (typeof fs.stat !== 'function') return false;
-        const st = await fs.stat(targetPath);
-        return Boolean(st?.isDirectory);
-      },
-    },
-  );
-
-  const treeText = buildSelectedTree(
-    expanded.paths,
-    workspacePath,
-    workspaceName,
-    expanded.dirLookup,
-  );
-  if (!treeText) return;
-
-  await copyTextToClipboard(`\`\`\`text\n${treeText}\n\`\`\``);
+  await copyTextToClipboard(`\`\`\`text\n${result.treeText}\n\`\`\``);
   showQuickToast(
     t('Copied Markdown Tree'),
-    expanded.truncated
+    result.truncated
       ? t('Copied tree as Markdown (truncated at 2,000 entries).')
       : t('Copied tree structure as Markdown.'),
-    expanded.truncated ? 'warning' : 'success',
+    result.truncated ? 'warning' : 'success',
   );
 }

@@ -177,20 +177,27 @@ export function buildSelectedTree(
 
 export interface TreeDirEntry {
   path: string;
+  name?: string;
   isDirectory: boolean;
 }
 
 /**
  * Recursively expand any directory in `selectedPaths` to collect all nested folders and files
- * (with cycle protection and a generous entry cap so mobile WebViews never hang).
+ * (with cycle protection, ignore filtering, and a generous entry cap so mobile WebViews never hang).
  */
 export async function collectRecursiveTreePaths(
   selectedPaths: string[],
   dirLookup: Record<string, boolean>,
   readDir: (dirPath: string) => Promise<TreeDirEntry[]>,
-  opts?: { maxEntries?: number; isDirectoryFallback?: (targetPath: string) => Promise<boolean> },
+  opts?: {
+    maxEntries?: number;
+    rootPath?: string | null;
+    isDirectoryFallback?: (targetPath: string) => Promise<boolean>;
+    shouldIgnore?: (entry: TreeDirEntry, name: string, relPath: string) => boolean;
+  },
 ): Promise<{ paths: string[]; dirLookup: Record<string, boolean>; truncated: boolean }> {
   const maxEntries = opts?.maxEntries ?? 2000;
+  const normRoot = opts?.rootPath ? normalizePath(opts.rootPath) : null;
   const nextDirLookup: Record<string, boolean> = { ...dirLookup };
   const collected = new Set<string>();
   const visitedDirs = new Set<string>();
@@ -228,6 +235,13 @@ export async function collectRecursiveTreePaths(
     for (const entry of entries) {
       const childPath = normalizePath(entry.path);
       if (!childPath) continue;
+      if (opts?.shouldIgnore) {
+        const entryName = entry.name || getDisplayBaseName(childPath, '');
+        const relPath = normRoot ? toRelativePath(childPath, normRoot) : entryName;
+        if (opts.shouldIgnore(entry, entryName, relPath)) {
+          continue;
+        }
+      }
       if (collected.size >= maxEntries) {
         truncated = true;
         break;

@@ -16,6 +16,7 @@ import { getServerRootUrl, isInternalBrowserUrl } from '../utils/urlUtils';
 import { injectMonoBridgeIntoFrame } from '../services/localFileResolver';
 import {
   hideSugerDevtools,
+  isSugerVisible,
   openSugerDevtools,
   setSugerTheme,
   type SugerTheme,
@@ -380,10 +381,15 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
 
   const handleToggleSugerDevtools = useCallback(
     (explicitOpen?: boolean) => {
+      if (explicitOpen === undefined && devtoolsOpen && !isSugerVisible(iframeRef.current)) {
+        // User hid or collapsed Suger from inside the tool itself; re-open/expand it cleanly.
+        void syncSugerDevtools(true);
+        return;
+      }
       const next = explicitOpen !== undefined ? explicitOpen : !devtoolsOpen;
       toggleDevtools(next);
     },
-    [devtoolsOpen, toggleDevtools],
+    [devtoolsOpen, toggleDevtools, syncSugerDevtools],
   );
 
   useEffect(() => {

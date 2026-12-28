@@ -26,6 +26,7 @@ import {
   isDescendantPath,
   normalizePath,
 } from '../../../utils/explorerTreeCopy';
+import { filterHiddenEntries } from '../../../services/explorerSyncHelpers';
 import { t, useLocale } from '@/core/l10n';
 
 // ─── Props ───────────────────────────────────────────────────────────────────
@@ -157,6 +158,7 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
   const settings         = useSettingsStore(s => s.settings);
   const showFileIcon     = settings['workbench.explorer.showFileIcons']   ?? true;
   const showFolderIcon   = settings['workbench.explorer.showFolderIcons'] ?? true;
+  const showHiddenFiles  = settings['explorer.showHiddenFiles'] !== false;
   const showLastEdited   = settings['workbench.explorer.showLastEdited']  ?? true;
   const lastEditedFormat = settings['workbench.explorer.lastEditedFormat'] === 'time' ? 'time' : 'ago';
   const lastEditedClock  = settings['workbench.explorer.lastEditedClock']  === '12h'  ? '12h'  : '24h';
@@ -567,7 +569,8 @@ export const TreeNode: React.FC<TreeNodeProps> = ({
       .join(' ');
 
     const effectiveChildren = children.length > 0 ? children : (cachedDirEntries ?? []);
-    const visibleChildren = filterQuery ? effectiveChildren.filter(matchesFilter) : effectiveChildren;
+    const unfilteredChildren = filterHiddenEntries(effectiveChildren, showHiddenFiles);
+    const visibleChildren = filterQuery ? unfilteredChildren.filter(matchesFilter) : unfilteredChildren;
 
     return (
       <Collapsible

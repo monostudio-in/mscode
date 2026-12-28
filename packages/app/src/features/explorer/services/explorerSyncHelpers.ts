@@ -53,7 +53,98 @@ export const DEFAULT_EXPLORER_IGNORE_DIRS: readonly string[] = [
   'out',
 ];
 
+export const DEFAULT_EXPLORER_COPY_TREE_IGNORE: readonly string[] = [
+  ...DEFAULT_EXPLORER_IGNORE_DIRS,
+  '.DS_Store',
+];
+
 export const LARGE_DIR_FAST_SIGNATURE_THRESHOLD = 5000;
+
+/**
+ * Returns true for dot-prefixed hidden file/folder names (excluding `.` and `..`).
+ */
+export function isHiddenEntryName(name: string): boolean {
+  const clean = (name || '').trim();
+  return clean.startsWith('.') && clean !== '.' && clean !== '..';
+}
+
+/**
+ * Filters dot-prefixed hidden entries when `showHidden` is false.
+ */
+export function filterHiddenEntries<T extends { name: string }>(
+  entries: readonly T[],
+  showHidden: boolean,
+): T[] {
+  if (showHidden) return entries as T[];
+  return entries.filter((entry) => !isHiddenEntryName(entry.name));
+}
+
+/**
+ * Normalizes the Copy Tree ignore list setting.
+ * Respects an explicit empty array `[]` (ignore nothing); only falls back to defaults
+ * when the setting value is not an array.
+ */
+export function normalizeTreeIgnorePatterns(customList: unknown): string[] {
+  if (Array.isArray(customList)) {
+    return customList
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [...DEFAULT_EXPLORER_COPY_TREE_IGNORE];
+}
+
+function globToRegExp(glob: string): RegExp {
+  const escaped = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  const withWildcards = escaped
+    .replace(/\*\*/g, '__MS_GLOBSTAR__')
+    .replace(/\*/g, '[^/]*')
+    .replace(/\?/g, '[^/]')
+    .replace(/__MS_GLOBSTAR__/g, '.*');
+  return new RegExp(`^${withWildcards}$`, 'i');
+}
+
+/**
+ * Checks whether a file/folder entry matches any user-configured ignore pattern.
+ * Supports exact names (`node_modules`, `.git`), trailing-slash folder names (`dist/`),
+ * basename globs (`*.log`, `temp-*`), and relative-path globs (`src/generated/**`).
+ */
+export function matchesTreeIgnorePattern(
+  name: string,
+  relPath: string,
+  patterns: readonly string[],
+): boolean {
+  if (patterns.length === 0) return false;
+  const cleanName = (name || '').trim();
+  const cleanRel = (relPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const lowerName = cleanName.toLowerCase();
+  const lowerRel = cleanRel.toLowerCase();
+
+  for (const raw of patterns) {
+    const cleaned = raw.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!cleaned) continue;
+    const lowerPat = cleaned.toLowerCase();
+    const hasSlash = cleaned.includes('/');
+    const hasWildcard = cleaned.includes('*') || cleaned.includes('?');
+
+    if (hasSlash) {
+      if (hasWildcard) {
+        if (lowerRel && globToRegExp(cleaned).test(cleanRel)) return true;
+      } else if (lowerRel === lowerPat || lowerRel.startsWith(`${lowerPat}/`)) {
+        return true;
+      }
+      continue;
+    }
+
+    if (hasWildcard) {
+      if (cleanName && globToRegExp(cleaned).test(cleanName)) return true;
+    } else if (lowerName === lowerPat) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export function normalizeExplorerPath(p: string): string {
   const normalized = (p || '').replace(/\\/g, '/').replace(/\/+$/, '');

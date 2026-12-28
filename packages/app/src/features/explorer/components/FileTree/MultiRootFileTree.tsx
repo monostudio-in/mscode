@@ -24,12 +24,15 @@ import { Collapsible } from '@/ui/components/Collapsible/Collapsible';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { TreeNode } from './components/TreeNode';
 import { InlineInput } from './components/InlineInput';
+import { Icon } from '@/ui/components/Icon/IconRegistry';
 import {
   copyTextToClipboard,
   getParentDirPath,
   isDescendantPath,
   normalizePath,
 } from '../../utils/explorerTreeCopy';
+import { copySelectedTree, copySelectedTreeAsMarkdown } from '../../utils/explorerOperations';
+import { filterHiddenEntries } from '../../services/explorerSyncHelpers';
 import { t } from '@/core/l10n';
 
 interface MultiRootFileTreeProps {
@@ -251,10 +254,12 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
     };
   }, [effectiveExpanded, folder.uri, folder.id, folder.capabilities.git, refreshId, registerLoadedDirStats]);
 
+  const showHiddenFiles = useSettingsStore((s) => s.settings['explorer.showHiddenFiles'] !== false);
   const subtitle = getFolderSubtitle(folder, allFolders);
   const isDropTarget = dragOverPath === folder.uri;
   const hasOpenFile = openDirAncestors.has(normalizePath(folder.uri));
-  const visibleEntries = normalizedQuery ? entries.filter(matchesFilter) : entries;
+  const unfilteredEntries = filterHiddenEntries(entries, showHiddenFiles);
+  const visibleEntries = normalizedQuery ? unfilteredEntries.filter(matchesFilter) : unfilteredEntries;
 
   const handleDragOver = (e: React.DragEvent) => {
     const sources = parseDraggedPaths(e, draggingPaths);
@@ -364,13 +369,50 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
           onClick: () => void openFolderInTerminal(folder),
         },
         {
-          id: 'wf-copy-path',
-          label: 'Copy Path',
+          id: 'wf-copy-menu',
+          label: t('Copy'),
           icon: 'copy',
+          children: [
+            {
+              id: 'wf-copy-path',
+              label: t('Copy Path'),
+              icon: 'link',
+              onClick: () => {
+                void copyTextToClipboard(formatFriendlyPath(folder.uri)).then(() => {
+                  toast.info(t('Copied folder path'));
+                });
+              },
+            },
+            {
+              id: 'wf-copy-tree',
+              label: t('Copy Full Tree'),
+              icon: 'list-tree',
+              onClick: () =>
+                void copySelectedTree([folder.uri], {
+                  rootPath: folder.uri,
+                  rootName: folder.name,
+                }),
+            },
+            {
+              id: 'wf-copy-tree-md',
+              label: t('Copy Tree as Markdown'),
+              icon: 'markdown',
+              onClick: () =>
+                void copySelectedTreeAsMarkdown([folder.uri], {
+                  rootPath: folder.uri,
+                  rootName: folder.name,
+                }),
+            },
+          ],
+        },
+        {
+          id: 'wf-toggle-hidden',
+          label: showHiddenFiles ? t('Hide Hidden Files') : t('Show Hidden Files'),
+          icon: showHiddenFiles ? 'eye-closed' : 'eye',
+          checked: showHiddenFiles,
           onClick: () => {
-            void copyTextToClipboard(formatFriendlyPath(folder.uri)).then(() => {
-              toast.info(t('Copied folder path'));
-            });
+            const current = useSettingsStore.getState().settings['explorer.showHiddenFiles'] !== false;
+            useSettingsStore.getState().updateSetting('explorer.showHiddenFiles', !current);
           },
         },
         { id: 'wf-sep-2', type: 'separator' },
@@ -424,7 +466,7 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
 
       useMenuStore.getState().openMenuDirect(e.clientX, e.clientY, items, 'top-left');
     },
-    [folder, allFolders.length, index, isActive, expandedFolders, toggleFolder, setInlineAction, setSelectedItem, triggerRefresh],
+    [folder, allFolders.length, index, isActive, showHiddenFiles, expandedFolders, toggleFolder, setInlineAction, setSelectedItem, triggerRefresh],
   );
 
   const handleChildContextMenu = useCallback(
@@ -491,11 +533,35 @@ const MultiRootFolderSection: React.FC<RootSectionProps> = ({
                 </span>
               )}
             </div>
-            {subtitle && (
-              <span className="ms-multi-root-subtitle" title={formatFriendlyPath(folder.uri)}>
-                {subtitle}
-              </span>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+              {subtitle && (
+                <span className="ms-multi-root-subtitle" title={formatFriendlyPath(folder.uri)}>
+                  {subtitle}
+                </span>
+              )}
+              <button
+                type="button"
+                aria-label={t('Workspace folder actions')}
+                title={t('Folder actions')}
+                onClick={openRootContextMenu}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '22px',
+                  height: '22px',
+                  padding: 0,
+                  border: 'none',
+                  borderRadius: '4px',
+                  background: 'transparent',
+                  color: 'var(--ms-text-faded)',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                <Icon name="more-vertical" size={14} />
+              </button>
+            </div>
           </div>
         }
         onHeaderClick={(e) => {

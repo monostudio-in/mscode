@@ -8,6 +8,7 @@ import {
   TEMPLATE_CATEGORIES,
   filterTemplates,
   getLocalizedTemplateText,
+  resolveTemplateBackgroundStyle,
 } from '../templateHelpers';
 import { appendCacheBustParam } from '../bundledTemplates';
 import { getSuggestedExtensionDisplayNames } from '../templateSetupService';
@@ -25,16 +26,37 @@ const MIN_REFRESH_ANIM_MS = 780;
 
 function renderThumbnail(tpl: TemplateDefinition, title: string, cacheBust = 0): React.ReactNode {
   const thumb = tpl.thumbnail;
+  const bgStyle = resolveTemplateBackgroundStyle(tpl);
+
   if (typeof thumb === 'string' && thumb.trim()) {
-    return <img src={appendCacheBustParam(thumb, cacheBust)} alt={title} loading="lazy" decoding="async" />;
+    return (
+      <div className="ms-tpl-thumb" style={bgStyle}>
+        <img
+          className="ms-tpl-thumb-img"
+          src={appendCacheBustParam(thumb, cacheBust)}
+          alt={title}
+          loading="lazy"
+          decoding="async"
+        />
+      </div>
+    );
   }
   const cfg = thumb as TemplateThumbnailConfig | undefined;
   const imgUrl = cfg?.urls?.[0];
   if (imgUrl) {
-    return <img src={appendCacheBustParam(imgUrl, cacheBust)} alt={title} loading="lazy" decoding="async" />;
+    return (
+      <div className="ms-tpl-thumb" style={bgStyle}>
+        <img
+          className="ms-tpl-thumb-img"
+          src={appendCacheBustParam(imgUrl, cacheBust)}
+          alt={title}
+          loading="lazy"
+          decoding="async"
+        />
+      </div>
+    );
   }
 
-  const grad = cfg?.gradient || ['#334155', '#0f172a'];
   const glyph = cfg?.glyph || title.slice(0, 2).toUpperCase();
   const accent = cfg?.accent || '#ffffff';
 
@@ -42,7 +64,7 @@ function renderThumbnail(tpl: TemplateDefinition, title: string, cacheBust = 0):
     <div
       className="ms-tpl-thumb"
       style={{
-        background: `linear-gradient(135deg, ${grad[0]}, ${grad[1]})`,
+        ...bgStyle,
         color: accent,
       }}
     >
@@ -395,7 +417,7 @@ export const TemplatePageModal: React.FC = () => {
                           className="ms-tpl-card"
                           onClick={() => selectTemplate(tpl.id)}
                         >
-                          <div className="ms-tpl-thumb">{renderThumbnail(tpl, title, thumbnailCacheBust)}</div>
+                          {renderThumbnail(tpl, title, thumbnailCacheBust)}
                           <div className="ms-tpl-card-body">
                             <div className="ms-tpl-card-title">{title}</div>
                             {extSummary && (

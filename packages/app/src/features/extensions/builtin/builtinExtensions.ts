@@ -106,7 +106,7 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
         return {
           enabled: cfg?.get?.('statusBar.enabled', true) !== false,
           showMode: cfg?.get?.('statusBar.showMode', true) !== false,
-          mode: cfg?.get?.('server.mode', 'web-worker') || 'web-worker',
+          mode: cfg?.get?.('server.mode', 'terminal') || 'terminal',
         };
       };
 
@@ -235,7 +235,7 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
 
       const toggleModeCmd = commands.registerCommand('typescript.selectServerMode', () => {
         const cfg = workspace.getConfiguration?.('typescript');
-        const current = cfg?.get?.('server.mode', 'web-worker') || 'web-worker';
+        const current = cfg?.get?.('server.mode', 'terminal') || 'terminal';
         const next = current === 'terminal' ? 'web-worker' : 'terminal';
         if (typeof cfg?.update === 'function') {
           cfg.update('server.mode', next);
@@ -265,7 +265,7 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
 
       const selectVersionCmd = commands.registerCommand('typescript.selectTypeScriptVersion', () => {
         const cfg = workspace.getConfiguration?.('typescript');
-        const mode = cfg?.get?.('server.mode', 'web-worker') || 'web-worker';
+        const mode = cfg?.get?.('server.mode', 'terminal') || 'terminal';
         const tsdk = cfg?.get?.('tsdk', '') || '';
         if (mode !== 'terminal') {
           win.showInformationMessage(
@@ -292,7 +292,7 @@ function createTsBuiltinEntry(bundle: OptionalTsBuiltinBundle): BuiltinExtension
 
       const lspActionsCmd = commands.registerCommand('typescript.lspActions', async () => {
         const cfg = workspace.getConfiguration?.('typescript');
-        const mode = cfg?.get?.('server.mode', 'web-worker') || 'web-worker';
+        const mode = cfg?.get?.('server.mode', 'terminal') || 'terminal';
         const picked = await win.showQuickPick?.(
           [
             {

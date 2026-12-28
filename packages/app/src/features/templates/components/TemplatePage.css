@@ -335,6 +335,15 @@ body[data-dpi-scaled="true"] .ms-tpl-overlay {
   object-fit: cover;
 }
 
+.ms-tpl-thumb img.ms-tpl-thumb-img {
+  width: auto;
+  height: auto;
+  max-width: 66%;
+  max-height: 70%;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgba(15, 23, 42, 0.14));
+}
+
 .ms-tpl-thumb-glyph {
   font-family: var(--ms-font-mono, monospace);
   font-size: 28px;
@@ -571,6 +580,13 @@ body[data-dpi-scaled="true"] .ms-tpl-overlay {
 
 .ms-tpl-radio-option--selected {
   border-color: var(--ms-accent);
+}
+
+.ms-tpl-radio-option--disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  pointer-events: none;
+  filter: saturate(0.35);
 }
 
 .ms-tpl-radio-dot {
