@@ -200,6 +200,120 @@ export const BUNDLED_TEMPLATES: TemplateDefinition[] = [
       needsNetwork: true,
     },
   },
+  {
+    id: 'expo-web',
+    kind: 'terminal-scaffold',
+    category: 'mobile',
+    order: 2,
+    isBundled: true,
+    title: { en: 'Expo Web (React Native)' },
+    description: { en: 'Build cross-platform Expo & React Native apps with instant Web preview and Expo Go support.' },
+    tags: ['expo', 'expo-web', 'react-native', 'mobile', 'web', 'ios', 'android', 'router'],
+    thumbnail: {
+      gradient: ['#111827', '#1e3a8a'],
+      glyph: 'EXPO',
+      accent: '#93c5fd',
+    },
+    runtimes: {
+      recommended: 'alpine',
+      supported: ['alpine', 'native'],
+    },
+    runtimePackages: {
+      alpine: ['nodejs', 'npm'],
+      native: ['nodejs'],
+    },
+    extensions: [
+      {
+        publisher: 'monostudio',
+        id: 'expo-web',
+        name: 'Expo Web',
+        detail: 'Preview toolbar, Expo Go QR launcher, package manager, logs, snippets & JSX tools.',
+      },
+      {
+        publisher: 'sou6900',
+        id: 'language-support.react',
+        name: 'React Language Support',
+        detail: 'JSX/TSX editing support for Expo components.',
+      },
+      {
+        publisher: 'sou6900',
+        id: 'language-support.typescript',
+        name: 'TypeScript Language Support',
+        detail: 'Type checking, IntelliSense, and dot completion.',
+      },
+      {
+        publisher: 'sou6900',
+        id: 'language-support.json',
+        name: 'JSON Language Support',
+        detail: 'Editing support for app.json and package.json.',
+      },
+      {
+        publisher: 'sou6900',
+        id: 'code-formatter.prettier',
+        name: 'Prettier Code Formatter',
+        detail: 'Format React Native TypeScript/JS files cleanly.',
+      },
+    ],
+    choices: [
+      {
+        id: 'template',
+        title: { en: 'Expo template' },
+        description: { en: 'Choose a starter template to scaffold in Terminal.' },
+        defaultValue: 'blank-typescript',
+        display: 'radio',
+        options: [
+          {
+            value: 'blank',
+            label: { en: 'Blank (JavaScript)' },
+            description: { en: 'Clean Expo JavaScript project with minimal setup.' },
+            scaffoldCommand: 'npx -y create-expo-app@latest . --template blank --yes && npx expo install react-dom react-native-web @expo/metro-runtime',
+          },
+          {
+            value: 'blank-typescript',
+            label: { en: 'Blank (TypeScript)' },
+            description: { en: 'Recommended TypeScript starter ready for Expo Web & Expo Go.' },
+            scaffoldCommand: 'npx -y create-expo-app@latest . --template blank-typescript --yes && npx expo install react-dom react-native-web @expo/metro-runtime',
+          },
+          {
+            value: 'tabs',
+            label: { en: 'Tabs (Expo Router)' },
+            description: { en: 'Multi-screen file-based navigation with Expo Router tabs.' },
+            scaffoldCommand: 'npx -y create-expo-app@latest . --template tabs --yes',
+          },
+          {
+            value: 'single-screen',
+            label: { en: 'Single Screen Demo' },
+            description: { en: 'Quick interactive counter & theme demo configured for Web preview.' },
+            scaffoldCommand: 'npx -y create-expo-app@latest . --template blank-typescript --yes && npx expo install react-dom react-native-web @expo/metro-runtime lucide-react-native',
+          },
+        ],
+      },
+    ],
+    scaffoldCommand: 'npx -y create-expo-app@latest . --template {{choice:template}} --yes && npx expo install react-dom react-native-web @expo/metro-runtime',
+    files: {
+      source: 'bundled',
+      bundledFiles: [
+        {
+          path: 'README.md',
+          content:
+            '# {{projectName}}\n\nExpo Web / React Native project created in Mono Studio.\n\n- Selected template: `{{choice:template}}`\n\n## Run\n\n```bash\nnpx expo start --web\n```\n\n> Native APIs like `expo-camera` and `expo-haptics` require **Expo Go** on Android/iOS.\n',
+        },
+      ],
+    },
+    mainFile: 'README.md',
+    namePrefix: 'expo_app',
+    post: {
+      run: {
+        kind: 'command',
+        value: 'npx expo start --web',
+      },
+    },
+    estimate: {
+      sizeMB: 140,
+      minutes: 3,
+      needsNetwork: true,
+    },
+  },
 ];
 
 interface CachedCatalogRecord {

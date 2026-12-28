@@ -9,7 +9,10 @@ import { uriHandlerRegistry } from '../registry/uriHandlerRegistry';
 function isAllowedExternalUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return true;
+    if (parsed.protocol === 'exp:' || parsed.protocol === 'exps:') return true;
+    if (parsed.protocol === 'intent:' && rawUrl.includes('package=host.exp.exponent')) return true;
+    return false;
   } catch {
     return false;
   }
