@@ -583,10 +583,21 @@ export function buildMonoEditorOptions(
     minimap: {
       enabled: bool(settings['editor.minimap.enabled'], false),
       side: settings['editor.minimap.side'] === 'left' ? 'left' : 'right',
-      width: Math.max(40, Math.min(300, num(settings['editor.minimap.width'], 84))),
+      width: Math.max(0, Math.min(300, num(settings['editor.minimap.width'], 0))),
+      scale: (() => {
+        const s = Math.round(num(settings['editor.minimap.scale'], 1));
+        return (s <= 1 ? 1 : s === 2 ? 2 : 3) as 1 | 2 | 3;
+      })(),
+      size: (() => {
+        const raw = String(settings['editor.minimap.size'] ?? 'proportional');
+        return (raw === 'fill' || raw === 'fit' ? raw : 'proportional') as 'proportional' | 'fill' | 'fit';
+      })(),
       maxColumn: Math.max(20, num(settings['editor.minimap.maxColumn'], 120)),
       showSlider: settings['editor.minimap.showSlider'] === 'always' ? 'always' : 'mouseover',
+      autohide: bool(settings['editor.minimap.autohide'], false),
       renderCharacters: bool(settings['editor.minimap.renderCharacters'], true),
+      showRegionSectionHeaders: bool(settings['editor.minimap.showRegionSectionHeaders'], true),
+      showMarkSectionHeaders: bool(settings['editor.minimap.showMarkSectionHeaders'], true),
     },
 
     // Suggestions & Signature Help
@@ -731,6 +742,10 @@ export function buildMonoEditorOptions(
 
     // Teardrop Selection Handles
     teardrops: {
+      visibility: (() => {
+        const raw = String(settings['editor.teardrops.visibility'] ?? 'auto');
+        return (raw === 'hide' || raw === 'show' ? raw : 'auto') as 'auto' | 'hide' | 'show';
+      })(),
       hideOnScroll: bool(settings['editor.teardrops.hideOnScroll'], false),
       idleFadeMs: parseTeardropDelayMs(settings['editor.teardrops.idleFadeDelay'], 10),
       idleHideMs: parseTeardropDelayMs(settings['editor.teardrops.idleHideDelay'], 20),

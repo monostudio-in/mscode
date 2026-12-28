@@ -88,7 +88,33 @@ export const defaultKeybindings: Keybinding[] = [
   { key: 'f11',            command: 'workbench.action.debug.stepInto',    when: "debugState == 'stopped'" },
   { key: 'shift+f11',      command: 'workbench.action.debug.stepOut',     when: "debugState == 'stopped'" },
   { key: 'ctrl+shift+y',   command: 'workbench.debug.action.toggleRepl' },
-  
+  // ════════════════════════════════════════════════════════════════════════
+  // EDITOR FONT ZOOM & DISPLAY
+  // ════════════════════════════════════════════════════════════════════════
+  { key: 'ctrl+=',       command: 'editor.action.fontZoomIn' },
+  { key: 'ctrl+shift+=', command: 'editor.action.fontZoomIn' },
+  { key: 'ctrl++',       command: 'editor.action.fontZoomIn' },
+  { key: 'ctrl+-',       command: 'editor.action.fontZoomOut' },
+  { key: 'ctrl+0',       command: 'editor.action.fontZoomReset' },
+  { key: 'alt+z',        command: 'editor.action.toggleWordWrap', when: 'editorTextFocus' },
+
+  // ════════════════════════════════════════════════════════════════════════
+  // EDITOR GROUP, TAB & NAVIGATION SHORTCUTS
+  // ════════════════════════════════════════════════════════════════════════
+  { key: 'f1',             command: 'workbench.action.showCommands' },
+  { key: 'ctrl+\\',        command: 'workbench.action.splitEditor' },
+  { key: 'ctrl+shift+t',   command: 'workbench.action.reopenClosedEditor' },
+  { key: 'ctrl+tab',       command: 'workbench.action.openNextRecentlyUsedEditorInGroup' },
+  { key: 'ctrl+shift+tab', command: 'workbench.action.openPreviousRecentlyUsedEditorInGroup' },
+  { key: 'ctrl+pagedown',  command: 'workbench.action.nextEditor' },
+  { key: 'ctrl+pageup',    command: 'workbench.action.previousEditor' },
+  { key: 'ctrl+j',         command: 'termis.toggleBottomBar' },
+  { key: 'alt+left',       command: 'workbench.action.navigateBack' },
+  { key: 'alt+right',      command: 'workbench.action.navigateForward' },
+  { key: 'ctrl+k z',       command: 'workbench.action.toggleZenMode' },
+  { key: 'ctrl+shift+s',   command: 'workbench.action.files.saveAll' },
+  { key: 'f12',            command: 'editor.action.revealDefinition', when: 'editorTextFocus' },
+
   // .. MONO STUDIO ADDING MORE 
 ];
 

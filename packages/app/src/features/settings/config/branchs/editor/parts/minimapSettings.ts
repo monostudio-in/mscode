@@ -80,9 +80,8 @@ export const minimapProperties: IConfigurationSection['properties'] = {
     subCategory: 'Minimap',
     defaultValue: false,
     order: 7,
-    tags: ['minimap'],
-    supportStatus: 'not-available',
-    description: 'Controls whether the minimap is hidden automatically.',
+    tags: ['minimap', 'mono'],
+    description: 'Controls whether the minimap is hidden automatically until hovered.',
   },
 
   'editor.minimap.size': {
@@ -91,8 +90,7 @@ export const minimapProperties: IConfigurationSection['properties'] = {
     subCategory: 'Minimap',
     defaultValue: 'proportional',
     order: 8,
-    tags: ['minimap'],
-    supportStatus: 'not-available',
+    tags: ['minimap', 'mono'],
     description: 'Controls the size of the minimap.',
     enum: ['proportional', 'fill', 'fit'],
     enumItemLabels: ['Proportional', 'Fill', 'Fit'],
@@ -109,10 +107,29 @@ export const minimapProperties: IConfigurationSection['properties'] = {
     subCategory: 'Minimap',
     defaultValue: '1',
     order: 9,
-    tags: ['minimap'],
-    supportStatus: 'not-available',
+    tags: ['minimap', 'mono'],
     description: "Scale of content drawn in the minimap. Larger values reduce the minimap's relative size.",
     enum: ['1', '2', '3'],
     enumItemLabels: ['1×', '2×', '3×'],
+  },
+
+  'editor.minimap.showRegionSectionHeaders': {
+    title: 'Minimap Region Section Headers',
+    type: 'boolean',
+    subCategory: 'Minimap',
+    defaultValue: true,
+    order: 10,
+    tags: ['minimap', 'mono'],
+    description: 'Controls whether named regions are shown as section headers in the minimap.',
+  },
+
+  'editor.minimap.showMarkSectionHeaders': {
+    title: 'Minimap Mark Section Headers',
+    type: 'boolean',
+    subCategory: 'Minimap',
+    defaultValue: true,
+    order: 11,
+    tags: ['minimap', 'mono'],
+    description: 'Controls whether MARK: comments are shown as section headers in the minimap.',
   },
 };

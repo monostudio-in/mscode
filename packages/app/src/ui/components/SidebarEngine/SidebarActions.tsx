@@ -115,14 +115,11 @@ const ActionButton: React.FC<{
   };
 
   const translatedLabel = item.label ? t(item.label) : undefined;
-  const isSpinning = Boolean(item.spin || item.icon === 'loading');
 
   return (
     <span
       ref={btnRef}
       title={translatedLabel ?? item.id}
-      aria-disabled={item.disabled || undefined}
-      aria-busy={isSpinning || undefined}
       className={`ms-sidebar-action-btn${popping ? ' ms-icon-pop' : ''}`}
       onClick={handleClick}
       style={{
@@ -130,15 +127,15 @@ const ActionButton: React.FC<{
         alignItems:   'center',
         justifyContent: 'center',
         padding:      buttonPadding,
-        cursor:       item.disabled ? (isSpinning ? 'progress' : 'not-allowed') : 'pointer',
+        cursor:       item.disabled ? 'not-allowed' : 'pointer',
         color:        item.disabled ? 'var(--ms-text-faded)' : 'var(--ms-text-faded)',
         borderRadius: '3px',
-        opacity:      item.disabled && !isSpinning ? 0.4 : 1,
+        opacity:      item.disabled ? 0.4 : 1,
         position:     'relative',
       }}
     >
       {item.icon
-        ? <Icon name={item.icon as any} size={iconSize} className={isSpinning ? 'spin-animation' : ''} />
+        ? <Icon name={item.icon as any} size={iconSize} />
         : <span style={{ fontSize: '12px', whiteSpace: 'nowrap' }}>{translatedLabel}</span>
       }
 

@@ -222,7 +222,7 @@ export function isValidTemplateDefinition(raw: unknown): raw is TemplateDefiniti
   if (typeof obj.id !== 'string' || !obj.id.trim()) return false;
   if (typeof obj.category !== 'string' || !obj.category.trim()) return false;
   if (!obj.title || (typeof obj.title !== 'string' && typeof obj.title !== 'object')) return false;
-  if (typeof obj.mainFile !== 'string' || !obj.mainFile.trim()) return false;
+  if (obj.kind !== 'blank' && (typeof obj.mainFile !== 'string' || !obj.mainFile.trim())) return false;
   if (!obj.runtimes || typeof obj.runtimes !== 'object') return false;
   return true;
 }
@@ -245,4 +245,69 @@ export function appendLogLine(logs: string[], line: string, maxLines = 6): strin
   if (!clean) return logs;
   const next = [...logs, clean];
   return next.length > maxLines ? next.slice(next.length - maxLines) : next;
+}
+
+export function normalizeBlankExtension(raw: string | undefined, fallback = '.txt'): string {
+  const clean = String(raw ?? '').trim().toLowerCase();
+  if (!clean) return fallback;
+  return clean.startsWith('.') ? clean : `.${clean}`;
+}
+
+export function buildBlankFileName(rawName: string, rawExt: string): string {
+  const ext = normalizeBlankExtension(rawExt, '.txt');
+  const trimmed = String(rawName ?? '').trim() || 'untitled';
+  if (trimmed.toLowerCase().endsWith(ext)) return trimmed;
+  return `${trimmed}${ext}`;
+}
+
+export function getDefaultChoiceSelections(template: TemplateDefinition): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!Array.isArray(template.choices)) return result;
+  for (const group of template.choices) {
+    if (group.defaultValue && group.options.some((o) => o.value === group.defaultValue)) {
+      result[group.id] = group.defaultValue;
+    } else if (group.options.length > 0) {
+      result[group.id] = group.options[0]!.value;
+    }
+  }
+  return result;
+}
+
+export function interpolateTemplatePlaceholders(
+  input: string,
+  vars: { projectName?: string; choices?: Record<string, string>; ext?: string },
+): string {
+  let out = String(input ?? '');
+  if (vars.projectName !== undefined) {
+    out = out.split('{{projectName}}').join(vars.projectName);
+  }
+  if (vars.ext !== undefined) {
+    out = out.split('{{ext}}').join(vars.ext);
+  }
+  if (vars.choices) {
+    for (const [k, v] of Object.entries(vars.choices)) {
+      out = out.split(`{{choice:${k}}}`).join(v);
+    }
+  }
+  return out;
+}
+
+export function resolveTemplateScaffoldCommand(
+  template: TemplateDefinition,
+  projectName: string,
+  selectedChoices: Record<string, string> = {},
+): string | null {
+  let rawCmd = template.scaffoldCommand || '';
+  if (Array.isArray(template.choices)) {
+    for (const group of template.choices) {
+      const picked = selectedChoices[group.id];
+      const opt = group.options.find((o) => o.value === picked);
+      if (opt?.scaffoldCommand) {
+        rawCmd = opt.scaffoldCommand;
+      }
+    }
+  }
+  const trimmed = rawCmd.trim();
+  if (!trimmed) return null;
+  return interpolateTemplatePlaceholders(trimmed, { projectName, choices: selectedChoices });
 }

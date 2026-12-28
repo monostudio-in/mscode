@@ -11,7 +11,196 @@ export const DEFAULT_REMOTE_TEMPLATES_URL =
 
 const CATALOG_CACHE_STORAGE_KEY = 'ms-template-remote-catalog-v1';
 
-export const BUNDLED_TEMPLATES: TemplateDefinition[] = [];
+export const BUNDLED_TEMPLATES: TemplateDefinition[] = [
+  {
+    id: 'blank-file',
+    kind: 'blank',
+    category: 'tools',
+    order: 0,
+    isBundled: true,
+    title: { en: 'Blank File' },
+    description: { en: 'Create a single empty file with any file extension.' },
+    tags: ['blank', 'empty', 'untitled', 'file', 'txt'],
+    thumbnail: {
+      gradient: ['#1e293b', '#0f172a'],
+      glyph: '.TXT',
+      accent: '#e2e8f0',
+    },
+    runtimes: {
+      recommended: 'alpine',
+      supported: ['alpine', 'native'],
+    },
+    extensions: [],
+    files: {
+      source: 'bundled',
+      bundledFiles: [],
+    },
+    defaultBlankExtension: '.txt',
+    blankExtensions: [
+      { ext: '.txt', label: 'Plain Text' },
+      { ext: '.md', label: 'Markdown' },
+      { ext: '.js', label: 'JavaScript' },
+      { ext: '.mjs', label: 'ES Module JS' },
+      { ext: '.ts', label: 'TypeScript' },
+      { ext: '.tsx', label: 'React TSX' },
+      { ext: '.jsx', label: 'React JSX' },
+      { ext: '.py', label: 'Python' },
+      { ext: '.html', label: 'HTML' },
+      { ext: '.css', label: 'CSS' },
+      { ext: '.json', label: 'JSON' },
+      { ext: '.sql', label: 'SQL' },
+      { ext: '.php', label: 'PHP' },
+      { ext: '.java', label: 'Java' },
+      { ext: '.kt', label: 'Kotlin' },
+      { ext: '.dart', label: 'Dart' },
+      { ext: '.rs', label: 'Rust' },
+      { ext: '.cpp', label: 'C++' },
+      { ext: '.c', label: 'C' },
+      { ext: '.h', label: 'C/C++ Header' },
+      { ext: '.sh', label: 'Bash / Shell' },
+      { ext: '.vue', label: 'Vue SFC' },
+      { ext: '.xml', label: 'XML' },
+      { ext: '.yaml', label: 'YAML' },
+      { ext: '.svg', label: 'SVG' },
+      { ext: '.csv', label: 'CSV' },
+    ],
+    mainFile: '',
+    namePrefix: 'untitled',
+    estimate: {
+      sizeMB: 0,
+      minutes: 0,
+      needsNetwork: false,
+    },
+  },
+  {
+    id: 'mono-extension',
+    kind: 'terminal-scaffold',
+    category: 'tools',
+    order: 1,
+    isBundled: true,
+    title: { en: 'Mono Studio Extension' },
+    description: { en: 'Scaffold a Mono Studio extension via @monostudio/msce in Terminal.' },
+    tags: ['extension', 'msce', 'msxt', 'plugin', 'mono-studio', 'theme', 'lsp'],
+    thumbnail: {
+      gradient: ['#312e81', '#0f172a'],
+      glyph: 'MSCE',
+      accent: '#a5b4fc',
+    },
+    runtimes: {
+      recommended: 'alpine',
+      supported: ['alpine', 'native'],
+    },
+    runtimePackages: {
+      alpine: ['nodejs', 'npm'],
+      native: ['nodejs'],
+    },
+    extensions: [
+      {
+        publisher: 'sou6900',
+        id: 'language-support.typescript',
+        name: 'TypeScript Language Support',
+        detail: 'IntelliSense, types, and completion for extension code.',
+      },
+      {
+        publisher: 'sou6900',
+        id: 'language-support.json',
+        name: 'JSON Language Support',
+        detail: 'Schema help and validation for manifest.json.',
+      },
+      {
+        publisher: 'sou6900',
+        id: 'code-formatter.prettier',
+        name: 'Prettier Code Formatter',
+        detail: 'Format extension TypeScript and JSON files.',
+      },
+    ],
+    choices: [
+      {
+        id: 'template',
+        title: { en: 'Extension template' },
+        description: { en: 'Choose an @monostudio/msce starter template to scaffold in Terminal.' },
+        defaultValue: 'basic',
+        display: 'radio',
+        options: [
+          {
+            value: 'basic',
+            label: { en: 'Basic Extension (Command + Settings)' },
+            description: { en: 'Starter extension with a command and configuration contribution.' },
+          },
+          {
+            value: 'sidebar',
+            label: { en: 'Sidebar Panel Extension (React UI)' },
+            description: { en: 'Custom sidebar view rendered with React and @mscode/ui.' },
+          },
+          {
+            value: 'menu-option',
+            label: { en: 'Menu Option Extension' },
+            description: { en: 'Adds static and dynamic menu actions to the editor title bar.' },
+          },
+          {
+            value: 'formatter',
+            label: { en: 'Code Formatter Extension' },
+            description: { en: 'Document & range formatting provider with status bar indicator.' },
+          },
+          {
+            value: 'lsp',
+            label: { en: 'LSP Language Client Extension' },
+            description: { en: 'Connects a Language Server via mscode.lsp.' },
+          },
+          {
+            value: 'color-theme',
+            label: { en: 'Color Theme Extension' },
+            description: { en: 'Dark and light color themes for Mono Studio.' },
+          },
+          {
+            value: 'icon-theme',
+            label: { en: 'File Icon Theme Extension' },
+            description: { en: 'Custom file and folder icons for the explorer.' },
+          },
+          {
+            value: 'product-icon-theme',
+            label: { en: 'Product Icon Theme Extension' },
+            description: { en: 'Custom UI product icons (activity bar, commands, badges).' },
+          },
+          {
+            value: 'snippets',
+            label: { en: 'Code Snippets Extension' },
+            description: { en: 'Reusable code snippets for one or more languages.' },
+          },
+          {
+            value: 'localization',
+            label: { en: 'Localization / Language Pack Extension' },
+            description: { en: 'Translates Mono Studio UI strings and includes l10n bundles.' },
+          },
+        ],
+      },
+    ],
+    scaffoldCommand: 'npx -y @monostudio/msce',
+    files: {
+      source: 'bundled',
+      bundledFiles: [
+        {
+          path: 'README.md',
+          content:
+            '# {{projectName}}\n\nMono Studio Extension created with `@monostudio/msce`.\n\n- Selected template: `{{choice:template}}`\n\n## Commands\n\n```bash\nnpx -y @monostudio/msce\nnpx msce build\nnpx msce package\n```\n',
+        },
+      ],
+    },
+    mainFile: 'README.md',
+    namePrefix: 'ms_ext',
+    post: {
+      run: {
+        kind: 'command',
+        value: 'npx -y @monostudio/msce',
+      },
+    },
+    estimate: {
+      sizeMB: 25,
+      minutes: 1,
+      needsNetwork: true,
+    },
+  },
+];
 
 interface CachedCatalogRecord {
   url: string;

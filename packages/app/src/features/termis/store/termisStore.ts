@@ -95,34 +95,6 @@ function getDefaultTermisLocation(): TermisLocation {
   return 'bottom-floating';
 }
 
-// In-memory session override: remembers placement switches made from the header menu
-// until app restart (or until `termis.defaultLocation` changes in Settings).
-let sessionLocationOverride: TermisLocation | null = null;
-let lastKnownDefaultLoc = getDefaultTermisLocation();
-
-function syncDefaultTermisLocationOverride(): void {
-  const nextDefault = getDefaultTermisLocation();
-  if (nextDefault !== lastKnownDefaultLoc) {
-    lastKnownDefaultLoc = nextDefault;
-    sessionLocationOverride = null;
-  }
-}
-
-function resolvePreferredTermisLocation(): TermisLocation {
-  syncDefaultTermisLocationOverride();
-  return sessionLocationOverride ?? getDefaultTermisLocation();
-}
-
-useSettingsStore.subscribe((s) => {
-  const raw = s.settings['termis.defaultLocation'];
-  const nextDefault: TermisLocation =
-    typeof raw === 'string' && VALID_LOCATIONS.has(raw) ? (raw as TermisLocation) : 'bottom-floating';
-  if (nextDefault !== lastKnownDefaultLoc) {
-    lastKnownDefaultLoc = nextDefault;
-    sessionLocationOverride = null;
-  }
-});
-
 interface TermisState {
   /** Whether a docked Termis panel (bottom-floating, bottom, top, or right) is currently open. */
   isOpen: boolean;
@@ -202,11 +174,11 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   },
 
   togglePanel: () => {
-    const { isOpen, location } = get();
+    const { isOpen, location, lastDockedLocation } = get();
     if (isOpen && isDockedLocation(location)) {
       get().closePanel();
     } else {
-      get().openTermis(get().activeView, 'auto');
+      get().openTermis(get().activeView, lastDockedLocation);
     }
   },
 
@@ -355,11 +327,8 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   },
 
   openTermis: (view, targetLocation = 'auto') => {
-    if (targetLocation !== 'auto') {
-      sessionLocationOverride = targetLocation;
-    }
     const resolvedLocation: TermisLocation =
-      targetLocation === 'auto' ? resolvePreferredTermisLocation() : targetLocation;
+      targetLocation === 'auto' ? getDefaultTermisLocation() : targetLocation;
     const prev = get();
     const targetView = view ?? prev.activeView;
     const oldView = prev.activeView;
@@ -372,6 +341,11 @@ export const useTermisStore = create<TermisState>((set, get) => ({
       // Ensure Termis isn't mounted simultaneously as a tab (prevents duplicate xterm attach)
       if (tabStore.tabs.some((t) => t.id === 'terminal-main')) {
         tabStore.closeTab('terminal-main');
+      }
+      try {
+        localStorage.setItem(TERMIS_LAST_DOCK_KEY, resolvedLocation);
+      } catch {
+        /* ignore */
       }
       set({
         isOpen: true,
@@ -455,11 +429,11 @@ export const useTermisStore = create<TermisState>((set, get) => ({
   },
 
   toggleBottomBar: (view) => {
-    const { isOpen, location } = get();
+    const { isOpen, location, lastDockedLocation } = get();
     if (isOpen && isDockedLocation(location)) {
       get().closePanel();
     } else {
-      get().openTermis(view, 'auto');
+      get().openTermis(view, lastDockedLocation);
     }
   },
 }));

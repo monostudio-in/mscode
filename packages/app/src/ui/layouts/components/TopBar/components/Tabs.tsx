@@ -22,6 +22,7 @@ import {
 } from '@/core/services/tabCloseGuard';
 import { useEditorPartStore } from '@/features/workbench/editorPartStore';
 import { getLeafGroupIds } from '@/features/workbench/gridUtils';
+import { clientPointToBodyCss, readEffectiveElementScale } from '@/core/display/dpiScale';
 import {
   canScrollInTouchDelta,
   computeTabControlOverlap,
@@ -260,30 +261,73 @@ export const Tabs: React.FC<TabsProps> = ({
     autoScrollRaf.current = requestAnimationFrame(step);
   }, []);
 
+  const hoveredSplitSlotRef = useRef<string | null>(null);
+  const clearSplitHighlight = useCallback(() => {
+    hoveredSplitSlotRef.current = null;
+    document.querySelectorAll('.ms-drop-target-highlight').forEach((el) => {
+      el.classList.remove('ms-drop-target-highlight');
+    });
+  }, []);
+
   const updateDragPosition = useCallback((clientX: number, clientY?: number) => {
     const dragId = draggingIdRef.current;
     if (!dragId) return;
 
-    setDragX(clientX - dragOffsetX.current);
+    const scale = readEffectiveElementScale(tabContainerRef.current);
+    const bodyPt = clientPointToBodyCss(clientX, clientY ?? 0, scale);
+    setDragX(bodyPt.x - dragOffsetX.current);
     if (clientY != null) {
-      setDragY(clientY - dragOffsetY.current);
+      setDragY(bodyPt.y - dragOffsetY.current);
     }
 
-    const newIndex = getInsertIndexFromX(clientX, liveOrderRef.current, dragId);
-    if (newIndex !== insertIndexRef.current) {
-      insertIndexRef.current = newIndex;
-      const others = liveOrderRef.current.filter(id => id !== dragId);
-      const next = [...others.slice(0, newIndex), dragId, ...others.slice(newIndex)];
-      liveOrderRef.current = next;
-      setLiveOrder(next);
+    // Check whether the pointer is hovering over an existing split pane (when >1 split exists)
+    let overSplitGroup: string | null = null;
+    if (clientY != null) {
+      const partState = useEditorPartStore.getState();
+      if (getLeafGroupIds(partState.grid).length > 1) {
+        const slots = document.querySelectorAll<HTMLElement>('[data-group-slot]');
+        slots.forEach((slot) => {
+          const r = slot.getBoundingClientRect();
+          if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+            const gid = slot.getAttribute('data-group-slot');
+            if (gid) overSplitGroup = gid;
+          }
+        });
+      }
     }
 
-    // Progressive edge scroll (Android momentum feel)
-    scrollSpeedRef.current = computeEdgeScrollSpeed(clientX);
-    if (scrollSpeedRef.current !== 0) {
-      ensureAutoScrollLoop();
+    if (overSplitGroup !== hoveredSplitSlotRef.current) {
+      document.querySelectorAll('.ms-drop-target-highlight').forEach((el) => {
+        el.classList.remove('ms-drop-target-highlight');
+      });
+      hoveredSplitSlotRef.current = overSplitGroup;
+      if (overSplitGroup) {
+        document
+          .querySelector<HTMLElement>(`[data-group-slot="${overSplitGroup}"]`)
+          ?.classList.add('ms-drop-target-highlight');
+      }
     }
-  }, [getInsertIndexFromX, computeEdgeScrollSpeed, ensureAutoScrollLoop]);
+
+    // Only reorder within main tab bar while not targeting a split pane
+    if (!overSplitGroup) {
+      const newIndex = getInsertIndexFromX(clientX, liveOrderRef.current, dragId);
+      if (newIndex !== insertIndexRef.current) {
+        insertIndexRef.current = newIndex;
+        const others = liveOrderRef.current.filter(id => id !== dragId);
+        const next = [...others.slice(0, newIndex), dragId, ...others.slice(newIndex)];
+        liveOrderRef.current = next;
+        setLiveOrder(next);
+      }
+
+      // Progressive edge scroll (Android momentum feel)
+      scrollSpeedRef.current = computeEdgeScrollSpeed(clientX);
+      if (scrollSpeedRef.current !== 0) {
+        ensureAutoScrollLoop();
+      }
+    } else {
+      stopAutoScroll();
+    }
+  }, [getInsertIndexFromX, computeEdgeScrollSpeed, ensureAutoScrollLoop, stopAutoScroll]);
 
   const finishDrag = useCallback(() => {
     stopAutoScroll();
@@ -296,8 +340,23 @@ export const Tabs: React.FC<TabsProps> = ({
 
     const id = draggingIdRef.current;
     const order = liveOrderRef.current;
+    const targetSplitGid = hoveredSplitSlotRef.current;
+    clearSplitHighlight();
 
-    if (id != null && order.length > 0) {
+    if (id != null && targetSplitGid) {
+      const partState = useEditorPartStore.getState();
+      const sourceGroup = Object.values(partState.groups).find((g) =>
+        g.editors.some((ed) => ed.id === id),
+      );
+      if (sourceGroup && sourceGroup.id !== targetSplitGid) {
+        partState.moveEditor(id, sourceGroup.id, targetSplitGid);
+      } else if (partState.groups[targetSplitGid]) {
+        const tabObj = useTabStore.getState().tabs.find((t) => t.id === id);
+        if (tabObj) {
+          partState.openEditor(tabObj, { group: targetSplitGid, preview: false });
+        }
+      }
+    } else if (id != null && order.length > 0) {
       const storeIds = useTabStore.getState().tabs.map(t => t.id);
       const changed = order.length === storeIds.length && order.some((tid, i) => storeIds[i] !== tid);
       if (changed) {
@@ -330,14 +389,20 @@ export const Tabs: React.FC<TabsProps> = ({
     setDragX(0);
     setDragY(0);
     setGhostTab(null);
-  }, [stopAutoScroll, clearLongPress, reorderTabs]);
+  }, [stopAutoScroll, clearLongPress, clearSplitHighlight, reorderTabs]);
 
   const startDragging = useCallback((tabId: string, clientX: number, clientY?: number) => {
     const el = tabRefs.current.get(tabId);
     if (!el) return;
+    const scale = readEffectiveElementScale(el);
     const rect = el.getBoundingClientRect();
-    dragOffsetX.current = clientX - rect.left;
-    dragOffsetY.current = clientY != null ? clientY - rect.top : rect.height / 2;
+    const scaledLeft = rect.left / scale;
+    const scaledTop = rect.top / scale;
+    const scaledW = rect.width / scale;
+    const scaledH = rect.height / scale;
+    const bodyPt = clientPointToBodyCss(clientX, clientY ?? rect.top + rect.height / 2, scale);
+    dragOffsetX.current = bodyPt.x - scaledLeft;
+    dragOffsetY.current = clientY != null ? bodyPt.y - scaledTop : scaledH / 2;
     draggingIdRef.current = tabId;
 
     const base = tabs.map(t => t.id);
@@ -381,12 +446,14 @@ export const Tabs: React.FC<TabsProps> = ({
       };
     }
 
+    const ghostScale = readEffectiveElementScale(el);
+    const ghostRect = el.getBoundingClientRect();
     setDraggingId(tabId);
     setBlockContainerDrag(true);
-    setDragX(rect.left);
-    setDragY(rect.top);
-    setDragW(rect.width);
-    setDragH(rect.height);
+    setDragX(ghostRect.left / ghostScale);
+    setDragY(ghostRect.top / ghostScale);
+    setDragW(ghostRect.width / ghostScale);
+    setDragH(ghostRect.height / ghostScale);
     setLiveOrder(base);
 
     const tab = tabs.find(t => t.id === tabId);

@@ -24,6 +24,23 @@ export const touchProperties: IConfigurationSection['properties'] = {
     description: 'Show the built-in Mono Editor mobile quick coding keys bar at the bottom of the editor (disabled by default).',
   },
 
+  'editor.teardrops.visibility': {
+    title: 'Teardrop Visibility',
+    type: 'select',
+    subCategory: 'Touch',
+    defaultValue: 'auto',
+    order: 2.5,
+    tags: ['touch', 'mobile', 'mouse', 'teardrops', 'visibility', 'handles', 'mono'],
+    enum: ['auto', 'hide', 'show'],
+    enumItemLabels: ['Auto (Hide on Mouse)', 'Hide', 'Show'],
+    enumDescriptions: [
+      'Automatically hide teardrop handles when a mouse is detected and show them on touch.',
+      'Always hide teardrop handles.',
+      'Always allow teardrop handles on both touch and mouse.',
+    ],
+    description: 'Controls whether cursor and selection teardrop handles are shown.',
+  },
+
   'editor.teardrops.hideOnScroll': {
     title: 'Hide Teardrops While Scrolling',
     type: 'boolean',

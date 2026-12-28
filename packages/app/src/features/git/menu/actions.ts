@@ -51,11 +51,11 @@ export function getChangesActions(): MenuItem[] {
         { id: 'c-all', label: 'Commit All', disabled: s.stagedFiles.length + s.unstagedFiles.length === 0, onClick: () => useGitStore.getState().commit({ all: true }) },
         { id: 'c-undo', label: 'Undo Last Commit', disabled: s.recentCommits.length === 0, onClick: () => useGitStore.getState().undoLastCommit() },
         { id: 'c-reset', label: 'Reset Current Branch To…', disabled: s.recentCommits.length === 0, onClick: () => useGitStore.getState().resetViaPalette() },
-        { id: 'c-seq-continue', label: seqKind ? `Continue ${seqKind}` : 'Continue Operation', disabled: !seqKind || hasConflicts, onClick: () => useGitStore.getState().sequencerContinue() },
+        { id: 'c-seq-continue', label: seqKind ? t('Continue {0}', seqKind) : 'Continue Operation', disabled: !seqKind || hasConflicts, onClick: () => useGitStore.getState().sequencerContinue() },
         ...(seqKind === 'rebase'
           ? [{ id: 'c-seq-skip', label: 'Skip Rebase Commit', onClick: () => useGitStore.getState().sequencerSkip() }]
           : []),
-        { id: 'c-abort', label: seqKind ? `Abort ${seqKind}` : 'Abort Rebase', disabled: !seqKind && !s.isRebasing, onClick: () => seqKind ? useGitStore.getState().sequencerAbort() : useGitStore.getState().abortRebase() },
+        { id: 'c-abort', label: seqKind ? t('Abort {0}', seqKind) : 'Abort Rebase', disabled: !seqKind && !s.isRebasing, onClick: () => seqKind ? useGitStore.getState().sequencerAbort() : useGitStore.getState().abortRebase() },
         { type: 'separator', id: 'c-sep1' },
         { id: 'c-amend-staged', label: 'Commit Staged (Amend)', disabled: s.recentCommits.length === 0, onClick: () => useGitStore.getState().commitAmend() },
         { id: 'c-amend-all', label: 'Commit All (Amend)', disabled: s.recentCommits.length === 0, onClick: () => useGitStore.getState().commitAmend({ all: true }) },

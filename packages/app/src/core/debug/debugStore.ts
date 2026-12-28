@@ -237,9 +237,6 @@ function buildSnapshot() {
   };
 }
 
-// In-memory session override for header dock switches (resets on app restart or settings change).
-let sessionPanelLocationOverride: DebugPanelLocation | null = null;
-
 export const useDebugStore = create<DebugStoreState>((set, get) => ({
   ...buildSnapshot(),
   replFilter: '',
@@ -296,7 +293,7 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
 
     let nextLoc = prev.panelLocation;
     if (prev.phoneSheetSnap === 'closed' && snap !== 'closed') {
-      nextLoc = sessionPanelLocationOverride ?? loadSavedPanelLocation();
+      nextLoc = loadSavedPanelLocation();
     }
     set({
       phoneSheetSnap: snap,
@@ -342,14 +339,11 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
   setPanelLocation: (location, persist = true) => {
     if (!VALID_DEBUG_LOCATIONS.has(location)) return;
     if (persist) {
-      sessionPanelLocationOverride = null;
       try {
         localStorage.setItem(DEBUG_PANEL_LOC_KEY, location);
       } catch {
         /* ignore */
       }
-    } else {
-      sessionPanelLocationOverride = location;
     }
     set((prev) => ({
       panelLocation: location,
@@ -422,10 +416,7 @@ export const useDebugStore = create<DebugStoreState>((set, get) => ({
     const prev = get();
     const wasAutoMinimized = prev.autoMinimizedByTermisConsole;
     const nextTab = tab ?? prev.phoneSheetTab;
-    const nextLoc =
-      prev.phoneSheetSnap === 'closed'
-        ? (sessionPanelLocationOverride ?? loadSavedPanelLocation())
-        : prev.panelLocation;
+    const nextLoc = prev.phoneSheetSnap === 'closed' ? loadSavedPanelLocation() : prev.panelLocation;
     const nextSnap =
       prev.phoneSheetSnap === 'collapsed' && prev.preAutoMinimizeSnap
         ? prev.preAutoMinimizeSnap

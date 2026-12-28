@@ -199,13 +199,12 @@ export function decodeSafDocumentPath(input: string | null | undefined): string 
 }
 
 const TERMUX_FILES_PREFIX_RE = /^\/data\/(?:data|user\/\d+)\/com\.termux\/files\/(.+)$/;
-const ENCODED_PATH_HINT_RE = /%2[fF]|%252[fF]|%3[aA]|%20/;
 
 /**
  * Format any filesystem path or SAF URI into a clean human-readable path for
  * UI display, tooltips, and Copy Path.
  * - Termux SAF URIs (`content://com.termux.documents/.../files/home/Code/a.js`)
- *   and bare percent-encoded Termux paths become `home/Code/a.js`.
+ *   become `home/Code/a.js`.
  * - Accessible SAF URIs (`primary:Code/a.js`) become `/storage/emulated/0/Code/a.js`.
  * - Regular POSIX paths are returned unchanged so CLI/terminal usage stays intact.
  */
@@ -213,9 +212,7 @@ export function formatFriendlyPath(input: string | null | undefined): string {
   if (!input) return '';
   const trimmed = input.trim();
   if (!trimmed) return '';
-  const isSaf = /^content:\/+/i.test(trimmed);
-  const isEncoded = ENCODED_PATH_HINT_RE.test(trimmed);
-  if (isSaf || isEncoded) {
+  if (/^content:\/+/i.test(trimmed)) {
     const decoded = decodeSafDocumentPath(trimmed);
     const termuxMatch = TERMUX_FILES_PREFIX_RE.exec(decoded);
     if (termuxMatch) {
@@ -227,9 +224,9 @@ export function formatFriendlyPath(input: string | null | undefined): string {
 }
 
 /**
- * Resolve a path (including SAF `content://`, collapsed `content:/`, or bare
- * percent-encoded URIs) relative to `workspacePath` (also SAF-decoded). Falls
- * back to `formatFriendlyPath(fullPath)` when outside the open workspace.
+ * Resolve a path (including SAF `content://` or collapsed `content:/` URIs)
+ * relative to `workspacePath` (also SAF-decoded). Falls back to
+ * `formatFriendlyPath(fullPath)` when outside the open workspace.
  */
 export function resolveRelativePath(
   fullPath: string | null | undefined,
@@ -239,32 +236,29 @@ export function resolveRelativePath(
   const rawFull = fullPath.trim();
   if (!rawFull) return '';
   const isFullSaf = /^content:\/+/i.test(rawFull);
-  const isFullEncoded = ENCODED_PATH_HINT_RE.test(rawFull);
   const isWsSaf = Boolean(workspacePath && /^content:\/+/i.test(workspacePath.trim()));
-  const isWsEncoded = Boolean(workspacePath && ENCODED_PATH_HINT_RE.test(workspacePath.trim()));
-  const needsDecode = isFullSaf || isFullEncoded || isWsSaf || isWsEncoded;
 
-  const decodedFull = needsDecode
+  const decodedFull = isFullSaf || isWsSaf
     ? decodeSafDocumentPath(rawFull)
     : rawFull.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/(.)\/+$/, '$1');
 
   if (!workspacePath || !workspacePath.trim()) {
-    return isFullSaf || isFullEncoded ? formatFriendlyPath(rawFull) : decodedFull;
+    return isFullSaf ? formatFriendlyPath(rawFull) : decodedFull;
   }
 
-  const decodedWs = needsDecode
+  const decodedWs = isFullSaf || isWsSaf
     ? decodeSafDocumentPath(workspacePath)
     : workspacePath.trim().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/(.)\/+$/, '$1');
 
   if (!decodedWs) {
-    return isFullSaf || isFullEncoded ? formatFriendlyPath(rawFull) : decodedFull;
+    return isFullSaf ? formatFriendlyPath(rawFull) : decodedFull;
   }
   if (decodedFull === decodedWs) return '';
   if (decodedWs === '/') return decodedFull.replace(/^\/+/, '');
   if (decodedFull.startsWith(`${decodedWs}/`)) {
     return decodedFull.slice(decodedWs.length + 1);
   }
-  return isFullSaf || isFullEncoded ? formatFriendlyPath(rawFull) : decodedFull;
+  return isFullSaf ? formatFriendlyPath(rawFull) : decodedFull;
 }
 
 /**

@@ -69,10 +69,20 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
     canScrollX: boolean;
     cancelled: boolean;
     started: boolean;
+    longPressFired: boolean;
+    menuOpenedByLongPress: boolean;
   } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
   const movedOrScrollingRef = useRef(false);
   const suppressClickRef = useRef(false);
   const resetFlagsTimerRef = useRef<number | null>(null);
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current != null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
 
   const scheduleResetTouchFlags = () => {
     if (resetFlagsTimerRef.current != null) {
@@ -99,9 +109,11 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
 
   const activeEditor = group.editors.find((e) => e.id === group.activeEditorId);
 
-  const openTabMenu = (e: React.MouseEvent, tab: Tab) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const openTabMenu = (e: React.MouseEvent | { clientX: number; clientY: number }, tab: Tab) => {
+    if ('preventDefault' in e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     const store = useEditorPartStore.getState();
     const isPinned = group.pinnedIds.includes(tab.id);
     const isPreview = group.previewEditorId === tab.id;
@@ -296,8 +308,10 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
       className={`ms-group-header${isActiveGroup ? ' is-active' : ''}${tabHeightSetting === 'compact' ? ' is-compact-height' : ''}${wrapTabs ? ' is-wrapped' : ''}`}
       data-group-id={group.id}
       data-mono-keep-focus="true"
-      onPointerDownCapture={() => {
-        useEditorPartStore.getState().focusGroup(group.id);
+      onPointerDown={() => {
+        if (!isActiveGroup) {
+          useEditorPartStore.getState().focusGroup(group.id);
+        }
       }}
     >
       <div className="ms-group-tab-strip" role="tablist">
@@ -334,7 +348,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                   }
                 }}
                 onContextMenu={(e) => {
-                  if (movedOrScrollingRef.current || pointerStartRef.current?.started) {
+                  if (movedOrScrollingRef.current || pointerStartRef.current?.started || pointerStartRef.current?.menuOpenedByLongPress) {
                     e.preventDefault();
                     e.stopPropagation();
                     return;
@@ -348,11 +362,12 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                     window.clearTimeout(resetFlagsTimerRef.current);
                     resetFlagsTimerRef.current = null;
                   }
+                  clearLongPressTimer();
                   movedOrScrollingRef.current = false;
                   suppressClickRef.current = false;
                   const strip = (e.currentTarget as HTMLElement).closest('.ms-group-tab-strip');
                   const canScrollX = Boolean(strip && strip.scrollWidth > strip.clientWidth + 2);
-                  pointerStartRef.current = {
+                  const startState = {
                     pointerId: e.pointerId,
                     pointerType: e.pointerType,
                     tabId: tab.id,
@@ -362,7 +377,37 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                     canScrollX,
                     cancelled: false,
                     started: false,
+                    longPressFired: false,
+                    menuOpenedByLongPress: false,
                   };
+                  pointerStartRef.current = startState;
+
+                  const delay = e.pointerType === 'mouse' ? 240 : 380;
+                  longPressTimerRef.current = window.setTimeout(() => {
+                    const p = pointerStartRef.current;
+                    if (!p || p !== startState || p.cancelled || p.started) return;
+                    p.longPressFired = true;
+                    suppressClickRef.current = true;
+                    if (p.pointerType === 'mouse') {
+                      // Mouse long-click triggers drag directly; right-click opens context menu
+                      if (onStartTabDrag) {
+                        p.started = true;
+                        haptic('selection');
+                        onStartTabDrag({
+                          tabId: p.tabId,
+                          title: p.title,
+                          sourceGroupId: group.id,
+                          clientX: p.x,
+                          clientY: p.y,
+                        });
+                      }
+                    } else {
+                      // Touch long-press opens context menu AND arms seamless drag handoff on move
+                      p.menuOpenedByLongPress = true;
+                      haptic('selection');
+                      openTabMenu({ clientX: p.x, clientY: p.y }, tab);
+                    }
+                  }, delay);
                 }}
                 onPointerMove={(e) => {
                   const p = pointerStartRef.current;
@@ -370,32 +415,21 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                   const dx = e.clientX - p.x;
                   const dy = e.clientY - p.y;
                   const dist = Math.hypot(dx, dy);
-                  if (dist > 6) {
-                    movedOrScrollingRef.current = true;
-                  }
-                  if (!onStartTabDrag) return;
-                  if (p.pointerType !== 'mouse') {
-                    // Horizontal gesture on overflowing strip → let native scroll win cleanly
-                    if (p.canScrollX && Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
+
+                  // Before long-press fires: normal pull/swipe NEVER triggers drag (just scrolls strip)
+                  if (!p.longPressFired) {
+                    if (dist > 8) {
+                      clearLongPressTimer();
+                      movedOrScrollingRef.current = true;
                       p.cancelled = true;
-                      suppressClickRef.current = true;
-                      return;
-                    }
-                    // On touch, only start drag-to-split on deliberate vertical pull away from the strip
-                    if (Math.abs(dy) > 20 && Math.abs(dy) > Math.abs(dx) * 1.25) {
-                      p.started = true;
-                      suppressClickRef.current = true;
-                      onStartTabDrag({
-                        tabId: p.tabId,
-                        title: p.title,
-                        sourceGroupId: group.id,
-                        clientX: e.clientX,
-                        clientY: e.clientY,
-                      });
                     }
                     return;
                   }
-                  if (dist > 14) {
+
+                  // After touch long-press opened the menu: moving >8px closes the menu and continues the SAME drag!
+                  if (p.menuOpenedByLongPress && dist > 8 && onStartTabDrag) {
+                    useMenuStore.getState().closeMenu();
+                    p.menuOpenedByLongPress = false;
                     p.started = true;
                     suppressClickRef.current = true;
                     onStartTabDrag({
@@ -408,13 +442,18 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                   }
                 }}
                 onPointerUp={(e) => {
+                  clearLongPressTimer();
                   if (pointerStartRef.current?.pointerId === e.pointerId) {
-                    const hadMoved = movedOrScrollingRef.current || pointerStartRef.current.started;
+                    const hadMoved =
+                      movedOrScrollingRef.current ||
+                      pointerStartRef.current.started ||
+                      pointerStartRef.current.longPressFired;
                     pointerStartRef.current = null;
                     if (hadMoved) scheduleResetTouchFlags();
                   }
                 }}
                 onPointerCancel={(e) => {
+                  clearLongPressTimer();
                   if (pointerStartRef.current?.pointerId === e.pointerId) {
                     pointerStartRef.current = null;
                     movedOrScrollingRef.current = true;

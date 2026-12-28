@@ -18,7 +18,7 @@ import { useMonoEditorBridge } from '@/features/editor/hooks/useMonoEditorBridge
 import { useLspSync } from '@/features/editor/hooks/useLspSync';
 import { useEditorDebugDecorations } from '@/features/debug/editor/useEditorDebugDecorations';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
-import { shouldIgnoreStaleGroupFocus, useEditorPartStore } from '@/features/workbench/editorPartStore';
+import { useEditorPartStore } from '@/features/workbench/editorPartStore';
 import { DEFAULT_GROUP_ID } from '@/features/workbench/types';
 import {
   getEffectiveSettingsForLanguage,
@@ -134,12 +134,6 @@ export const MarkdownBlockEditor: React.FC<CustomEditorComponentProps> = ({
     });
 
     const subFocus = editor.onDidFocusEditorText?.(() => {
-      if (shouldIgnoreStaleGroupFocus(groupId)) return;
-      const hostEl = hostRef.current;
-      const activeEl = document.activeElement;
-      if (hostEl && activeEl instanceof Node && !hostEl.contains(activeEl)) {
-        return;
-      }
       const part = useEditorPartStore.getState();
       if (part.activeGroupId !== groupId) {
         part.focusGroup(groupId);

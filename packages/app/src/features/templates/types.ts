@@ -69,8 +69,36 @@ export interface TemplateThumbnailConfig {
   accent?: string;
 }
 
+export type TemplateKind = 'project' | 'blank' | 'terminal-scaffold';
+
+export interface TemplateChoiceOption {
+  value: string;
+  label: TemplateLocalizedText;
+  description?: TemplateLocalizedText;
+  fileExt?: string;
+  scaffoldCommand?: string;
+  extensions?: TemplateExtensionRef[];
+}
+
+export interface TemplateChoiceGroup {
+  id: string;
+  title: TemplateLocalizedText;
+  description?: TemplateLocalizedText;
+  defaultValue?: string;
+  display?: 'radio' | 'select';
+  options: TemplateChoiceOption[];
+}
+
+export interface TemplateBlankExtensionOption {
+  ext: string;
+  label: string;
+  sampleFile?: string;
+  recommendedExtensions?: TemplateExtensionRef[];
+}
+
 export interface TemplateDefinition {
   id: string;
+  kind?: TemplateKind;
   category: Exclude<TemplateCategoryId, 'all'>;
   order: number;
   title: TemplateLocalizedText;
@@ -88,6 +116,10 @@ export interface TemplateDefinition {
   extensions: TemplateExtensionRef[];
   files: TemplateFilesConfig;
   vite?: TemplateViteConfig;
+  choices?: TemplateChoiceGroup[];
+  blankExtensions?: TemplateBlankExtensionOption[];
+  defaultBlankExtension?: string;
+  scaffoldCommand?: string;
   mainFile: string;
   namePrefix: string;
   post?: TemplatePostConfig;
@@ -141,6 +173,8 @@ export interface TemplateSetupRun {
   runtime: TemplateRuntime;
   sourceMode: ProjectSourceMode;
   viteVariant?: string;
+  selectedChoices?: Record<string, string>;
+  blankExtension?: string;
   openFolderAfterCreate: boolean;
   isAutoFlow: boolean;
   startedAt: number;
@@ -167,6 +201,8 @@ export interface CreateTemplateOptions {
   runtime: TemplateRuntime;
   sourceMode: ProjectSourceMode;
   viteVariant?: string;
+  selectedChoices?: Record<string, string>;
+  blankExtension?: string;
   selectedExtensionIds: string[];
   openFolderAfterCreate: boolean;
   isAutoFlow: boolean;

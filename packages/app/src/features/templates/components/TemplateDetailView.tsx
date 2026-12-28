@@ -3,12 +3,22 @@
 // Project Name modal with live availability check, Suggested extensions, optional Vite toggle.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ProjectSourceMode, TemplateDefinition, TemplateRuntime, TemplateSetupRun } from '../types';
+import type {
+  ProjectSourceMode,
+  TemplateBlankExtensionOption,
+  TemplateDefinition,
+  TemplateRuntime,
+  TemplateSetupRun,
+} from '../types';
 import {
   DEFAULT_MS_PROJECTS_PATH,
+  buildBlankFileName,
   formatExtensionKey,
+  getDefaultChoiceSelections,
   getLocalizedTemplateText,
+  normalizeBlankExtension,
   resolveProjectFolderPath,
+  resolveTemplateScaffoldCommand,
   suggestNextProjectName,
   validateProjectName,
 } from '../templateHelpers';
@@ -24,8 +34,36 @@ import { useTerminalOnboardingStore } from '@/features/termis/components/termina
 import { isTerminalEnvironmentReady } from '@/features/termis/components/terminal/core/terminalSetupManager';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
+import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { Checkbox } from '@/ui/components/Checkbox/Checkbox';
 import { t, useLocale } from '@/core/l10n';
+
+const DEFAULT_BLANK_EXTENSIONS: TemplateBlankExtensionOption[] = [
+  { ext: '.txt', label: 'Plain Text' },
+  { ext: '.md', label: 'Markdown' },
+  { ext: '.js', label: 'JavaScript' },
+  { ext: '.ts', label: 'TypeScript' },
+  { ext: '.tsx', label: 'React TSX' },
+  { ext: '.jsx', label: 'React JSX' },
+  { ext: '.py', label: 'Python' },
+  { ext: '.html', label: 'HTML' },
+  { ext: '.css', label: 'CSS' },
+  { ext: '.json', label: 'JSON' },
+  { ext: '.sql', label: 'SQL' },
+  { ext: '.php', label: 'PHP' },
+  { ext: '.java', label: 'Java' },
+  { ext: '.kt', label: 'Kotlin' },
+  { ext: '.dart', label: 'Dart' },
+  { ext: '.rs', label: 'Rust' },
+  { ext: '.cpp', label: 'C++' },
+  { ext: '.c', label: 'C' },
+  { ext: '.sh', label: 'Shell / Bash' },
+  { ext: '.vue', label: 'Vue' },
+  { ext: '.xml', label: 'XML' },
+  { ext: '.yaml', label: 'YAML' },
+  { ext: '.svg', label: 'SVG' },
+  { ext: '.csv', label: 'CSV' },
+];
 
 interface TemplateDetailViewProps {
   template: TemplateDefinition;
@@ -52,10 +90,29 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
         ? 'alpine'
         : template.runtimes.recommended || 'alpine';
 
+  const isBlankTemplate = template.kind === 'blank';
+  const blankExtensionOptions = useMemo(
+    () =>
+      template.blankExtensions && template.blankExtensions.length > 0
+        ? template.blankExtensions
+        : DEFAULT_BLANK_EXTENSIONS,
+    [template.blankExtensions],
+  );
+  const [selectedChoices, setSelectedChoices] = useState<Record<string, string>>(() =>
+    getDefaultChoiceSelections(template),
+  );
+  const [blankExtension, setBlankExtension] = useState<string>(() =>
+    normalizeBlankExtension(template.defaultBlankExtension, '.txt'),
+  );
+  const [extPickerOpen, setExtPickerOpen] = useState(false);
+  const [extPickerQuery, setExtPickerQuery] = useState('');
+
   const [msProjectsRoot, setMsProjectsRoot] = useState(DEFAULT_MS_PROJECTS_PATH);
   const [customFolderPath, setCustomFolderPath] = useState<string | null>(null);
   const [existingNames, setExistingNames] = useState<string[]>([]);
-  const [projectName, setProjectName] = useState(`${template.namePrefix || template.id}_1`);
+  const [projectName, setProjectName] = useState(
+    isBlankTemplate ? 'untitled' : `${template.namePrefix || template.id}_1`,
+  );
   const [runtimeOverride, setRuntimeOverride] = useState<TemplateRuntime | null>(null);
   const runtime: TemplateRuntime = runtimeOverride ?? defaultRuntimeFromSettings;
   const [openFolderAfterCreate, setOpenFolderAfterCreate] = useState(true);
@@ -104,6 +161,24 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
 
   const markTouched = useCallback(() => setUserTouchedControl(true), []);
 
+  const effectiveCategory = isBlankTemplate ? 'files' : template.category;
+  const blankFileName = useMemo(
+    () => (isBlankTemplate ? buildBlankFileName(projectName, blankExtension) : ''),
+    [isBlankTemplate, projectName, blankExtension],
+  );
+  const scaffoldCommandPreview = useMemo(
+    () => resolveTemplateScaffoldCommand(template, projectName.trim(), selectedChoices),
+    [template, projectName, selectedChoices],
+  );
+
+  const filteredBlankExtOptions = useMemo(() => {
+    const q = extPickerQuery.trim().toLowerCase();
+    if (!q) return blankExtensionOptions;
+    return blankExtensionOptions.filter(
+      (o) => o.ext.toLowerCase().includes(q) || o.label.toLowerCase().includes(q),
+    );
+  }, [blankExtensionOptions, extPickerQuery]);
+
   // Resolve MS Projects root & existing folder names for initial auto-suggested name
   useEffect(() => {
     let active = true;
@@ -111,18 +186,26 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
       const root = await resolveMsProjectsRoot();
       if (!active) return;
       setMsProjectsRoot(root);
-      const { parentDir } = resolveProjectFolderPath(root, null, template.category, '');
+      const { parentDir } = resolveProjectFolderPath(root, null, effectiveCategory, '');
       const names = await listExistingFolderNames(parentDir);
       if (!active) return;
       setExistingNames(names);
-      const suggested = suggestNextProjectName(template.namePrefix || template.id, names);
-      setProjectName(suggested);
-      setDraftName(suggested);
+      if (isBlankTemplate) {
+        const prefix = template.namePrefix || 'untitled';
+        const baseNames = names.map((n) => n.replace(/\.[^.]+$/, ''));
+        const suggested = suggestNextProjectName(prefix, baseNames);
+        setProjectName(suggested);
+        setDraftName(suggested);
+      } else {
+        const suggested = suggestNextProjectName(template.namePrefix || template.id, names);
+        setProjectName(suggested);
+        setDraftName(suggested);
+      }
     })();
     return () => {
       active = false;
     };
-  }, [template.category, template.id, template.namePrefix]);
+  }, [effectiveCategory, isBlankTemplate, template.id, template.namePrefix]);
 
   // Refresh existing folder names whenever custom folder changes
   useEffect(() => {
@@ -131,7 +214,7 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
       const { parentDir } = resolveProjectFolderPath(
         msProjectsRoot,
         customFolderPath,
-        template.category,
+        effectiveCategory,
         '',
       );
       const names = await listExistingFolderNames(parentDir);
@@ -141,14 +224,15 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
     return () => {
       active = false;
     };
-  }, [customFolderPath, msProjectsRoot, template.category]);
+  }, [customFolderPath, msProjectsRoot, effectiveCategory]);
 
   // Debounced (250ms) live availability check inside Project Name modal
   useEffect(() => {
     if (!nameModalOpen) return;
     setAvailabilityChecking(true);
     const timer = setTimeout(() => {
-      const res = validateProjectName(draftName, existingNames);
+      const targetName = isBlankTemplate ? buildBlankFileName(draftName, blankExtension) : draftName;
+      const res = validateProjectName(targetName, existingNames);
       setAvailabilityResult({
         valid: res.valid,
         message: res.message ? t(res.message) : t('Available'),
@@ -156,19 +240,29 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
       setAvailabilityChecking(false);
     }, 250);
     return () => clearTimeout(timer);
-  }, [draftName, existingNames, nameModalOpen]);
+  }, [draftName, existingNames, nameModalOpen, isBlankTemplate, blankExtension]);
 
   const resolvedLocation = useMemo(
-    () => resolveProjectFolderPath(msProjectsRoot, customFolderPath, template.category, projectName),
-    [msProjectsRoot, customFolderPath, template.category, projectName],
+    () =>
+      resolveProjectFolderPath(
+        msProjectsRoot,
+        customFolderPath,
+        effectiveCategory,
+        isBlankTemplate ? blankFileName : projectName,
+      ),
+    [msProjectsRoot, customFolderPath, effectiveCategory, isBlankTemplate, blankFileName, projectName],
   );
 
   const nameValidation = useMemo(
-    () => validateProjectName(projectName, existingNames),
-    [projectName, existingNames],
+    () =>
+      validateProjectName(
+        isBlankTemplate ? blankFileName : projectName,
+        existingNames,
+      ),
+    [isBlankTemplate, blankFileName, projectName, existingNames],
   );
 
-  const isUnsupportedRuntime = !template.runtimes.supported.includes(runtime);
+  const isUnsupportedRuntime = !isBlankTemplate && !template.runtimes.supported.includes(runtime);
 
   const handlePickFolder = async () => {
     markTouched();
@@ -198,7 +292,8 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
   };
 
   const handleSaveName = () => {
-    const res = validateProjectName(draftName, existingNames);
+    const targetName = isBlankTemplate ? buildBlankFileName(draftName, blankExtension) : draftName;
+    const res = validateProjectName(targetName, existingNames);
     if (!res.valid) return;
     markTouched();
     setProjectName(draftName.trim());
@@ -211,7 +306,7 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
       onCompleted();
       return;
     }
-    const valid = validateProjectName(projectName, existingNames);
+    const valid = validateProjectName(isBlankTemplate ? blankFileName : projectName, existingNames);
     if (!valid.valid) {
       setSetupError(valid.message ? t(valid.message) : t('Invalid project name'));
       setNameModalOpen(true);
@@ -231,6 +326,8 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
       runtime,
       sourceMode,
       viteVariant: template.vite?.supported ? viteVariant || template.vite.template : undefined,
+      selectedChoices,
+      blankExtension: isBlankTemplate ? blankExtension : undefined,
       selectedExtensionIds: selectedExtIds,
       openFolderAfterCreate,
       isAutoFlow: !userTouchedControl,
@@ -353,120 +450,212 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
 
       {/* Scrollable Sections */}
       <div className="ms-tpl-detail-scroll">
-        {/* 1. Terminal Runtime */}
-        <div className="ms-tpl-row">
-          <div className="ms-tpl-row-icon">
-            <Icon name="terminal" size={16} />
-          </div>
-          <div className="ms-tpl-row-content">
-            <div className="ms-tpl-row-title">
-              {t('Terminal')}
-              {effectiveTerminalReady && !isSettingUpTerminal && !terminalStepFailed && (
-                <span className="ms-tpl-ok-note">✓ {t('Ready')}</span>
-              )}
+        {/* 1. Terminal Runtime (skipped for single blank files) */}
+        {!isBlankTemplate && (
+          <div className="ms-tpl-row">
+            <div className="ms-tpl-row-icon">
+              <Icon name="terminal" size={16} />
             </div>
+            <div className="ms-tpl-row-content">
+              <div className="ms-tpl-row-title">
+                {t('Terminal')}
+                {effectiveTerminalReady && !isSettingUpTerminal && !terminalStepFailed && (
+                  <span className="ms-tpl-ok-note">✓ {t('Ready')}</span>
+                )}
+              </div>
 
-            {(['alpine', 'native'] as TemplateRuntime[]).map((rt) => {
-              const selected = runtime === rt;
-              const isRec = template.runtimes.recommended === rt;
-              const isSupported = template.runtimes.supported.includes(rt);
-              return (
-                <div
-                  key={rt}
-                  role="radio"
-                  aria-checked={selected}
-                  tabIndex={0}
-                  className={`ms-tpl-radio-option${selected ? ' ms-tpl-radio-option--selected' : ''}`}
-                  onClick={() => {
-                    markTouched();
-                    setRuntimeOverride(rt);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
+              {(['alpine', 'native'] as TemplateRuntime[]).map((rt) => {
+                const selected = runtime === rt;
+                const isRec = template.runtimes.recommended === rt;
+                const isSupported = template.runtimes.supported.includes(rt);
+                return (
+                  <div
+                    key={rt}
+                    role="radio"
+                    aria-checked={selected}
+                    tabIndex={0}
+                    className={`ms-tpl-radio-option${selected ? ' ms-tpl-radio-option--selected' : ''}`}
+                    onClick={() => {
                       markTouched();
                       setRuntimeOverride(rt);
-                    }
-                  }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                      <span>{rt === 'alpine' ? t('Alpine') : t('Native')}</span>
-                      {isRec && (
-                        <span style={{ fontSize: '10px', color: 'var(--ms-accent)', fontWeight: 600 }}>
-                          {t('Recommended')}
-                        </span>
-                      )}
-                      {!isSupported && (
-                        <span style={{ fontSize: '10px', color: 'var(--ms-warning, #e5b822)' }}>
-                          {t('Limited support')}
-                        </span>
-                      )}
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        markTouched();
+                        setRuntimeOverride(rt);
+                      }
+                    }}
+                  >
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <span>{rt === 'alpine' ? t('Alpine') : t('Native')}</span>
+                        {isRec && (
+                          <span style={{ fontSize: '10px', color: 'var(--ms-accent)', fontWeight: 600 }}>
+                            {t('Recommended')}
+                          </span>
+                        )}
+                        {!isSupported && (
+                          <span style={{ fontSize: '10px', color: 'var(--ms-warning, #e5b822)' }}>
+                            {t('Limited support')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="ms-tpl-row-desc" style={{ marginTop: '2px' }}>
+                        {rt === 'alpine'
+                          ? t('Recommended for beginners & web/scripting; sandboxed, small.')
+                          : t('For Dart, Java, Kotlin & advanced; faster bootstrap.')}
+                      </div>
                     </div>
-                    <div className="ms-tpl-row-desc" style={{ marginTop: '2px' }}>
-                      {rt === 'alpine'
-                        ? t('Recommended for beginners & web/scripting; sandboxed, small.')
-                        : t('For Dart, Java, Kotlin & advanced; faster bootstrap.')}
-                    </div>
+                    <div className={`ms-tpl-radio-dot${selected ? ' ms-tpl-radio-dot--checked' : ''}`} />
                   </div>
-                  <div className={`ms-tpl-radio-dot${selected ? ' ms-tpl-radio-dot--checked' : ''}`} />
-                </div>
-              );
-            })}
+                );
+              })}
 
-            <div className="ms-tpl-row-desc">
-              {t('You selected {0} terminal.', runtime === 'alpine' ? t('Alpine') : t('Native'))}
-            </div>
-            {isUnsupportedRuntime && (
-              <div className="ms-tpl-warn-note">
-                <Icon name="warning" size={13} />
-                <span>{t('This template works best with {0}.', template.runtimes.recommended === 'alpine' ? t('Alpine') : t('Native'))}</span>
+              <div className="ms-tpl-row-desc">
+                {t('You selected {0} terminal.', runtime === 'alpine' ? t('Alpine') : t('Native'))}
               </div>
-            )}
+              {isUnsupportedRuntime && (
+                <div className="ms-tpl-warn-note">
+                  <Icon name="warning" size={13} />
+                  <span>{t('This template works best with {0}.', template.runtimes.recommended === 'alpine' ? t('Alpine') : t('Native'))}</span>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 2. Setup Terminal Status */}
-        <div className="ms-tpl-row">
-          <div className="ms-tpl-row-icon">
-            <Icon name="gear" size={16} />
-          </div>
-          <div className="ms-tpl-row-content">
-            <div className="ms-tpl-row-title" style={{ justifyContent: 'space-between' }}>
-              <span>{t('Setup terminal')}</span>
-              {isRunning ? (
-                <span className="ms-tpl-ring" aria-label={t('Setting up…')} />
-              ) : setupComplete ? (
-                <span className="ms-tpl-ok-note">✓ {t('Set up complete')}</span>
-              ) : null}
+        {!isBlankTemplate && (
+          <div className="ms-tpl-row">
+            <div className="ms-tpl-row-icon">
+              <Icon name="gear" size={16} />
             </div>
-            <div className="ms-tpl-row-desc">
-              {isSettingUpTerminal
-                ? t('Installing {0} terminal environment first (may take a minute on first launch). Extensions will install right after.', runtime === 'alpine' ? t('Alpine') : t('Native'))
-                : setupComplete
-                  ? t('Runtime is configured and ready for projects.')
-                  : t('Sets up the selected terminal environment first before opening your project or installing extensions.')}
+            <div className="ms-tpl-row-content">
+              <div className="ms-tpl-row-title" style={{ justifyContent: 'space-between' }}>
+                <span>{t('Setup terminal')}</span>
+                {isRunning ? (
+                  <span className="ms-tpl-ring" aria-label={t('Setting up…')} />
+                ) : setupComplete ? (
+                  <span className="ms-tpl-ok-note">✓ {t('Set up complete')}</span>
+                ) : null}
+              </div>
+              <div className="ms-tpl-row-desc">
+                {isSettingUpTerminal
+                  ? t('Installing {0} terminal environment first (may take a minute on first launch). Extensions will install right after.', runtime === 'alpine' ? t('Alpine') : t('Native'))
+                  : setupComplete
+                    ? t('Runtime is configured and ready for projects.')
+                    : t('Sets up the selected terminal environment first before opening your project or installing extensions.')}
+              </div>
+              {liveRun && liveRun.logs.length > 0 && (isRunning || isInstallingExtensions || setupError || extFinishState === 'done') && (
+                <div className="ms-tpl-log-box" role="log">
+                  {liveRun.logs.map((line, i) => (
+                    <div
+                      key={`${i}-${line}`}
+                      style={{ opacity: Math.max(0.45, (i + 1) / liveRun.logs.length) }}
+                    >
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {setupError && (
+                <div className="ms-tpl-err-note">
+                  <Icon name="error" size={13} />
+                  <span>{setupError}</span>
+                </div>
+              )}
             </div>
-            {liveRun && liveRun.logs.length > 0 && (isRunning || isInstallingExtensions || setupError || extFinishState === 'done') && (
-              <div className="ms-tpl-log-box" role="log">
-                {liveRun.logs.map((line, i) => (
-                  <div
-                    key={`${i}-${line}`}
-                    style={{ opacity: Math.max(0.45, (i + 1) / liveRun.logs.length) }}
-                  >
-                    {line}
-                  </div>
-                ))}
-              </div>
-            )}
-            {setupError && (
-              <div className="ms-tpl-err-note">
-                <Icon name="error" size={13} />
-                <span>{setupError}</span>
-              </div>
-            )}
           </div>
-        </div>
+        )}
+
+        {/* 2b. Template Choice Groups (e.g. Mono Studio Extension @monostudio/msce templates) */}
+        {Array.isArray(template.choices) &&
+          template.choices.map((group) => {
+            const groupTitle = getLocalizedTemplateText(group.title, locale);
+            const groupDesc = getLocalizedTemplateText(group.description, locale);
+            const selectedVal = selectedChoices[group.id] ?? group.defaultValue ?? group.options[0]?.value ?? '';
+            return (
+              <div key={group.id} className="ms-tpl-row">
+                <div className="ms-tpl-row-icon">
+                  <Icon name="layers" size={16} />
+                </div>
+                <div className="ms-tpl-row-content">
+                  <div className="ms-tpl-row-title">{groupTitle}</div>
+                  {groupDesc && <div className="ms-tpl-row-desc">{groupDesc}</div>}
+                  {group.display === 'select' ? (
+                    <select
+                      className="ms-tpl-choice-select"
+                      value={selectedVal}
+                      onChange={(e) => {
+                        markTouched();
+                        setSelectedChoices((prev) => ({ ...prev, [group.id]: e.target.value }));
+                      }}
+                    >
+                      {group.options.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {getLocalizedTemplateText(opt.label, locale)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    group.options.map((opt) => {
+                      const active = selectedVal === opt.value;
+                      const optDesc = getLocalizedTemplateText(opt.description, locale);
+                      return (
+                        <div
+                          key={opt.value}
+                          role="radio"
+                          aria-checked={active}
+                          tabIndex={0}
+                          className={`ms-tpl-radio-option${active ? ' ms-tpl-radio-option--selected' : ''}`}
+                          onClick={() => {
+                            markTouched();
+                            setSelectedChoices((prev) => ({ ...prev, [group.id]: opt.value }));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              markTouched();
+                              setSelectedChoices((prev) => ({ ...prev, [group.id]: opt.value }));
+                            }
+                          }}
+                        >
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: '13px', fontWeight: 600 }}>
+                              {getLocalizedTemplateText(opt.label, locale)}
+                            </div>
+                            {optDesc && (
+                              <div className="ms-tpl-row-desc" style={{ marginTop: '2px' }}>
+                                {optDesc}
+                              </div>
+                            )}
+                          </div>
+                          <div className={`ms-tpl-radio-dot${active ? ' ms-tpl-radio-dot--checked' : ''}`} />
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+        {/* Terminal scaffold command preview */}
+        {scaffoldCommandPreview && (
+          <div className="ms-tpl-row">
+            <div className="ms-tpl-row-icon">
+              <Icon name="terminal" size={16} />
+            </div>
+            <div className="ms-tpl-row-content">
+              <div className="ms-tpl-row-title">{t('Scaffold command')}</div>
+              <div className="ms-tpl-cmd-preview">{scaffoldCommandPreview}</div>
+              <div className="ms-tpl-row-desc">
+                {t('Runs automatically inside Terminal after creating your project folder.')}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* 3. Location */}
         <div className="ms-tpl-row">
@@ -497,27 +686,103 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
                   setOpenFolderAfterCreate(checked);
                 }}
               />
-              <span className="ms-tpl-row-desc">{t('Open project folder after create')}</span>
+              <span className="ms-tpl-row-desc">
+                {isBlankTemplate ? t('Open folder if no workspace is active') : t('Open project folder after create')}
+              </span>
             </div>
           </div>
         </div>
 
-        {/* 4. Project Name */}
+        {/* 4. Project Name / Blank File Name + Extension Picker */}
         <div className="ms-tpl-row">
           <div className="ms-tpl-row-icon">
-            <Icon name="edit" size={16} />
+            {isBlankTemplate ? (
+              <FileIcon name={blankFileName || `untitled${blankExtension}`} isDir={false} />
+            ) : (
+              <Icon name="edit" size={16} />
+            )}
           </div>
           <div className="ms-tpl-row-content">
-            <div className="ms-tpl-row-title">{t('Project name')}</div>
+            <div className="ms-tpl-row-title">
+              {isBlankTemplate ? t('File name') : t('Project name')}
+            </div>
             <button type="button" className="ms-tpl-path-btn" onClick={handleOpenNameModal}>
-              <span>{projectName}</span>
+              <span>{isBlankTemplate ? blankFileName : projectName}</span>
               <Icon name="chevron-right" size={14} />
             </button>
+
+            {isBlankTemplate && (
+              <>
+                <div className="ms-tpl-row-title" style={{ marginTop: '6px' }}>
+                  {t('File type / extension')}
+                </div>
+                <button
+                  type="button"
+                  className="ms-tpl-ext-trigger"
+                  onClick={() => setExtPickerOpen((v) => !v)}
+                  aria-expanded={extPickerOpen}
+                >
+                  <span className="ms-tpl-ext-trigger-left">
+                    <FileIcon name={`file${blankExtension}`} isDir={false} />
+                    <span className="ms-tpl-ext-mono">{blankExtension}</span>
+                    <span style={{ color: 'var(--ms-text-faded)', fontSize: '12px' }}>
+                      {blankExtensionOptions.find((o) => o.ext === blankExtension)?.label || t('Custom')}
+                    </span>
+                  </span>
+                  <Icon name={extPickerOpen ? 'chevron-up' : 'chevron-down'} size={15} />
+                </button>
+                {extPickerOpen && (
+                  <>
+                    <input
+                      type="search"
+                      className="ms-tpl-modal-input"
+                      style={{ height: '36px', fontSize: '12.5px' }}
+                      value={extPickerQuery}
+                      placeholder={t('Filter extensions (e.g. .ts, .py, .md)...')}
+                      onChange={(e) => setExtPickerQuery(e.target.value)}
+                    />
+                    <div className="ms-tpl-ext-picker-list" role="listbox" aria-label={t('File extensions')}>
+                      {filteredBlankExtOptions.map((opt) => {
+                        const active = opt.ext === blankExtension;
+                        return (
+                          <button
+                            key={opt.ext}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            className={`ms-tpl-ext-picker-item${active ? ' ms-tpl-ext-picker-item--active' : ''}`}
+                            onClick={() => {
+                              markTouched();
+                              setBlankExtension(opt.ext);
+                              setExtPickerOpen(false);
+                              setExtPickerQuery('');
+                            }}
+                          >
+                            <FileIcon name={`file${opt.ext}`} isDir={false} />
+                            <span className="ms-tpl-ext-mono">{opt.ext}</span>
+                            <span style={{ color: 'var(--ms-text-faded)', fontSize: '12px', marginLeft: 'auto' }}>
+                              {opt.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+
             {nameValidation.valid ? (
               <div className="ms-tpl-ok-note">✓ {t('Available')}</div>
             ) : (
               <div className="ms-tpl-warn-note">
                 ⚠ {nameValidation.message ? t(nameValidation.message) : t('Unavailable')}
+              </div>
+            )}
+            {isBlankTemplate && setupError && (
+              <div className="ms-tpl-err-note">
+                <Icon name="error" size={13} />
+                <span>{setupError}</span>
               </div>
             )}
           </div>
@@ -711,14 +976,14 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
-            aria-label={t('Project name')}
+            aria-label={isBlankTemplate ? t('File name') : t('Project name')}
           >
-            <div className="ms-tpl-modal-title">{t('Project name')}</div>
+            <div className="ms-tpl-modal-title">{isBlankTemplate ? t('File name') : t('Project name')}</div>
             <input
               type="text"
               className="ms-tpl-modal-input"
               value={draftName}
-              placeholder={`${template.namePrefix || 'project'}_1`}
+              placeholder={isBlankTemplate ? `untitled${blankExtension}` : `${template.namePrefix || 'project'}_1`}
               autoFocus
               onChange={(e) => setDraftName(e.target.value)}
               onKeyDown={(e) => {

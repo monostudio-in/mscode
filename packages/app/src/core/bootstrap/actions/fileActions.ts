@@ -209,4 +209,30 @@ export function registerFileActions(): void {
     },
     { title: 'File: Open File', category: 'File', icon: 'file' },
   );
+
+  // Live editor font zoom (Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0)
+  const adjustEditorFontSize = async (delta: number | 'reset') => {
+    const { useSettingsStore } = await import('@/features/settings/store/settingsStore');
+    const st = useSettingsStore.getState();
+    const curRaw = Number(st.settings['editor.fontSize']);
+    const cur = Number.isFinite(curRaw) && curRaw > 0 ? curRaw : 14;
+    const next = delta === 'reset' ? 14 : Math.max(6, Math.min(72, Math.round(cur + delta)));
+    st.updateSetting('editor.fontSize', next);
+  };
+
+  commands.registerCommand(
+    'editor.action.fontZoomIn',
+    () => { void adjustEditorFontSize(1); },
+    { title: 'Editor: Zoom In Font Size', category: 'View', shortcut: 'Ctrl+=' },
+  );
+  commands.registerCommand(
+    'editor.action.fontZoomOut',
+    () => { void adjustEditorFontSize(-1); },
+    { title: 'Editor: Zoom Out Font Size', category: 'View', shortcut: 'Ctrl+-' },
+  );
+  commands.registerCommand(
+    'editor.action.fontZoomReset',
+    () => { void adjustEditorFontSize('reset'); },
+    { title: 'Editor: Reset Font Size', category: 'View', shortcut: 'Ctrl+0' },
+  );
 }

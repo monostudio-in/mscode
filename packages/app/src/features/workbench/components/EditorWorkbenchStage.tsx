@@ -21,7 +21,7 @@ import {
 } from '../types';
 import { EditorGroupTabBar, type DraggingTabPayload } from './EditorGroupTabBar';
 import { EditorViewResolver } from './EditorViewResolver';
-import { readEffectiveElementScale } from '@/core/display/dpiScale';
+import { clientPointToBodyCss, readEffectiveElementScale } from '@/core/display/dpiScale';
 import { useActiveEditorStore } from '@/features/editor/store/activeEditorStore';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { t, useLocale } from '@/core/l10n';
@@ -170,7 +170,8 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
         ) {
           const gid = slot.getAttribute('data-group-slot');
           if (gid) {
-            found = { groupId: gid, zone: computeDropZone(rect, e.clientX, e.clientY) };
+            // Dragging moves tabs strictly between EXISTING split groups — never creates new splits.
+            found = { groupId: gid, zone: 'center' };
           }
         }
       });
@@ -188,25 +189,8 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
       if (!payload || !target) return;
       const store = useEditorPartStore.getState();
 
-      if (target.zone === 'center') {
-        if (target.groupId !== payload.sourceGroupId) {
-          store.moveEditor(payload.tabId, payload.sourceGroupId, target.groupId);
-        }
-        return;
-      }
-
-      const dirMap: Record<Exclude<DropZone, 'center'>, SplitDirection> = {
-        left: 'left',
-        right: 'right',
-        top: 'up',
-        bottom: 'down',
-      };
-      const newGroupId = store.splitEditor(dirMap[target.zone], target.groupId, payload.tabId);
-      if (newGroupId && payload.sourceGroupId !== newGroupId) {
-        const src = useEditorPartStore.getState().groups[payload.sourceGroupId];
-        if (src && src.editors.length > 1) {
-          store.closeEditor(payload.tabId, payload.sourceGroupId);
-        }
+      if (target.groupId !== payload.sourceGroupId) {
+        store.moveEditor(payload.tabId, payload.sourceGroupId, target.groupId);
       }
     };
 
@@ -558,8 +542,10 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
       <div
         key={groupId}
         className={`ms-editor-group-pane${isActive ? ' is-active' : ''}`}
-        onPointerDownCapture={() => {
-          useEditorPartStore.getState().focusGroup(groupId);
+        onPointerDown={() => {
+          if (!isActive) {
+            useEditorPartStore.getState().focusGroup(groupId);
+          }
         }}
       >
         {showPerGroupHeader && (
@@ -850,15 +836,18 @@ export const EditorWorkbenchStage: React.FC<{ children?: React.ReactNode }> = ({
         </div>
       )}
 
-      {/* Floating tab drag ghost */}
-      {dragTab && (
-        <div
-          className="ms-drag-tab-ghost"
-          style={{ left: dragTab.clientX + 12, top: dragTab.clientY + 12 }}
-        >
-          {dragTab.title}
-        </div>
-      )}
+      {/* Floating tab drag ghost (DPI-safe body CSS coordinates) */}
+      {dragTab && (() => {
+        const pt = clientPointToBodyCss(dragTab.clientX, dragTab.clientY);
+        return (
+          <div
+            className="ms-drag-tab-ghost"
+            style={{ left: pt.x + 12, top: pt.y + 12 }}
+          >
+            {dragTab.title}
+          </div>
+        );
+      })()}
 
       {children}
     </div>

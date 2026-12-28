@@ -109,31 +109,31 @@ export const FilePickerToolbar: React.FC<ToolbarProps> = ({
   const sortChildren: MenuItem[] = [
     {
       id: 'sort-time',
-      label: t('Time (Newest first)'),
+      label: 'Time (Newest first)',
       checked: sortMode === 'time',
       onClick: () => onSortMode('time'),
     },
     {
       id: 'sort-size',
-      label: t('Size (Largest first)'),
+      label: 'Size (Largest first)',
       checked: sortMode === 'size',
       onClick: () => onSortMode('size'),
     },
     {
       id: 'sort-name-asc',
-      label: t('Name (A → Z)'),
+      label: 'Name (A → Z)',
       checked: sortMode === 'name-asc',
       onClick: () => onSortMode('name-asc'),
     },
     {
       id: 'sort-name-desc',
-      label: t('Name (Z → A)'),
+      label: 'Name (Z → A)',
       checked: sortMode === 'name-desc',
       onClick: () => onSortMode('name-desc'),
     },
     {
       id: 'sort-type',
-      label: t('Type (folders first)'),
+      label: 'Type (folders first)',
       checked: sortMode === 'type',
       onClick: () => onSortMode('type'),
     },

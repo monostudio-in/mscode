@@ -29,7 +29,7 @@ import {
   toggleSelectAllExplorerItems,
   uniqueDestPath,
 } from '../utils/explorerOperations';
-import { copyTextToClipboard, normalizePath, toRelativePath } from '../utils/explorerTreeCopy';
+import { copyTextToClipboard, toRelativePath } from '../utils/explorerTreeCopy';
 import { formatFriendlyPath, getDisplayBaseName } from '@/features/workspace/workspacePathResolver';
 import { t, tn } from '@/core/l10n';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
@@ -105,9 +105,7 @@ export function useExplorerActions() {
   ) => {
     const trimmed = value.trim().replace(/^\/+/, '');
     if (!trimmed || !inlineAction) return setInlineAction(null);
-    const safeParent = normalizePath(inlineAction.parentPath);
-    const targetPath = safeParent === '/' ? `/${trimmed}` : `${safeParent}/${trimmed}`;
-    const safeOldPath = inlineAction.targetPath ? normalizePath(inlineAction.targetPath) : undefined;
+    const targetPath = inlineAction.parentPath === '/' ? `/${trimmed}` : `${inlineAction.parentPath}/${trimmed}`;
 
     try {
       if (inlineAction.type === 'newFile') {
@@ -126,13 +124,13 @@ export function useExplorerActions() {
         }
       } else if (inlineAction.type === 'newFolder') {
         await fs.mkdir(targetPath);
-      } else if (inlineAction.type === 'rename' && safeOldPath) {
-        await fs.rename(safeOldPath, targetPath);
-        useTabStore.getState().updateTabPaths(safeOldPath, targetPath);
-        useExplorerStore.getState().migrateBinaryWarningPath(safeOldPath, targetPath);
-        migrateFileMetadata(safeOldPath, targetPath);
+      } else if (inlineAction.type === 'rename' && inlineAction.targetPath) {
+        await fs.rename(inlineAction.targetPath, targetPath);
+        useTabStore.getState().updateTabPaths(inlineAction.targetPath, targetPath);
+        useExplorerStore.getState().migrateBinaryWarningPath(inlineAction.targetPath, targetPath);
+        migrateFileMetadata(inlineAction.targetPath, targetPath);
         if (
-          isWorkspaceLaunchFilePath(safeOldPath, workspacePath) ||
+          isWorkspaceLaunchFilePath(inlineAction.targetPath, workspacePath) ||
           isWorkspaceLaunchFilePath(targetPath, workspacePath)
         ) {
           void reloadWorkspaceLaunchConfigs();

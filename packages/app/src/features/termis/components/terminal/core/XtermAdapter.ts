@@ -351,14 +351,20 @@ export class XtermAdapter {
     }
 
     if (results[1].status === 'fulfilled') {
-      try {
-        this.webglAddon = new results[1].value.WebglAddon();
-        this.webglAddon.onContextLoss(() => {
-          this.webglAddon?.dispose();
-          this.webglAddon = null;
-        });
-        this.xterm.loadAddon(this.webglAddon);
-      } catch {}
+      const dpiScale = readEffectiveElementScale(this.container);
+      // @xterm/addon-webgl sizes its canvas backing store via devicePixelContentBoxSize
+      // while computing cell height with raw devicePixelRatio, which clips the top rows
+      // when CSS body zoom != 1. Use crisp DomRenderer whenever DPI scale != 1.
+      if (Math.abs(dpiScale - 1) <= 0.01) {
+        try {
+          this.webglAddon = new results[1].value.WebglAddon();
+          this.webglAddon.onContextLoss(() => {
+            this.webglAddon?.dispose();
+            this.webglAddon = null;
+          });
+          this.xterm.loadAddon(this.webglAddon);
+        } catch {}
+      }
     }
 
     if (results[2].status === 'fulfilled') {
@@ -510,6 +516,27 @@ export class XtermAdapter {
       clearTimeout(this._fitTimer);
       this._fitTimer = setTimeout(() => {
         try {
+          const dpiScale = readEffectiveElementScale(this.container);
+          const isScaled = Math.abs(dpiScale - 1) > 0.01;
+          if (isScaled && this.webglAddon) {
+            this.webglAddon.dispose();
+            this.webglAddon = null;
+          } else if (!isScaled && !this.webglAddon && this.xterm) {
+            import('@xterm/addon-webgl')
+              .then((mod) => {
+                if (!this.xterm || this.webglAddon) return;
+                if (Math.abs(readEffectiveElementScale(this.container) - 1) > 0.01) return;
+                try {
+                  this.webglAddon = new mod.WebglAddon();
+                  this.webglAddon.onContextLoss(() => {
+                    this.webglAddon?.dispose();
+                    this.webglAddon = null;
+                  });
+                  this.xterm.loadAddon(this.webglAddon);
+                } catch {}
+              })
+              .catch(() => {});
+          }
           const core = (this.xterm as any)?._core;
           core?._charSizeService?.measure?.();
           this.webglAddon?.clearTextureAtlas?.();
@@ -521,6 +548,7 @@ export class XtermAdapter {
           if (this.xterm && typeof this.xterm.refresh === 'function') {
             this.xterm.refresh(0, Math.max(0, (this.xterm.rows || 1) - 1));
           }
+          this.xterm?.scrollToBottom?.();
         } catch {}
       }, 40);
     };

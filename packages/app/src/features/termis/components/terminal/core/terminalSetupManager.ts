@@ -7,36 +7,11 @@ import { Capacitor } from '@capacitor/core';
 import { NativeTerminal } from './TerminalProcess';
 import type { ExecMode } from '../common/config';
 import { useTerminalSetupModalStore } from './terminalSetupModalStore';
-import { useTermisStore, isDockedLocation } from '@/features/termis/store/termisStore';
-import { useTabStore } from '@/store/tabStore';
 
 export interface TerminalSetupOptions {
   runtime?: ExecMode;
   onLog?: (line: string) => void;
   signal?: AbortSignal;
-  /** Override whether to show the setup progress modal. Defaults to showing only for background installs (when terminal view is not visibly open). */
-  showModal?: boolean;
-}
-
-function isInteractiveTerminalVisible(): boolean {
-  try {
-    const termis = useTermisStore.getState();
-    if (
-      termis.isOpen &&
-      !termis.isMinimized &&
-      isDockedLocation(termis.location) &&
-      termis.activeView === 'terminal'
-    ) {
-      return true;
-    }
-    const tabState = useTabStore.getState();
-    if (tabState.activeTabId === 'terminal-main' && termis.activeView === 'terminal') {
-      return true;
-    }
-  } catch {
-    /* ignore store access errors */
-  }
-  return false;
 }
 
 export interface TerminalSetupResult {
@@ -137,16 +112,12 @@ async function waitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Prom
   });
 }
 
-async function runNativeBootstrap(
-  runtime: ExecMode,
-  allowModal: boolean,
-): Promise<{ ok: boolean; alreadyReady?: boolean; error?: string }> {
+async function runNativeBootstrap(runtime: ExecMode): Promise<{ ok: boolean; alreadyReady?: boolean; error?: string }> {
   let logHandle: { remove?: () => Promise<void> | void } | null = null;
   let modalTimer: ReturnType<typeof setTimeout> | null = null;
   let modalOpened = false;
 
   const openModalNow = (msg?: string) => {
-    if (!allowModal) return;
     if (modalTimer) {
       clearTimeout(modalTimer);
       modalTimer = null;
@@ -158,7 +129,7 @@ async function runNativeBootstrap(
   };
 
   const scheduleModalIfSlow = (msg?: string) => {
-    if (!allowModal || modalOpened || modalTimer) return;
+    if (modalOpened || modalTimer) return;
     modalTimer = setTimeout(() => {
       modalTimer = null;
       openModalNow(msg);
@@ -207,10 +178,8 @@ async function runNativeBootstrap(
       if (rootfsRes && rootfsRes.ready === false) {
         knownAlpineReady = false;
         const errMsg = 'Alpine Linux rootfs setup did not complete.';
-        if (allowModal && !modalOpened) openModalNow();
-        if (modalOpened) {
-          useTerminalSetupModalStore.getState().finishSetupModal({ ok: false, error: errMsg });
-        }
+        if (!modalOpened) openModalNow();
+        useTerminalSetupModalStore.getState().finishSetupModal({ ok: false, error: errMsg });
         return { ok: false, error: errMsg };
       }
       knownAlpineReady = true;
@@ -219,10 +188,8 @@ async function runNativeBootstrap(
     const finalCheck = await NativeTerminal.checkSetup().catch(() => null);
     if (finalCheck && !finalCheck.isReady) {
       const errMsg = 'Terminal environment setup did not complete.';
-      if (allowModal && !modalOpened) openModalNow();
-      if (modalOpened) {
-        useTerminalSetupModalStore.getState().finishSetupModal({ ok: false, error: errMsg });
-      }
+      if (!modalOpened) openModalNow();
+      useTerminalSetupModalStore.getState().finishSetupModal({ ok: false, error: errMsg });
       return { ok: false, error: errMsg };
     }
 
@@ -245,10 +212,8 @@ async function runNativeBootstrap(
     }
     const message = err instanceof Error ? err.message : undefined;
     const errMsg = message || 'Terminal environment setup failed.';
-    if (allowModal && !modalOpened) openModalNow();
-    if (modalOpened) {
-      useTerminalSetupModalStore.getState().finishSetupModal({ ok: false, error: errMsg });
-    }
+    if (!modalOpened) openModalNow();
+    useTerminalSetupModalStore.getState().finishSetupModal({ ok: false, error: errMsg });
     return {
       ok: false,
       error: errMsg,
@@ -297,10 +262,8 @@ export async function ensureTerminalEnvironmentReady(
       return currentRes;
     }
 
-    const shouldShowModal =
-      options.showModal !== undefined ? options.showModal : !isInteractiveTerminalVisible();
     activeRunRequiresProot = wantsProot;
-    const runPromise = runNativeBootstrap(runtime, shouldShowModal);
+    const runPromise = runNativeBootstrap(runtime);
     activeRunPromise = runPromise;
 
     try {

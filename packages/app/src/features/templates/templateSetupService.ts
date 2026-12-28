@@ -14,8 +14,11 @@ import type {
 import {
   DEFAULT_MS_PROJECTS_PATH,
   appendLogLine,
+  buildBlankFileName,
   formatExtensionKey,
+  interpolateTemplatePlaceholders,
   resolveProjectFolderPath,
+  resolveTemplateScaffoldCommand,
   trimTrailingSlash,
 } from './templateHelpers';
 import { useTemplateStore } from './templateStore';
@@ -26,6 +29,9 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { useExtensionStore } from '@/features/extensions/store/extensionStore';
 import { useTerminalOnboardingStore } from '@/features/termis/components/terminal/onboarding/terminalOnboardingStore';
 import { ensureTerminalEnvironmentReady } from '@/features/termis/components/terminal/core/terminalSetupManager';
+import { useTerminalStore } from '@/features/termis/components/terminal/store/terminalStore';
+import { useTermisStore } from '@/features/termis/store/termisStore';
+import { terminalProcessRegistry } from '@/features/termis/components/terminal/core/TerminalRegistry';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { workspaceConfigService } from '@/core/services/workspaceConfigService';
 import { setWorkspaceTrusted } from '@/core/security/workspaceTrustStore';
@@ -171,9 +177,39 @@ export async function ensureTerminalFacade(
   return { ok: true };
 }
 
+function collectEffectiveExtensions(options: CreateTemplateOptions): TemplateExtensionRef[] {
+  const map = new Map<string, TemplateExtensionRef>();
+  for (const ext of options.template.extensions || []) {
+    map.set(formatExtensionKey(ext), ext);
+  }
+  if (options.selectedChoices && Array.isArray(options.template.choices)) {
+    for (const group of options.template.choices) {
+      const picked = options.selectedChoices[group.id];
+      const opt = group.options.find((o) => o.value === picked);
+      if (opt?.extensions) {
+        for (const ext of opt.extensions) {
+          map.set(formatExtensionKey(ext), ext);
+        }
+      }
+    }
+  }
+  if (options.template.kind === 'blank' && options.blankExtension && Array.isArray(options.template.blankExtensions)) {
+    const match = options.template.blankExtensions.find(
+      (b) => b.ext.toLowerCase() === options.blankExtension!.toLowerCase(),
+    );
+    if (match?.recommendedExtensions) {
+      for (const ext of match.recommendedExtensions) {
+        map.set(formatExtensionKey(ext), ext);
+      }
+    }
+  }
+  return Array.from(map.values());
+}
+
 function createInitialRun(options: CreateTemplateOptions, fullPath: string): TemplateSetupRun {
   const selectedSet = new Set(options.selectedExtensionIds);
-  const extensionTasks: ExtensionInstallTaskState[] = options.template.extensions
+  const allExtensions = collectEffectiveExtensions(options);
+  const extensionTasks: ExtensionInstallTaskState[] = allExtensions
     .filter((ext) => selectedSet.has(formatExtensionKey(ext)) || selectedSet.has(ext.id))
     .map((ext) => ({
       ref: ext,
@@ -192,15 +228,17 @@ function createInitialRun(options: CreateTemplateOptions, fullPath: string): Tem
     runtime: options.runtime,
     sourceMode: options.sourceMode,
     viteVariant: options.viteVariant,
+    selectedChoices: options.selectedChoices,
+    blankExtension: options.blankExtension,
     openFolderAfterCreate: options.openFolderAfterCreate,
     isAutoFlow: options.isAutoFlow,
     startedAt: Date.now(),
     stage: 'stageA',
     steps: {
-      terminal: { status: 'pending', retries: 0 },
+      terminal: { status: options.template.kind === 'blank' ? 'skipped' : 'pending', retries: 0 },
       mkdir: { status: 'pending', retries: 0 },
       scaffold: { status: 'pending', retries: 0 },
-      trust: { status: 'pending', retries: 0 },
+      trust: { status: options.template.kind === 'blank' ? 'skipped' : 'pending', retries: 0 },
       open: { status: 'pending', retries: 0 },
       extensions: {
         status: extensionTasks.length > 0 ? 'pending' : 'skipped',
@@ -428,12 +466,23 @@ export async function runTemplateSetup(
   activeSetupAbort = controller;
   const signal = options.signal ?? controller.signal;
 
-  const { parentDir, fullPath } = resolveProjectFolderPath(
-    options.msProjectsRoot,
-    options.customFolderPath,
-    options.template.category,
-    options.projectName,
-  );
+  const isBlankTemplate = options.template.kind === 'blank';
+  const blankFileName = isBlankTemplate
+    ? buildBlankFileName(options.projectName, options.blankExtension || options.template.defaultBlankExtension || '.txt')
+    : '';
+  const { parentDir, fullPath } = isBlankTemplate
+    ? resolveProjectFolderPath(
+        options.msProjectsRoot,
+        options.customFolderPath,
+        'files',
+        blankFileName,
+      )
+    : resolveProjectFolderPath(
+        options.msProjectsRoot,
+        options.customFolderPath,
+        options.template.category,
+        options.projectName,
+      );
 
   let run = createInitialRun(options, fullPath);
   const pushLog = (line: string) => {
@@ -458,6 +507,57 @@ export async function runTemplateSetup(
   };
 
   try {
+    if (isBlankTemplate) {
+      // Single blank file flow: skip terminal setup & workspace replacement prompt
+      updateStep('mkdir', { status: 'running' });
+      pushLog(t('Creating {0}…', blankFileName));
+      await ensureDirRecursive(parentDir);
+      const existing = await listExistingFolderNames(parentDir);
+      if (existing.some((n) => n.toLowerCase() === blankFileName.toLowerCase())) {
+        const msg = t('File already exists');
+        updateStep('mkdir', { status: 'failed', error: msg });
+        throw new Error(msg);
+      }
+      updateStep('mkdir', { status: 'done' });
+
+      updateStep('scaffold', { status: 'running' });
+      await writeProjectFile(fullPath, '');
+      updateStep('scaffold', { status: 'done' });
+
+      updateStep('open', { status: 'running' });
+      if (options.openFolderAfterCreate && !useExplorerStore.getState().workspacePath) {
+        useExplorerStore.getState().setWorkspace('files', parentDir);
+      }
+      useExplorerStore.getState().triggerRefresh();
+      pushLog(t('Opening {0}…', blankFileName));
+      useTabStore.getState().addTab({
+        id: fullPath,
+        type: 'code',
+        title: blankFileName,
+        filePath: fullPath,
+      });
+      updateStep('open', { status: 'done' });
+
+      if (run.extensionTasks.length > 0) {
+        run = await runStageBExtensions(run, signal, {
+          onRunUpdate: (nextRun) => {
+            run = nextRun;
+            options.onRunUpdate?.(nextRun);
+          },
+          pushLog,
+        });
+      } else {
+        run = { ...run, stage: 'done' };
+        useTemplateStore.getState().setActiveSetupRun(run);
+        options.onRunUpdate?.(run);
+        emitExtensionSummaryNotification(run);
+      }
+
+      isSetupRunning = false;
+      activeSetupAbort = null;
+      return { ok: true, projectPath: fullPath };
+    }
+
     // Check if replacing an already-open workspace
     const currentWorkspace = useExplorerStore.getState().workspacePath;
     if (options.openFolderAfterCreate && currentWorkspace && currentWorkspace !== fullPath) {
@@ -506,6 +606,16 @@ export async function runTemplateSetup(
     if (signal.aborted) throw new Error(t('Setup cancelled'));
 
     // Step 3: Scaffold files
+    const scaffoldCommand = resolveTemplateScaffoldCommand(
+      options.template,
+      options.projectName.trim(),
+      options.selectedChoices,
+    );
+    const placeholderVars = {
+      projectName: options.projectName.trim(),
+      choices: options.selectedChoices,
+    };
+
     updateStep('scaffold', { status: 'running' });
     if (options.sourceMode === 'vite' && options.template.vite?.supported) {
       const variant = options.viteVariant || options.template.vite.template;
@@ -516,12 +626,18 @@ export async function runTemplateSetup(
         `${fullPath}/README.md`,
         `# ${options.projectName}\n\nRun this command inside Terminal to complete Vite scaffolding:\n\n\`\`\`bash\nnpm create vite@latest . -- --template ${variant}\nnpm install\nnpm run dev\n\`\`\`\n`,
       );
-    } else if (options.template.files.source === 'bundled' && options.template.files.bundledFiles?.length) {
+    } else if (options.template.files.bundledFiles?.length) {
       for (const file of options.template.files.bundledFiles) {
         if (signal.aborted) throw new Error(t('Setup cancelled'));
+        const content = interpolateTemplatePlaceholders(file.content, placeholderVars);
         pushLog(t('Writing {0}…', file.path));
-        await writeProjectFile(`${fullPath}/${file.path}`, file.content);
+        await writeProjectFile(`${fullPath}/${file.path}`, content);
       }
+    } else if (options.template.kind === 'terminal-scaffold' || scaffoldCommand) {
+      await writeProjectFile(
+        `${fullPath}/README.md`,
+        `# ${options.projectName}\n\nScaffolding command:\n\n\`\`\`bash\n${scaffoldCommand || ''}\n\`\`\`\n`,
+      );
     } else {
       throw new Error(
         t('Remote template package is not cached yet. Connect to the internet and try again.'),
@@ -568,14 +684,38 @@ export async function runTemplateSetup(
       useExplorerStore.getState().setWorkspace(options.projectName.trim(), fullPath);
       useExplorerStore.getState().triggerRefresh();
     }
-    pushLog(t('Opening {0}…', options.template.mainFile));
-    useTabStore.getState().addTab({
-      id: mainFilePath,
-      type: 'code',
-      title: options.template.mainFile.split('/').pop() || options.template.mainFile,
-      filePath: mainFilePath,
-    });
+    if (options.template.mainFile) {
+      pushLog(t('Opening {0}…', options.template.mainFile));
+      useTabStore.getState().addTab({
+        id: mainFilePath,
+        type: 'code',
+        title: options.template.mainFile.split('/').pop() || options.template.mainFile,
+        filePath: mainFilePath,
+      });
+    }
     updateStep('open', { status: 'done' });
+
+    // Optional terminal-driven scaffold execution (e.g. Mono Studio Extension via @monostudio/msce)
+    if (scaffoldCommand && (options.template.kind === 'terminal-scaffold' || options.sourceMode === 'bundled')) {
+      pushLog(t('Launching terminal: {0}', scaffoldCommand));
+      const execMode = options.runtime === 'native' ? 'native' : 'proot';
+      const spawnRes = useTerminalStore.getState().requestSpawn(execMode, {
+        title: options.projectName.trim() || getTitleText(options.template.title),
+        workingDir: fullPath,
+      });
+      if (spawnRes.ok && spawnRes.id) {
+        useTerminalStore.getState().setActive(spawnRes.id);
+        terminalProcessRegistry.enqueueOrWrite(spawnRes.id, `cd "${fullPath.replace(/"/g, '\\"')}" && ${scaffoldCommand}\r`);
+        useTermisStore.getState().openTermis('terminal', 'auto');
+      } else {
+        // Fallback: open Termis so user can run it in the active terminal
+        const activeId = useTerminalStore.getState().activeId;
+        if (activeId) {
+          terminalProcessRegistry.enqueueOrWrite(activeId, `cd "${fullPath.replace(/"/g, '\\"')}" && ${scaffoldCommand}\r`);
+        }
+        useTermisStore.getState().openTermis('terminal', 'auto');
+      }
+    }
 
     // Stage B: install selected extensions with live progress before completing setup
     if (run.extensionTasks.length > 0) {

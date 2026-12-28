@@ -459,10 +459,21 @@
 
 .ms-drop-zone-preview {
   position: absolute;
-  background: color-mix(in srgb, var(--ms-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--ms-accent) 20%, transparent);
   border: 2px solid var(--ms-accent);
   border-radius: 3px;
   transition: all 0.1s ease;
+}
+
+.ms-drop-target-highlight::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  border: 2px solid var(--ms-accent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ms-accent) 16%, transparent);
 }
 
 .ms-drag-tab-ghost {
