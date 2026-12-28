@@ -216,6 +216,7 @@ class KeybindingManager {
   private handleKeyDown(e: KeyboardEvent): void {
     if (this.paused) return;
     if (e.defaultPrevented) return;
+    if (e.isComposing || e.keyCode === 229) return;
     if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'NumLock', 'ScrollLock', 'OS', 'Fn'].includes(e.key)) return;
 
     const pressedCombo = this.getEventString(e);
@@ -318,9 +319,12 @@ class KeybindingManager {
       esc: 'escape',
       del: 'delete',
       spacebar: 'space',
+      '+': 'plus',
     };
     return combo.toLowerCase().trim().split(/\s+/).filter(Boolean).map(part => {
-      const keys = part.split('+').filter(Boolean);
+      // Preserve literal `+` key (e.g. `ctrl++` or `+`) before splitting modifier tokens on `+`.
+      const safePart = part === '+' ? 'plus' : part.replace(/\+\+$/, '+plus').replace(/\+\+/g, '+plus+');
+      const keys = safePart.split('+').filter(Boolean);
       const modifiers = { ctrl: false, shift: false, alt: false, cmd: false };
       let mainKey = '';
 
@@ -407,7 +411,10 @@ class KeybindingManager {
       case 'BracketLeft': return '[';
       case 'BracketRight': return ']';
       case 'Backslash': return '\\';
-      case 'Minus': return '-';
+      case 'Minus':
+      case 'NumpadSubtract': return '-';
+      case 'NumpadAdd': return 'plus';
+      case 'Numpad0': return '0';
       case 'Equal': return '=';
       default: break;
     }

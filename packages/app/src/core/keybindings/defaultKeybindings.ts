@@ -91,12 +91,12 @@ export const defaultKeybindings: Keybinding[] = [
   // ════════════════════════════════════════════════════════════════════════
   // EDITOR FONT ZOOM & DISPLAY
   // ════════════════════════════════════════════════════════════════════════
-  { key: 'ctrl+=',       command: 'editor.action.fontZoomIn' },
-  { key: 'ctrl+shift+=', command: 'editor.action.fontZoomIn' },
-  { key: 'ctrl++',       command: 'editor.action.fontZoomIn' },
-  { key: 'ctrl+-',       command: 'editor.action.fontZoomOut' },
-  { key: 'ctrl+0',       command: 'editor.action.fontZoomReset' },
-  { key: 'alt+z',        command: 'editor.action.toggleWordWrap', when: 'editorTextFocus' },
+  { key: 'ctrl++',          command: 'editor.action.fontZoomIn' },
+  { key: 'ctrl+shift+plus', command: 'editor.action.fontZoomIn' },
+  { key: 'ctrl+shift+=',    command: 'editor.action.fontZoomIn' },
+  { key: 'ctrl+-',          command: 'editor.action.fontZoomOut' },
+  { key: 'ctrl+0',          command: 'editor.action.fontZoomReset' },
+  { key: 'alt+z',           command: 'editor.action.toggleWordWrap', when: 'editorTextFocus' },
 
   // ════════════════════════════════════════════════════════════════════════
   // EDITOR GROUP, TAB & NAVIGATION SHORTCUTS

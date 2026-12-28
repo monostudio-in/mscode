@@ -210,7 +210,7 @@ export function registerFileActions(): void {
     { title: 'File: Open File', category: 'File', icon: 'file' },
   );
 
-  // Live editor font zoom (Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0)
+  // Live editor font zoom (Ctrl++ / Ctrl+- / Ctrl+0)
   const adjustEditorFontSize = async (delta: number | 'reset') => {
     const { useSettingsStore } = await import('@/features/settings/store/settingsStore');
     const st = useSettingsStore.getState();
@@ -223,7 +223,7 @@ export function registerFileActions(): void {
   commands.registerCommand(
     'editor.action.fontZoomIn',
     () => { void adjustEditorFontSize(1); },
-    { title: 'Editor: Zoom In Font Size', category: 'View', shortcut: 'Ctrl+=' },
+    { title: 'Editor: Zoom In Font Size', category: 'View', shortcut: 'Ctrl++' },
   );
   commands.registerCommand(
     'editor.action.fontZoomOut',

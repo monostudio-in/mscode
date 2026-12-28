@@ -125,6 +125,7 @@ export function useEditorLifecycle({
       const textarea = editor.getDomNode()?.querySelector('textarea');
       if (textarea) {
         textarea.addEventListener('beforeinput', (e: any) => {
+          if (e.isComposing) return;
           const { ctrl, alt, shift } = useQuickKeyboardStore.getState().modifiers;
           
           // No modifiers , Then Type
