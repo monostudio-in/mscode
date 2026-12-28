@@ -300,6 +300,27 @@ export const TopTitle: React.FC = () => {
       });
     }
 
+    // Ensure Create new template is right below Create New File even with legacy persisted configs
+    const hasNewTemplate = raw.some(
+      (entry) =>
+        entry === 'workbench.action.openTemplates' ||
+        entry === 'templates.open' ||
+        (typeof entry === 'object' &&
+          entry !== null &&
+          (entry.id === 'title.actions.new_template' ||
+            entry.command === 'workbench.action.openTemplates' ||
+            entry.command === 'templates.open')),
+    );
+    if (!hasNewTemplate) {
+      items.push({
+        id: 'title.actions.new_template',
+        label: t('Create new template'),
+        icon: 'new-folder',
+        order: 10.6,
+        onClick: () => commands.executeCommand('workbench.action.openTemplates'),
+      });
+    }
+
     // Ensure Syntax Highlight is available for code tabs even with legacy persisted configs
     const hasSyntaxHighlight = raw.some(
       (entry) =>

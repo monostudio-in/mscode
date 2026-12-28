@@ -9,6 +9,7 @@ import {
   filterTemplates,
   getLocalizedTemplateText,
 } from '../templateHelpers';
+import { appendCacheBustParam } from '../bundledTemplates';
 import { getSuggestedExtensionDisplayNames } from '../templateSetupService';
 import type { TemplateCategoryId, TemplateDefinition, TemplateThumbnailConfig } from '../types';
 import { TemplateDetailView } from './TemplateDetailView';
@@ -22,15 +23,15 @@ const REFRESH_SLOT_HEIGHT = 58;
 const PULL_TRIGGER_PX = 50;
 const MIN_REFRESH_ANIM_MS = 780;
 
-function renderThumbnail(tpl: TemplateDefinition, title: string): React.ReactNode {
+function renderThumbnail(tpl: TemplateDefinition, title: string, cacheBust = 0): React.ReactNode {
   const thumb = tpl.thumbnail;
   if (typeof thumb === 'string' && thumb.trim()) {
-    return <img src={thumb} alt={title} loading="lazy" decoding="async" />;
+    return <img src={appendCacheBustParam(thumb, cacheBust)} alt={title} loading="lazy" decoding="async" />;
   }
   const cfg = thumb as TemplateThumbnailConfig | undefined;
   const imgUrl = cfg?.urls?.[0];
   if (imgUrl) {
-    return <img src={imgUrl} alt={title} loading="lazy" decoding="async" />;
+    return <img src={appendCacheBustParam(imgUrl, cacheBust)} alt={title} loading="lazy" decoding="async" />;
   }
 
   const grad = cfg?.gradient || ['#334155', '#0f172a'];
@@ -57,6 +58,7 @@ export const TemplatePageModal: React.FC = () => {
   const selectedTemplateId = useTemplateStore((s) => s.selectedTemplateId);
   const templates = useTemplateStore((s) => s.templates);
   const isLoadingRemote = useTemplateStore((s) => s.isLoadingRemote);
+  const thumbnailCacheBust = useTemplateStore((s) => s.thumbnailCacheBust);
 
   const closeTemplates = useTemplateStore((s) => s.closeTemplates);
   const setActiveTab = useTemplateStore((s) => s.setActiveTab);
@@ -393,7 +395,7 @@ export const TemplatePageModal: React.FC = () => {
                           className="ms-tpl-card"
                           onClick={() => selectTemplate(tpl.id)}
                         >
-                          <div className="ms-tpl-thumb">{renderThumbnail(tpl, title)}</div>
+                          <div className="ms-tpl-thumb">{renderThumbnail(tpl, title, thumbnailCacheBust)}</div>
                           <div className="ms-tpl-card-body">
                             <div className="ms-tpl-card-title">{title}</div>
                             {extSummary && (

@@ -354,47 +354,76 @@ export function writeCachedRemoteCatalog(
   }
 }
 
+/** Converts a jsDelivr GitHub URL to raw.githubusercontent.com so refreshes see new commits immediately. */
+function toGitHubRawUrl(url: string): string | null {
+  const m = url.match(/^https:\/\/cdn\.jsdelivr\.net\/gh\/([^/]+)\/([^/@]+)@([^/]+)\/(.+)$/);
+  if (!m) return null;
+  const [, owner, repo, ref, filePath] = m;
+  return `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${filePath}`;
+}
+
+export function appendCacheBustParam(url: string, nonce: number): string {
+  if (!url || !nonce || !/^https?:\/\//i.test(url)) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}_t=${nonce}`;
+}
+
 export async function fetchRemoteTemplateCatalog(
   url: string = DEFAULT_REMOTE_TEMPLATES_URL,
   signal?: AbortSignal,
+  force: boolean = false,
 ): Promise<{ catalog: TemplateCatalogPayload | null; fromCache: boolean; error?: string }> {
   const cached = readCachedRemoteCatalog();
   const targetUrl = String(url || '').trim() || DEFAULT_REMOTE_TEMPLATES_URL;
+  const nonce = Date.now();
 
-  try {
-    const res = await fetch(targetUrl, {
-      method: 'GET',
-      signal,
-      headers: { Accept: 'application/json' },
-    });
-    if (!res.ok) {
-      return {
-        catalog: cached,
-        fromCache: Boolean(cached),
-        error: `HTTP ${res.status}`,
-      };
-    }
-    const json = await res.json();
-    const normalized = normalizeRemoteCatalog(json);
-    if (!normalized) {
-      return {
-        catalog: cached,
-        fromCache: Boolean(cached),
-        error: 'Invalid template catalog format',
-      };
-    }
-    writeCachedRemoteCatalog(targetUrl, normalized, res.headers.get('etag') || undefined);
-    return { catalog: normalized, fromCache: false };
-  } catch (err: any) {
-    if (err?.name === 'AbortError') {
-      return { catalog: cached, fromCache: Boolean(cached) };
-    }
-    return {
-      catalog: cached,
-      fromCache: Boolean(cached),
-      error: err?.message || 'Network unavailable',
-    };
+  const candidateUrls: string[] = [];
+  if (force) {
+    const rawUrl = toGitHubRawUrl(targetUrl);
+    if (rawUrl) candidateUrls.push(appendCacheBustParam(rawUrl, nonce));
+    candidateUrls.push(appendCacheBustParam(targetUrl, nonce));
+  } else {
+    candidateUrls.push(targetUrl);
   }
+
+  let lastError = 'Network unavailable';
+  for (const candidate of candidateUrls) {
+    try {
+      const res = await fetch(candidate, {
+        method: 'GET',
+        signal,
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          Pragma: 'no-cache',
+        },
+      });
+      if (!res.ok) {
+        lastError = `HTTP ${res.status}`;
+        continue;
+      }
+      const json = await res.json();
+      const normalized = normalizeRemoteCatalog(json);
+      if (!normalized) {
+        lastError = 'Invalid template catalog format';
+        continue;
+      }
+      writeCachedRemoteCatalog(targetUrl, normalized, res.headers.get('etag') || undefined);
+      return { catalog: normalized, fromCache: false };
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        return { catalog: cached, fromCache: Boolean(cached) };
+      }
+      lastError = err?.message || 'Network unavailable';
+    }
+  }
+
+  return {
+    catalog: cached,
+    fromCache: Boolean(cached),
+    error: lastError,
+  };
 }
 
 export function mergeBundledAndRemoteTemplates(

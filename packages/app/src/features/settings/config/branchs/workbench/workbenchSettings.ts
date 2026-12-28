@@ -1146,6 +1146,7 @@ Order numbers control position. Leave gaps (10, 20, 30 …) so other items can i
       { "id": "title.actions.save_file", "label": "Save", "icon": "save", "command": "workbench.action.files.save", "order": 9, "when": "activeTabType == 'code'" },
       { "id": "title.actions.rename_file", "label": "Rename", "icon": "edit", "command": "workbench.action.renameActiveFile", "order": 10, "when": "activeTabType == 'code'" },
       { "id": "title.actions.new_file", "label": "Create New File", "icon": "new-file", "shortcut": "Ctrl+N", "command": "workbench.action.files.newUntitledFile", "order": 10.5 },
+      { "id": "title.actions.new_template", "label": "Create new template", "icon": "new-folder", "command": "workbench.action.openTemplates", "order": 10.6 },
       { "id": "title.actions.syntax_highlight", "label": "Syntax Highlight", "icon": "symbol-color", "command": "workbench.action.editor.changeLanguageMode", "order": 11.5, "when": "activeTabType == 'code'" },
       { "id": "title.actions.compare", "label": "Compare", "icon": "files", "command": "workbench.action.compareActiveFile", "order": 11.8, "when": "activeTabType == 'code'" },
       { "id": "title.actions.word_wrap", "label": "Word Wrap", "icon": "word-wrap", "setting": "editor.wordWrap", "order": 12, "when": "activeTabType == 'code'" },

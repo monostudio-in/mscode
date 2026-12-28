@@ -76,6 +76,7 @@ interface TemplateStoreState {
   isLoadingRemote: boolean;
   remoteError: string | null;
   remoteLoadedOnce: boolean;
+  thumbnailCacheBust: number;
 
   activeSetupRun: TemplateSetupRun | null;
 
@@ -111,6 +112,7 @@ export const useTemplateStore = create<TemplateStoreState>((set, get) => ({
   isLoadingRemote: false,
   remoteError: null,
   remoteLoadedOnce: false,
+  thumbnailCacheBust: 0,
 
   activeSetupRun: loadPersistedSetupRun(),
 
@@ -171,16 +173,17 @@ export const useTemplateStore = create<TemplateStoreState>((set, get) => ({
 
     set({ isLoadingRemote: true, remoteError: null });
 
-    const result = await fetchRemoteTemplateCatalog(remoteUrl, controller.signal);
+    const result = await fetchRemoteTemplateCatalog(remoteUrl, controller.signal, force);
     if (controller.signal.aborted) return;
 
     const merged = mergeBundledAndRemoteTemplates(result.catalog?.templates ?? null);
-    set({
+    set((state) => ({
       templates: merged.length > 0 ? merged : BUNDLED_TEMPLATES,
       isLoadingRemote: false,
       remoteLoadedOnce: true,
       remoteError: result.error ? result.error : null,
-    });
+      thumbnailCacheBust: force && !result.fromCache ? Date.now() : state.thumbnailCacheBust,
+    }));
   },
 
   setActiveSetupRun: (run) => {

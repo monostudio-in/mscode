@@ -36,6 +36,9 @@ import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { Checkbox } from '@/ui/components/Checkbox/Checkbox';
+import { Modal } from '@/ui/components/Modal/Modal';
+import { InputBox, InputAction } from '@/ui/components/InputBox/InputBox';
+import { Button } from '@/ui/components/Button/Button';
 import { t, useLocale } from '@/core/l10n';
 
 const DEFAULT_BLANK_EXTENSIONS: TemplateBlankExtensionOption[] = [
@@ -965,60 +968,61 @@ export const TemplateDetailView: React.FC<TemplateDetailViewProps> = ({
         </button>
       </div>
 
-      {/* Project Name Modal */}
-      {nameModalOpen && (
-        <div
-          className="ms-tpl-modal-backdrop"
-          onClick={() => setNameModalOpen(false)}
-        >
-          <div
-            className="ms-tpl-modal-card"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-label={isBlankTemplate ? t('File name') : t('Project name')}
-          >
-            <div className="ms-tpl-modal-title">{isBlankTemplate ? t('File name') : t('Project name')}</div>
-            <input
-              type="text"
-              className="ms-tpl-modal-input"
-              value={draftName}
-              placeholder={isBlankTemplate ? `untitled${blankExtension}` : `${template.namePrefix || 'project'}_1`}
-              autoFocus
-              onChange={(e) => setDraftName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && availabilityResult.valid && !availabilityChecking) {
-                  handleSaveName();
-                }
-              }}
-            />
-            <div className={availabilityResult.valid ? 'ms-tpl-ok-note' : 'ms-tpl-warn-note'}>
-              {availabilityChecking
-                ? t('Checking availability…')
-                : availabilityResult.valid
-                  ? `✓ ${availabilityResult.message || t('Available')}`
-                  : `⚠ ${availabilityResult.message || t('Folder already exists')}`}
-            </div>
-            <div className="ms-tpl-modal-actions">
-              <button
-                type="button"
-                className="ms-tpl-btn"
-                onClick={() => setNameModalOpen(false)}
-              >
-                {t('Cancel')}
-              </button>
-              <button
-                type="button"
-                className="ms-tpl-btn ms-tpl-btn--primary"
-                disabled={availabilityChecking || !availabilityResult.valid}
-                onClick={handleSaveName}
-              >
-                {t('Save')}
-              </button>
-            </div>
+      {/* Project / File Name Modal (native MS Code Modal) */}
+      <Modal
+        isOpen={nameModalOpen}
+        title={isBlankTemplate ? t('File name') : t('Project name')}
+        iconName={isBlankTemplate ? 'new-file' : 'edit'}
+        onClose={() => setNameModalOpen(false)}
+        footerActions={
+          <>
+            <Button variant="type2" onClick={() => setNameModalOpen(false)}>
+              {t('Cancel')}
+            </Button>
+            <Button
+              variant="type1"
+              disabled={availabilityChecking || !availabilityResult.valid}
+              onClick={handleSaveName}
+            >
+              {t('Save')}
+            </Button>
+          </>
+        }
+      >
+        <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <InputBox
+            value={draftName}
+            onChange={setDraftName}
+            placeholder={isBlankTemplate ? `untitled${blankExtension}` : `${template.namePrefix || 'project'}_1`}
+            autoFocus
+            leftOutsideIcon={
+              isBlankTemplate ? (
+                <FileIcon name={buildBlankFileName(draftName, blankExtension) || `untitled${blankExtension}`} isDir={false} />
+              ) : undefined
+            }
+            rightInsideIcons={
+              draftName ? (
+                <InputAction
+                  icon={<Icon name="clear-all" size={14} />}
+                  onClick={() => setDraftName('')}
+                />
+              ) : undefined
+            }
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && availabilityResult.valid && !availabilityChecking) {
+                handleSaveName();
+              }
+            }}
+          />
+          <div className={availabilityResult.valid ? 'ms-tpl-ok-note' : 'ms-tpl-warn-note'}>
+            {availabilityChecking
+              ? t('Checking availability…')
+              : availabilityResult.valid
+                ? `✓ ${availabilityResult.message || t('Available')}`
+                : `⚠ ${availabilityResult.message || t('Folder already exists')}`}
           </div>
         </div>
-      )}
+      </Modal>
     </div>
   );
 };
