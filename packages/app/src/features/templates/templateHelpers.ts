@@ -467,8 +467,16 @@ export function isExpoScaffoldCommand(cmd?: string | null): boolean {
 }
 
 /**
+ * Returns true when pre-writing bundled placeholder files (like `README.md`) would
+ * cause the terminal scaffold CLI (e.g. `create-expo-app@latest .`) to abort.
+ */
+export function shouldSkipPreScaffoldFiles(cmd?: string | null): boolean {
+  return isCreateExpoAppCommand(cmd);
+}
+
+/**
  * Prepares a terminal scaffold command so:
- * 1) `create-expo-app@latest .` never aborts because `.mscode` already exists in the folder.
+ * 1) `create-expo-app@latest .` never aborts because `.mscode` or `README.md` already exists.
  * 2) On Alpine (proot/musl), Node gets the `os.networkInterfaces()` EACCES workaround and
  *    `lightningcss-linux-arm64-musl` is auto-installed when missing on arm64 musl.
  */
@@ -497,14 +505,16 @@ export function prepareScaffoldCommand(
   }
 
   if (isCreateExpo) {
-    const tmpVar = `_ms_tmp="../.mscode_scaffold_tmp_$$"`;
-    parts.push(`${tmpVar}; if [ -d .mscode ]; then mv .mscode "$_ms_tmp"; fi`);
-    const postRestore = `if [ -d "$_ms_tmp" ]; then mv "$_ms_tmp" .mscode; fi`;
+    const tmpVars = `_ms_tmp="../.mscode_scaffold_tmp_$$"; _ms_readme="../.mscode_scaffold_readme_$$"`;
+    const preMove = `${tmpVars}; if [ -d .mscode ]; then mv .mscode "$_ms_tmp"; fi; if [ -f README.md ]; then mv README.md "$_ms_readme"; fi`;
+    const postRestore = `if [ -d "$_ms_tmp" ]; then mv "$_ms_tmp" .mscode; fi; if [ -f "$_ms_readme" ]; then if [ ! -f README.md ]; then mv "$_ms_readme" README.md; else rm -f "$_ms_readme"; fi; fi`;
     const lightningFix =
       runtime === 'alpine'
         ? `; if [ -d node_modules/lightningcss ] && [ ! -e node_modules/lightningcss-linux-arm64-musl/lightningcss.linux-arm64-musl.node ] && [ "$(uname -m)" = "aarch64" ] && { [ -f /etc/alpine-release ] || ldd --version 2>&1 | grep -qi musl; }; then npm install lightningcss-linux-arm64-musl --save-optional --force; fi`
         : '';
-    parts.push(`(${trimmed}); _ms_rc=$?; ${postRestore}${lightningFix}; (exit $_ms_rc)`);
+    parts.push(
+      `{ ${preMove}; (${trimmed}); _ms_rc=$?; ${postRestore}${lightningFix}; (exit $_ms_rc); }`,
+    );
   } else {
     parts.push(trimmed);
     if (runtime === 'alpine' && isExpo) {

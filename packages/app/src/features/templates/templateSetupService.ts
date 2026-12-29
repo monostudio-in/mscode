@@ -17,11 +17,11 @@ import {
   buildBlankFileName,
   formatExtensionKey,
   interpolateTemplatePlaceholders,
-  isCreateExpoAppCommand,
   prepareScaffoldCommand,
   resolveEffectiveTemplatesRoot,
   resolveProjectFolderPath,
   resolveTemplateScaffoldCommand,
+  shouldSkipPreScaffoldFiles,
   trimTrailingSlash,
 } from './templateHelpers';
 import { useTemplateStore } from './templateStore';
@@ -633,6 +633,8 @@ export async function runTemplateSetup(
       choices: options.selectedChoices,
     };
 
+    const skipPreScaffoldFiles = shouldSkipPreScaffoldFiles(scaffoldCommand);
+
     updateStep('scaffold', { status: 'running' });
     if (options.sourceMode === 'vite' && options.template.vite?.supported) {
       const variant = options.viteVariant || options.template.vite.template;
@@ -643,6 +645,8 @@ export async function runTemplateSetup(
         `${fullPath}/README.md`,
         `# ${options.projectName}\n\nRun this command inside Terminal to complete Vite scaffolding:\n\n\`\`\`bash\nnpm create vite@latest . -- --template ${variant}\nnpm install\nnpm run dev\n\`\`\`\n`,
       );
+    } else if (skipPreScaffoldFiles) {
+      pushLog(t('Keeping project directory clean for create-expo-app…'));
     } else if (options.template.files.bundledFiles?.length) {
       for (const file of options.template.files.bundledFiles) {
         if (signal.aborted) throw new Error(t('Setup cancelled'));
@@ -651,14 +655,10 @@ export async function runTemplateSetup(
         await writeProjectFile(`${fullPath}/${file.path}`, content);
       }
     } else if (options.template.kind === 'terminal-scaffold' || scaffoldCommand) {
-      if (!isCreateExpoAppCommand(scaffoldCommand)) {
-        await writeProjectFile(
-          `${fullPath}/README.md`,
-          `# ${options.projectName}\n\nScaffolding command:\n\n\`\`\`bash\n${scaffoldCommand || ''}\n\`\`\`\n`,
-        );
-      } else {
-        pushLog(t('Keeping project directory clean for create-expo-app…'));
-      }
+      await writeProjectFile(
+        `${fullPath}/README.md`,
+        `# ${options.projectName}\n\nScaffolding command:\n\n\`\`\`bash\n${scaffoldCommand || ''}\n\`\`\`\n`,
+      );
     } else {
       throw new Error(
         t('Remote template package is not cached yet. Connect to the internet and try again.'),
@@ -705,7 +705,7 @@ export async function runTemplateSetup(
       useExplorerStore.getState().setWorkspace(options.projectName.trim(), fullPath);
       useExplorerStore.getState().triggerRefresh();
     }
-    if (options.template.mainFile) {
+    if (options.template.mainFile && !skipPreScaffoldFiles) {
       pushLog(t('Opening {0}…', options.template.mainFile));
       useTabStore.getState().addTab({
         id: mainFilePath,
