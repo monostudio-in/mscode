@@ -253,6 +253,91 @@ export function buildMonoBridgeScript(nonce: string, tabId: string): string {
       } catch (err) {
         send('console', { level: 'error', args: [fmt(err)], timestamp: Date.now() });
       }
+    } else if (d.cmd === 'openSuger') {
+      var reqId = d.requestId || '';
+      var theme = d.theme || 'dark';
+      var showNow = function() {
+        try {
+          if (!window.suger) return false;
+          var host = document.getElementById('my-devtool-host');
+          if (!host || ('shadowRoot' in host && !host.shadowRoot)) {
+            if (host && host.remove) host.remove();
+            if (window.suger.init) window.suger.init();
+          }
+          if (window.suger.show) window.suger.show(true);
+          if (window.suger.setTheme) window.suger.setTheme(theme);
+          if (!document.getElementById('mono-suger-zindex-style')) {
+            var st = document.createElement('style');
+            st.id = 'mono-suger-zindex-style';
+            st.textContent = '#my-devtool-host { z-index: 2147483647 !important; }';
+            (document.head || document.documentElement).appendChild(st);
+          }
+          host = document.getElementById('my-devtool-host');
+          if (host) {
+            host.style.display = '';
+            host.style.zIndex = '2147483647';
+            var ct = host.shadowRoot && host.shadowRoot.querySelector('.devtool-container');
+            if (ct) {
+              if (ct.style.display === 'none') ct.style.display = 'flex';
+              var lm = window.MyDevTool && window.MyDevTool.LayoutManager;
+              if (lm && lm.getIsCollapsed && lm.getIsCollapsed()) lm.toggleCollapse && lm.toggleCollapse(false);
+              if (ct.style.height === '0px' || ct.style.height === '0') ct.style.height = '260px';
+            }
+          }
+          return true;
+        } catch (err) {
+          return false;
+        }
+      };
+      if (window.suger) {
+        send('sugerState', { requestId: reqId, ok: showNow(), visible: true });
+      } else {
+        var attached = false;
+        if (d.source && typeof d.source === 'string') {
+          try {
+            var prev = document.querySelector('script[data-suger-devtool="1"]');
+            if (prev && prev.remove) prev.remove();
+            var inline = document.createElement('script');
+            inline.setAttribute('data-suger-devtool', '1');
+            inline.textContent = d.source;
+            (document.head || document.documentElement || document.body).appendChild(inline);
+            attached = Boolean(window.suger);
+            if (!attached && inline.remove) inline.remove();
+          } catch (err) {
+            attached = false;
+          }
+        }
+        if (attached) {
+          send('sugerState', { requestId: reqId, ok: showNow(), visible: true });
+        } else if (d.cdnSrc) {
+          var prevCdn = document.querySelector('script[data-suger-devtool-cdn="1"]');
+          if (prevCdn && prevCdn.remove) prevCdn.remove();
+          var ext = document.createElement('script');
+          ext.src = d.cdnSrc;
+          ext.async = true;
+          ext.setAttribute('data-suger-devtool-cdn', '1');
+          var settled = false;
+          var done = function(ok) {
+            if (settled) return;
+            settled = true;
+            send('sugerState', { requestId: reqId, ok: ok && showNow(), visible: ok });
+          };
+          ext.onload = function() { done(Boolean(window.suger)); };
+          ext.onerror = function() { if (ext.remove) ext.remove(); done(false); };
+          setTimeout(function() { done(Boolean(window.suger)); }, 4500);
+          (document.head || document.documentElement || document.body).appendChild(ext);
+        } else {
+          send('sugerState', { requestId: reqId, ok: false, visible: false });
+        }
+      }
+    } else if (d.cmd === 'hideSuger') {
+      try { if (window.suger && window.suger.hide) window.suger.hide(); } catch (err) {}
+      try {
+        var hideHost = document.getElementById('my-devtool-host');
+        if (hideHost) hideHost.style.display = 'none';
+      } catch (err) {}
+    } else if (d.cmd === 'setSugerTheme') {
+      try { if (window.suger && window.suger.setTheme && d.theme) window.suger.setTheme(d.theme); } catch (err) {}
     }
   });
   var pinchLastDist = null;

@@ -12,9 +12,13 @@ export interface IframeEngineOptions {
   events: BrowserEngineEvents;
 }
 
-export function computeIframeSandbox(url: string, level: 'strict' | 'relaxed' | 'off' = 'relaxed'): string | undefined {
+export function computeIframeSandbox(
+  url: string,
+  level: 'strict' | 'relaxed' | 'off' = 'relaxed',
+  hasVirtualHtml = false,
+): string | undefined {
   if (level === 'off') return undefined;
-  const trusted = isLocalOrigin(url);
+  const trusted = hasVirtualHtml || isLocalOrigin(url);
   if (level === 'strict' && !trusted) {
     return 'allow-scripts allow-forms allow-popups';
   }
@@ -142,7 +146,7 @@ export class IframeEngine implements BrowserEngine {
   load(url: string, virtualHtml?: string): void {
     this.lastUrl = url;
     this.lastVirtualHtml = virtualHtml;
-    const sandbox = computeIframeSandbox(url, this.sandboxLevel);
+    const sandbox = computeIframeSandbox(url, this.sandboxLevel, virtualHtml !== undefined);
     if (sandbox) {
       this.iframe.setAttribute('sandbox', sandbox);
     } else {

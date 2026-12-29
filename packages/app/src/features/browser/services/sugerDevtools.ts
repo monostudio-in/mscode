@@ -7,8 +7,30 @@ export type SugerTheme = 'light' | 'dark' | 'darkamoled';
 
 export interface SugerOpenResult {
   ok: boolean;
-  mode?: 'iframe';
+  mode?: 'iframe' | 'bridge' | 'snapshot';
   reason?: 'no-frame' | 'cross-origin' | 'load-failed';
+}
+
+export interface SugerOpenOptions {
+  /** Current tab URL (used to enable safe local-origin snapshot fallback on Android Capacitor). */
+  url?: string;
+  /** Optional local workspace file path backing the active preview tab. */
+  sourceFilePath?: string;
+  /** Whether the active tab is a virtual srcdoc preview. */
+  hasVirtualHtml?: boolean;
+  /** Nonce matching the Mono Browser bridge script injected inside the iframe. */
+  bridgeNonce?: string;
+  /** Current tab id (matches `data.tabId` on bridge responses). */
+  tabId?: string;
+  /** Configured iframe sandbox level. */
+  sandboxLevel?: 'strict' | 'relaxed' | 'off';
+  /** Optional callback returning self-contained virtual HTML for a local file path. */
+  readLocalFileHtml?: (filePath: string) => Promise<string | null>;
+  /** Optional callback returning `<script data-mono-bridge="1">...</script>` HTML. */
+  buildBridgeScript?: (nonce: string, tabId: string) => string;
+  /** Lifecycle hooks so BrowserView skips redundant onLoad re-entry while swapping srcdoc. */
+  onSnapshotStart?: () => void;
+  onSnapshotEnd?: () => void;
 }
 
 interface SugerLayoutManager {
@@ -96,6 +118,134 @@ export function resolveLocalSugerCandidates(baseHref?: string, baseUrl?: string)
   }
 
   return candidates;
+}
+
+const INSPECT_SANDBOX_ATTR =
+  'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads';
+
+const HISTORY_GUARD_SCRIPT = `<script data-mono-history-guard="1">
+(function(){
+  try {
+    var origPush = history.pushState;
+    var origReplace = history.replaceState;
+    if (typeof origPush === 'function') {
+      history.pushState = function() {
+        try { return origPush.apply(history, arguments); } catch (e) {}
+      };
+    }
+    if (typeof origReplace === 'function') {
+      history.replaceState = function() {
+        try { return origReplace.apply(history, arguments); } catch (e) {}
+      };
+    }
+  } catch (e) {}
+})();
+</script>`;
+
+function isLocalHostOrPrivateIp(host: string): boolean {
+  const lower = host.toLowerCase();
+  if (lower === 'localhost' || lower === '127.0.0.1' || lower === '0.0.0.0' || lower === '[::1]') {
+    return true;
+  }
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(lower)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(lower)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(lower)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(lower)) return true;
+  if (lower.endsWith('.local') || lower.endsWith('.localhost')) return true;
+  return false;
+}
+
+/**
+ * Returns true for URLs hosted on the same device or private LAN (including `file://`
+ * and virtual `.local` previews) where a Capacitor WebView (`https://localhost`) treats
+ * `http://127.0.0.1:<port>` or `file://` as cross-origin.
+ */
+export function isLocalInspectableUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('mono://') || trimmed.startsWith('about:') || trimmed.startsWith('data:')) {
+    return false;
+  }
+  if (trimmed.startsWith('file://') || trimmed.startsWith('blob:')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    return isLocalHostOrPrivateIp(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Computes the directory `<base href="...">` URL so relative CSS/JS/images continue to
+ * resolve against the real local server when rendered inside an inspectable `srcdoc` frame.
+ */
+export function computeInspectBaseHref(pageUrl: string): string | null {
+  try {
+    const parsed = new URL(pageUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    parsed.search = '';
+    parsed.hash = '';
+    return new URL('.', parsed.href).href;
+  } catch {
+    return null;
+  }
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function looksLikeHtmlDocument(text: string): boolean {
+  const sample = text.trimStart().slice(0, 1024).toLowerCase();
+  if (!sample) return false;
+  return (
+    sample.includes('<!doctype html') ||
+    sample.includes('<html') ||
+    sample.includes('<head') ||
+    sample.includes('<body') ||
+    sample.includes('<script') ||
+    sample.includes('<div') ||
+    sample.includes('<svg')
+  );
+}
+
+/**
+ * Prepares fetched local-server HTML for same-origin `srcdoc` inspection by inserting
+ * `<base href="...">` (if absent), a safe `history.pushState`/`replaceState` guard for
+ * SPAs on `about:srcdoc`, and the optional Mono Browser bridge script.
+ */
+export function prepareInspectableSnapshotHtml(
+  rawHtml: string,
+  pageUrl: string,
+  bridgeScriptHtml?: string,
+): string {
+  let html = rawHtml;
+  const baseHref = computeInspectBaseHref(pageUrl);
+  const hasAbsoluteBase = /<base\b[^>]*\bhref=["'](?:https?:|\/\/)/i.test(html);
+  const injections: string[] = [];
+
+  if (baseHref && !hasAbsoluteBase) {
+    injections.push(`<base href="${escapeHtmlAttr(baseHref)}">`);
+  }
+  if (!/data-mono-history-guard="1"/.test(html)) {
+    injections.push(HISTORY_GUARD_SCRIPT);
+  }
+  if (bridgeScriptHtml && !/data-mono-bridge="1"/.test(html)) {
+    injections.push(bridgeScriptHtml);
+  }
+
+  if (injections.length === 0) return html;
+  const block = injections.join('\n');
+
+  if (/<head(\s[^>]*)?>/i.test(html)) {
+    html = html.replace(/<head(\s[^>]*)?>/i, (m) => `${m}\n${block}`);
+  } else if (/<html(\s[^>]*)?>/i.test(html)) {
+    html = html.replace(/<html(\s[^>]*)?>/i, (m) => `${m}\n<head>\n${block}\n</head>`);
+  } else {
+    html = `<head>\n${block}\n</head>\n${html}`;
+  }
+  return html;
 }
 
 export async function loadSugerScriptSource(): Promise<string | null> {
@@ -422,9 +572,162 @@ function hideStaleHostSuger(): void {
   hideOnTarget(document, window as SugerHostWindow);
 }
 
+function openSugerViaBridge(
+  iframe: HTMLIFrameElement,
+  theme: SugerTheme,
+  source: string | null,
+  nonce: string,
+  tabId?: string,
+  timeoutMs = 5500,
+): Promise<boolean> {
+  if (typeof window === 'undefined' || !iframe.contentWindow) {
+    return Promise.resolve(false);
+  }
+  const requestId = `suger_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('message', onMessage);
+      window.clearTimeout(timer);
+      resolve(ok);
+    };
+    const onMessage = (ev: MessageEvent) => {
+      const data = ev.data;
+      if (!data || !data.__monoBrowser || data.type !== 'sugerState') return;
+      if (data.nonce && data.nonce !== nonce) return;
+      if (tabId && data.tabId && data.tabId !== tabId) return;
+      if (data.payload?.requestId && data.payload.requestId !== requestId) return;
+      finish(Boolean(data.payload?.ok));
+    };
+    const timer = window.setTimeout(() => finish(false), timeoutMs);
+    window.addEventListener('message', onMessage);
+    try {
+      iframe.contentWindow?.postMessage(
+        {
+          __monoBrowserCmd: true,
+          nonce,
+          cmd: 'openSuger',
+          requestId,
+          theme,
+          source: source || undefined,
+          cdnSrc: CDN_SUGER_SRC,
+        },
+        '*',
+      );
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+async function fetchLocalServerHtml(url: string): Promise<string | null> {
+  if (typeof window !== 'undefined') {
+    try {
+      const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+      if (cap?.isNativePlatform?.()) {
+        const { CapacitorHttp } = await import('@capacitor/core');
+        const res = await CapacitorHttp.get({
+          url,
+          responseType: 'text',
+          headers: { Accept: 'text/html,application/xhtml+xml,*/*' },
+        });
+        if (res.status >= 200 && res.status < 400 && typeof res.data === 'string' && looksLikeHtmlDocument(res.data)) {
+          return res.data;
+        }
+      }
+    } catch {
+      /* fall through to standard fetch */
+    }
+  }
+
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: 'text/html,application/xhtml+xml,*/*' },
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    return looksLikeHtmlDocument(text) ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+function waitForIframeLoad(iframe: HTMLIFrameElement, timeoutMs = 4000): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      iframe.removeEventListener?.('load', done);
+      window.clearTimeout(timer);
+      resolve();
+    };
+    iframe.addEventListener?.('load', done, { once: true });
+    const timer = window.setTimeout(done, timeoutMs);
+  });
+}
+
+async function loadInspectableLocalSnapshot(
+  iframe: HTMLIFrameElement,
+  options: SugerOpenOptions,
+): Promise<boolean> {
+  const url = options.url || '';
+  if (!url && !options.sourceFilePath) return false;
+
+  let snapshotHtml: string | null = null;
+
+  // 1. Virtual / file:// preview backed by a workspace file path
+  if (
+    options.sourceFilePath &&
+    options.readLocalFileHtml &&
+    (url.startsWith('file://') || url.startsWith('https://mono.local/') || !url.startsWith('http'))
+  ) {
+    try {
+      snapshotHtml = await options.readLocalFileHtml(options.sourceFilePath);
+    } catch {
+      snapshotHtml = null;
+    }
+  }
+
+  // 2. Local HTTP / LAN dev server (e.g., http://127.0.0.1:8080, http://localhost:8081)
+  if (!snapshotHtml && (url.startsWith('http://') || url.startsWith('https://')) && isLocalInspectableUrl(url)) {
+    const rawHtml = await fetchLocalServerHtml(url);
+    if (rawHtml) {
+      const bridgeHtml =
+        options.bridgeNonce && options.buildBridgeScript
+          ? options.buildBridgeScript(options.bridgeNonce, options.tabId || 'mono')
+          : undefined;
+      snapshotHtml = prepareInspectableSnapshotHtml(rawHtml, url, bridgeHtml);
+    }
+  }
+
+  if (!snapshotHtml) return false;
+
+  options.onSnapshotStart?.();
+  try {
+    if (options.sandboxLevel === 'off') {
+      iframe.removeAttribute?.('sandbox');
+    } else {
+      iframe.setAttribute?.('sandbox', INSPECT_SANDBOX_ATTR);
+    }
+    iframe.removeAttribute?.('src');
+    const loadPromise = waitForIframeLoad(iframe);
+    iframe.srcdoc = snapshotHtml;
+    await loadPromise;
+    return true;
+  } catch {
+    return false;
+  } finally {
+    options.onSnapshotEnd?.();
+  }
+}
+
 export async function openSugerDevtools(
   iframe: HTMLIFrameElement | null,
   theme: SugerTheme = 'dark',
+  options?: SugerOpenOptions,
 ): Promise<SugerOpenResult> {
   // Always ensure Mono Studio's own host window never shows a stray Suger overlay.
   hideStaleHostSuger();
@@ -437,38 +740,120 @@ export async function openSugerDevtools(
     doc = iframe.contentDocument;
     win = iframe.contentWindow as SugerHostWindow | null;
   } catch {
-    return { ok: false, reason: 'cross-origin' };
+    doc = null;
+    win = null;
   }
 
-  if (!doc || !win) {
-    return { ok: false, reason: 'cross-origin' };
+  if (doc && win) {
+    const attached = await ensureSugerOnIframe(doc, win, theme);
+    if (attached) {
+      return { ok: true, mode: 'iframe' };
+    }
+    return { ok: false, reason: 'load-failed' };
   }
 
-  const attached = await ensureSugerOnIframe(doc, win, theme);
-  if (attached) {
-    return { ok: true, mode: 'iframe' };
+  // Fallback 1: If the iframe runs the Mono Browser bridge script (e.g. sandboxed virtualHtml
+  // on Android WebView where contentDocument is restricted), invoke Suger via postMessage.
+  if (options?.bridgeNonce && options.hasVirtualHtml) {
+    const source = await loadSugerScriptSource();
+    const bridgeOk = await openSugerViaBridge(
+      iframe,
+      theme,
+      source,
+      options.bridgeNonce,
+      options.tabId,
+    );
+    if (bridgeOk) {
+      return { ok: true, mode: 'bridge' };
+    }
   }
 
-  return { ok: false, reason: 'load-failed' };
+  // Fallback 2: On Android Capacitor (host origin https://localhost), local dev servers
+  // (http://127.0.0.1:<port>, http://localhost:<port>, LAN IPs) and file:// previews are
+  // cross-origin. Load an inspectable same-origin srcdoc snapshot with <base href="...">
+  // while keeping the address bar URL intact, then attach Suger strictly inside the iframe.
+  const canTrySnapshot =
+    Boolean(options?.url && isLocalInspectableUrl(options.url)) ||
+    Boolean(options?.sourceFilePath && options?.readLocalFileHtml);
+  if (options && canTrySnapshot) {
+    const swapped = await loadInspectableLocalSnapshot(iframe, options);
+    if (swapped) {
+      let snapDoc: Document | null = null;
+      let snapWin: SugerHostWindow | null = null;
+      try {
+        snapDoc = iframe.contentDocument;
+        snapWin = iframe.contentWindow as SugerHostWindow | null;
+      } catch {
+        snapDoc = null;
+        snapWin = null;
+      }
+      if (snapDoc && snapWin) {
+        const attached = await ensureSugerOnIframe(snapDoc, snapWin, theme);
+        return attached
+          ? { ok: true, mode: 'snapshot' }
+          : { ok: false, reason: 'load-failed' };
+      }
+      if (options.bridgeNonce) {
+        const source = await loadSugerScriptSource();
+        const bridgeOk = await openSugerViaBridge(
+          iframe,
+          theme,
+          source,
+          options.bridgeNonce,
+          options.tabId,
+        );
+        if (bridgeOk) {
+          return { ok: true, mode: 'snapshot' };
+        }
+      }
+      return { ok: false, reason: 'load-failed' };
+    }
+  }
+
+  return { ok: false, reason: 'cross-origin' };
 }
 
-export function hideSugerDevtools(iframe: HTMLIFrameElement | null): void {
+export function hideSugerDevtools(iframe: HTMLIFrameElement | null, bridgeNonce?: string): void {
   if (iframe) {
     try {
       hideOnTarget(iframe.contentDocument, iframe.contentWindow as SugerHostWindow | null);
     } catch {
       /* ignore cross-origin */
     }
+    if (bridgeNonce) {
+      try {
+        iframe.contentWindow?.postMessage(
+          { __monoBrowserCmd: true, nonce: bridgeNonce, cmd: 'hideSuger' },
+          '*',
+        );
+      } catch {
+        /* ignore */
+      }
+    }
   }
   hideStaleHostSuger();
 }
 
-export function setSugerTheme(iframe: HTMLIFrameElement | null, theme: SugerTheme): void {
+export function setSugerTheme(
+  iframe: HTMLIFrameElement | null,
+  theme: SugerTheme,
+  bridgeNonce?: string,
+): void {
   if (!iframe) return;
   try {
     const win = iframe.contentWindow as SugerHostWindow | null;
     win?.suger?.setTheme?.(theme);
   } catch {
     /* ignore cross-origin */
+  }
+  if (bridgeNonce) {
+    try {
+      iframe.contentWindow?.postMessage(
+        { __monoBrowserCmd: true, nonce: bridgeNonce, cmd: 'setSugerTheme', theme },
+        '*',
+      );
+    } catch {
+      /* ignore */
+    }
   }
 }

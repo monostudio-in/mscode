@@ -13,8 +13,13 @@ import { contextKeyService } from '@/core/keybindings/contextKeyService';
 import { MONO_BROWSER_TAB_ID, useBrowserStore } from '../store/browserStore';
 import { IframeEngine } from '../engine/iframeEngine';
 import { getServerRootUrl, isInternalBrowserUrl } from '../utils/urlUtils';
-import { injectMonoBridgeIntoFrame } from '../services/localFileResolver';
 import {
+  buildMonoBridgeScript,
+  buildVirtualPreviewHtml,
+  injectMonoBridgeIntoFrame,
+} from '../services/localFileResolver';
+import {
+  canAccessIframeDocument,
   hideSugerDevtools,
   isSugerVisible,
   openSugerDevtools,
@@ -146,6 +151,8 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   const pinchStateRef = useRef<{ dist: number; midX: number; midY: number } | null>(null);
   const pinchFloatZoomRef = useRef<{ tabId: string; zoom: number; lastAt: number } | null>(null);
   const sugerReqIdRef = useRef(0);
+  const sugerLoadingSnapshotRef = useRef(false);
+  const restoredVirtualTabRef = useRef<string | null>(null);
   const stageLastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingZoomAnchorRef = useRef<{
@@ -210,10 +217,15 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
   const activeTabIdVal = activeTab?.id;
   const activeTabUrl = activeTab?.url;
   const activeTabVirtualHtml = activeTab?.virtualHtml;
+  const activeTabSourceFilePath = activeTab?.sourceFilePath;
   const activeTabErrorPage = activeTab?.errorPage;
   const activeTabZoom = activeTab?.zoom ?? 100;
   const activeTabDeviceZoom = activeTab?.deviceMode.deviceZoom ?? 100;
   const activeTabDeviceEnabled = Boolean(activeTab?.deviceMode.enabled);
+  const activeTabBridgeNonce = React.useMemo(() => {
+    const m = activeTabVirtualHtml?.match(/var NONCE = "([^"]+)"/);
+    return m?.[1] || (activeTabIdVal ? `mb_${activeTabIdVal}` : undefined);
+  }, [activeTabVirtualHtml, activeTabIdVal]);
 
   // Restore topNavOpen cleanly if active tab changes or deviceMode disables externally
   useEffect(() => {
@@ -347,7 +359,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
     async (open: boolean) => {
       const reqId = ++sugerReqIdRef.current;
       if (!open) {
-        hideSugerDevtools(iframeRef.current);
+        hideSugerDevtools(iframeRef.current, activeTabBridgeNonce);
         return;
       }
       if (!activeTabIdVal || !activeTabUrl || isInternalBrowserUrl(activeTabUrl) || activeTabErrorPage) {
@@ -355,7 +367,30 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
         toggleDevtools(false);
         return;
       }
-      const result = await openSugerDevtools(iframeRef.current, sugerTheme);
+      const result = await openSugerDevtools(iframeRef.current, sugerTheme, {
+        url: activeTabUrl,
+        sourceFilePath: activeTabSourceFilePath,
+        hasVirtualHtml: activeTabVirtualHtml !== undefined,
+        bridgeNonce: activeTabBridgeNonce,
+        tabId: activeTabIdVal,
+        sandboxLevel,
+        buildBridgeScript: buildMonoBridgeScript,
+        readLocalFileHtml: async (fp) => {
+          const raw = await fs.readFile(fp);
+          return buildVirtualPreviewHtml(
+            raw,
+            fp,
+            activeTabBridgeNonce || `mb_${activeTabIdVal}`,
+            activeTabIdVal,
+          );
+        },
+        onSnapshotStart: () => {
+          sugerLoadingSnapshotRef.current = true;
+        },
+        onSnapshotEnd: () => {
+          sugerLoadingSnapshotRef.current = false;
+        },
+      });
       if (reqId !== sugerReqIdRef.current) return;
       if (!result.ok) {
         if (result.reason === 'cross-origin') {
@@ -366,7 +401,17 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
         toggleDevtools(false);
       }
     },
-    [activeTabIdVal, activeTabUrl, activeTabErrorPage, sugerTheme, toggleDevtools],
+    [
+      activeTabIdVal,
+      activeTabUrl,
+      activeTabSourceFilePath,
+      activeTabVirtualHtml,
+      activeTabBridgeNonce,
+      activeTabErrorPage,
+      sandboxLevel,
+      sugerTheme,
+      toggleDevtools,
+    ],
   );
 
   useEffect(() => {
@@ -381,7 +426,12 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
 
   const handleToggleSugerDevtools = useCallback(
     (explicitOpen?: boolean) => {
-      if (explicitOpen === undefined && devtoolsOpen && !isSugerVisible(iframeRef.current)) {
+      if (
+        explicitOpen === undefined &&
+        devtoolsOpen &&
+        canAccessIframeDocument(iframeRef.current) &&
+        !isSugerVisible(iframeRef.current)
+      ) {
         // User hid or collapsed Suger from inside the tool itself; re-open/expand it cleanly.
         void syncSugerDevtools(true);
         return;
@@ -394,9 +444,9 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
 
   useEffect(() => {
     if (devtoolsOpen) {
-      setSugerTheme(iframeRef.current, sugerTheme);
+      setSugerTheme(iframeRef.current, sugerTheme, activeTabBridgeNonce);
     }
-  }, [devtoolsOpen, sugerTheme]);
+  }, [devtoolsOpen, sugerTheme, activeTabBridgeNonce]);
 
   // Ref holding live gesture handler so IframeEngine always uses latest settings/zoom
   const frameGestureHandlerRef = useRef<(gesture: BrowserGestureEvent) => void>(() => {});
@@ -449,6 +499,38 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
       resetZoomWithFocus(vpX, vpY);
     }
   };
+
+  // Rebuild virtualHtml for persisted https://mono.local/* tabs after app restart
+  // (virtualHtml is stripped from localStorage persistence to keep storage small).
+  useEffect(() => {
+    if (
+      !activeTabIdVal ||
+      !activeTabUrl?.startsWith('https://mono.local/') ||
+      activeTabVirtualHtml !== undefined ||
+      !activeTabSourceFilePath
+    ) {
+      return;
+    }
+    const key = `${activeTabIdVal}:${activeTabUrl}`;
+    if (restoredVirtualTabRef.current === key) return;
+    restoredVirtualTabRef.current = key;
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await fs.readFile(activeTabSourceFilePath);
+        const nonce = `mb_${activeTabIdVal}_${Date.now().toString(36)}`;
+        const rebuilt = await buildVirtualPreviewHtml(raw, activeTabSourceFilePath, nonce, activeTabIdVal);
+        if (!cancelled) {
+          navigate(activeTabIdVal, activeTabUrl, rebuilt, activeTabSourceFilePath);
+        }
+      } catch {
+        /* file may have been moved/deleted */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTabIdVal, activeTabUrl, activeTabVirtualHtml, activeTabSourceFilePath, navigate]);
 
   // Bind IframeEngine for the active tab when rendering external / virtual HTML.
   // Note: activeTabDeviceEnabled is intentionally NOT in dependencies and the <iframe>
@@ -1100,7 +1182,7 @@ export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) =
                   const nonceMatch = activeTab.virtualHtml?.match(/var NONCE = "([^"]+)"/);
                   const nonce = nonceMatch?.[1] || `mb_${activeTab.id}`;
                   injectMonoBridgeIntoFrame(iframeRef.current, nonce, activeTab.id);
-                  if (useBrowserStore.getState().devtoolsOpen) {
+                  if (!sugerLoadingSnapshotRef.current && useBrowserStore.getState().devtoolsOpen) {
                     void syncSugerDevtools(true);
                   }
                 }}
