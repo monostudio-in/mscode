@@ -18,6 +18,10 @@ import { useTabStore } from '@/store/tabStore';
 import { useOutputStore } from '@/features/termis/components/output/store/outputStore';
 import { useProblemsStore } from '@/features/termis/components/problems/store/problemsStore';
 import { getBuiltinWorkerFactory } from '@/features/extensions/builtin/builtinExtensions';
+import {
+  collectMsCodeApiTypeFiles,
+  ensureExtensionTsConfigForTerminal,
+} from './tsWorkspaceTypes';
 
 import type { ILspService } from '@/core/services/ILspService';
 import { lspProcessManager as realProcessManager } from '@/features/lsp/LspProcessManager';
@@ -370,6 +374,18 @@ async function collectWorkspaceTsFiles(
 
   if (rootDir && rootDir !== '/') {
     await walk(rootDir, 0);
+  }
+
+  // 1b. Load @mscode/api ambient types from `.mscode/types` (or `node_modules/@monostudio/msce/shared/types` fallback)
+  // in a dedicated budget so hidden-dir filtering and `MAX_WORKSPACE_FILES` never hide extension API types.
+  if (rootDir && rootDir !== '/') {
+    const apiTypes = await collectMsCodeApiTypeFiles(fs, rootDir);
+    for (const tf of apiTypes) {
+      const lspUri = toLspUri(tf.path);
+      if (!collected.has(lspUri)) {
+        collected.set(lspUri, tf.text);
+      }
+    }
   }
 
   // 2. Overlay any open tab contents & live MonoEditor models (always freshest)
@@ -1011,6 +1027,18 @@ export function useLspSync(editorInstance: any, tabId: string) {
             });
           }
         }
+        if (desiredMode === 'terminal' && TS_FAMILY.has(langId)) {
+          const absTs = normalizeFsPathFromUri(fileUri);
+          void ensureExtensionTsConfigForTerminal(fs, absTs, rootDir)
+            .then((res) => {
+              if (res && !cancelled && activeLspService.isConnected) {
+                activeLspService._notify?.('workspace/didChangeWatchedFiles', {
+                  changes: [{ uri: toLspUri(res.tsconfigPath), type: 2 }],
+                });
+              }
+            })
+            .catch(() => {});
+        }
         const liveOpts = buildLspOptions(toLspUri(rootDir));
         if (typeof activeLspService.applyOptions === 'function') {
           activeLspService.applyOptions(liveOpts);
@@ -1476,6 +1504,20 @@ export function useLspSync(editorInstance: any, tabId: string) {
             },
           };
           outputChannel.appendLine(`[DEBUG] vue initializationOptions.typescript.tsdk → ${resolvedTsdk}`);
+        }
+
+        if (TS_FAMILY.has(langId)) {
+          try {
+            const absTs = normalizeFsPathFromUri(fileUri);
+            const ensured = await ensureExtensionTsConfigForTerminal(fs, absTs, rootDir);
+            if (ensured) {
+              outputChannel.appendLine(
+                `[INFO] Configured @mscode/api types in ${ensured.tsconfigPath} (${ensured.reason}).`,
+              );
+            }
+          } catch (e) {
+            outputChannel.appendLine(`[WARN] ensureExtensionTsConfigForTerminal failed: ${e}`);
+          }
         }
 
         if (isStale()) return;
