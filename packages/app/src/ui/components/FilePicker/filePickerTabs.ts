@@ -111,8 +111,49 @@ export function getNextTabNumber(tabs: FilePickerTab[]): number {
   return max + 1;
 }
 
-export function getTabDisplayLabel(tab: Pick<FilePickerTab, 'number'>): string {
-  return `Tab ${tab.number}`;
+const KNOWN_ROOT_LABELS: Record<string, string> = {
+  '/storage/emulated/0': 'Internal Storage',
+};
+
+/**
+ * Returns the readable label for a File Picker tab:
+ * - Folder tabs show their folder name (e.g. `.../Code` -> `Code`).
+ * - Storage root page (`ROOT` or missing path) shows `Tab ${number}`.
+ */
+export function getTabDisplayLabel(tab: Pick<FilePickerTab, 'number'> & { path?: string }): string {
+  const rawPath = typeof tab.path === 'string' ? tab.path.trim() : '';
+  if (!rawPath || rawPath === 'ROOT') {
+    return `Tab ${tab.number}`;
+  }
+  const normalized = rawPath.replace(/[\\/]+$/, '');
+  const known = KNOWN_ROOT_LABELS[normalized];
+  if (known) return known;
+  const base = getBasenameFromPath(rawPath);
+  return base || `Tab ${tab.number}`;
+}
+
+/** Label for the single Storage/Home tab (`Tab 1` when empty, otherwise `Tab N`). */
+export function getStorageTabLabel(tabs: FilePickerTab[]): string {
+  return `Tab ${getNextTabNumber(tabs)}`;
+}
+
+/**
+ * Resolves clicking the `+` (New Tab) button in the File Picker:
+ * - If a Storage tab already exists (or Home `null` is already open), jumps to it instead of duplicating.
+ */
+export function resolveNewTabAction(
+  snapshot: FilePickerTabsSnapshot,
+): { kind: 'switch'; tabId: string | null } | { kind: 'noop' } {
+  const existingStorage = snapshot.tabs.find((t) => !t.path || t.path.trim() === 'ROOT');
+  if (existingStorage) {
+    return snapshot.activeTabId === existingStorage.id
+      ? { kind: 'noop' }
+      : { kind: 'switch', tabId: existingStorage.id };
+  }
+  if (snapshot.activeTabId === null) {
+    return { kind: 'noop' };
+  }
+  return { kind: 'switch', tabId: null };
 }
 
 export function createFilePickerTab(
@@ -239,12 +280,22 @@ export function getBasenameFromPath(path: string): string {
   if (path.startsWith('content://')) {
     try {
       const doc = path.match(/\/document\/([^?#]+)/);
-      if (doc) raw = decodeURIComponent(doc[1]);
+      const tree = !doc ? path.match(/\/tree\/([^?#]+)/) : null;
+      if (doc) {
+        raw = decodeURIComponent(doc[1]);
+      } else if (tree) {
+        raw = decodeURIComponent(tree[1]);
+      }
+      // SAF doc IDs often look like "primary:Projects/Code" or "raw:/storage/.../Code"
+      const colonIdx = raw.lastIndexOf(':');
+      if (!raw.startsWith('/') && colonIdx >= 0) {
+        raw = raw.slice(colonIdx + 1);
+      }
     } catch {
       raw = path;
     }
   }
-  const clean = raw.replace(/\/+$/, '');
-  const idx = clean.lastIndexOf('/');
+  const clean = raw.replace(/[\\/]+$/, '');
+  const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
   return idx >= 0 ? clean.slice(idx + 1) : clean;
 }

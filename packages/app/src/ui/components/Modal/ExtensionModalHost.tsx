@@ -289,6 +289,18 @@ const ExtensionModalItem: React.FC<{
           srcDoc={!iframeSrc ? entry.options.html : undefined}
           sandbox="allow-scripts allow-same-origin allow-forms allow-pointer-lock"
           referrerPolicy="no-referrer"
+          onLoad={(ev) => {
+            const win = ev.currentTarget.contentWindow;
+            if (!win) return;
+            try {
+              win.postMessage(
+                { type: 'theme', vars: readThemeVars(), __mscodeModalNonce: entry.nonce },
+                entry.expectedOrigin || '*',
+              );
+            } catch {
+              // ignore if iframe is already torn down
+            }
+          }}
         />
       </div>
     </Modal>

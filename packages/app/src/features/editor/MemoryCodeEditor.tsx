@@ -2,12 +2,15 @@
 import React, { useEffect, useRef } from 'react';
 import {
   createMonoEditor,
+  extractSelectedUrl,
   monoThemeService,
+  OPEN_IN_BROWSER_COMMAND,
   registerBuiltinThemes,
   Uri,
   type IMonoEditor,
   type MonoEditorOptions,
 } from '@monostudio/editor';
+import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { buildMonoEditorOptions } from './mono/monoOptions';
 
@@ -59,6 +62,14 @@ export const MemoryCodeEditor: React.FC<MemoryCodeEditorProps> = ({
       theme: monoThemeService.toPartialEditorTheme(),
     });
     editorRef.current = editor;
+    const subOpenInBrowser = editor.registerCommand(OPEN_IN_BROWSER_COMMAND, () => {
+      const sel = editor.getSelection?.();
+      const model = editor.getModel?.();
+      if (!sel || !model || typeof model.getValueInRange !== 'function') return;
+      const url = extractSelectedUrl(model.getValueInRange(sel));
+      if (!url) return;
+      void commands.executeCommand('mscode.browser.open', url);
+    });
     onEditorMount?.(editor);
     const sub = editor.onDidChangeModelContent((e) => {
       onChangeRef.current?.(e.value);
@@ -68,6 +79,7 @@ export const MemoryCodeEditor: React.FC<MemoryCodeEditorProps> = ({
     return () => {
       ro.disconnect();
       sub.dispose();
+      subOpenInBrowser.dispose();
       onBeforeDisposeRef.current?.(editor);
       editor.dispose();
       editorRef.current = null;

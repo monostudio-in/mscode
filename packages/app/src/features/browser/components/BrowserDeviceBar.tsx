@@ -7,7 +7,7 @@ import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Select, type SelectOption } from '@/ui/components/Select/Select';
 import { useBackButtonStore } from '@/store/backButtonStore';
 import { spawnClickShield } from '@/ui/utils/clickShield';
-import { t } from '@/core/l10n';
+import { t, useLocale } from '@/core/l10n';
 import { DEVICE_PRESETS, type BrowserDeviceModeState } from '../types';
 
 type ScrubAxis = 'width' | 'height';
@@ -31,6 +31,7 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
   onScrubPreview,
   onClose,
 }) => {
+  const locale = useLocale();
   const [editAxis, setEditAxis] = useState<ScrubAxis | null>(null);
   const [scrubDraftVal, setScrubDraftVal] = useState<number | null>(null);
   const suppressClickRef = useRef(false);
@@ -143,7 +144,7 @@ export const BrowserDeviceBar: React.FC<BrowserDeviceBarProps> = ({
       });
     }
     return base;
-  }, [deviceMode.presetId, deviceMode.width, deviceMode.height, deviceMode.rotated, displayW, displayH]);
+  }, [locale, deviceMode.presetId, deviceMode.width, deviceMode.height, deviceMode.rotated, displayW, displayH]);
 
   const currentSelectValue = useMemo(() => {
     const hasCustom = selectOptions.some((o) => o.value === 'custom');

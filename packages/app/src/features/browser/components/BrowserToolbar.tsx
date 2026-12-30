@@ -3,7 +3,7 @@
 import React, { useRef, useState } from 'react';
 import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
-import { t } from '@/core/l10n';
+import { t, useLocale } from '@/core/l10n';
 import type { BrowserTab } from '../types';
 import { getSecurityBadgeState } from '../utils/urlUtils';
 
@@ -54,6 +54,7 @@ export const BrowserToolbar: React.FC<BrowserToolbarProps> = ({
   onOpenMenu,
   onSwipeTopNav,
 }) => {
+  useLocale();
   const [draft, setDraft] = useState(tab.url);
   const [prevKey, setPrevKey] = useState(`${tab.id}\0${tab.url}`);
   const [siteInfoOpen, setSiteInfoOpen] = useState(false);

@@ -1,7 +1,7 @@
 // src/features/browser/components/BrowserView.tsx
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { t } from '@/core/l10n';
+import { t, useLocale } from '@/core/l10n';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import { msEvents } from '@/core/extensionAPI/events/EventManager';
 import { fs } from '@/core/fileSystem';
@@ -88,6 +88,7 @@ interface BrowserViewProps {
 }
 
 export const BrowserView: React.FC<BrowserViewProps> = ({ isOverlay = false }) => {
+  useLocale();
   const {
     tabs,
     activeTabId,

@@ -3,13 +3,14 @@
 
 import React, { useRef } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
-import { t } from '@/core/l10n';
+import { t, useLocale } from '@/core/l10n';
 import { useTabStore } from '@/store/tabStore';
 import { MONO_BROWSER_TAB_ID, useBrowserStore } from '../store/browserStore';
 import { BrowserView } from './BrowserView';
 import { getZoomedViewportSize, readConfiguredDpiFactor } from '@/core/display/dpiScale';
 
 export const BrowserOverlay: React.FC = () => {
+  useLocale();
   const overlay = useBrowserStore((s) => s.overlay);
   const setOverlay = useBrowserStore((s) => s.setOverlay);
   const dragOriginRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);

@@ -5,6 +5,8 @@ import { useTabStore } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useDecorationStore } from '@/features/explorer/store/decorationStore';
+import { useProblemsStore } from '@/features/termis/components/problems/store/problemsStore';
+import { buildErrorFileKeySet, resolveTabLabelColor } from '@/features/workbench/tabErrorUtils';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -73,6 +75,7 @@ type GhostTab = {
   dirty: boolean;
   icon?: string;
   decoration?: { badge: string; color: string; tooltip?: string } | null;
+  titleColor?: string;
 };
 
 export interface TabsProps {
@@ -98,6 +101,8 @@ export const Tabs: React.FC<TabsProps> = ({
   const { viewStates } = useEditorViewStateStore();
   const { settings } = useSettingsStore();
   const decorations = useDecorationStore(s => s.decorations);
+  const problemMarkers = useProblemsStore(s => s.markers);
+  const errorFileKeys = React.useMemo(() => buildErrorFileKeySet(problemMarkers), [problemMarkers]);
 
   const closeOnClick = settings['workbench.editor.closeOverviewOnClick'] ?? true;
   const tabOverviewStyle =
@@ -465,12 +470,13 @@ export const Tabs: React.FC<TabsProps> = ({
         dirty: viewStates[tab.id]?.isDirty ?? false,
         icon: tab.icon,
         decoration: decoration ?? null,
+        titleColor: resolveTabLabelColor(tab.filePath, decoration?.color, errorFileKeys),
       });
     }
 
     didDragRef.current = true;
     haptic('selection');
-  }, [tabs, decorations, viewStates, updateDragPosition, finishDrag]);
+  }, [tabs, decorations, errorFileKeys, viewStates, updateDragPosition, finishDrag]);
 
   const onPointerDownTab = useCallback((e: React.PointerEvent, tabId: string) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -1337,6 +1343,7 @@ export const Tabs: React.FC<TabsProps> = ({
   ) => {
     const dirty = isDirty(tab.id);
     const decoration = tab.filePath ? decorations[tab.filePath] : null;
+    const titleColor = resolveTabLabelColor(tab.filePath, decoration?.color, errorFileKeys);
     return (
       <>
         {showTabsIcon && (
@@ -1348,7 +1355,7 @@ export const Tabs: React.FC<TabsProps> = ({
           className="tab-title"
           style={{
             fontStyle: dirty ? 'italic' : 'normal',
-            color: decoration ? decoration.color : undefined,
+            color: titleColor,
             opacity: opts?.faded ? 0.5 : 1,
           }}
         >
@@ -1479,7 +1486,7 @@ export const Tabs: React.FC<TabsProps> = ({
             className="tab-title"
             style={{
               fontStyle: ghostTab.dirty ? 'italic' : 'normal',
-              color: ghostTab.decoration ? ghostTab.decoration.color : undefined,
+              color: ghostTab.titleColor ?? (ghostTab.decoration ? ghostTab.decoration.color : undefined),
             }}
           >
             {ghostTab.title}
@@ -1517,7 +1524,11 @@ export const Tabs: React.FC<TabsProps> = ({
               className="tab-title"
               style={{
                 fontStyle: isDirty(peekTab.id) ? 'italic' : 'normal',
-                color: peekTab.filePath && decorations[peekTab.filePath] ? decorations[peekTab.filePath]!.color : undefined,
+                color: resolveTabLabelColor(
+                  peekTab.filePath,
+                  peekTab.filePath && decorations[peekTab.filePath] ? decorations[peekTab.filePath]!.color : undefined,
+                  errorFileKeys,
+                ),
               }}
             >
               {peekTab.title}
@@ -1632,7 +1643,7 @@ export const Tabs: React.FC<TabsProps> = ({
                         className="tab-title"
                         style={{
                           fontStyle: dirty ? 'italic' : 'normal',
-                          color: decoration ? decoration.color : undefined,
+                          color: resolveTabLabelColor(tab.filePath, decoration?.color, errorFileKeys),
                         }}
                       >
                         {tab.title}
@@ -1668,6 +1679,11 @@ export const Tabs: React.FC<TabsProps> = ({
             readOnly: tab.readOnly,
             dirty: isDirty(tab.id),
             decoration: tab.filePath ? decorations[tab.filePath] : null,
+            titleColor: resolveTabLabelColor(
+              tab.filePath,
+              tab.filePath && decorations[tab.filePath] ? decorations[tab.filePath]!.color : undefined,
+              errorFileKeys,
+            ),
           }))}
           activeTabId={activeTabId}
           showIcons={showTabsIconOnPopup}

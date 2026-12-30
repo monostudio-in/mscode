@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { Select } from '@/ui/components/Select/Select';
-import { t } from '@/core/l10n';
+import { t, useLocale } from '@/core/l10n';
 import type {
   BrowserConsoleEntry,
   BrowserDevToolsPanel,
@@ -55,6 +55,7 @@ export const BrowserDevTools: React.FC<BrowserDevToolsProps> = ({
   onEval,
   onClose,
 }) => {
+  useLocale();
   const [consoleFilter, setConsoleFilter] = useState<'all' | 'error' | 'warn'>('all');
   const [replInput, setReplInput] = useState('');
 

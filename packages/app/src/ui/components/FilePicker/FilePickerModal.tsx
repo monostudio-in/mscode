@@ -28,9 +28,11 @@ import {
   SWIPE_AXIS_LOCK_PX,
   applyPagerEdgeResistance,
   getBasenameFromPath,
+  getStorageTabLabel,
   getTabDisplayLabel,
   getTabIdForPagerIndex,
   getTabPagerIndex,
+  resolveNewTabAction,
   resolveSwipeTargetIndex,
   shouldShowFilePickerTabBar,
   shouldShowTabPeekButton,
@@ -806,12 +808,11 @@ export const FilePickerModal: React.FC = () => {
 
     setSearchQuery('');
 
-    // Entering any storage/recent/bookmark from Home (`+`) creates a new Tab (`Tab 1`, `Tab 2`, ...)
+    // Entering any storage/recent/bookmark from Home (`+`) creates a new Tab
     if (!activeTabId) {
       const newStack = ['ROOT', path];
       const newTab = openPathInNewTab(path, newStack);
       setNavStack(newTab.navStack);
-      listRef.current?.setScrollTop(0);
       setCurrentPath(path);
       scheduleScroll(path, 0);
       return;
@@ -828,8 +829,8 @@ export const FilePickerModal: React.FC = () => {
 
     setNavStack(nextStack);
     updateTabLocation(activeTabId, path, nextStack);
-    // Always start at top (scrollTop = 0) when entering a subfolder
-    listRef.current?.setScrollTop(0);
+    // Do NOT mutate scrollTop here — FilePickerList resets to 0 once the target folder finishes loading
+    // so the departing scrolled folder never blinks/jumps to top before sliding out.
     setCurrentPath(path);
     scheduleScroll(path, 0);
   };
@@ -1920,7 +1921,7 @@ export const FilePickerModal: React.FC = () => {
           </div>
         )}
 
-        {/* GLOBAL FILEPICKER TABS BAR (always visible; shows Tab 1 even on empty/single tab) */}
+        {/* GLOBAL FILEPICKER TABS BAR (folder tabs show basename; Storage page shows Tab N and never duplicates) */}
         {showTabBar && (
           <div className="ms-filepicker-tabs-bar" role="tablist" aria-label={t('File Picker Tabs')}>
             {fpTabs.length === 0 ? (
@@ -1929,49 +1930,61 @@ export const FilePickerModal: React.FC = () => {
                 aria-selected={true}
                 className="ms-filepicker-tab is-active"
               >
-                <span className="ms-filepicker-tab-label">{getTabDisplayLabel({ number: 1 })}</span>
+                <span className="ms-filepicker-tab-label">{getStorageTabLabel(fpTabs)}</span>
               </div>
             ) : (
-              fpTabs.map((tab) => {
-                const isTabActive = tab.id === activeTabId;
-                return (
-                  <div
-                    key={tab.id}
-                    role="tab"
-                    aria-selected={isTabActive}
-                    title={tab.path}
-                    className={`ms-filepicker-tab${isTabActive ? ' is-active' : ''}`}
-                    onClick={() => {
-                      if (!isTabActive) switchToTabId(tab.id);
-                    }}
-                  >
-                    <span className="ms-filepicker-tab-label">{getTabDisplayLabel(tab)}</span>
-                    <button
-                      type="button"
-                      className="ms-filepicker-tab-close"
-                      aria-label={t('Close {0}', getTabDisplayLabel(tab))}
-                      title={t('Close')}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleCloseTab(tab.id);
+              <>
+                {fpTabs.map((tab) => {
+                  const isTabActive = tab.id === activeTabId;
+                  const tabLabel = getTabDisplayLabel(tab);
+                  return (
+                    <div
+                      key={tab.id}
+                      role="tab"
+                      aria-selected={isTabActive}
+                      title={tab.path}
+                      className={`ms-filepicker-tab${isTabActive ? ' is-active' : ''}`}
+                      onClick={() => {
+                        if (!isTabActive) switchToTabId(tab.id);
                       }}
                     >
-                      <Icon name="close" size={12} />
-                    </button>
+                      <span className="ms-filepicker-tab-label">{tabLabel}</span>
+                      <button
+                        type="button"
+                        className="ms-filepicker-tab-close"
+                        aria-label={t('Close {0}', tabLabel)}
+                        title={t('Close')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCloseTab(tab.id);
+                        }}
+                      >
+                        <Icon name="close" size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+                {activeTabId === null && (
+                  <div
+                    role="tab"
+                    aria-selected={true}
+                    title={t('Storage Locations')}
+                    className="ms-filepicker-tab is-active"
+                  >
+                    <span className="ms-filepicker-tab-label">{getStorageTabLabel(fpTabs)}</span>
                   </div>
-                );
-              })
+                )}
+              </>
             )}
             <button
               type="button"
-              className={`ms-filepicker-tab-add${fpTabs.length > 0 && activeTabId === null ? ' is-active' : ''}`}
+              className="ms-filepicker-tab-add"
               title={t('New Tab')}
               aria-label={t('New Tab')}
               onClick={() => {
-                if (activeTabId !== null) {
-                  switchToTabId(null);
-                } else if (fpTabs.length === 0 && rootStorages.length > 0) {
-                  navigateTo(rootStorages[0].path, 'reset');
+                const action = resolveNewTabAction({ tabs: fpTabs, activeTabId });
+                if (action.kind === 'switch') {
+                  switchToTabId(action.tabId);
                 }
               }}
             >

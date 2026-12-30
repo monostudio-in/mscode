@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
-import { t } from '@/core/l10n';
+import { t, useLocale } from '@/core/l10n';
 import type { BrowserFindState } from '../types';
 
 interface BrowserFindBarProps {
@@ -24,6 +24,7 @@ export const BrowserFindBar: React.FC<BrowserFindBarProps> = ({
   onNext,
   onClose,
 }) => {
+  useLocale();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {

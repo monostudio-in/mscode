@@ -102,7 +102,21 @@ export const useFilePickerTabStore = create<FilePickerTabStoreState>((set, get) 
     },
 
     openPathInNewTab: (path, navStack) => {
-      const newTab = createFilePickerTab(get().tabs, path, navStack);
+      const trimmed = typeof path === 'string' ? path.trim() : '';
+      if (!trimmed || trimmed === 'ROOT') {
+        const existingStorage = get().tabs.find((t) => !t.path || t.path.trim() === 'ROOT');
+        if (existingStorage) {
+          if (get().activeTabId !== existingStorage.id) {
+            set({ activeTabId: existingStorage.id });
+            scheduleGlobalPersist(snapshotOf);
+          }
+          return existingStorage;
+        }
+        set({ activeTabId: null });
+        scheduleGlobalPersist(snapshotOf);
+        return { id: 'ROOT', number: 1, path: 'ROOT', navStack: ['ROOT'] };
+      }
+      const newTab = createFilePickerTab(get().tabs, trimmed, navStack);
       set((prev) => ({
         tabs: [...prev.tabs, newTab],
         activeTabId: newTab.id,
@@ -112,7 +126,23 @@ export const useFilePickerTabStore = create<FilePickerTabStoreState>((set, get) 
     },
 
     ensureTabForPath: (path, navStack) => {
-      const existing = get().tabs.find((t) => t.path === path);
+      const trimmed = typeof path === 'string' ? path.trim() : '';
+      if (!trimmed || trimmed === 'ROOT') {
+        const existingStorage = get().tabs.find((t) => !t.path || t.path.trim() === 'ROOT');
+        if (existingStorage) {
+          if (get().activeTabId !== existingStorage.id) {
+            set({ activeTabId: existingStorage.id });
+            scheduleGlobalPersist(snapshotOf);
+          }
+          return existingStorage;
+        }
+        if (get().activeTabId !== null) {
+          set({ activeTabId: null });
+          scheduleGlobalPersist(snapshotOf);
+        }
+        return { id: 'ROOT', number: 1, path: 'ROOT', navStack: ['ROOT'] };
+      }
+      const existing = get().tabs.find((t) => t.path === trimmed);
       if (existing) {
         if (get().activeTabId !== existing.id) {
           set({ activeTabId: existing.id });
@@ -120,7 +150,7 @@ export const useFilePickerTabStore = create<FilePickerTabStoreState>((set, get) 
         }
         return existing;
       }
-      return get().openPathInNewTab(path, navStack);
+      return get().openPathInNewTab(trimmed, navStack);
     },
 
     setActiveTab: (tabId) => {

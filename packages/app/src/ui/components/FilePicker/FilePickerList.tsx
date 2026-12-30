@@ -480,22 +480,18 @@ export const FilePickerList = forwardRef<FilePickerListHandle, FileListProps>(
     }, [onNavTransitionEnd]);
 
     // Scroll reset on folder enter / scroll restoration on back navigation.
-    // Runs BEFORE activeAnim starts so the incoming list is already positioned at its exact scrollTop on frame 0.
+    // Runs only AFTER the target directory's items arrive so the departing folder never jumps to top
+    // before sliding out, and the incoming list starts at its exact scrollTop on frame 0.
     useLayoutEffect(() => {
       if (!pendingScrollTop || pendingScrollTop.path !== currentPath) return;
       const el = scrollRef.current;
       if (!el) return;
 
-      const target = Math.max(0, pendingScrollTop.top);
-      if (target === 0) {
-        el.scrollTop = 0;
-        setScrollTop(0);
-      }
-
       if (itemsLoadedPath !== undefined && itemsLoadedPath !== currentPath) {
         return;
       }
 
+      const target = Math.max(0, pendingScrollTop.top);
       el.scrollTop = target;
       setScrollTop(el.scrollTop);
       onScrollRestored?.();

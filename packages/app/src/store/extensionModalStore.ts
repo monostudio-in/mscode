@@ -100,6 +100,7 @@ export function isValidModalMessageOrigin(
   expectedOrigin: string | null,
   payloadNonce: unknown,
   expectedNonce: string,
+  parentOrigin?: string | null,
 ): boolean {
   if (!expectedNonce || typeof payloadNonce !== 'string' || payloadNonce !== expectedNonce) {
     return false;
@@ -107,8 +108,17 @@ export function isValidModalMessageOrigin(
   if (expectedOrigin) {
     return eventOrigin === expectedOrigin;
   }
-  // Sandboxed srcdoc iframe emits opaque "null" origin
-  return eventOrigin === 'null' || eventOrigin === '';
+  // Sandboxed srcdoc iframe emits opaque "null" origin, or parent origin when allow-same-origin is set.
+  if (eventOrigin === 'null' || eventOrigin === '') {
+    return true;
+  }
+  const resolvedParent =
+    parentOrigin !== undefined
+      ? parentOrigin
+      : typeof window !== 'undefined'
+        ? window.location?.origin
+        : null;
+  return Boolean(resolvedParent && eventOrigin === resolvedParent);
 }
 
 function generateNonce(): string {

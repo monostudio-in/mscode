@@ -15,6 +15,7 @@ export interface RopeTabItem {
   readOnly?: boolean;
   dirty: boolean;
   decoration?: { badge: string; color: string; tooltip?: string } | null;
+  titleColor?: string;
 }
 
 export interface RopeLivePullSession {
@@ -1009,7 +1010,7 @@ export const RopeTabsOverlay: React.FC<RopeTabsOverlayProps> = ({
                 className="ms-rope-tab-title"
                 style={{
                   fontStyle: tab.dirty ? 'italic' : 'normal',
-                  color: tab.decoration ? tab.decoration.color : undefined,
+                  color: tab.titleColor ?? (tab.decoration ? tab.decoration.color : undefined),
                 }}
               >
                 {tab.title}

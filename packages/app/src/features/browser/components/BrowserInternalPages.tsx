@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
-import { t } from '@/core/l10n';
+import { t, useLocale } from '@/core/l10n';
 import { commands } from '@/core/extensionAPI/registry/commandRegistry';
 import type {
   BrowserBookmark,
@@ -41,6 +41,7 @@ export const BrowserInternalPages: React.FC<InternalPageProps> = ({
   onRemoveHistory,
   onClearHistory,
 }) => {
+  useLocale();
   const [quickInput, setQuickInput] = useState('');
   const [filterQuery, setFilterQuery] = useState('');
   const [showErrorDetails, setShowErrorDetails] = useState(false);

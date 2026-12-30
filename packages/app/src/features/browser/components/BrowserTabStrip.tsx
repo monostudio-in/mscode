@@ -3,7 +3,7 @@
 import React, { useRef } from 'react';
 import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
-import { t } from '@/core/l10n';
+import { t, useLocale } from '@/core/l10n';
 import type { BrowserTab } from '../types';
 
 interface BrowserTabStripProps {
@@ -31,6 +31,7 @@ export const BrowserTabStrip: React.FC<BrowserTabStripProps> = ({
   onCloseBrowser,
   onHideTopNav,
 }) => {
+  useLocale();
   const suppressClickRef = useRef(false);
   const swipeRef = useRef<{
     pointerId: number;

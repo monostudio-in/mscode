@@ -5,7 +5,7 @@ import { haptic } from '@monostudio/editor';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { useBackButtonStore } from '@/store/backButtonStore';
 import { spawnClickShield } from '@/ui/utils/clickShield';
-import { t } from '@/core/l10n';
+import { t, useLocale } from '@/core/l10n';
 import { getZoomedViewportSize, readConfiguredDpiFactor } from '@/core/display/dpiScale';
 import type { BrowserBookmark, BrowserHistoryEntry, BrowserTab } from '../types';
 
@@ -96,6 +96,7 @@ export const BrowserMenu: React.FC<BrowserMenuProps> = ({
   onOpenSettings,
   onExitBrowser,
 }) => {
+  useLocale();
   const [subView, setSubView] = useState<MenuSubView>('main');
   const [isClosing, setIsClosing] = useState(false);
   const [sheetHeight, setSheetHeight] = useState<number>(() =>

@@ -5,6 +5,8 @@ import type { Tab } from '@/store/tabStore';
 import { useEditorViewStateStore } from '@/features/editor/store/editorViewStateStore';
 import { useSettingsStore } from '@/features/settings/store/settingsStore';
 import { useDecorationStore } from '@/features/explorer/store/decorationStore';
+import { useProblemsStore } from '@/features/termis/components/problems/store/problemsStore';
+import { buildErrorFileKeySet, resolveTabLabelColor } from '../tabErrorUtils';
 import { rectToMenuAnchor, useMenuStore, type MenuItem } from '@/store/menuStore';
 import { Icon } from '@/ui/components/Icon/IconRegistry';
 import { FileIcon } from '@/ui/components/FileIcon/DefaultIconTheme';
@@ -52,6 +54,8 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
   const viewStates = useEditorViewStateStore((s) => s.viewStates);
   const settings = useSettingsStore((s) => s.settings);
   const decorations = useDecorationStore((s) => s.decorations);
+  const problemMarkers = useProblemsStore((s) => s.markers);
+  const errorFileKeys = useMemo(() => buildErrorFileKeySet(problemMarkers), [problemMarkers]);
   const closedCount = useEditorPartStore((s) => s.closedEditorStack.length);
 
   const showTabsIcon = settings['workbench.editor.showTabsIcon'] ?? true;
@@ -324,6 +328,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
             const isPreview = group.previewEditorId === tab.id;
             const dirty = Boolean(viewStates[tab.id]?.isDirty);
             const decoration = tab.filePath ? decorations[tab.filePath] : null;
+            const titleColor = resolveTabLabelColor(tab.filePath, decoration?.color, errorFileKeys);
             const disambig = getDisambiguator(tab, duplicateTitles);
 
             return (
@@ -477,7 +482,7 @@ export const EditorGroupTabBar: React.FC<EditorGroupTabBarProps> = ({
                   className="ms-group-tab-title"
                   style={{
                     fontStyle: isPreview || dirty ? 'italic' : 'normal',
-                    color: decoration?.color,
+                    color: titleColor,
                   }}
                 >
                   {tab.title}
