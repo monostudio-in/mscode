@@ -196,6 +196,32 @@ export interface AvailableMsCodeTypePaths {
   hasNodeModulesMsce: boolean;
 }
 
+export interface ComputeTsConfigOptions {
+  /**
+   * Force adding explicit `compilerOptions.paths` entries for `@mscode/api` / `mscode`
+   * even when `include` already covers a type folder (used when terminal `tsserver`
+   * still reported TS2307 for `@mscode/api`).
+   */
+  forcePaths?: boolean;
+}
+
+/**
+ * Returns true when an LSP diagnostic represents TypeScript error 2307
+ * ("Cannot find module '@mscode/api'" or "'mscode'").
+ */
+export function isMissingMsCodeApiDiagnostic(diag: unknown): boolean {
+  if (!diag || typeof diag !== 'object') return false;
+  const d = diag as { code?: unknown; message?: unknown };
+  const rawCode =
+    typeof d.code === 'object' && d.code !== null
+      ? (d.code as { value?: unknown }).value
+      : d.code;
+  const codeStr = rawCode !== undefined && rawCode !== null ? String(rawCode).trim() : '';
+  if (codeStr !== '2307') return false;
+  const msg = typeof d.message === 'string' ? d.message : '';
+  return /Cannot find module\s+['"](?:@mscode\/api|mscode)['"]/i.test(msg);
+}
+
 /**
  * Computes whether an extension's `tsconfig.json` should be created or patched so
  * terminal `typescript-language-server` resolves `@mscode/api` (and `mscode`) without
@@ -204,6 +230,7 @@ export interface AvailableMsCodeTypePaths {
 export function computeUpdatedExtensionTsConfig(
   existingRaw: string | null,
   available: AvailableMsCodeTypePaths,
+  options?: ComputeTsConfigOptions,
 ): { content: string; changed: boolean; reason: string } | null {
   const pathEntries: string[] = [];
   if (available.hasDotMscode) {
@@ -277,14 +304,17 @@ export function computeUpdatedExtensionTsConfig(
     ? (parsed.include as unknown[]).filter((v): v is string => typeof v === 'string')
     : [];
 
-  const hasWorkingInclude = existingIncludes.some((pat) => {
-    const norm = normalizePathEntry(pat);
-    if (available.hasDotMscode && norm.startsWith('.mscode/types')) return true;
-    if (available.hasNodeModulesMsce && norm.startsWith('node_modules/@monostudio/msce/shared/types')) return true;
-    return false;
-  });
+  const hasExplicitFiles = Array.isArray(parsed.files);
+  const hasWorkingInclude =
+    !hasExplicitFiles &&
+    existingIncludes.some((pat) => {
+      const norm = normalizePathEntry(pat);
+      if (available.hasDotMscode && norm.startsWith('.mscode/types')) return true;
+      if (available.hasNodeModulesMsce && norm.startsWith('node_modules/@monostudio/msce/shared/types')) return true;
+      return false;
+    });
 
-  if (hasWorkingPath || hasWorkingInclude) {
+  if (hasWorkingPath || (!options?.forcePaths && hasWorkingInclude)) {
     return { content: existingRaw, changed: false, reason: 'already-configured' };
   }
 
@@ -309,6 +339,13 @@ export function computeUpdatedExtensionTsConfig(
   };
 }
 
+function canonicalBoundaryPath(p: string): string {
+  return p
+    .replace(/\\/g, '/')
+    .replace(/^\/storage\/emulated\/0(?=\/|$)/i, '/sdcard')
+    .replace(/\/+$/, '');
+}
+
 async function fileIsReadable(fsReader: MinimalFsReader, absPath: string): Promise<boolean> {
   try {
     const content = await fsReader.readFile(absPath);
@@ -319,9 +356,9 @@ async function fileIsReadable(fsReader: MinimalFsReader, absPath: string): Promi
 }
 
 /**
- * Walks upward from a `.ts`/`.tsx` file path (bounded to `rootDir` and max 5 levels)
- * to locate the nearest MS Code extension folder containing `manifest.json(c)` and
- * available `@mscode/api` type declarations.
+ * Walks upward from a `.ts`/`.tsx` file path (bounded to `rootDir` and max 6 levels)
+ * to locate the nearest MS Code extension folder containing `manifest.json(c)` (or
+ * installed `@monostudio/msce` types) and available `@mscode/api` type declarations.
  */
 export async function findNearestMsCodeExtensionRoot(
   fsReader: MinimalFsReader,
@@ -329,7 +366,7 @@ export async function findNearestMsCodeExtensionRoot(
   rootDir?: string,
 ): Promise<{ extRoot: string; available: AvailableMsCodeTypePaths } | null> {
   const cleanFile = filePath.replace(/\\/g, '/');
-  const cleanRoot = rootDir ? rootDir.replace(/\\/g, '/').replace(/\/+$/, '') : '';
+  const cleanRoot = rootDir ? canonicalBoundaryPath(rootDir) : '';
   const lastSlash = cleanFile.lastIndexOf('/');
   if (lastSlash <= 0) return null;
 
@@ -339,12 +376,12 @@ export async function findNearestMsCodeExtensionRoot(
     const hasManifest =
       (await fileIsReadable(fsReader, joinPosix(cur, 'manifest.json'))) ||
       (await fileIsReadable(fsReader, joinPosix(cur, 'manifest.jsonc')));
-    if (hasManifest) {
+    const hasNodeModulesMsce = await fileIsReadable(
+      fsReader,
+      joinPosix(cur, 'node_modules/@monostudio/msce/shared/types/index.d.ts'),
+    );
+    if (hasManifest || hasNodeModulesMsce) {
       const hasDotMscode = await fileIsReadable(fsReader, joinPosix(cur, '.mscode/types/index.d.ts'));
-      const hasNodeModulesMsce = await fileIsReadable(
-        fsReader,
-        joinPosix(cur, 'node_modules/@monostudio/msce/shared/types/index.d.ts'),
-      );
       if (hasDotMscode || hasNodeModulesMsce) {
         return {
           extRoot: cur,
@@ -353,7 +390,7 @@ export async function findNearestMsCodeExtensionRoot(
       }
       return null;
     }
-    if (cleanRoot && cur === cleanRoot) break;
+    if (cleanRoot && canonicalBoundaryPath(cur) === cleanRoot) break;
     const parentSlash = cur.lastIndexOf('/');
     if (parentSlash <= 0) break;
     cur = cur.slice(0, parentSlash);
@@ -361,18 +398,34 @@ export async function findNearestMsCodeExtensionRoot(
   return null;
 }
 
+export interface InspectExtensionTsConfigResult {
+  status:
+    | 'created-tsconfig'
+    | 'added-mscode-api-paths'
+    | 'already-configured'
+    | 'uses-extends'
+    | 'parse-failed'
+    | 'missing-types'
+    | 'not-ts';
+  extRoot?: string;
+  tsconfigPath?: string;
+  available?: AvailableMsCodeTypePaths;
+}
+
 /**
- * Ensures terminal-mode `typescript-language-server` can resolve `@mscode/api` for an
- * MS Code extension folder by creating or patching `tsconfig.json` only when needed.
+ * Inspects and (when needed) creates or patches an extension's `tsconfig.json` for
+ * terminal-mode `typescript-language-server`, returning full status details for recovery
+ * and diagnostics logging.
  */
-export async function ensureExtensionTsConfigForTerminal(
+export async function inspectAndEnsureExtensionTsConfigForTerminal(
   fsRW: MinimalFsReadWriter,
   filePath: string,
   rootDir?: string,
-): Promise<{ extRoot: string; tsconfigPath: string; reason: string } | null> {
-  if (!/\.(?:[cm]?tsx?)$/i.test(filePath)) return null;
+  options?: ComputeTsConfigOptions,
+): Promise<InspectExtensionTsConfigResult> {
+  if (!/\.(?:[cm]?tsx?)$/i.test(filePath)) return { status: 'not-ts' };
   const found = await findNearestMsCodeExtensionRoot(fsRW, filePath, rootDir);
-  if (!found) return null;
+  if (!found) return { status: 'missing-types' };
 
   const tsconfigPath = joinPosix(found.extRoot, 'tsconfig.json');
   let existingRaw: string | null = null;
@@ -383,13 +436,55 @@ export async function ensureExtensionTsConfigForTerminal(
     existingRaw = null;
   }
 
-  const next = computeUpdatedExtensionTsConfig(existingRaw, found.available);
-  if (!next || !next.changed) return null;
+  const next = computeUpdatedExtensionTsConfig(existingRaw, found.available, options);
+  if (!next) {
+    return {
+      status: 'parse-failed',
+      extRoot: found.extRoot,
+      tsconfigPath,
+      available: found.available,
+    };
+  }
+
+  if (!next.changed) {
+    return {
+      status: next.reason === 'uses-extends' ? 'uses-extends' : 'already-configured',
+      extRoot: found.extRoot,
+      tsconfigPath,
+      available: found.available,
+    };
+  }
 
   await fsRW.writeFile(tsconfigPath, next.content);
   return {
+    status: next.reason === 'created-tsconfig' ? 'created-tsconfig' : 'added-mscode-api-paths',
     extRoot: found.extRoot,
     tsconfigPath,
-    reason: next.reason,
+    available: found.available,
   };
+}
+
+/**
+ * Ensures terminal-mode `typescript-language-server` can resolve `@mscode/api` for an
+ * MS Code extension folder by creating or patching `tsconfig.json` only when needed.
+ */
+export async function ensureExtensionTsConfigForTerminal(
+  fsRW: MinimalFsReadWriter,
+  filePath: string,
+  rootDir?: string,
+  options?: ComputeTsConfigOptions,
+): Promise<{ extRoot: string; tsconfigPath: string; reason: string } | null> {
+  const res = await inspectAndEnsureExtensionTsConfigForTerminal(fsRW, filePath, rootDir, options);
+  if (
+    (res.status === 'created-tsconfig' || res.status === 'added-mscode-api-paths') &&
+    res.extRoot &&
+    res.tsconfigPath
+  ) {
+    return {
+      extRoot: res.extRoot,
+      tsconfigPath: res.tsconfigPath,
+      reason: res.status,
+    };
+  }
+  return null;
 }

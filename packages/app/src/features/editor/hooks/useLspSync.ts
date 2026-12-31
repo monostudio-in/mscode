@@ -21,6 +21,7 @@ import { getBuiltinWorkerFactory } from '@/features/extensions/builtin/builtinEx
 import {
   collectMsCodeApiTypeFiles,
   ensureExtensionTsConfigForTerminal,
+  inspectAndEnsureExtensionTsConfigForTerminal,
 } from './tsWorkspaceTypes';
 
 import type { ILspService } from '@/core/services/ILspService';
@@ -88,6 +89,8 @@ const WORKSPACE_SYNC_TTL_MS = 8000;
 const lastWorkspaceSyncByFamily = new Map<string, { signature: string; at: number }>();
 const manuallyStoppedLangs = new Set<string>();
 const rustDetachedFiles = new Set<string>();
+const retriedMsCodeApiRoots = new Set<string>();
+const lastMsCodeApiCheckAt = new Map<string, number>();
 let activeNativeLogHandle: { remove: () => void } | null = null;
 let activeNativeLogTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -700,9 +703,102 @@ export function useLspSync(editorInstance: any, tabId: string) {
       if (lastDiagnosticsWorkspace !== null) {
         useProblemsStore.getState().clearMarkers();
       }
+      retriedMsCodeApiRoots.clear();
+      lastMsCodeApiCheckAt.clear();
       lastDiagnosticsWorkspace = currentWorkspacePath;
     }
   }, [currentWorkspacePath]);
+
+  // Auto-repair extension tsconfig.json and reload terminal TS LSP once when TS2307 reports
+  // missing @mscode/api / mscode (e.g. when `npm i @monostudio/msce` finishes after tsserver booted).
+  useEffect(() => {
+    if (tabId !== activeTabId || !editorInstance) return;
+
+    const onMissingMsCodeApi = (ev: Event) => {
+      if (activeLspService.mode !== 'terminal') return;
+      const activeLang = activeLspService.languageId;
+      if (!activeLang || !TS_FAMILY.has(activeLang)) return;
+
+      const detail = (ev as CustomEvent)?.detail as { uri?: string } | undefined;
+      const rawUri = detail?.uri || activeTabFilePath || '';
+      const absTs = decodeRawFsPath(rawUri);
+      if (!absTs) return;
+
+      const now = Date.now();
+      const lastAt = lastMsCodeApiCheckAt.get(absTs) ?? 0;
+      if (now - lastAt < 1500) return;
+      lastMsCodeApiCheckAt.set(absTs, now);
+
+      const absRoot = decodeRawFsPath(currentWorkspacePath || computeRootPath(rawUri, currentWorkspacePath));
+      const channelName = `LSP: ${refractorLangId(activeLang)}`;
+      const appendChannel = (line: string) => {
+        useOutputStore.getState().createChannel(channelName);
+        useOutputStore.getState().appendLog(channelName, `${line}\n`);
+      };
+
+      void inspectAndEnsureExtensionTsConfigForTerminal(fs, absTs, absRoot, { forcePaths: true })
+        .then((res) => {
+          if (res.status === 'created-tsconfig' || res.status === 'added-mscode-api-paths') {
+            appendChannel(
+              `[INFO] Configured @mscode/api types in ${res.tsconfigPath} (${res.status}).`,
+            );
+            if (activeLspService.isConnected && res.tsconfigPath) {
+              activeLspService._notify?.('workspace/didChangeWatchedFiles', {
+                changes: [
+                  {
+                    uri: toLspUri(res.tsconfigPath),
+                    type: res.status === 'created-tsconfig' ? 1 : 2,
+                  },
+                ],
+              });
+            }
+            if (res.extRoot && !retriedMsCodeApiRoots.has(res.extRoot)) {
+              retriedMsCodeApiRoots.add(res.extRoot);
+              appendChannel('[INFO] Restarting TS server so @mscode/api types take effect…');
+              window.dispatchEvent(
+                new CustomEvent('ms-lsp-restart', { detail: { langs: Array.from(TS_FAMILY) } }),
+              );
+            }
+            return;
+          }
+
+          if (res.status === 'already-configured' && res.extRoot) {
+            if (!retriedMsCodeApiRoots.has(res.extRoot)) {
+              retriedMsCodeApiRoots.add(res.extRoot);
+              appendChannel(
+                `[INFO] Found @mscode/api types at ${res.extRoot}; restarting TS server to refresh module resolution…`,
+              );
+              window.dispatchEvent(
+                new CustomEvent('ms-lsp-restart', { detail: { langs: Array.from(TS_FAMILY) } }),
+              );
+            } else {
+              appendChannel(
+                `[WARN] @mscode/api still unresolved after restart (extRoot=${res.extRoot}, tsconfig=${res.tsconfigPath}, types=${JSON.stringify(res.available)}).`,
+              );
+            }
+            return;
+          }
+
+          if (
+            res.status === 'missing-types' ||
+            res.status === 'uses-extends' ||
+            res.status === 'parse-failed'
+          ) {
+            appendChannel(
+              `[WARN] Could not auto-configure @mscode/api for ${absTs} (status=${res.status}${res.tsconfigPath ? `, tsconfig=${res.tsconfigPath}` : ''}).`,
+            );
+          }
+        })
+        .catch((err) => {
+          appendChannel(`[WARN] @mscode/api recovery check failed: ${err}`);
+        });
+    };
+
+    window.addEventListener('ms-lsp-missing-mscode-api', onMissingMsCodeApi);
+    return () => {
+      window.removeEventListener('ms-lsp-missing-mscode-api', onMissingMsCodeApi);
+    };
+  }, [tabId, activeTabId, editorInstance, activeTabFilePath, currentWorkspacePath]);
 
   // Register model URI for the full lifetime of this editor tab; only unregister on true unmount (tab close)
   useEffect(() => {
@@ -1011,8 +1107,39 @@ export function useLspSync(editorInstance: any, tabId: string) {
       });
 
       const syncTab = () => {
-        activeLspService.notifyDocumentOpen(model);
         const rootDir = computeRootPath(fileUri, currentWorkspacePath);
+        const finishOpen = () => {
+          if (!cancelled) {
+            activeLspService.notifyDocumentOpen(model);
+          }
+        };
+        if (desiredMode === 'terminal' && TS_FAMILY.has(langId)) {
+          const absTs = decodeRawFsPath(fileUri);
+          const absRoot = decodeRawFsPath(rootDir);
+          void ensureExtensionTsConfigForTerminal(fs, absTs, absRoot)
+            .then((res) => {
+              if (res && !cancelled && activeLspService.isConnected) {
+                const channelName = `LSP: ${refractorLangId(langId)}`;
+                useOutputStore.getState().createChannel(channelName);
+                useOutputStore.getState().appendLog(
+                  channelName,
+                  `[INFO] Configured @mscode/api types in ${res.tsconfigPath} (${res.reason}).\n`,
+                );
+                activeLspService._notify?.('workspace/didChangeWatchedFiles', {
+                  changes: [
+                    {
+                      uri: toLspUri(res.tsconfigPath),
+                      type: res.reason === 'created-tsconfig' ? 1 : 2,
+                    },
+                  ],
+                });
+              }
+            })
+            .catch(() => {})
+            .finally(finishOpen);
+        } else {
+          finishOpen();
+        }
         if (desiredMode === 'terminal' && langId === 'rust') {
           const absRs = normalizeFsPathFromUri(fileUri);
           if (absRs.endsWith('.rs') && !rustDetachedFiles.has(absRs)) {
@@ -1026,18 +1153,6 @@ export function useLspSync(editorInstance: any, tabId: string) {
               }
             });
           }
-        }
-        if (desiredMode === 'terminal' && TS_FAMILY.has(langId)) {
-          const absTs = normalizeFsPathFromUri(fileUri);
-          void ensureExtensionTsConfigForTerminal(fs, absTs, rootDir)
-            .then((res) => {
-              if (res && !cancelled && activeLspService.isConnected) {
-                activeLspService._notify?.('workspace/didChangeWatchedFiles', {
-                  changes: [{ uri: toLspUri(res.tsconfigPath), type: 2 }],
-                });
-              }
-            })
-            .catch(() => {});
         }
         const liveOpts = buildLspOptions(toLspUri(rootDir));
         if (typeof activeLspService.applyOptions === 'function') {
@@ -1508,8 +1623,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
 
         if (TS_FAMILY.has(langId)) {
           try {
-            const absTs = normalizeFsPathFromUri(fileUri);
-            const ensured = await ensureExtensionTsConfigForTerminal(fs, absTs, rootDir);
+            const absTs = decodeRawFsPath(fileUri);
+            const absRoot = decodeRawFsPath(rootDir);
+            const ensured = await ensureExtensionTsConfigForTerminal(fs, absTs, absRoot);
             if (ensured) {
               outputChannel.appendLine(
                 `[INFO] Configured @mscode/api types in ${ensured.tsconfigPath} (${ensured.reason}).`,

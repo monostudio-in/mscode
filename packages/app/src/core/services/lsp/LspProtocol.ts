@@ -11,6 +11,7 @@ import {
   type DiagnosticRelatedInfo,
 } from '@/features/termis/components/problems/store/problemsStore';
 import { SEMANTIC_LEGEND } from './providers/semanticTokens';
+import { isMissingMsCodeApiDiagnostic } from '@/features/editor/hooks/tsWorkspaceTypes';
 
 // ─── LSP CAPABILITIES DEFINITIONS ────────────────────────────────────────────
 // Declaring client-supported features up front allows clean expansion patterns 
@@ -143,6 +144,7 @@ const CLIENT_CAPABILITIES = {
       failureHandling: 'textOnlyTransactional',
     },
     didChangeConfiguration: { dynamicRegistration: true },
+    didChangeWatchedFiles: { dynamicRegistration: true, relativePatternSupport: true },
     workspaceFolders: true,
     codeLens: { refreshSupport: true },
     inlayHint: { refreshSupport: true },
@@ -475,6 +477,21 @@ export function handlePublishDiagnostics(
       if (typeof ed.setModelMarkers === 'function') {
         ed.setModelMarkers('lsp', markers);
       }
+    } catch { /* ignore */ }
+  }
+
+  if (
+    state.mode === 'terminal' &&
+    ownerKey === 'lsp:ts' &&
+    diags.some((d: any) => isMissingMsCodeApiDiagnostic(d)) &&
+    typeof window !== 'undefined'
+  ) {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('ms-lsp-missing-mscode-api', {
+          detail: { uri: localUri, lspUri, languageId: state.languageId },
+        }),
+      );
     } catch { /* ignore */ }
   }
 }
