@@ -222,6 +222,23 @@ export function isMissingMsCodeApiDiagnostic(diag: unknown): boolean {
   return /Cannot find module\s+['"](?:@mscode\/api|mscode)['"]/i.test(msg);
 }
 
+function normalizeRelativeBaseUrl(baseUrl: unknown): string {
+  if (typeof baseUrl !== 'string') return '';
+  const cleaned = baseUrl.replace(/\\/g, '/').trim().replace(/^\.\//, '').replace(/\/+$/, '');
+  if (!cleaned || cleaned === '.') return '';
+  if (cleaned.startsWith('/') || /^[a-zA-Z]:\//.test(cleaned)) return '';
+  return cleaned;
+}
+
+function rebaseFromBaseUrl(rootRelPath: string, baseUrl: string): string {
+  const cleanTarget = rootRelPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!baseUrl) return `./${cleanTarget}`;
+  const baseParts = baseUrl.split('/').filter((seg) => seg && seg !== '.');
+  if (baseParts.some((seg) => seg === '..')) return `./${cleanTarget}`;
+  const up = '../'.repeat(baseParts.length);
+  return `${up}${cleanTarget}`;
+}
+
 /**
  * Computes whether an extension's `tsconfig.json` should be created or patched so
  * terminal `typescript-language-server` resolves `@mscode/api` (and `mscode`) without
@@ -232,14 +249,15 @@ export function computeUpdatedExtensionTsConfig(
   available: AvailableMsCodeTypePaths,
   options?: ComputeTsConfigOptions,
 ): { content: string; changed: boolean; reason: string } | null {
-  const pathEntries: string[] = [];
+  const rootRelEntries: string[] = [];
   if (available.hasDotMscode) {
-    pathEntries.push('./.mscode/types/index.d.ts');
+    rootRelEntries.push('.mscode/types/index.d.ts');
   }
   if (available.hasNodeModulesMsce) {
-    pathEntries.push('./node_modules/@monostudio/msce/shared/types/index.d.ts');
+    rootRelEntries.push('node_modules/@monostudio/msce/shared/types/index.d.ts');
   }
-  if (pathEntries.length === 0) return null;
+  if (rootRelEntries.length === 0) return null;
+  const pathEntries = rootRelEntries.map((p) => `./${p}`);
 
   const includeEntry = available.hasDotMscode
     ? '.mscode/types/**/*.d.ts'
@@ -288,6 +306,9 @@ export function computeUpdatedExtensionTsConfig(
       ? (parsed.compilerOptions as Record<string, any>)
       : {};
 
+  const baseUrl = normalizeRelativeBaseUrl(compilerOptions.baseUrl);
+  const resolvedPathEntries = rootRelEntries.map((p) => rebaseFromBaseUrl(p, baseUrl));
+
   const existingPaths =
     compilerOptions.paths && typeof compilerOptions.paths === 'object' && !Array.isArray(compilerOptions.paths)
       ? (compilerOptions.paths as Record<string, unknown>)
@@ -297,7 +318,7 @@ export function computeUpdatedExtensionTsConfig(
     ? (existingPaths['@mscode/api'] as unknown[]).filter((v): v is string => typeof v === 'string')
     : [];
 
-  const validNormalized = new Set(pathEntries.map(normalizePathEntry));
+  const validNormalized = new Set(resolvedPathEntries.map(normalizePathEntry));
   const hasWorkingPath = existingApiPaths.some((p) => validNormalized.has(normalizePathEntry(p)));
 
   const existingIncludes = Array.isArray(parsed.include)
@@ -320,8 +341,8 @@ export function computeUpdatedExtensionTsConfig(
 
   const mergedPaths: Record<string, unknown> = {
     ...existingPaths,
-    '@mscode/api': pathEntries,
-    ...(!('mscode' in existingPaths) ? { mscode: pathEntries } : {}),
+    '@mscode/api': resolvedPathEntries,
+    ...(!('mscode' in existingPaths) ? { mscode: resolvedPathEntries } : {}),
   };
 
   const nextConfig: Record<string, unknown> = {
@@ -487,4 +508,73 @@ export async function ensureExtensionTsConfigForTerminal(
     };
   }
   return null;
+}
+
+export interface MsCodeApiDebugSnapshot {
+  tsconfig: string | null;
+  hasDotMscodeGlobals: boolean;
+  hasDotMscodeCommands: boolean;
+  dotMscodeIndexBytes: number;
+  dotMscodeIndexHead: string;
+  nmMsceIndexBytes: number;
+  nmMsceHasGlobals: boolean;
+  dotMscodeDirCount: number;
+}
+
+async function readTextSafe(fsReader: MinimalFsReader, absPath: string): Promise<string | null> {
+  try {
+    const raw = await fsReader.readFile(absPath);
+    return typeof raw === 'string' ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Gathers a compact, single-line diagnostic snapshot when terminal `tsserver` still
+ * reports TS2307 for `@mscode/api` after restart. Never throws.
+ */
+export async function collectMsCodeApiDebugSnapshot(
+  fsReader: MinimalFsReader,
+  extRoot: string,
+  tsconfigPath?: string,
+): Promise<MsCodeApiDebugSnapshot> {
+  const cfgPath = tsconfigPath || joinPosix(extRoot, 'tsconfig.json');
+  const [rawCfg, dotIndex, nmIndex, dotGlobals, dotCommands, nmGlobals] = await Promise.all([
+    readTextSafe(fsReader, cfgPath),
+    readTextSafe(fsReader, joinPosix(extRoot, '.mscode/types/index.d.ts')),
+    readTextSafe(fsReader, joinPosix(extRoot, 'node_modules/@monostudio/msce/shared/types/index.d.ts')),
+    readTextSafe(fsReader, joinPosix(extRoot, '.mscode/types/core/globals.d.ts')),
+    readTextSafe(fsReader, joinPosix(extRoot, '.mscode/types/modules/commands/commands.d.ts')),
+    readTextSafe(fsReader, joinPosix(extRoot, 'node_modules/@monostudio/msce/shared/types/core/globals.d.ts')),
+  ]);
+
+  let dotMscodeDirCount = -1;
+  try {
+    const entries = await fsReader.readDir(joinPosix(extRoot, '.mscode/types'));
+    dotMscodeDirCount = Array.isArray(entries) ? entries.length : -1;
+  } catch {
+    dotMscodeDirCount = -1;
+  }
+
+  let compactCfg: string | null = null;
+  if (rawCfg !== null) {
+    try {
+      const parsed = JSON.parse(stripJsoncCommentsAndTrailingCommas(rawCfg));
+      compactCfg = JSON.stringify(parsed).slice(0, 600);
+    } catch {
+      compactCfg = rawCfg.replace(/\s+/g, ' ').trim().slice(0, 400);
+    }
+  }
+
+  return {
+    tsconfig: compactCfg,
+    hasDotMscodeGlobals: dotGlobals !== null && dotGlobals.length > 0,
+    hasDotMscodeCommands: dotCommands !== null && dotCommands.length > 0,
+    dotMscodeIndexBytes: dotIndex ? dotIndex.length : -1,
+    dotMscodeIndexHead: dotIndex ? dotIndex.replace(/\s+/g, ' ').trim().slice(0, 120) : '',
+    nmMsceIndexBytes: nmIndex ? nmIndex.length : -1,
+    nmMsceHasGlobals: nmGlobals !== null && nmGlobals.length > 0,
+    dotMscodeDirCount,
+  };
 }

@@ -471,13 +471,35 @@ export class TsLspEngine {
     };
   }
 
-  private reloadTsConfig(): void {
-    const candidates = [
-      `${this.rootPath.replace(/\/$/, '')}/tsconfig.json`,
-      `${this.rootPath.replace(/\/$/, '')}/jsconfig.json`,
-      '/tsconfig.json',
-      '/jsconfig.json',
-    ];
+  private reloadTsConfig(hintPath?: string): void {
+    const seen = new Set<string>();
+    const candidates: string[] = [];
+    const pushDir = (dir: string) => {
+      const clean = dir.length > 1 ? dir.replace(/\/+$/, '') : dir || '/';
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      candidates.push(`${clean === '/' ? '' : clean}/tsconfig.json`);
+      candidates.push(`${clean === '/' ? '' : clean}/jsconfig.json`);
+    };
+
+    const pushAncestors = (fileOrDir: string, startAtSelf = false) => {
+      const clean = fileOrDir.replace(/\\/g, '/').replace(/\/+$/, '');
+      if (!clean) return;
+      let cur = startAtSelf ? clean : clean.slice(0, clean.lastIndexOf('/')) || '/';
+      for (let depth = 0; depth < 8; depth++) {
+        pushDir(cur);
+        if (cur === '/') break;
+        const slash = cur.lastIndexOf('/');
+        cur = slash > 0 ? cur.slice(0, slash) : '/';
+      }
+    };
+
+    // Prefer the nearest tsconfig/jsconfig for the active file before falling back to rootPath
+    if (hintPath) pushAncestors(hintPath, false);
+    for (const openPath of this.openPaths) pushAncestors(openPath, false);
+    pushAncestors(this.rootPath, true);
+    pushDir('/');
+
     let configFile: VirtualFile | undefined;
     for (const c of candidates) {
       const f = this.files.get(c);
@@ -491,20 +513,27 @@ export class TsLspEngine {
       return;
     }
 
+    const lastSlash = configFile.path.lastIndexOf('/');
+    const configDir = lastSlash > 0 ? configFile.path.slice(0, lastSlash) : '/';
+
     try {
       const parsed = this.ts.parseConfigFileTextToJson(configFile.path, configFile.content);
       if (parsed.config && typeof parsed.config === 'object') {
         const converted = this.ts.convertCompilerOptionsFromJson(
           parsed.config.compilerOptions || {},
-          this.rootPath,
+          configDir,
         );
-        this.compilerOptions = {
+        const nextOpts: TS.CompilerOptions = {
           ...this.defaultCompilerOptions(),
           ...(converted.options || {}),
           noEmit: true,
           skipLibCheck: true,
           allowNonTsExtensions: true,
         };
+        if (nextOpts.paths && !nextOpts.pathsBasePath && !nextOpts.baseUrl) {
+          nextOpts.pathsBasePath = configDir;
+        }
+        this.compilerOptions = nextOpts;
         return;
       }
     } catch {
@@ -779,6 +808,7 @@ export class TsLspEngine {
     if (initOpts.settings && typeof initOpts.settings === 'object') {
       this.settings = { ...this.settings, ...initOpts.settings };
     }
+    this.reloadTsConfig();
     this.initialized = true;
 
     return {
@@ -881,6 +911,8 @@ export class TsLspEngine {
       this.upsertFile(item.uri, body, undefined, item.languageId);
     }
 
+    this.reloadTsConfig();
+
     // Re-validate open files immediately now that imported workspace modules exist
     for (const p of this.openPaths) {
       const f = this.files.get(p);
@@ -952,6 +984,7 @@ export class TsLspEngine {
     if (!td?.uri) return;
     const vf = this.upsertFile(td.uri, td.text ?? '', td.version ?? 1, td.languageId);
     this.openPaths.add(vf.path);
+    this.reloadTsConfig(vf.path);
     this.publishDiagnosticsForUri(td.uri);
   }
 

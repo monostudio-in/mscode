@@ -19,8 +19,10 @@ import { useOutputStore } from '@/features/termis/components/output/store/output
 import { useProblemsStore } from '@/features/termis/components/problems/store/problemsStore';
 import { getBuiltinWorkerFactory } from '@/features/extensions/builtin/builtinExtensions';
 import {
+  collectMsCodeApiDebugSnapshot,
   collectMsCodeApiTypeFiles,
   ensureExtensionTsConfigForTerminal,
+  findNearestMsCodeExtensionRoot,
   inspectAndEnsureExtensionTsConfigForTerminal,
 } from './tsWorkspaceTypes';
 
@@ -73,7 +75,13 @@ const WORKSPACE_EXT_BY_LANG: Array<{ test: (lang: string) => boolean; fileRe: Re
   { test: (l) => l === 'kotlin', fileRe: /\.kts?$/i, configNames: new Set(['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts']) },
 ];
 const WORKSPACE_ASSET_EXTS = /\.(png|jpe?g|gif|svg|webp|ico|avif|woff2?|ttf|otf|eot|mp4|webm|pdf|json|css|scss|less|js|mjs|html?)$/i;
-const WORKSPACE_CONFIG_NAMES = new Set(['tsconfig.json', 'jsconfig.json', 'package.json']);
+const WORKSPACE_CONFIG_NAMES = new Set([
+  'tsconfig.json',
+  'jsconfig.json',
+  'package.json',
+  'manifest.json',
+  'manifest.jsonc',
+]);
 const WORKSPACE_SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', '.next', '.nuxt', '.vite',
   'coverage', '.cache', '.turbo', 'out', 'target', 'vendor',
@@ -90,6 +98,7 @@ const lastWorkspaceSyncByFamily = new Map<string, { signature: string; at: numbe
 const manuallyStoppedLangs = new Set<string>();
 const rustDetachedFiles = new Set<string>();
 const retriedMsCodeApiRoots = new Set<string>();
+const warnedMsCodeApiRoots = new Set<string>();
 const lastMsCodeApiCheckAt = new Map<string, number>();
 let activeNativeLogHandle: { remove: () => void } | null = null;
 let activeNativeLogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -336,14 +345,28 @@ function computeRootPath(fileUri: string, workspacePath: string | null): string 
 async function collectWorkspaceTsFiles(
   rootDir: string,
   openTabs: Array<{ id: string; filePath?: string; title?: string; content?: string }>,
+  activeFilePath?: string,
 ): Promise<Array<{ uri: string; text: string }>> {
   const collected = new Map<string, string>();
+  const configFiles = new Map<string, string>();
 
   const addFile = (pathOrUri: string, text: string) => {
     if (collected.size >= MAX_WORKSPACE_FILES) return;
     if (text.length > MAX_WORKSPACE_FILE_BYTES) return;
     collected.set(toLspUri(pathOrUri), text);
   };
+
+  // Detect nearest MS Code extension root from active file so Web Worker still finds
+  // ../manifest.json, ../tsconfig.json, sibling source files, and @mscode/api types
+  // even when computeRootPath() fell back to `.../src` or pointed at a parent folder.
+  const absActive = activeFilePath ? decodeRawFsPath(activeFilePath) : '';
+  const detectedExt = absActive ? await findNearestMsCodeExtensionRoot(fs, absActive) : null;
+  const cleanRoot = rootDir.replace(/\\/g, '/').replace(/\/+$/, '');
+  const cleanExtRoot = detectedExt?.extRoot.replace(/\\/g, '/').replace(/\/+$/, '') ?? '';
+  const scanRoot =
+    cleanExtRoot && cleanRoot && cleanRoot.startsWith(`${cleanExtRoot}/`)
+      ? cleanExtRoot
+      : rootDir;
 
   // 1. Scan workspace filesystem safely
   const walk = async (dir: string, depth: number): Promise<void> => {
@@ -366,6 +389,9 @@ async function collectWorkspaceTsFiles(
         try {
           const content = await fs.readFile(entry.path);
           if (typeof content === 'string') {
+            if (WORKSPACE_CONFIG_NAMES.has(entry.name) && content.length <= MAX_WORKSPACE_FILE_BYTES) {
+              configFiles.set(toLspUri(entry.path), content);
+            }
             addFile(entry.path, content);
           }
         } catch {
@@ -375,20 +401,57 @@ async function collectWorkspaceTsFiles(
     }
   };
 
-  if (rootDir && rootDir !== '/') {
-    await walk(rootDir, 0);
+  if (scanRoot && scanRoot !== '/') {
+    await walk(scanRoot, 0);
+  }
+
+  // 1a. Ensure ancestor config files (tsconfig/jsconfig/package/manifest.json) above the
+  // active file are always included in a dedicated budget even when rootDir fell back to `src/`.
+  const ancestorConfigDirs = new Set<string>();
+  if (cleanExtRoot) ancestorConfigDirs.add(cleanExtRoot);
+  if (absActive) {
+    let cur = absActive.slice(0, absActive.lastIndexOf('/'));
+    for (let depth = 0; depth < 6 && cur && cur !== '/'; depth++) {
+      ancestorConfigDirs.add(cur);
+      if (cleanExtRoot && cur === cleanExtRoot) break;
+      const slash = cur.lastIndexOf('/');
+      if (slash <= 0) break;
+      cur = cur.slice(0, slash);
+    }
+  }
+  for (const dir of ancestorConfigDirs) {
+    for (const name of WORKSPACE_CONFIG_NAMES) {
+      const cfgPath = `${dir.replace(/\/+$/, '')}/${name}`;
+      const lspUri = toLspUri(cfgPath);
+      if (configFiles.has(lspUri) || collected.has(lspUri)) continue;
+      try {
+        const content = await fs.readFile(cfgPath);
+        if (typeof content === 'string' && content.length <= MAX_WORKSPACE_FILE_BYTES) {
+          configFiles.set(lspUri, content);
+        }
+      } catch {
+        /* config file absent */
+      }
+    }
+  }
+  for (const [uri, text] of configFiles.entries()) {
+    collected.set(uri, text);
   }
 
   // 1b. Load @mscode/api ambient types from `.mscode/types` (or `node_modules/@monostudio/msce/shared/types` fallback)
   // in a dedicated budget so hidden-dir filtering and `MAX_WORKSPACE_FILES` never hide extension API types.
-  if (rootDir && rootDir !== '/') {
-    const apiTypes = await collectMsCodeApiTypeFiles(fs, rootDir);
+  const typeRoots = new Set<string>();
+  if (cleanExtRoot && cleanExtRoot !== '/') typeRoots.add(cleanExtRoot);
+  if (scanRoot && scanRoot !== '/') typeRoots.add(scanRoot);
+  for (const typeRoot of typeRoots) {
+    const apiTypes = await collectMsCodeApiTypeFiles(fs, typeRoot);
     for (const tf of apiTypes) {
       const lspUri = toLspUri(tf.path);
       if (!collected.has(lspUri)) {
         collected.set(lspUri, tf.text);
       }
     }
+    if (apiTypes.length > 0) break;
   }
 
   // 2. Overlay any open tab contents & live MonoEditor models (always freshest)
@@ -704,6 +767,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
         useProblemsStore.getState().clearMarkers();
       }
       retriedMsCodeApiRoots.clear();
+      warnedMsCodeApiRoots.clear();
       lastMsCodeApiCheckAt.clear();
       lastDiagnosticsWorkspace = currentWorkspacePath;
     }
@@ -719,7 +783,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
       const activeLang = activeLspService.languageId;
       if (!activeLang || !TS_FAMILY.has(activeLang)) return;
 
-      const detail = (ev as CustomEvent)?.detail as { uri?: string } | undefined;
+      const detail = (ev as CustomEvent)?.detail as
+        | { uri?: string; lspUri?: string; code?: unknown; message?: string; source?: string }
+        | undefined;
       const rawUri = detail?.uri || activeTabFilePath || '';
       const absTs = decodeRawFsPath(rawUri);
       if (!absTs) return;
@@ -737,8 +803,9 @@ export function useLspSync(editorInstance: any, tabId: string) {
       };
 
       void inspectAndEnsureExtensionTsConfigForTerminal(fs, absTs, absRoot, { forcePaths: true })
-        .then((res) => {
+        .then(async (res) => {
           if (res.status === 'created-tsconfig' || res.status === 'added-mscode-api-paths') {
+            warnedMsCodeApiRoots.delete(res.extRoot || '');
             appendChannel(
               `[INFO] Configured @mscode/api types in ${res.tsconfigPath} (${res.status}).`,
             );
@@ -771,9 +838,13 @@ export function useLspSync(editorInstance: any, tabId: string) {
               window.dispatchEvent(
                 new CustomEvent('ms-lsp-restart', { detail: { langs: Array.from(TS_FAMILY) } }),
               );
-            } else {
+            } else if (!warnedMsCodeApiRoots.has(res.extRoot)) {
+              warnedMsCodeApiRoots.add(res.extRoot);
+              const snap = await collectMsCodeApiDebugSnapshot(fs, res.extRoot, res.tsconfigPath);
+              const rootUri = toLspUri(computeRootPath(rawUri, currentWorkspacePath));
+              const fileLspUri = detail?.lspUri || toLspUri(rawUri);
               appendChannel(
-                `[WARN] @mscode/api still unresolved after restart (extRoot=${res.extRoot}, tsconfig=${res.tsconfigPath}, types=${JSON.stringify(res.available)}).`,
+                `[WARN] @mscode/api still unresolved after restart (extRoot=${res.extRoot}, rootUri=${rootUri}, fileUri=${fileLspUri}, diag=${JSON.stringify({ code: detail?.code, source: detail?.source, message: detail?.message })}, types=${JSON.stringify(res.available)}, details=${JSON.stringify(snap)}).`,
               );
             }
             return;
@@ -1075,7 +1146,11 @@ export function useLspSync(editorInstance: any, tabId: string) {
         return files.length;
       }
       if (TS_FAMILY.has(langId)) {
-        const files = await collectWorkspaceTsFiles(rootDir, liveTabs as any);
+        const files = await collectWorkspaceTsFiles(
+          rootDir,
+          liveTabs as any,
+          decodeRawFsPath(fileUri),
+        );
         if (files.length > 0) {
           activeLspService.syncWorkspaceFiles?.(files);
         }

@@ -480,16 +480,22 @@ export function handlePublishDiagnostics(
     } catch { /* ignore */ }
   }
 
-  if (
-    state.mode === 'terminal' &&
-    ownerKey === 'lsp:ts' &&
-    diags.some((d: any) => isMissingMsCodeApiDiagnostic(d)) &&
-    typeof window !== 'undefined'
-  ) {
+  const missingMsCodeDiag =
+    state.mode === 'terminal' && ownerKey === 'lsp:ts'
+      ? diags.find((d: any) => isMissingMsCodeApiDiagnostic(d))
+      : undefined;
+  if (missingMsCodeDiag && typeof window !== 'undefined') {
     try {
       window.dispatchEvent(
         new CustomEvent('ms-lsp-missing-mscode-api', {
-          detail: { uri: localUri, lspUri, languageId: state.languageId },
+          detail: {
+            uri: localUri,
+            lspUri,
+            languageId: state.languageId,
+            code: missingMsCodeDiag.code,
+            message: missingMsCodeDiag.message,
+            source: missingMsCodeDiag.source,
+          },
         }),
       );
     } catch { /* ignore */ }
