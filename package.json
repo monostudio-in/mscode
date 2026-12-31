@@ -19,8 +19,8 @@
     "@capacitor/app": "^8.0.3",
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/status-bar": "^8.0.3",
-    "@monostudio/msce": "^1.0.1",
-    "@monostudio/editor":"^0.1.5",
+    "@monostudio/msce": "^2.0.8",
+    "@monostudio/editor":"^0.1.7",
     "@vscode/codicons": "^0.0.46-24",
     "jsonc-parser": "^3.3.1",
     "rehype-raw": "^7.0.0"
