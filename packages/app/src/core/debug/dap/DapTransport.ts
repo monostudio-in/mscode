@@ -68,7 +68,7 @@ export function shellQuote(arg: string): string {
   return `'${String(arg).replace(/'/g, `'\\''`)}'`;
 }
 
-export const DEFAULT_ANDROID_DATA_DIR = '/data/user/0/com.editor.mscode/files';
+export const DEFAULT_ANDROID_DATA_DIR = '/data/user/0/com.editor.monostudio/files';
 export const PROOT_DATA_MOUNT_DIR = '/root';
 
 /**

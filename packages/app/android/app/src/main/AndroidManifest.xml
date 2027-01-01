@@ -28,7 +28,7 @@
         android:hardwareAccelerated="true">
       
         <service
-            android:name="com.editor.mscode.terminal.TerminalForegroundService"
+            android:name="com.editor.monostudio.terminal.TerminalForegroundService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="specialUse">
@@ -39,7 +39,7 @@
 
         <!-- Sticky MediaStyle "Now Playing" notification + keeps process alive while audio plays -->
         <service
-            android:name="com.editor.mscode.media.MediaPlaybackService"
+            android:name="com.editor.monostudio.media.MediaPlaybackService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />

@@ -35,7 +35,7 @@ export async function withTempPatchFile<T>(
   fn: (tempFilePath: string) => Promise<T>,
 ): Promise<T> {
   const execMode = getActiveGitExecMode();
-  const tmpDir = execMode === 'native' ? '/data/data/com.editor.mscode/files/tmp' : '/tmp';
+  const tmpDir = execMode === 'native' ? '/data/data/com.editor.monostudio/files/tmp' : '/tmp';
   const tmpPath = `${tmpDir}/.mscode_git_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.patch`;
   const writeCmd = `mkdir -p ${shellQuote(tmpDir)} && printf '%s' ${shellQuote(patchContent)} > ${shellQuote(tmpPath)}`;
   const { exitCode, output } = await runShellOutput(writeCmd, '/');

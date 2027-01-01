@@ -61,7 +61,7 @@ describe('Centralized Termux/SAF path decoding (workspacePathResolver)', () => {
     expect(isGitSupportedPath('')).toBe(false);
 
     expect(isGitSupportedPath('/storage/emulated/0/Ay/React Test')).toBe(true);
-    expect(isGitSupportedPath('/data/user/0/com.editor.mscode/files/home/proj')).toBe(true);
+    expect(isGitSupportedPath('/data/user/0/com.editor.monostudio/files/home/proj')).toBe(true);
   });
 
   test('formatFriendlyPath, resolveRelativePath, explorerTreeCopy, and suggestions decode Termux SAF URIs', () => {
@@ -163,7 +163,7 @@ describe('Wiring across Explorer, Breadcrumbs, Git, and Android SAF Java', () =>
     expect(emptyState).toContain('if (!isGitSupportedPath(workspacePath))');
 
     const safResolver = readFileSync(
-      resolve(appRoot, 'android/app/src/main/java/com/editor/mscode/storage/SafUriResolver.java'),
+      resolve(appRoot, 'android/app/src/main/java/com/editor/monostudio/storage/SafUriResolver.java'),
       'utf8',
     );
     expect(safResolver).toContain('URLDecoder.decode');
@@ -174,7 +174,7 @@ describe('Wiring across Explorer, Breadcrumbs, Git, and Android SAF Java', () =>
 describe('Android shared storage npm run dev bin shim generator', () => {
   test('generates executable shims for package bins (including scoped packages) when .bin symlinks are absent', () => {
     const javaSrc = readFileSync(
-      resolve(appRoot, 'android/app/src/main/java/com/editor/mscode/terminal/initenv/NpmBinShimWriter.java'),
+      resolve(appRoot, 'android/app/src/main/java/com/editor/monostudio/terminal/initenv/NpmBinShimWriter.java'),
       'utf8',
     );
     const match = javaSrc.match(/String script =\s*([\s\S]*?);\s*File out =/);
@@ -238,7 +238,7 @@ describe('Android shared storage npm run dev bin shim generator', () => {
 
   test('shell wrappers invoke _mscode_npm_bin_dir and SharedEnvCache stamp is bumped to v24', () => {
     const wrappers = readFileSync(
-      resolve(appRoot, 'android/app/src/main/java/com/editor/mscode/terminal/initenv/PrefixWrappersFragment.java'),
+      resolve(appRoot, 'android/app/src/main/java/com/editor/monostudio/terminal/initenv/PrefixWrappersFragment.java'),
       'utf8',
     );
     expect(wrappers).toContain('_mscode_npm_bin_dir');
@@ -247,20 +247,20 @@ describe('Android shared storage npm run dev bin shim generator', () => {
     expect(wrappers).toContain('export PATH=\\"$_npx_shim:$PATH\\"');
 
     const bashEnv = readFileSync(
-      resolve(appRoot, 'android/app/src/main/java/com/editor/mscode/terminal/initenv/BashEnvWriter.java'),
+      resolve(appRoot, 'android/app/src/main/java/com/editor/monostudio/terminal/initenv/BashEnvWriter.java'),
       'utf8',
     );
     expect(bashEnv).toContain('_mscode_npm_bin_dir');
     expect(bashEnv).toContain('export PATH=\\"$_shim:$PATH\\"');
 
     const builder = readFileSync(
-      resolve(appRoot, 'android/app/src/main/java/com/editor/mscode/terminal/initenv/SharedEnvBuilder.java'),
+      resolve(appRoot, 'android/app/src/main/java/com/editor/monostudio/terminal/initenv/SharedEnvBuilder.java'),
       'utf8',
     );
     expect(builder).toContain('NpmBinShimWriter.write(prefix);');
 
     const cache = readFileSync(
-      resolve(appRoot, 'android/app/src/main/java/com/editor/mscode/terminal/initenv/SharedEnvCache.java'),
+      resolve(appRoot, 'android/app/src/main/java/com/editor/monostudio/terminal/initenv/SharedEnvCache.java'),
       'utf8',
     );
     expect(cache).toContain('s.append("v24|");');
@@ -270,7 +270,7 @@ describe('Android shared storage npm run dev bin shim generator', () => {
 describe('Android shared storage native addon staging (NodePreloadWriter)', () => {
   function extractPreloadScript(): string {
     const javaSrc = readFileSync(
-      resolve(appRoot, 'android/app/src/main/java/com/editor/mscode/terminal/initenv/NodePreloadWriter.java'),
+      resolve(appRoot, 'android/app/src/main/java/com/editor/monostudio/terminal/initenv/NodePreloadWriter.java'),
       'utf8',
     );
     const match = javaSrc.match(/String script =\s*([\s\S]*?);\s*try \(FileOutputStream/);
@@ -313,7 +313,7 @@ describe('Android shared storage native addon staging (NodePreloadWriter)', () =
         process.dlopen = function(mod, filename, flags) {
           calls.push({ filename, hasFlags: arguments.length >= 3, flags });
           if (filename.startsWith(${JSON.stringify(addonDir)})) {
-            throw new Error('dlopen failed: library "' + filename + '" needed or dlopened by "/data/data/com.editor.mscode/files/usr/bin/node" is not accessible for the namespace "(default)"');
+            throw new Error('dlopen failed: library "' + filename + '" needed or dlopened by "/data/data/com.editor.monostudio/files/usr/bin/node" is not accessible for the namespace "(default)"');
           }
           if (filename.includes('unrelated-fail')) {
             throw new Error('cannot locate symbol "foo"');

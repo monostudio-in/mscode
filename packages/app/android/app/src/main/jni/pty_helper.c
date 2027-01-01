@@ -109,7 +109,7 @@ static void free_c_array(char **arr) {
  * @return         master PTY fd on success, -1 on failure
  */
 JNIEXPORT jint JNICALL
-Java_com_editor_mscode_NativeTerminalPlugin_nativeCreateSubprocess(
+Java_com_editor_monostudio_NativeTerminalPlugin_nativeCreateSubprocess(
         JNIEnv  *env,
         jobject  thiz,
         jobjectArray cmd,
@@ -222,7 +222,7 @@ Java_com_editor_mscode_NativeTerminalPlugin_nativeCreateSubprocess(
 // ─── Resize PTY ──────────────────────────────────────────────────────────────
 
 JNIEXPORT void JNICALL
-Java_com_editor_mscode_NativeTerminalPlugin_nativeResizePty(
+Java_com_editor_monostudio_NativeTerminalPlugin_nativeResizePty(
         JNIEnv *env, jobject thiz,
         jint master_fd, jint rows, jint cols)
 {
@@ -239,7 +239,7 @@ Java_com_editor_mscode_NativeTerminalPlugin_nativeResizePty(
 // ─── Send Signal ─────────────────────────────────────────────────────────────
 
 JNIEXPORT void JNICALL
-Java_com_editor_mscode_NativeTerminalPlugin_nativeSendSignal(
+Java_com_editor_monostudio_NativeTerminalPlugin_nativeSendSignal(
         JNIEnv *env, jobject thiz,
         jint pid, jint signum)
 {
@@ -253,7 +253,7 @@ Java_com_editor_mscode_NativeTerminalPlugin_nativeSendSignal(
 // ─── Wait/Reap Child ─────────────────────────────────────────────────────────
 
 JNIEXPORT jint JNICALL
-Java_com_editor_mscode_NativeTerminalPlugin_nativeWaitForChild(
+Java_com_editor_monostudio_NativeTerminalPlugin_nativeWaitForChild(
         JNIEnv *env, jobject thiz, jint pid)
 {
     if (pid <= 0) return -1;

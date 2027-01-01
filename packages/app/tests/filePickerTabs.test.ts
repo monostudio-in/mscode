@@ -6,10 +6,12 @@ import {
   EMPTY_FILE_PICKER_TABS,
   getBasenameFromPath,
   getNextTabNumber,
+  getStorageTabLabel,
   getTabDisplayLabel,
   getTabIdForPagerIndex,
   getTabPagerIndex,
   normalizeFilePickerTabsSnapshot,
+  resolveNewTabAction,
   resolveSwipeTargetIndex,
   shouldShowFilePickerTabBar,
   shouldShowTabPeekButton,
@@ -70,19 +72,37 @@ describe('normalizeFilePickerTabsSnapshot', () => {
 });
 
 describe('tab numbering and creation', () => {
-  test('computes next tab number and display label', () => {
+  test('computes next tab number and shows folder basename or Tab N for Storage', () => {
     expect(getNextTabNumber([])).toBe(1);
-    const t1 = createFilePickerTab([], '/dir/one', undefined, 't1');
-    expect(t1.number).toBe(1);
-    expect(getTabDisplayLabel(t1)).toBe('Tab 1');
+    expect(getStorageTabLabel([])).toBe('Tab 1');
+    expect(getTabDisplayLabel({ number: 1, path: 'ROOT' })).toBe('Tab 1');
+    expect(getTabDisplayLabel({ number: 3 })).toBe('Tab 3');
 
-    const t2 = createFilePickerTab([t1], '/dir/two', ['ROOT', '/dir'], 't2');
+    const t1 = createFilePickerTab([], '/dir/Code', undefined, 't1');
+    expect(t1.number).toBe(1);
+    expect(getTabDisplayLabel(t1)).toBe('Code');
+
+    const t2 = createFilePickerTab([t1], '/storage/emulated/0', ['ROOT'], 't2');
     expect(t2.number).toBe(2);
-    expect(t2.navStack).toEqual(['ROOT', '/dir', '/dir/two']);
-    expect(getTabDisplayLabel(t2)).toBe('Tab 2');
+    expect(getTabDisplayLabel(t2)).toBe('Internal Storage');
+
+    expect(getStorageTabLabel([t1, t2])).toBe('Tab 3');
 
     // After closing Tab 1, next tab still increments from max existing number.
     expect(getNextTabNumber([t2])).toBe(3);
+  });
+
+  test('jumps to existing Storage tab instead of creating a duplicate', () => {
+    const t1 = createFilePickerTab([], '/dir/Code', undefined, 't1');
+    expect(resolveNewTabAction({ tabs: [], activeTabId: null })).toEqual({ kind: 'noop' });
+    expect(resolveNewTabAction({ tabs: [t1], activeTabId: null })).toEqual({ kind: 'noop' });
+    expect(resolveNewTabAction({ tabs: [t1], activeTabId: 't1' })).toEqual({ kind: 'switch', tabId: null });
+    const legacyStorage = { id: 's1', number: 2, path: 'ROOT', navStack: ['ROOT'] };
+    expect(resolveNewTabAction({ tabs: [t1, legacyStorage], activeTabId: 't1' })).toEqual({
+      kind: 'switch',
+      tabId: 's1',
+    });
+    expect(resolveNewTabAction({ tabs: [t1, legacyStorage], activeTabId: 's1' })).toEqual({ kind: 'noop' });
   });
 });
 
@@ -115,11 +135,12 @@ describe('closeFilePickerTab', () => {
     expect(next.activeTabId).toBe('t1');
   });
 
-  test('renumbers sole remaining tab to Tab 1 when closing the other tab', () => {
+  test('renumbers sole remaining tab to 1 while keeping folder label', () => {
     const next = closeFilePickerTab({ tabs: [t1, t2], activeTabId: 't2' }, 't1');
     expect(next.tabs.map((t) => t.id)).toEqual(['t2']);
     expect(next.tabs[0].number).toBe(1);
-    expect(getTabDisplayLabel(next.tabs[0])).toBe('Tab 1');
+    expect(getTabDisplayLabel(next.tabs[0])).toBe('two');
+    expect(getTabDisplayLabel({ number: next.tabs[0].number, path: 'ROOT' })).toBe('Tab 1');
     expect(next.activeTabId).toBe('t2');
   });
 
@@ -196,5 +217,8 @@ describe('getBasenameFromPath', () => {
         'content://com.android.externalstorage.documents/tree/primary%3AWork/document/primary%3AWork%2Fsrc%2Findex.ts',
       ),
     ).toBe('index.ts');
+    expect(
+      getBasenameFromPath('content://com.android.externalstorage.documents/tree/primary%3AProjects%2FCode'),
+    ).toBe('Code');
   });
 });

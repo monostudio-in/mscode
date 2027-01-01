@@ -140,7 +140,7 @@ describe('Android Open With manifest & MainActivity integration', () => {
 
   test('MainActivity safely handles file intents via JSONObject without breaking OAuth or Process Manager', () => {
     const java = readFileSync(
-      resolve(import.meta.dir, '../android/app/src/main/java/com/editor/mscode/MainActivity.java'),
+      resolve(import.meta.dir, '../android/app/src/main/java/com/editor/monostudio/MainActivity.java'),
       'utf8',
     );
     expect(java).toContain('handleOpenFileIntent(getIntent());');

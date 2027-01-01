@@ -99,8 +99,8 @@ describe('startup assets and security hygiene', () => {
   });
 
   test('SAF storage roots exclude single-file Open With URIs and release grants on remove', () => {
-    const plugin = readAppFile('android/app/src/main/java/com/editor/mscode/SafStoragePlugin.java');
-    const resolver = readAppFile('android/app/src/main/java/com/editor/mscode/storage/SafUriResolver.java');
+    const plugin = readAppFile('android/app/src/main/java/com/editor/monostudio/SafStoragePlugin.java');
+    const resolver = readAppFile('android/app/src/main/java/com/editor/monostudio/storage/SafUriResolver.java');
     const androidFs = readAppFile('src/platforms/android/FileSystem.ts');
     const picker = readAppFile('src/ui/components/FilePicker/FilePickerModal.tsx');
 
@@ -233,7 +233,7 @@ describe('Open With error handling and SD card save support', () => {
   });
 
   test('MainActivity resolves direct disk paths and reports explicit errors/flags', () => {
-    const java = readAppFile('android/app/src/main/java/com/editor/mscode/MainActivity.java');
+    const java = readAppFile('android/app/src/main/java/com/editor/monostudio/MainActivity.java');
     expect(java).toContain('resolveDirectDiskPath');
     expect(java).toContain('copyContentUriToCache');
     expect(java).toContain('isTempCopy');

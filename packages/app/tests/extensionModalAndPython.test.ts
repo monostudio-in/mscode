@@ -723,7 +723,7 @@ describe('terminalSwitch per-extension Use/Try policy & session checkbox', () =>
 
     // PkgShellFragment runs _pkg_post_install for manual `pkg install matplotlib` AND heals already-installed matplotlib
     const pkgShell = readFileSync(
-      join(import.meta.dir, '../android/app/src/main/java/com/editor/mscode/terminal/initenv/PkgShellFragment.java'),
+      join(import.meta.dir, '../android/app/src/main/java/com/editor/monostudio/terminal/initenv/PkgShellFragment.java'),
       'utf-8',
     );
     expect(pkgShell).toContain('_pkg_post_install()');

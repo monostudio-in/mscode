@@ -123,7 +123,7 @@ describe('StartingAnimation UI, progress status, Safe Mode corner fallback, and 
     expect(appSrc).toContain('handleStartSafeMode');
 
     const mainActivitySrc = readFileSync(
-      resolve(import.meta.dir, '../android/app/src/main/java/com/editor/mscode/MainActivity.java'),
+      resolve(import.meta.dir, '../android/app/src/main/java/com/editor/monostudio/MainActivity.java'),
       'utf8',
     );
     expect(mainActivitySrc).not.toContain('showSplashDialog');

@@ -294,7 +294,7 @@ describe('editor/title run menu ordering & Android shared storage npm env', () =
   test('withAndroidSharedStorageNpmEnv injects npm_config_bin_links=false only on shared storage when unspecified', () => {
     expect(isAndroidSharedStoragePath('/storage/emulated/0/projects/vue-app')).toBe(true);
     expect(isAndroidSharedStoragePath('/sdcard/demo')).toBe(true);
-    expect(isAndroidSharedStoragePath('/data/user/0/com.editor.mscode/files/home/app')).toBe(false);
+    expect(isAndroidSharedStoragePath('/data/user/0/com.editor.monostudio/files/home/app')).toBe(false);
 
     expect(withAndroidSharedStorageNpmEnv('/storage/emulated/0/app', 'npm install')).toEqual({
       npm_config_bin_links: 'false',

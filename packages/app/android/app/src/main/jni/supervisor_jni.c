@@ -24,7 +24,7 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static jclass findProcessNativeClass(JNIEnv* env) {
-    return (*env)->FindClass(env, "com/editor/mscode/processes/SupervisorNative");
+    return (*env)->FindClass(env, "com/editor/monostudio/processes/SupervisorNative");
 }
 
 static void throwRuntimeException(JNIEnv* env, const char* msg) {
@@ -135,7 +135,7 @@ static void freeStringArray(char** arr) {
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_editor_mscode_processes_SupervisorNative_nativeGetClockTicks(
+Java_com_editor_monostudio_processes_SupervisorNative_nativeGetClockTicks(
     JNIEnv* env, jclass clazz) {
     (void)env;
     (void)clazz;
@@ -144,7 +144,7 @@ Java_com_editor_mscode_processes_SupervisorNative_nativeGetClockTicks(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_editor_mscode_processes_SupervisorNative_nativeGetMyPgid(
+Java_com_editor_monostudio_processes_SupervisorNative_nativeGetMyPgid(
     JNIEnv* env, jclass clazz) {
     (void)env;
     (void)clazz;
@@ -152,7 +152,7 @@ Java_com_editor_mscode_processes_SupervisorNative_nativeGetMyPgid(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_editor_mscode_processes_SupervisorNative_nativeGetMyUid(
+Java_com_editor_monostudio_processes_SupervisorNative_nativeGetMyUid(
     JNIEnv* env, jclass clazz) {
     (void)env;
     (void)clazz;
@@ -160,7 +160,7 @@ Java_com_editor_mscode_processes_SupervisorNative_nativeGetMyUid(
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_editor_mscode_processes_SupervisorNative_nativeReadStartTime(
+Java_com_editor_monostudio_processes_SupervisorNative_nativeReadStartTime(
     JNIEnv* env, jclass clazz, jint pid) {
     (void)env;
     (void)clazz;
@@ -173,7 +173,7 @@ Java_com_editor_mscode_processes_SupervisorNative_nativeReadStartTime(
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_editor_mscode_processes_SupervisorNative_nativeSpawnSetsid(
+Java_com_editor_monostudio_processes_SupervisorNative_nativeSpawnSetsid(
     JNIEnv* env,
     jclass clazz,
     jobjectArray jCmd,
@@ -366,7 +366,7 @@ Java_com_editor_mscode_processes_SupervisorNative_nativeSpawnSetsid(
 }
 
 JNIEXPORT void JNICALL
-Java_com_editor_mscode_processes_SupervisorNative_nativeWaitPid(
+Java_com_editor_monostudio_processes_SupervisorNative_nativeWaitPid(
     JNIEnv* env, jclass clazz, jint pid, jintArray jOutResult) {
     (void)clazz;
     if (jOutResult == NULL || (*env)->GetArrayLength(env, jOutResult) < 3) return;
@@ -391,7 +391,7 @@ Java_com_editor_mscode_processes_SupervisorNative_nativeWaitPid(
 }
 
 JNIEXPORT void JNICALL
-Java_com_editor_mscode_processes_SupervisorNative_nativeSendGroupSignal(
+Java_com_editor_monostudio_processes_SupervisorNative_nativeSendGroupSignal(
     JNIEnv* env,
     jclass clazz,
     jint pid,
@@ -457,7 +457,7 @@ Java_com_editor_mscode_processes_SupervisorNative_nativeSendGroupSignal(
 }
 
 JNIEXPORT void JNICALL
-Java_com_editor_mscode_processes_SupervisorNative_nativeKillVerifiedSinglePid(
+Java_com_editor_monostudio_processes_SupervisorNative_nativeKillVerifiedSinglePid(
     JNIEnv* env,
     jclass clazz,
     jint pid,

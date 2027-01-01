@@ -105,7 +105,7 @@ let lastCacheFoldersKey = '';
 function isForeignAppDataPath(rawPath: string): boolean {
   return (
     (rawPath.startsWith('/data/data/') || rawPath.startsWith('/data/user/')) &&
-    !rawPath.includes('/com.editor.mscode/')
+    !rawPath.includes('/com.editor.monostudio/')
   );
 }
 

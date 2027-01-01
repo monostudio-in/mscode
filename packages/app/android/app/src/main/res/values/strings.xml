@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">Mono Studio Code</string>
     <string name="title_activity_main">Mono Studio</string>
-    <string name="package_name">com.editor.mscode</string>
-    <string name="custom_url_scheme">com.editor.mscode</string>
+    <string name="package_name">com.editor.monostudio</string>
+    <string name="custom_url_scheme">com.editor.monostudio</string>
     
     <string name="shortcut_reset_short">Reset IDE</string>
     <string name="shortcut_reset_long">Clear IDE State &amp; Cache</string>

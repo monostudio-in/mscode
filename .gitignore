@@ -9,3 +9,4 @@ app (*).apk
 packages/docs-site
 package-lock.json
 .git-lock/
+.keystore/

@@ -1680,7 +1680,7 @@ export function useLspSync(editorInstance: any, tabId: string) {
               effectiveVueMode === 'native' && nativePrefix
                 ? `${nativePrefix}/lib/node_modules/typescript/lib`
                 : effectiveVueMode === 'native'
-                  ? '/data/user/0/com.editor.mscode/files/usr/lib/node_modules/typescript/lib'
+                  ? '/data/user/0/com.editor.monostudio/files/usr/lib/node_modules/typescript/lib'
                   : '/usr/lib/node_modules/typescript/lib';
           }
 

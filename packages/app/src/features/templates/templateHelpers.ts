@@ -26,7 +26,7 @@ export const TEMPLATE_CATEGORIES: TemplateCategoryMeta[] = [
   { id: 'tools', label: 'Tools' },
 ];
 
-export const DEFAULT_MS_PROJECTS_PATH = '/data/data/com.editor.mscode/files/projects';
+export const DEFAULT_MS_PROJECTS_PATH = '/data/data/com.editor.monostudio/files/projects';
 
 const VALID_PROJECT_NAME_RE = /^[A-Za-z0-9._-]+$/;
 

@@ -516,7 +516,7 @@ export const FilePickerModal: React.FC = () => {
         // doesn't exist. Keep the content:// URI in that case.
         const isForeignAppData =
           (rawPath.startsWith('/data/data/') || rawPath.startsWith('/data/user/')) &&
-          !rawPath.includes('/com.editor.mscode/');
+          !rawPath.includes('/com.editor.monostudio/');
         return isForeignAppData ? pathOrUri : rawPath;
       }
     } catch { /* ignore */ }
@@ -546,7 +546,7 @@ export const FilePickerModal: React.FC = () => {
     } catch {
       roots.push({
         name: 'MS Projects',
-        path: '/data/data/com.editor.mscode/files/projects',
+        path: '/data/data/com.editor.monostudio/files/projects',
         isDirectory: true,
       });
     }
@@ -570,7 +570,7 @@ export const FilePickerModal: React.FC = () => {
           : (t.path || (t.uri ? resolveContentUri(t.uri) : ''));
         if (!path || !isValidSafTreeUri(path)) continue;
         // Drop foreign absolute paths that cannot be read by Capacitor
-        if (!path.startsWith('content://') && path.includes('/data/data/') && !path.includes('com.editor.mscode')) {
+        if (!path.startsWith('content://') && path.includes('/data/data/') && !path.includes('com.editor.monostudio')) {
           path = t.uri || path;
         }
         if (!path || !isValidSafTreeUri(path)) continue;

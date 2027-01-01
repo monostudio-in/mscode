@@ -7,8 +7,8 @@ export interface VirtualGitResolution {
 }
 
 const APP_INTERNAL_STORAGE_PREFIXES = [
-  '/data/data/com.editor.mscode/',
-  '/data/user/0/com.editor.mscode/',
+  '/data/data/com.editor.monostudio/',
+  '/data/user/0/com.editor.monostudio/',
 ];
 
 export function normalizeFsPath(p: string): string {

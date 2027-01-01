@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.editor.mscode',
+  appId: 'com.editor.monostudio',
   appName: 'ms-code-editor',
   webDir: 'dist',
   plugins: {

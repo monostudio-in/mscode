@@ -353,7 +353,7 @@ describe('PHP Language Server plugin (language-support.php)', () => {
     expect(statusLayoutSrc).toContain("endsWith('.php-lsp-status')");
 
     const nativeRewriterSrc = readFileSync(
-      join(REPO_ROOT, 'packages/app/android/app/src/main/java/com/editor/mscode/terminal/native_termux/NativeLspCommandRewriter.java'),
+      join(REPO_ROOT, 'packages/app/android/app/src/main/java/com/editor/monostudio/terminal/native_termux/NativeLspCommandRewriter.java'),
       'utf8',
     );
     expect(nativeRewriterSrc).toContain('intelephense.js');
@@ -361,7 +361,7 @@ describe('PHP Language Server plugin (language-support.php)', () => {
     expect(nativeRewriterSrc).not.toContain('exec node ');
 
     const prootRewriterSrc = readFileSync(
-      join(REPO_ROOT, 'packages/app/android/app/src/main/java/com/editor/mscode/terminal/proot/ProotLspCommandRewriter.java'),
+      join(REPO_ROOT, 'packages/app/android/app/src/main/java/com/editor/monostudio/terminal/proot/ProotLspCommandRewriter.java'),
       'utf8',
     );
     expect(prootRewriterSrc).toContain('intelephense.js');

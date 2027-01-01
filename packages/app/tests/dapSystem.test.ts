@@ -422,9 +422,9 @@ describe('DebugSessionManager E2E Lifecycle & Permissions', () => {
       '/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
     );
     expect(
-      resolveDebugStoragePath(adapterUri, 'native', '/data/user/0/com.editor.mscode/files'),
+      resolveDebugStoragePath(adapterUri, 'native', '/data/user/0/com.editor.monostudio/files'),
     ).toBe(
-      '/data/user/0/com.editor.mscode/files/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
+      '/data/user/0/com.editor.monostudio/files/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
     );
     expect(resolveDebugStoragePath(`--adapter=${adapterUri}`, 'proot')).toBe(
       '--adapter=/root/extensions/language-support.typescript/adapters/mono-node-debug.mjs',
@@ -683,7 +683,7 @@ describe('DebugSessionManager E2E Lifecycle & Permissions', () => {
     // 2. ProcessServer must truncate WebSocket close reasons to <= 120 UTF-8 bytes (RFC 6455 limit = 123)
     // 3. ProcessServer must recognize mono-node-debug as DAP
     const processServerSrc = fs.readFileSync(
-      path.join(rootDir, 'android/app/src/main/java/com/editor/mscode/terminal/ProcessServer.java'),
+      path.join(rootDir, 'android/app/src/main/java/com/editor/monostudio/terminal/ProcessServer.java'),
       'utf8',
     );
     expect(processServerSrc).toContain('resolveHostWorkDir()');
@@ -695,7 +695,7 @@ describe('DebugSessionManager E2E Lifecycle & Permissions', () => {
     const nativeRewriterSrc = fs.readFileSync(
       path.join(
         rootDir,
-        'android/app/src/main/java/com/editor/mscode/terminal/native_termux/NativeLspCommandRewriter.java',
+        'android/app/src/main/java/com/editor/monostudio/terminal/native_termux/NativeLspCommandRewriter.java',
       ),
       'utf8',
     );

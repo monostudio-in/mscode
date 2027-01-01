@@ -8,9 +8,9 @@
         android:shortcutLongLabel="@string/shortcut_reset_long">
         
         <intent
-            android:action="com.editor.mscode.RESET_IDE"
-            android:targetPackage="com.editor.mscode"
-            android:targetClass="com.editor.mscode.MainActivity" />
+            android:action="com.editor.monostudio.RESET_IDE"
+            android:targetPackage="com.editor.monostudio"
+            android:targetClass="com.editor.monostudio.MainActivity" />
     </shortcut>
 
     <shortcut
@@ -21,8 +21,8 @@
         android:shortcutLongLabel="@string/shortcut_safe_mode_long">
 
         <intent
-            android:action="com.editor.mscode.SAFE_MODE"
-            android:targetPackage="com.editor.mscode"
-            android:targetClass="com.editor.mscode.MainActivity" />
+            android:action="com.editor.monostudio.SAFE_MODE"
+            android:targetPackage="com.editor.monostudio"
+            android:targetClass="com.editor.monostudio.MainActivity" />
     </shortcut>
 </shortcuts>

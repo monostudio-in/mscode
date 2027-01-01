@@ -7,7 +7,7 @@ import { isSharedStoragePath } from '../modules/virtualGitBridge';
  * App-private store for --separate-git-dir (fallback when sdcard blocks .git).
  * NOT /root — missing on unrooted Android.
  */
-export const GIT_REPOS_BASE = '/data/data/com.editor.mscode/files/.mscode_git_repos';
+export const GIT_REPOS_BASE = '/data/data/com.editor.monostudio/files/.mscode_git_repos';
 
 /** Workspaces where the user already approved virtual-git. */
 export const virtualApproved = new Set<string>();

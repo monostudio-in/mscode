@@ -11,7 +11,7 @@
  *
  * Path rules (Android):
  *  - Shared storage (/storage, /sdcard) → shell can read/write directly
- *  - Own app (/data/.../com.editor.mscode/...) → same UID, shell OK
+ *  - Own app (/data/.../com.editor.monostudio/...) → same UID, shell OK
  *  - Foreign app private (/data/.../com.termux/...) → NOT readable by shell
  *  - content:// SAF URIs → NOT readable by shell; must stage via JS/SAF first
  */

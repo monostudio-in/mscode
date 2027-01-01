@@ -682,7 +682,7 @@ describe('Code Runner & Alpine proot external storage (noexec) execution', () =>
 
   test('InitScriptWriter writeProot installs run() and bash noexec hook for /storage, /sdcard, and /mnt', () => {
     const initJava = readFileSync(
-      join(REPO_ROOT, 'packages/app/android/app/src/main/java/com/editor/mscode/terminal/InitScriptWriter.java'),
+      join(REPO_ROOT, 'packages/app/android/app/src/main/java/com/editor/monostudio/terminal/InitScriptWriter.java'),
       'utf8',
     );
     expect(initJava).toContain('/etc/profile.d/mscode_noexec.sh');

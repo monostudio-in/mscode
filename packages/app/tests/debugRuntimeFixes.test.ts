@@ -131,13 +131,13 @@ describe('Runtime DAP & Debugger UI regression fixes', () => {
     expect(
       debugPathsEqual(
         'ms-storage://projects/demo/index.js',
-        '/data/user/0/com.editor.mscode/files/projects/demo/index.js',
+        '/data/user/0/com.editor.monostudio/files/projects/demo/index.js',
       ),
     ).toBe(true);
     expect(
       debugPathsEqual(
         '/root/projects/demo/index.js',
-        '/data/user/0/com.editor.mscode/files/projects/demo/index.js',
+        '/data/user/0/com.editor.monostudio/files/projects/demo/index.js',
       ),
     ).toBe(true);
     expect(debugPathsEqual('/sdcard/proj/a.js', '/sdcard/proj/b.js')).toBe(false);

@@ -151,7 +151,7 @@ describe('Proot LSP (C/C++, Rust) & Cursor Reveal Fixes', () => {
   test('ProotLspCommandRewriter.java handles clangd invocations and preserves arguments', () => {
     const javaPath = path.resolve(
       import.meta.dir,
-      '../android/app/src/main/java/com/editor/mscode/terminal/proot/ProotLspCommandRewriter.java',
+      '../android/app/src/main/java/com/editor/monostudio/terminal/proot/ProotLspCommandRewriter.java',
     );
     const src = fs.readFileSync(javaPath, 'utf-8');
     expect(src).toContain('isClangdCommand(s)');

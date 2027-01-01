@@ -2,8 +2,8 @@
 # Preserves JNI, Capacitor bridge, AndroidManifest components, and pure-Java archive decoders
 # across release builds and behavior-preserving modularization.
 
-# ─── JNI Native Methods (pty_helper.c -> Java_com_editor_mscode_NativeTerminalPlugin_*) ───
--keep class com.editor.mscode.NativeTerminalPlugin {
+# ─── JNI Native Methods (pty_helper.c -> Java_com_editor_monostudio_NativeTerminalPlugin_*) ───
+-keep class com.editor.monostudio.NativeTerminalPlugin {
     native <methods>;
 }
 -keepclasseswithmembernames,includedescriptorclasses class * {
@@ -17,14 +17,14 @@
     @com.getcapacitor.annotation.ActivityCallback <methods>;
     @com.getcapacitor.annotation.PermissionCallback <methods>;
 }
--keep class com.editor.mscode.NativeTerminalPlugin { *; }
--keep class com.editor.mscode.SafStoragePlugin { *; }
+-keep class com.editor.monostudio.NativeTerminalPlugin { *; }
+-keep class com.editor.monostudio.SafStoragePlugin { *; }
 
 # ─── AndroidManifest Entrypoints ──────────────────────────────────────────────────────────
--keep class com.editor.mscode.MainActivity { *; }
--keep class com.editor.mscode.MsCodeApplication { *; }
--keep class com.editor.mscode.terminal.TerminalForegroundService { *; }
--keep class com.editor.mscode.media.MediaPlaybackService { *; }
+-keep class com.editor.monostudio.MainActivity { *; }
+-keep class com.editor.monostudio.MsCodeApplication { *; }
+-keep class com.editor.monostudio.terminal.TerminalForegroundService { *; }
+-keep class com.editor.monostudio.media.MediaPlaybackService { *; }
 
 # ─── Pure-Java Archive / Compression Libraries (aircompressor Unsafe + commons-compress) ──
 -dontwarn sun.misc.Unsafe

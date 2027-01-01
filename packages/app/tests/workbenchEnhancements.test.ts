@@ -115,17 +115,17 @@ describe('Virtual Git storage boundaries & pointer parser', () => {
   it('enables virtual git on shared storage and excludes MS Code internal storage', () => {
     expect(isSharedStoragePath('/storage/emulated/0/Ay/game9')).toBe(true);
     expect(isSharedStoragePath('/sdcard/projects/demo')).toBe(true);
-    expect(isSharedStoragePath('/data/user/0/com.editor.mscode/files/projects/app')).toBe(false);
-    expect(isSharedStoragePath('/data/data/com.editor.mscode/files/ws')).toBe(false);
+    expect(isSharedStoragePath('/data/user/0/com.editor.monostudio/files/projects/app')).toBe(false);
+    expect(isSharedStoragePath('/data/data/com.editor.monostudio/files/ws')).toBe(false);
   });
 
   it('parses gitdir pointer files and identifies internal virtual .git paths', () => {
     expect(
-      parseGitDirPointer('gitdir: /data/data/com.editor.mscode/files/.mscode_git_repos/repo_123'),
-    ).toBe('/data/data/com.editor.mscode/files/.mscode_git_repos/repo_123');
+      parseGitDirPointer('gitdir: /data/data/com.editor.monostudio/files/.mscode_git_repos/repo_123'),
+    ).toBe('/data/data/com.editor.monostudio/files/.mscode_git_repos/repo_123');
     expect(parseGitDirPointer('not a gitdir file')).toBeNull();
 
-    const target = '/data/data/com.editor.mscode/files/.mscode_git_repos/repo_123';
+    const target = '/data/data/com.editor.monostudio/files/.mscode_git_repos/repo_123';
     expect(isVirtualGitEntryPath(target, target)).toBe(true);
     expect(isVirtualGitEntryPath(`${target}/HEAD`, target)).toBe(true);
     expect(isVirtualGitEntryPath('/storage/emulated/0/Ay/game9/index.js', target)).toBe(false);
@@ -202,7 +202,7 @@ describe('Terminal background command parser & 3-tier permissions', () => {
 
   it('parses shell control flow/probes cleanly, avoids false -f danger spans, and scopes session groupKey without bypassing critical guards', async () => {
     const probeScript =
-      'PY_BIN=""; for _d in "${PREFIX}/tmp" "/data/user/0/com.editor.mscode/files/tmp" "/tmp"; do ' +
+      'PY_BIN=""; for _d in "${PREFIX}/tmp" "/data/user/0/com.editor.monostudio/files/tmp" "/tmp"; do ' +
       'mkdir -p "$_d/.mono-live-server" 2>/dev/null || continue; ' +
       'if command -v python3 >/dev/null 2>&1; then PY_BIN="$(command -v python3)"; break; fi; ' +
       'done; test -n "$PY_BIN"';
@@ -400,7 +400,7 @@ describe('Large .git migration & Orphan Virtual Git cleanup', () => {
     expect(fromList.remotes[0]!.url).toBe('https://github.com/a/b.git');
 
     const cmds = buildConfigRestoreCommands(
-      '/data/data/com.editor.mscode/files/.mscode_git_repos/repo_1',
+      '/data/data/com.editor.monostudio/files/.mscode_git_repos/repo_1',
       summary,
       '/storage/emulated/0/Ay/demo',
     );
@@ -412,9 +412,9 @@ describe('Large .git migration & Orphan Virtual Git cleanup', () => {
   });
 
   it('classifies orphan vs active virtual repos safely and restricts deletion to .mscode_git_repos/repo_*', () => {
-    const repoPath = '/data/data/com.editor.mscode/files/.mscode_git_repos/repo_1700_abc';
+    const repoPath = '/data/data/com.editor.monostudio/files/.mscode_git_repos/repo_1700_abc';
     expect(isSafeVirtualGitRepoPath(repoPath)).toBe(true);
-    expect(isSafeVirtualGitRepoPath('/data/data/com.editor.mscode/files/.mscode_git_repos/../other')).toBe(false);
+    expect(isSafeVirtualGitRepoPath('/data/data/com.editor.monostudio/files/.mscode_git_repos/../other')).toBe(false);
     expect(isSafeVirtualGitRepoPath('/storage/emulated/0/Ay/game9')).toBe(false);
 
     const active = classifyVirtualGitRepo({
@@ -558,7 +558,7 @@ describe('Search Service filters, binary/dir exclusions & cancellation', () => {
     const { buildVirtualExcludeShellScript } = await import(
       '../src/features/git/core/modules/gitRunner'
     );
-    const script = buildVirtualExcludeShellScript('/data/data/com.editor.mscode/files/.mscode_git_repos/repo_1');
+    const script = buildVirtualExcludeShellScript('/data/data/com.editor.monostudio/files/.mscode_git_repos/repo_1');
     expect(script).toContain("'.mscode/'");
     expect(script).toContain('/info/exclude');
   });

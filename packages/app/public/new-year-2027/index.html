@@ -1,0 +1,1941 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mono Studio — Happy New Year 2027 (3D Film)</title>
+    <style>
+      :root {
+        --bg: #070a10;
+        --panel: rgba(11, 15, 23, 0.9);
+        --border: rgba(232, 201, 138, 0.22);
+        --gold: #e8c98a;
+        --gold-dim: rgba(232, 201, 138, 0.58);
+        --ivory: #f4f0e8;
+        --muted: #9aa4b5;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: var(--bg);
+        color: var(--ivory);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+        overflow: hidden;
+        user-select: none;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .stage {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #05070c;
+      }
+
+      #film-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        background: #070a10;
+      }
+
+      .stage.aspect-vertical #film-canvas {
+        width: auto;
+        height: 100%;
+        max-width: 100%;
+      }
+
+      .top-badge {
+        position: fixed;
+        top: 18px;
+        left: 20px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 14px;
+        border-radius: 6px;
+        background: rgba(10, 14, 22, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        font-size: 11px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: rgba(244, 240, 232, 0.86);
+        pointer-events: none;
+        z-index: 10;
+        transition: opacity 0.28s ease;
+      }
+
+      .top-badge .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--gold);
+      }
+
+      .top-badge .sep {
+        color: rgba(244, 240, 232, 0.35);
+      }
+
+      .dock-wrap {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(920px, 94vw);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        z-index: 20;
+        transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+      }
+
+      .dock-wrap.collapsed {
+        transform: translate(-50%, calc(100% - 28px));
+      }
+
+      .dock-wrap.capture-hidden .top-badge,
+      body.capture-mode .top-badge,
+      body.capture-mode .dock-wrap {
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+
+      .dock-toggle {
+        background: var(--panel);
+        color: var(--gold-dim);
+        border: 1px solid var(--border);
+        border-bottom: none;
+        border-radius: 6px 6px 0 0;
+        padding: 4px 14px;
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: color 0.18s ease, background 0.18s ease;
+      }
+
+      .dock-toggle:hover {
+        color: var(--ivory);
+        background: rgba(20, 26, 38, 0.96);
+      }
+
+      .dock {
+        width: 100%;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+
+      .scrubber-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .time-readout {
+        font-variant-numeric: tabular-nums;
+        font-size: 11px;
+        color: var(--gold);
+        min-width: 78px;
+        text-align: center;
+        letter-spacing: 0.04em;
+      }
+
+      .scrubber-track {
+        position: relative;
+        flex: 1;
+        height: 22px;
+        display: flex;
+        align-items: center;
+        cursor: pointer;
+      }
+
+      .scrubber-track input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 3px;
+        border-radius: 2px;
+        background: rgba(255, 255, 255, 0.14);
+        outline: none;
+        cursor: pointer;
+      }
+
+      .scrubber-track input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--gold);
+        border: 2px solid #0b0f17;
+        cursor: pointer;
+      }
+
+      .act-markers {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .act-mark {
+        position: absolute;
+        top: 6px;
+        width: 1px;
+        height: 10px;
+        background: rgba(232, 201, 138, 0.45);
+      }
+
+      .controls-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .btn-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      button.ctrl,
+      a.ctrl {
+        appearance: none;
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--ivory);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 5px;
+        padding: 6px 11px;
+        font-size: 11px;
+        letter-spacing: 0.05em;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+      }
+
+      button.ctrl:hover,
+      a.ctrl:hover {
+        background: rgba(232, 201, 138, 0.12);
+        border-color: rgba(232, 201, 138, 0.42);
+      }
+
+      button.ctrl.active {
+        background: rgba(232, 201, 138, 0.18);
+        border-color: var(--gold);
+        color: var(--gold);
+      }
+
+      button.ctrl.primary,
+      a.ctrl.primary {
+        background: rgba(232, 201, 138, 0.2);
+        border-color: rgba(232, 201, 138, 0.58);
+        color: #fff4da;
+      }
+
+      button.ctrl:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .act-label {
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage" class="stage">
+      <canvas id="film-canvas" width="1280" height="720"></canvas>
+    </div>
+
+    <div class="top-badge" id="top-badge">
+      <span class="dot"></span>
+      <span>Mono Studio</span>
+      <span class="sep">|</span>
+      <span>New Year 2027 · 3D Film</span>
+    </div>
+
+    <div class="dock-wrap" id="dock-wrap">
+      <button class="dock-toggle" id="btn-toggle-dock" type="button">▾ Hide Controls</button>
+      <div class="dock">
+        <div class="scrubber-row">
+          <span class="time-readout" id="time-readout">0.0s / 15.0s</span>
+          <div class="scrubber-track">
+            <input id="scrubber" type="range" min="0" max="15" step="0.01" value="0" aria-label="Timeline scrubber" />
+            <div class="act-markers" aria-hidden="true">
+              <span class="act-mark" style="left: 20%"></span>
+              <span class="act-mark" style="left: 43.33%"></span>
+              <span class="act-mark" style="left: 70%"></span>
+              <span class="act-mark" style="left: 86.67%"></span>
+            </div>
+          </div>
+          <span class="act-label" id="act-label">Act I · Countdown</span>
+        </div>
+
+        <div class="controls-row">
+          <div class="btn-group">
+            <button class="ctrl primary" id="btn-play" type="button">Pause</button>
+            <button class="ctrl" id="btn-replay" type="button">Replay</button>
+            <button class="ctrl" id="btn-audio" type="button">Sound On</button>
+          </div>
+          <div class="btn-group">
+            <button class="ctrl active" id="btn-16x9" type="button">16:9</button>
+            <button class="ctrl" id="btn-9x16" type="button">9:16</button>
+            <button class="ctrl" id="btn-record" type="button">Export WebM</button>
+            <a class="ctrl primary" id="btn-mp4" href="./mono-studio-happy-new-year-2027.mp4" download="mono-studio-happy-new-year-2027.mp4" style="display: none">Download MP4</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (() => {
+        'use strict';
+
+        // ─────────────────────────────────────────────────────────────────────
+        // 1. Constants, Deterministic PRNG & Easing
+        // ─────────────────────────────────────────────────────────────────────
+        const DURATION = 15.0;
+        const TAU = Math.PI * 2;
+
+        const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+        const lerp = (a, b, t) => a + (b - a) * t;
+        const smoothstep = (e0, e1, x) => {
+          const t = clamp01((x - e0) / (e1 - e0));
+          return t * t * (3 - 2 * t);
+        };
+        const easeOutCubic = (t) => 1 - Math.pow(1 - clamp01(t), 3);
+        const easeOutQuint = (t) => 1 - Math.pow(1 - clamp01(t), 5);
+        const easeInOutCubic = (t) => {
+          const x = clamp01(t);
+          return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+        };
+        const easeOutExpo = (t) => {
+          const x = clamp01(t);
+          return x === 1 ? 1 : 1 - Math.pow(2, -10 * x);
+        };
+
+        function mulberry32(seed) {
+          let s = seed >>> 0;
+          return () => {
+            s += 0x6d2b79f5;
+            let t = Math.imul(s ^ (s >>> 15), 1 | s);
+            t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+        }
+
+        // Exact damped spring curve from MonoLogoAnimation.tsx (satin, weighted feel)
+        function dampedWave(tSec, omega = 21.0, decay = 4.4) {
+          if (tSec <= 0) return 0;
+          const lock = 1 - smoothstep(1.15, 1.55, tSec);
+          return Math.exp(-decay * tSec) * Math.sin(omega * tSec) * lock;
+        }
+
+        function initialSnap(tSec, omega = 21.0, decay = 4.8) {
+          if (tSec <= 0) return -1;
+          const lock = 1 - smoothstep(1.0, 1.45, tSec);
+          return -Math.exp(-decay * tSec) * Math.cos(omega * 0.85 * tSec) * lock;
+        }
+
+        // ─────────────────────────────────────────────────────────────────────
+        // 2. Canvas & Offscreen Asset Cache (Zero Neon — Luxury Editorial PBR)
+        // ─────────────────────────────────────────────────────────────────────
+        const canvas = document.getElementById('film-canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const stageEl = document.getElementById('stage');
+
+        let aspectMode = '16:9';
+        let logicalW = 1280;
+        let logicalH = 720;
+
+        function setCanvasResolution(mode) {
+          aspectMode = mode;
+          if (mode === '9:16') {
+            logicalW = 720;
+            logicalH = 1280;
+            stageEl.classList.add('aspect-vertical');
+          } else {
+            logicalW = 1280;
+            logicalH = 720;
+            stageEl.classList.remove('aspect-vertical');
+          }
+          canvas.width = logicalW;
+          canvas.height = logicalH;
+        }
+
+        // Official Mono Studio Origami M geometry (measured directly from MonoLogoAnimation.tsx)
+        function buildMonoLeftLegPath(c, shiftX, bow, topDrop, stretchY) {
+          const cY = 260;
+          const yOf = (y) => cY + (y - cY) * (1 + stretchY) + topDrop * (1 - (y - 68) / 385);
+          const outerX = 64.4 + shiftX;
+          const innerX = 137.5 + shiftX * 0.72;
+          const midOuterX = outerX + bow;
+          const midInnerX = innerX + bow * 0.82;
+          c.beginPath();
+          c.moveTo(outerX, yOf(124));
+          c.quadraticCurveTo(outerX, yOf(112), outerX + 10.5, yOf(107));
+          c.lineTo(innerX - 7.5, yOf(70.5));
+          c.quadraticCurveTo(innerX - 2.2, yOf(68.2), innerX, yOf(74.5));
+          c.bezierCurveTo(midInnerX, yOf(190), midInnerX, yOf(330), innerX, yOf(444.5));
+          c.quadraticCurveTo(innerX, yOf(452.2), innerX - 8.5, yOf(449.5));
+          c.lineTo(outerX + 10.5, yOf(421));
+          c.quadraticCurveTo(outerX, yOf(416), outerX, yOf(404));
+          c.bezierCurveTo(midOuterX, yOf(330), midOuterX, yOf(190), outerX, yOf(124));
+          c.closePath();
+        }
+
+        function buildMonoRightLegPath(c, shiftX, bow, topDrop, stretchY) {
+          const cY = 260;
+          const yOf = (y) => cY + (y - cY) * (1 + stretchY) + topDrop * (1 - (y - 68) / 385);
+          const outerX = 443.4 + shiftX;
+          const innerX = 370.1 + shiftX * 0.72;
+          const midOuterX = outerX + bow;
+          const midInnerX = innerX + bow * 0.82;
+          c.beginPath();
+          c.moveTo(outerX, yOf(124));
+          c.quadraticCurveTo(outerX, yOf(112), outerX - 10.5, yOf(107));
+          c.lineTo(innerX + 7.5, yOf(70.5));
+          c.quadraticCurveTo(innerX + 2.2, yOf(68.2), innerX, yOf(74.5));
+          c.bezierCurveTo(midInnerX, yOf(190), midInnerX, yOf(330), innerX, yOf(444.5));
+          c.quadraticCurveTo(innerX, yOf(452.2), innerX + 8.5, yOf(449.5));
+          c.lineTo(outerX - 10.5, yOf(421));
+          c.quadraticCurveTo(outerX, yOf(416), outerX, yOf(404));
+          c.bezierCurveTo(midOuterX, yOf(330), midOuterX, yOf(190), outerX, yOf(124));
+          c.closePath();
+        }
+
+        function buildMonoInnerVPath(c, leftShiftX, rightShiftX, valleyDropY, topDrop, diagBow, leftBow, rightBow) {
+          const cx = 253.9;
+          const lPeakX = 148.0 + leftShiftX * 0.72;
+          const rPeakX = 359.8 + rightShiftX * 0.72;
+          const lTuckX = 122.0 + leftShiftX * 0.72 + Math.min(0, leftBow * 0.65);
+          const rTuckX = 385.8 + rightShiftX * 0.72 + Math.max(0, rightBow * 0.65);
+          const yTop = 69.0 + topDrop;
+          const yLow = 172.0 + topDrop * 0.85;
+          const notchY = 181.5 + valleyDropY;
+          const botTipY = 283.2 + valleyDropY;
+          c.beginPath();
+          c.moveTo(lTuckX + 10, yTop + 14);
+          c.quadraticCurveTo(lPeakX - 10, yTop - 2, lPeakX, yTop);
+          c.quadraticCurveTo(198 + leftShiftX * 0.36 + diagBow, 122 + valleyDropY * 0.45, cx - 19, notchY - 12);
+          c.quadraticCurveTo(cx, notchY + 12, cx + 19, notchY - 12);
+          c.quadraticCurveTo(310 + rightShiftX * 0.36 - diagBow, 122 + valleyDropY * 0.45, rPeakX, yTop);
+          c.quadraticCurveTo(rPeakX + 10, yTop - 2, rTuckX - 10, yTop + 14);
+          c.lineTo(rTuckX, yLow);
+          c.quadraticCurveTo(318 + rightShiftX * 0.32 - diagBow * 0.8, 226 + valleyDropY * 0.65, cx + 17, botTipY - 15);
+          c.quadraticCurveTo(cx, botTipY + 5, cx - 17, botTipY - 15);
+          c.quadraticCurveTo(190 + leftShiftX * 0.32 + diagBow * 0.8, 226 + valleyDropY * 0.65, lTuckX, yLow);
+          c.closePath();
+        }
+
+        function createOffscreen(w, h) {
+          const el = document.createElement('canvas');
+          el.width = w;
+          el.height = h;
+          return el;
+        }
+
+        // Pre-bake fine brushed champagne gold texture tile
+        const brushedGoldTile = createOffscreen(512, 256);
+        {
+          const gc = brushedGoldTile.getContext('2d');
+          const base = gc.createLinearGradient(0, 0, 0, 256);
+          base.addColorStop(0.0, '#fff2cf');
+          base.addColorStop(0.22, '#f0cf88');
+          base.addColorStop(0.46, '#c1964a');
+          base.addColorStop(0.55, '#e2bd72');
+          base.addColorStop(0.8, '#f8e2ad');
+          base.addColorStop(1.0, '#b58a3e');
+          gc.fillStyle = base;
+          gc.fillRect(0, 0, 512, 256);
+          const rnd = mulberry32(202701);
+          for (let i = 0; i < 650; i++) {
+            const y = rnd() * 256;
+            const alpha = 0.025 + rnd() * 0.055;
+            gc.fillStyle = rnd() > 0.5 ? `rgba(255,250,235,${alpha})` : `rgba(60,42,14,${alpha})`;
+            gc.fillRect(0, y, 512, rnd() > 0.8 ? 1.5 : 0.8);
+          }
+        }
+
+        // Pre-bake subtle brushed satin azure texture tile for Mono Studio legs
+        const satinAzureTile = createOffscreen(256, 512);
+        {
+          const ac = satinAzureTile.getContext('2d');
+          const base = ac.createLinearGradient(0, 0, 0, 512);
+          base.addColorStop(0, '#2ab4f4');
+          base.addColorStop(0.38, '#1fa5ec');
+          base.addColorStop(0.75, '#1794e2');
+          base.addColorStop(1, '#1281cc');
+          ac.fillStyle = base;
+          ac.fillRect(0, 0, 256, 512);
+          const rnd = mulberry32(908172);
+          for (let i = 0; i < 420; i++) {
+            const x = rnd() * 256;
+            const alpha = 0.015 + rnd() * 0.028;
+            ac.fillStyle = rnd() > 0.5 ? `rgba(230,247,255,${alpha})` : `rgba(0,40,80,${alpha})`;
+            ac.fillRect(x, 0, 1, 512);
+          }
+        }
+
+        // Pre-bake subtle film grain overlay (256x256)
+        const grainTile = createOffscreen(256, 256);
+        {
+          const nc = grainTile.getContext('2d');
+          const img = nc.createImageData(256, 256);
+          const rnd = mulberry32(773311);
+          for (let i = 0; i < img.data.length; i += 4) {
+            const v = Math.floor(rnd() * 255);
+            img.data[i] = v;
+            img.data[i + 1] = v;
+            img.data[i + 2] = v;
+            img.data[i + 3] = 10;
+          }
+          nc.putImageData(img, 0, 0);
+        }
+
+        // Reusable offscreen buffer for rendering clean 3D extruded "2027"
+        const yearBuf = createOffscreen(980, 340);
+        const yearSideBuf = createOffscreen(980, 340);
+        const logoBuf = createOffscreen(560, 560);
+        const reflectBuf = createOffscreen(980, 340);
+
+        // Pre-bake static 2027 metallic face & side extrusion masks
+        function bake2027Buffers() {
+          const drawGlyphs = (c) => {
+            c.textAlign = 'center';
+            c.textBaseline = 'middle';
+            c.font = '800 242px "Georgia", "Times New Roman", serif';
+            drawTrackedText(c, '2027', 490, 174, 44);
+          };
+
+          const fc = yearBuf.getContext('2d');
+          fc.clearRect(0, 0, 980, 340);
+          fc.fillStyle = '#ffffff';
+          drawGlyphs(fc);
+          fc.globalCompositeOperation = 'source-in';
+          const pat = fc.createPattern(brushedGoldTile, 'repeat');
+          fc.fillStyle = pat || '#f0cf88';
+          fc.fillRect(0, 0, 980, 340);
+          // Subtle inner top specular chamfer
+          const rim = fc.createLinearGradient(0, 68, 0, 272);
+          rim.addColorStop(0.0, 'rgba(255,252,238,0.52)');
+          rim.addColorStop(0.24, 'rgba(255,248,224,0.06)');
+          rim.addColorStop(0.76, 'rgba(54,34,10,0.16)');
+          rim.addColorStop(1.0, 'rgba(255,238,190,0.36)');
+          fc.fillStyle = rim;
+          fc.fillRect(0, 0, 980, 340);
+          fc.globalCompositeOperation = 'source-over';
+          // Crisp thin architectural bevel edge (NOT glowing)
+          fc.strokeStyle = 'rgba(255, 244, 212, 0.56)';
+          fc.lineWidth = 2.0;
+          fc.textAlign = 'center';
+          fc.textBaseline = 'middle';
+          fc.font = '800 242px "Georgia", "Times New Roman", serif';
+          drawTrackedStrokeText(fc, '2027', 490, 174, 44);
+
+          // Richer burnished bronze extrusion wall mask
+          const sc = yearSideBuf.getContext('2d');
+          sc.clearRect(0, 0, 980, 340);
+          sc.fillStyle = '#62451b';
+          drawGlyphs(sc);
+          sc.globalCompositeOperation = 'source-in';
+          const sg = sc.createLinearGradient(0, 60, 0, 280);
+          sg.addColorStop(0, '#9a7130');
+          sg.addColorStop(0.45, '#4b3312');
+          sg.addColorStop(0.8, '#775521');
+          sg.addColorStop(1, '#31200a');
+          sc.fillStyle = sg;
+          sc.fillRect(0, 0, 980, 340);
+          sc.globalCompositeOperation = 'source-over';
+        }
+        function drawTrackedStrokeText(c, text, cx, y, tracking) {
+          const chars = Array.from(text);
+          let totalW = 0;
+          const widths = chars.map((ch) => {
+            const w = c.measureText(ch).width;
+            totalW += w;
+            return w;
+          });
+          totalW += tracking * Math.max(0, chars.length - 1);
+          let x = cx - totalW * 0.5;
+          for (let i = 0; i < chars.length; i++) {
+            c.strokeText(chars[i], x + widths[i] * 0.5, y);
+            x += widths[i] + tracking;
+          }
+        }
+        bake2027Buffers();
+
+        // ─────────────────────────────────────────────────────────────────────
+        // 3. Deterministic 3D Fireworks, Confetti & Dust Simulation Data
+        // ─────────────────────────────────────────────────────────────────────
+        const FIREWORK_SPECS = [
+          { t0: 6.75, x: -420, y: -210, z: 360, size: 1.2, palette: ['#f8dc9c', '#fff7e4', '#d89f58'], rings: true },
+          { t0: 7.35, x: 430, y: -185, z: 410, size: 1.25, palette: ['#dce8f5', '#f5d796', '#8ab4d8'], rings: true },
+          { t0: 8.15, x: -240, y: -265, z: 480, size: 1.3, palette: ['#f7cf86', '#fff5dc', '#d48d56'], rings: true },
+          { t0: 8.95, x: 320, y: -245, z: 360, size: 1.15, palette: ['#fae3ae', '#ffffff', '#c7a467'], rings: false },
+          { t0: 9.75, x: -440, y: -155, z: 390, size: 1.2, palette: ['#c5dcf0', '#f6dc9f', '#75a6cf'], rings: true },
+          { t0: 10.45, x: -340, y: -235, z: 440, size: 1.38, palette: ['#f8dc9d', '#fff8e8', '#df9f58'], rings: true },
+          { t0: 10.65, x: 360, y: -220, z: 430, size: 1.32, palette: ['#f5d796', '#e4effa', '#cf9354'], rings: true },
+          { t0: 11.6, x: 455, y: -165, z: 420, size: 1.15, palette: ['#f3d38e', '#dce8f5', '#c88d50'], rings: false },
+          { t0: 12.25, x: -380, y: -215, z: 440, size: 1.18, palette: ['#f8e2ad', '#fff7e2', '#b7d0e6'], rings: true },
+        ];
+
+        const fireworks = FIREWORK_SPECS.map((spec, idx) => {
+          const rnd = mulberry32(4100 + idx * 197);
+          const count = spec.rings ? 104 : 84;
+          const particles = [];
+          for (let i = 0; i < count; i++) {
+            let vx, vy, vz;
+            if (spec.rings && i >= 64) {
+              // Crisp equatorial ring burst
+              const ang = ((i - 64) / 40) * TAU + (rnd() - 0.5) * 0.08;
+              const spd = (155 + rnd() * 25) * spec.size;
+              vx = Math.cos(ang) * spd;
+              vy = Math.sin(ang) * spd * 0.72;
+              vz = (rnd() - 0.5) * 28;
+            } else {
+              // Spherical Fibonacci-like burst with subtle organic jitter
+              const u = rnd() * 2 - 1;
+              const theta = rnd() * TAU;
+              const r = Math.sqrt(1 - u * u);
+              const spd = (105 + rnd() * 145) * spec.size;
+              vx = r * Math.cos(theta) * spd;
+              vy = u * spd;
+              vz = r * Math.sin(theta) * spd * 0.7;
+            }
+            const color = spec.palette[Math.floor(rnd() * spec.palette.length)];
+            particles.push({
+              vx,
+              vy,
+              vz,
+              drag: 1.45 + rnd() * 0.75,
+              life: 1.65 + rnd() * 1.15,
+              size: (1.5 + rnd() * 2.1) * spec.size,
+              color,
+              twinklePhase: rnd() * TAU,
+            });
+          }
+          return { ...spec, particles };
+        });
+
+        // 3D tumbling metallic confetti ribbons (luxury champagne, brass, silver, midnight satin)
+        const confetti = (() => {
+          const rnd = mulberry32(202799);
+          const colors = [
+            { f: '#f2d391', b: '#a57f3d' },
+            { f: '#d9b168', b: '#7c5c28' },
+            { f: '#e6ecf2', b: '#8796a8' },
+            { f: '#3088c4', b: '#0e4c7c' },
+          ];
+          const items = [];
+          for (let i = 0; i < 155; i++) {
+            const c = colors[Math.floor(rnd() * colors.length)];
+            items.push({
+              x0: (rnd() - 0.5) * 1450,
+              y0: -520 - rnd() * 900,
+              z0: -180 + rnd() * 760,
+              vy: 95 + rnd() * 115,
+              swayAmp: 24 + rnd() * 52,
+              swayFreq: 1.1 + rnd() * 1.7,
+              swayPhase: rnd() * TAU,
+              rx0: rnd() * TAU,
+              ry0: rnd() * TAU,
+              rz0: rnd() * TAU,
+              vrx: (rnd() - 0.5) * 5.2,
+              vry: (rnd() - 0.5) * 4.4,
+              vrz: (rnd() - 0.5) * 3.8,
+              w: 9 + rnd() * 10,
+              h: 3.5 + rnd() * 4.5,
+              delay: 6.6 + rnd() * 3.6,
+              colorFront: c.f,
+              colorBack: c.b,
+            });
+          }
+          return items;
+        })();
+
+        // Subtle atmospheric champagne dust / bokeh orbs (non-neon, warm optical depth)
+        const dust = (() => {
+          const rnd = mulberry32(55123);
+          const items = [];
+          for (let i = 0; i < 72; i++) {
+            items.push({
+              x: (rnd() - 0.5) * 1650,
+              y: (rnd() - 0.5) * 900,
+              z: -120 + rnd() * 880,
+              r: 1.4 + rnd() * 5.2,
+              driftX: (rnd() - 0.5) * 18,
+              driftY: -8 - rnd() * 18,
+              alpha: 0.08 + rnd() * 0.24,
+              phase: rnd() * TAU,
+              isWarm: rnd() > 0.28,
+            });
+          }
+          return items;
+        })();
+
+        // ─────────────────────────────────────────────────────────────────────
+        // 4. Camera & Projection Helpers
+        // ─────────────────────────────────────────────────────────────────────
+        function project3D(x, y, z, cam) {
+          const dx = x - cam.x;
+          const dy = y - cam.y;
+          const dz = z - cam.z;
+          const cy = Math.cos(cam.yaw);
+          const sy = Math.sin(cam.yaw);
+          const rx = dx * cy - dz * sy;
+          const rz = dx * sy + dz * cy;
+          const cp = Math.cos(cam.pitch);
+          const sp = Math.sin(cam.pitch);
+          const ry = dy * cp - rz * sp;
+          const rz2 = dy * sp + rz * cp;
+          if (rz2 <= 25) return null;
+          const s = cam.fov / rz2;
+          return {
+            x: logicalW * 0.5 + rx * s + cam.shakeX,
+            y: logicalH * 0.5 + ry * s + cam.shakeY,
+            s,
+            z: rz2,
+          };
+        }
+
+        function computeCamera(t) {
+          // Director's 15-second cinematic camera choreography
+          let yaw = 0;
+          let pitch = 0;
+          let camX = 0;
+          let camY = 0;
+          let camZ = -780;
+          const fov = aspectMode === '9:16' ? 680 : 760;
+
+          if (t < 3.0) {
+            const p = easeInOutCubic(t / 3.0);
+            yaw = lerp(-0.1, 0.06, p);
+            pitch = lerp(0.05, -0.015, p);
+            camZ = lerp(-860, -730, p);
+            camY = lerp(24, -4, p);
+          } else if (t < 6.5) {
+            const p = easeInOutCubic((t - 3.0) / 3.5);
+            yaw = lerp(-0.22, 0.14, p);
+            pitch = lerp(0.04, -0.02, p);
+            camZ = lerp(-760, -690, easeOutCubic(clamp01((t - 3.0) / 2.2)));
+            camY = lerp(12, -8, p);
+          } else if (t < 10.5) {
+            const p = easeInOutCubic((t - 6.5) / 4.0);
+            yaw = lerp(0.14, -0.07, p);
+            pitch = lerp(-0.02, -0.045, p);
+            camZ = lerp(-690, -860, p);
+            camY = lerp(-8, -14, p);
+          } else if (t < 13.0) {
+            const p = easeInOutCubic((t - 10.5) / 2.5);
+            yaw = lerp(-0.07, 0.03, p);
+            pitch = lerp(-0.045, -0.015, p);
+            camZ = lerp(-860, -800, p);
+            camY = lerp(-14, -4, p);
+          } else {
+            const p = easeOutCubic((t - 13.0) / 2.0);
+            yaw = lerp(0.03, 0.0, p);
+            pitch = lerp(-0.015, -0.005, p);
+            camZ = lerp(-800, -760, p);
+            camY = lerp(-4, 0, p);
+          }
+
+          // Subtle physical recoil shake when major fireworks detonate
+          let shakeX = 0;
+          let shakeY = 0;
+          for (const fw of fireworks) {
+            const dt = t - fw.t0;
+            if (dt > 0 && dt < 0.42) {
+              const amp = Math.exp(-dt * 11) * (fw.size > 1.2 ? 6.5 : 3.2);
+              shakeX += Math.sin(dt * 72 + fw.x) * amp;
+              shakeY += Math.cos(dt * 64 + fw.y) * amp * 0.7;
+            }
+          }
+
+          return { x: camX, y: camY, z: camZ, yaw, pitch, fov, shakeX, shakeY };
+        }
+
+        // ─────────────────────────────────────────────────────────────────────
+        // 5. Render Layers
+        // ─────────────────────────────────────────────────────────────────────
+        function renderBackgroundAndFloor(t, cam) {
+          // Deep editorial satin obsidian sky (ZERO neon)
+          const bg = ctx.createLinearGradient(0, 0, 0, logicalH);
+          bg.addColorStop(0.0, '#05080e');
+          bg.addColorStop(0.52, '#0b111d');
+          bg.addColorStop(0.68, '#101829');
+          bg.addColorStop(1.0, '#05070c');
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, logicalW, logicalH);
+
+          // Restrained warm architectural key light wash above center (no glowing neon beams)
+          const horizonY = logicalH * (aspectMode === '9:16' ? 0.64 : 0.67) + cam.pitch * 460;
+          const washAlpha = 0.09 + 0.07 * smoothstep(3.0, 10.5, t) * (1 - 0.35 * smoothstep(13.5, 15.0, t));
+          const keyWash = ctx.createRadialGradient(
+            logicalW * 0.5 + cam.yaw * -160,
+            horizonY - logicalH * 0.24,
+            10,
+            logicalW * 0.5,
+            horizonY - logicalH * 0.14,
+            logicalW * 0.58,
+          );
+          keyWash.addColorStop(0, `rgba(232, 206, 156, ${washAlpha.toFixed(3)})`);
+          keyWash.addColorStop(0.45, `rgba(38, 72, 118, ${(washAlpha * 0.55).toFixed(3)})`);
+          keyWash.addColorStop(1, 'rgba(5, 8, 14, 0)');
+          ctx.fillStyle = keyWash;
+          ctx.fillRect(0, 0, logicalW, logicalH);
+
+          // Subtle cool rim bounce from the horizon (full-canvas fill — zero clipping seam)
+          const coolRim = ctx.createRadialGradient(
+            logicalW * 0.5,
+            horizonY,
+            10,
+            logicalW * 0.5,
+            horizonY,
+            logicalW * 0.55,
+          );
+          coolRim.addColorStop(0, 'rgba(130, 165, 205, 0.12)');
+          coolRim.addColorStop(0.45, 'rgba(35, 52, 82, 0.05)');
+          coolRim.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = coolRim;
+          ctx.fillRect(0, 0, logicalW, logicalH);
+
+          // Dark polished obsidian floor with perspective architectural seams
+          const floorGrad = ctx.createLinearGradient(0, horizonY, 0, logicalH);
+          floorGrad.addColorStop(0, '#0f1624');
+          floorGrad.addColorStop(0.18, '#0a0f19');
+          floorGrad.addColorStop(1, '#04060a');
+          ctx.fillStyle = floorGrad;
+          ctx.fillRect(0, horizonY, logicalW, logicalH - horizonY);
+
+          // Thin subtle horizon specular line (machined slate edge)
+          const hLine = ctx.createLinearGradient(0, 0, logicalW, 0);
+          hLine.addColorStop(0, 'rgba(232,201,138,0)');
+          hLine.addColorStop(0.28, 'rgba(232,201,138,0.12)');
+          hLine.addColorStop(0.5, 'rgba(232,201,138,0.22)');
+          hLine.addColorStop(0.72, 'rgba(232,201,138,0.12)');
+          hLine.addColorStop(1, 'rgba(232,201,138,0)');
+          ctx.fillStyle = hLine;
+          ctx.fillRect(0, horizonY, logicalW, 1.2);
+
+          // Perspective architectural floor lines (subtle slate reflection feel)
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, horizonY + 1, logicalW, logicalH - horizonY);
+          ctx.clip();
+          const floorY = aspectMode === '9:16' ? 235 : 195;
+          ctx.lineWidth = 1;
+          for (let i = -8; i <= 8; i++) {
+            const p0 = project3D(i * 150, floorY, -450, cam);
+            const p1 = project3D(i * 150, floorY, 1600, cam);
+            if (!p0 || !p1) continue;
+            ctx.strokeStyle = 'rgba(210, 224, 240, 0.04)';
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.stroke();
+          }
+          for (let z = 0; z <= 1400; z += 175) {
+            const p0 = project3D(-1200, floorY, z, cam);
+            const p1 = project3D(1200, floorY, z, cam);
+            if (!p0 || !p1) continue;
+            const alpha = (1 - z / 1500) * 0.045;
+            ctx.strokeStyle = `rgba(210, 224, 240, ${alpha.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          return horizonY;
+        }
+
+        function renderAtmosphereDust(t, cam) {
+          for (const d of dust) {
+            const x = d.x + d.driftX * t + Math.sin(t * 0.55 + d.phase) * 18;
+            const y = ((d.y + d.driftY * t + 1400) % 950) - 475;
+            const p = project3D(x, y, d.z, cam);
+            if (!p || p.x < -30 || p.x > logicalW + 30 || p.y < -30 || p.y > logicalH + 30) continue;
+            const twinkle = 0.65 + 0.35 * Math.sin(t * 2.1 + d.phase);
+            const r = Math.max(0.8, d.r * p.s * 1.15);
+            const a = d.alpha * twinkle * smoothstep(25, 220, p.z) * (1 - smoothstep(950, 1450, p.z));
+            if (a < 0.01) continue;
+            ctx.fillStyle = d.isWarm
+              ? `rgba(240, 212, 152, ${a.toFixed(3)})`
+              : `rgba(182, 212, 240, ${(a * 0.72).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, TAU);
+            ctx.fill();
+          }
+        }
+
+        function renderCountdown(t, cam) {
+          if (t >= 3.25) return;
+          const fadeOut = 1 - smoothstep(2.8, 3.22, t);
+          const idx = Math.min(2, Math.floor(t / 0.98));
+          const num = String(3 - idx);
+          const local = (t - idx * 0.98) / 0.98;
+          if (local < 0 || local > 1.05) return;
+
+          const enter = easeOutExpo(clamp01(local / 0.24));
+          const exit = 1 - smoothstep(0.76, 0.98, local);
+          const alpha = enter * exit * fadeOut;
+          if (alpha < 0.01) return;
+
+          const center = project3D(0, -18, 80, cam);
+          if (!center) return;
+          const baseScale = aspectMode === '9:16' ? 0.88 : 1.0;
+          const scale = lerp(0.84, 1.02, easeOutCubic(local)) * center.s * baseScale;
+          const ringR = 132 * baseScale * center.s;
+
+          ctx.save();
+          ctx.translate(center.x, center.y);
+
+          // Precision watch-style outer brass ring (NO neon glow)
+          ctx.strokeStyle = `rgba(232, 201, 138, ${(0.18 * fadeOut).toFixed(3)})`;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, ringR, 0, TAU);
+          ctx.stroke();
+
+          // Sweeping tick dial arc
+          ctx.strokeStyle = `rgba(232, 201, 138, ${(0.78 * fadeOut).toFixed(3)})`;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, ringR, -Math.PI / 2, -Math.PI / 2 + TAU * clamp01(local));
+          ctx.stroke();
+
+          // Subtle compass ticks around the dial
+          ctx.strokeStyle = `rgba(244, 240, 232, ${(0.24 * fadeOut).toFixed(3)})`;
+          ctx.lineWidth = 1;
+          for (let k = 0; k < 24; k++) {
+            const ang = (k / 24) * TAU;
+            const r0 = ringR - (k % 6 === 0 ? 12 : 6);
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ang) * r0, Math.sin(ang) * r0);
+            ctx.lineTo(Math.cos(ang) * (ringR - 1), Math.sin(ang) * (ringR - 1));
+            ctx.stroke();
+          }
+
+          // Extruded satin champagne countdown numeral
+          ctx.scale(scale, scale);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = '700 184px "Georgia", "Times New Roman", serif';
+          for (let d = 9; d >= 1; d--) {
+            ctx.fillStyle = `rgba(58, 40, 14, ${(alpha * 0.55).toFixed(3)})`;
+            ctx.fillText(num, d * 1.15 - cam.yaw * d * 8, d * 1.05);
+          }
+          const g = ctx.createLinearGradient(0, -82, 0, 82);
+          g.addColorStop(0, `rgba(249, 232, 190, ${alpha.toFixed(3)})`);
+          g.addColorStop(0.5, `rgba(218, 180, 108, ${alpha.toFixed(3)})`);
+          g.addColorStop(1, `rgba(155, 118, 56, ${alpha.toFixed(3)})`);
+          ctx.fillStyle = g;
+          ctx.fillText(num, 0, 0);
+
+          // Crisp subtle hairline border
+          ctx.strokeStyle = `rgba(255, 246, 222, ${(alpha * 0.45).toFixed(3)})`;
+          ctx.lineWidth = 1.4;
+          ctx.strokeText(num, 0, 0);
+          ctx.restore();
+        }
+
+        // Renders the exact official Mono Studio M logo as a real 3D layered extrusion (ZERO neon!)
+        function drawMonoStudio3DLogo(targetCtx, tLocal, yawDelta, scalePx, alpha, sheenPos, isReflection = false) {
+          if (alpha <= 0.01) return;
+
+          // Taut studio elastic spring physics adapted from MonoLogoAnimation.tsx
+          const wave = dampedWave(tLocal, 18.0, 4.3);
+          const snap = initialSnap(tLocal, 18.0, 4.8);
+          const innerWave = dampedWave(Math.max(0, tLocal - 0.04), 17.2, 4.5);
+
+          const wingShift = 22 * (wave * 0.72 + snap * 0.42);
+          const leftShiftX = -wingShift;
+          const rightShiftX = wingShift;
+          const leftBow = -12 * dampedWave(tLocal, 20.5, 4.2);
+          const rightBow = -leftBow;
+          const stretchY = 0.055 * dampedWave(tLocal, 18.8, 4.5);
+          const topDrop = -6 * snap * (1 - smoothstep(0.45, 1.1, tLocal));
+          const valleyDropY = 14 * innerWave;
+          const diagBow = 5 * innerWave;
+
+          // Extrusion depth shifts dynamically with camera yaw
+          const extrudeX = Math.sin(yawDelta) * 28;
+          const extrudeY = 4;
+
+          const lc = logoBuf.getContext('2d');
+          lc.clearRect(0, 0, 560, 560);
+          lc.save();
+          lc.translate(24, 24);
+
+          const drawInnerV = (ox, oy, fill, isShadowWall) => {
+            lc.save();
+            lc.translate(ox, oy);
+            buildMonoInnerVPath(lc, leftShiftX, rightShiftX, valleyDropY, topDrop, diagBow, leftBow, rightBow);
+            lc.fillStyle = fill;
+            lc.fill();
+            if (!isShadowWall) {
+              // Subtle architectural fold crease line
+              lc.save();
+              lc.clip();
+              const bx1 = 158.0 + leftShiftX * 0.56;
+              const by1 = 191.5 + valleyDropY * 0.56 + topDrop * 0.35;
+              const bx2 = 207.5 + leftShiftX * 0.36;
+              const by2 = 133.5 + valleyDropY * 0.42 + topDrop * 0.48;
+              const bx3 = 232.0 + leftShiftX * 0.25;
+              const by3 = 161.0 + valleyDropY * 0.58 + topDrop * 0.38;
+              const bx4 = 183.5 + leftShiftX * 0.45;
+              const by4 = 219.5 + valleyDropY * 0.72 + topDrop * 0.24;
+              const cg = lc.createLinearGradient(bx1, by1, bx3, by3);
+              cg.addColorStop(0, 'rgba(18, 148, 224, 0.72)');
+              cg.addColorStop(1, 'rgba(0, 108, 178, 0.30)');
+              lc.beginPath();
+              lc.moveTo(bx1, by1);
+              lc.lineTo(bx2, by2);
+              lc.lineTo(bx3, by3);
+              lc.lineTo(bx4, by4);
+              lc.closePath();
+              lc.fillStyle = cg;
+              lc.fill();
+              // Soft shadow cast by front legs onto inner V ribbon
+              const shL = lc.createLinearGradient(132 + leftShiftX * 0.72, 0, 176 + leftShiftX * 0.72, 0);
+              shL.addColorStop(0, 'rgba(0, 18, 42, 0.42)');
+              shL.addColorStop(1, 'rgba(0, 18, 42, 0)');
+              lc.fillStyle = shL;
+              lc.fillRect(100, 50, 95, 250);
+              const shR = lc.createLinearGradient(376 + rightShiftX * 0.72, 0, 332 + rightShiftX * 0.72, 0);
+              shR.addColorStop(0, 'rgba(0, 18, 42, 0.42)');
+              shR.addColorStop(1, 'rgba(0, 18, 42, 0)');
+              lc.fillStyle = shR;
+              lc.fillRect(310, 50, 95, 250);
+              lc.restore();
+            }
+            lc.restore();
+          };
+
+          // Inner V 3D extruded wall (deepest layer)
+          const slices = isReflection ? 4 : 10;
+          for (let i = slices; i >= 1; i--) {
+            const f = i / slices;
+            drawInnerV(
+              -extrudeX * (0.45 + f * 0.55),
+              extrudeY * (0.35 + f * 0.75),
+              '#003c68',
+              true,
+            );
+          }
+
+          const innerGrad = lc.createLinearGradient(110, 65, 400, 240);
+          innerGrad.addColorStop(0.0, '#005d9b');
+          innerGrad.addColorStop(0.28, '#0074b8');
+          innerGrad.addColorStop(0.55, '#0068a9');
+          innerGrad.addColorStop(1.0, '#00548c');
+          drawInnerV(-extrudeX * 0.28, 0, innerGrad, false);
+
+          // Front vertical azure legs 3D extrusion walls
+          const azurePat = lc.createPattern(satinAzureTile, 'repeat');
+          for (let i = slices; i >= 1; i--) {
+            const f = i / slices;
+            const ox = -extrudeX * f * 0.65;
+            const oy = extrudeY * f * 0.65;
+            lc.save();
+            lc.translate(ox, oy);
+            lc.fillStyle = i > slices * 0.55 ? '#074878' : '#0b66a3';
+            buildMonoLeftLegPath(lc, leftShiftX, leftBow, topDrop, stretchY);
+            lc.fill();
+            buildMonoRightLegPath(lc, rightShiftX, rightBow, topDrop, stretchY);
+            lc.fill();
+            lc.restore();
+          }
+
+          // Front satin anodized azure faces
+          lc.save();
+          lc.fillStyle = azurePat || '#20a6ef';
+          buildMonoLeftLegPath(lc, leftShiftX, leftBow, topDrop, stretchY);
+          lc.fill();
+          buildMonoRightLegPath(lc, rightShiftX, rightBow, topDrop, stretchY);
+          lc.fill();
+
+          // Subtle directional shading & crisp bevel highlights (NO neon bloom!)
+          const drawLegBevel = (buildFn, shiftX, bow) => {
+            lc.save();
+            buildFn(lc, shiftX, bow, topDrop, stretchY);
+            lc.strokeStyle = 'rgba(182, 232, 255, 0.42)';
+            lc.lineWidth = 2.0;
+            lc.stroke();
+            lc.clip();
+            // Subtle warm studio key rim on left-top bevel
+            const rim = lc.createLinearGradient(60, 65, 450, 455);
+            rim.addColorStop(0, 'rgba(255, 244, 218, 0.16)');
+            rim.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
+            rim.addColorStop(1, 'rgba(0, 28, 56, 0.24)');
+            lc.fillStyle = rim;
+            lc.fillRect(0, 0, 512, 512);
+
+            // Moving diagonal studio softbox sheen sweep
+            if (!isReflection && sheenPos > -0.3 && sheenPos < 1.3) {
+              const sx = lerp(-180, 640, sheenPos);
+              lc.save();
+              lc.translate(sx, 0);
+              lc.transform(1, 0, -0.34, 1, 0, 0);
+              const sg = lc.createLinearGradient(-55, 0, 55, 0);
+              sg.addColorStop(0, 'rgba(255,255,255,0)');
+              sg.addColorStop(0.5, 'rgba(238,249,255,0.46)');
+              sg.addColorStop(1, 'rgba(255,255,255,0)');
+              lc.fillStyle = sg;
+              lc.fillRect(-55, 0, 110, 512);
+              lc.restore();
+            }
+            lc.restore();
+          };
+          drawLegBevel(buildMonoLeftLegPath, leftShiftX, leftBow);
+          drawLegBevel(buildMonoRightLegPath, rightShiftX, rightBow);
+
+          // Top peak satin fold bridges
+          lc.strokeStyle = '#38bbf7';
+          lc.lineWidth = 4.6;
+          lc.lineCap = 'round';
+          lc.beginPath();
+          lc.moveTo(126 + leftShiftX * 0.78, 75 + topDrop);
+          lc.quadraticCurveTo(138 + leftShiftX * 0.74, 64.5 + topDrop, 151.5 + leftShiftX * 0.7, 71.5 + topDrop);
+          lc.stroke();
+          lc.beginPath();
+          lc.moveTo(381.8 + rightShiftX * 0.78, 75 + topDrop);
+          lc.quadraticCurveTo(369.8 + rightShiftX * 0.74, 64.5 + topDrop, 356.3 + rightShiftX * 0.7, 71.5 + topDrop);
+          lc.stroke();
+
+          lc.restore();
+          lc.restore();
+
+          // Stamp finished 3D emblem onto target canvas with perspective squash from yawDelta
+          const cosY = Math.max(0.28, Math.cos(yawDelta));
+          const drawW = scalePx * cosY;
+          const drawH = scalePx;
+          targetCtx.save();
+          targetCtx.globalAlpha *= alpha;
+          targetCtx.drawImage(logoBuf, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+          targetCtx.restore();
+        }
+
+        function renderMonoLogoAct(t, cam, horizonY) {
+          if (t < 2.95) return;
+
+          const tLocal = t - 3.0;
+          const enter = easeOutCubic(clamp01(tLocal / 0.55));
+          // In Act II (3.0 - 6.5s) the Mono Studio emblem takes center hero stage.
+          // In Act III+ (6.5 - 15.0s) it glides gracefully upward to crown the lockup!
+          const toCrown = easeInOutCubic(smoothstep(6.25, 7.25, t));
+          const fadeOut = 1 - smoothstep(14.15, 14.98, t);
+          const alpha = enter * fadeOut;
+          if (alpha <= 0.01) return;
+
+          const worldY = lerp(
+            aspectMode === '9:16' ? -68 : -58,
+            aspectMode === '9:16' ? -275 : -208,
+            toCrown,
+          );
+          const worldZ = lerp(0, 40, toCrown);
+          const p = project3D(0, worldY, worldZ, cam);
+          if (!p) return;
+
+          // Cinematic 3D yaw reveal in Act II settling cleanly facing camera
+          const revealYaw =
+            (1 - easeOutExpo(clamp01(tLocal / 1.45))) * 0.92 +
+            Math.sin(tLocal * 1.1) * 0.08 * (1 - toCrown) -
+            cam.yaw * 0.55;
+
+          const basePx = aspectMode === '9:16' ? 275 : 265;
+          const crownPx = aspectMode === '9:16' ? 116 : 92;
+          const scalePx = lerp(basePx, crownPx, toCrown) * p.s * lerp(0.82, 1.0, enter);
+
+          // Soft specular sweep during reveal and hero hold
+          let sheenPos = -1;
+          if (t >= 3.55 && t <= 4.75) sheenPos = (t - 3.55) / 1.2;
+          else if (t >= 11.0 && t <= 12.1) sheenPos = (t - 11.0) / 1.1;
+
+          // Contact shadow & soft reflection grounded on obsidian floor during Act II
+          if (toCrown < 0.95) {
+            const shadowAlpha = (1 - toCrown) * enter * 0.42;
+            const sg = ctx.createRadialGradient(p.x, horizonY + 14, 4, p.x, horizonY + 14, scalePx * 0.55);
+            sg.addColorStop(0, `rgba(0, 0, 0, ${shadowAlpha.toFixed(3)})`);
+            sg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = sg;
+            ctx.beginPath();
+            ctx.ellipse(p.x, horizonY + 14, scalePx * 0.55, 16, 0, 0, TAU);
+            ctx.fill();
+
+            // Soft planar reflection fading gracefully into dark slate floor
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, horizonY + 2, logicalW, logicalH - horizonY);
+            ctx.clip();
+            const reflY = horizonY + scalePx * 0.25;
+            ctx.translate(p.x, reflY);
+            ctx.scale(1, -0.58);
+            drawMonoStudio3DLogo(ctx, tLocal, revealYaw, scalePx, shadowAlpha * 0.34, -1, true);
+            ctx.restore();
+            const fadeMask = ctx.createLinearGradient(0, horizonY + 2, 0, logicalH - 36);
+            fadeMask.addColorStop(0, 'rgba(8,12,20,0.22)');
+            fadeMask.addColorStop(0.55, 'rgba(6,9,15,0.78)');
+            fadeMask.addColorStop(1, 'rgba(4,6,10,0.98)');
+            ctx.fillStyle = fadeMask;
+            ctx.fillRect(0, horizonY + 2, logicalW, logicalH - horizonY);
+          }
+
+          // Hero 3D logo draw
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          drawMonoStudio3DLogo(ctx, tLocal, revealYaw, scalePx, alpha, sheenPos, false);
+          ctx.restore();
+
+          // Clean architectural "MONO STUDIO" wordmark beneath emblem in Act II
+          const act2TextAlpha =
+            smoothstep(3.45, 4.15, t) * (1 - smoothstep(6.05, 6.65, t));
+          if (act2TextAlpha > 0.01) {
+            ctx.save();
+            ctx.globalAlpha = act2TextAlpha;
+            const ty = p.y + scalePx * 0.58;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = '#f4f0e8';
+            ctx.font = `600 ${Math.round((aspectMode === '9:16' ? 28 : 26) * p.s)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+            drawTrackedText(ctx, 'MONO STUDIO', p.x, ty, (aspectMode === '9:16' ? 11 : 12) * p.s);
+
+            const ruleW = 92 * p.s * easeOutCubic(smoothstep(3.75, 4.45, t));
+            ctx.fillStyle = 'rgba(232, 201, 138, 0.72)';
+            ctx.fillRect(p.x - ruleW, ty + 23 * p.s, ruleW * 2, 1.2);
+
+            ctx.fillStyle = 'rgba(232, 201, 138, 0.86)';
+            ctx.font = `500 ${Math.round(12 * p.s)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+            drawTrackedText(ctx, 'PRESENTS', p.x, ty + 41 * p.s, 6 * p.s);
+            ctx.restore();
+          }
+        }
+
+        function drawTrackedText(c, text, cx, y, tracking) {
+          if (!tracking) {
+            c.fillText(text, cx, y);
+            return;
+          }
+          const chars = Array.from(text);
+          let totalW = 0;
+          const widths = chars.map((ch) => {
+            const w = c.measureText(ch).width;
+            totalW += w;
+            return w;
+          });
+          totalW += tracking * Math.max(0, chars.length - 1);
+          let x = cx - totalW * 0.5;
+          for (let i = 0; i < chars.length; i++) {
+            c.fillText(chars[i], x + widths[i] * 0.5, y);
+            x += widths[i] + tracking;
+          }
+        }
+
+        function renderFireworks(t, cam, horizonY) {
+          for (const fw of fireworks) {
+            const dt = t - fw.t0;
+            // Ascending shell trail (0.55s before burst)
+            if (dt > -0.55 && dt < 0) {
+              const pUp = clamp01((dt + 0.55) / 0.55);
+              const e = easeOutCubic(pUp);
+              const sx = fw.x;
+              const sy = lerp(horizonY + 80, fw.y, e);
+              const pt = project3D(sx, sy, fw.z, cam);
+              if (pt) {
+                const ptTail = project3D(sx, sy + 52 * (1 - pUp * 0.4), fw.z, cam);
+                if (ptTail) {
+                  const lg = ctx.createLinearGradient(pt.x, pt.y, ptTail.x, ptTail.y);
+                  lg.addColorStop(0, 'rgba(255, 240, 200, 0.85)');
+                  lg.addColorStop(1, 'rgba(232, 190, 110, 0)');
+                  ctx.strokeStyle = lg;
+                  ctx.lineWidth = Math.max(1.2, 2.2 * pt.s);
+                  ctx.beginPath();
+                  ctx.moveTo(pt.x, pt.y);
+                  ctx.lineTo(ptTail.x, ptTail.y);
+                  ctx.stroke();
+                }
+              }
+              continue;
+            }
+            if (dt < 0 || dt > 3.1) continue;
+
+            // Brief subtle warm flash at burst origin (physical light bounce, NOT neon)
+            if (dt < 0.28) {
+              const center = project3D(fw.x, fw.y, fw.z, cam);
+              if (center) {
+                const fa = (1 - dt / 0.28) * 0.34;
+                const fr = 120 * fw.size * center.s * (0.4 + dt * 2.2);
+                const fg = ctx.createRadialGradient(center.x, center.y, 1, center.x, center.y, fr);
+                fg.addColorStop(0, `rgba(255, 244, 214, ${fa.toFixed(3)})`);
+                fg.addColorStop(1, 'rgba(232, 190, 110, 0)');
+                ctx.fillStyle = fg;
+                ctx.beginPath();
+                ctx.arc(center.x, center.y, fr, 0, TAU);
+                ctx.fill();
+              }
+            }
+
+            // Ballistic 3D particles with drag, gravity & tapered curved motion trails
+            const grav = 112;
+            for (const ptc of fw.particles) {
+              if (dt > ptc.life) continue;
+              const u = dt / ptc.life;
+              const k = ptc.drag;
+              const disp = (time) => (1 - Math.exp(-k * time)) / k;
+              const tPrev = Math.max(0, dt - 0.085);
+
+              const dNow = disp(dt);
+              const dPrev = disp(tPrev);
+              const px = fw.x + ptc.vx * dNow;
+              const py = fw.y + ptc.vy * dNow + 0.5 * grav * dt * dt * 0.65;
+              const pz = fw.z + ptc.vz * dNow;
+
+              const tx = fw.x + ptc.vx * dPrev;
+              const ty = fw.y + ptc.vy * dPrev + 0.5 * grav * tPrev * tPrev * 0.65;
+              const tz = fw.z + ptc.vz * dPrev;
+
+              const pNow = project3D(px, py, pz, cam);
+              const pPrev = project3D(tx, ty, tz, cam);
+              if (!pNow || !pPrev) continue;
+
+              const fade = Math.pow(1 - u, 1.45);
+              const twinkle = u > 0.55 ? 0.55 + 0.45 * Math.sin(dt * 34 + ptc.twinklePhase) : 1;
+              const alpha = fade * twinkle * (1 - smoothstep(13.8, 14.95, t));
+              if (alpha < 0.02) continue;
+
+              ctx.save();
+              ctx.globalAlpha = alpha * 0.72;
+              ctx.strokeStyle = ptc.color;
+              ctx.lineWidth = Math.max(0.9, ptc.size * pNow.s * 0.85);
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(pPrev.x, pPrev.y);
+              ctx.lineTo(pNow.x, pNow.y);
+              ctx.stroke();
+
+              // Crisp hot spark head
+              ctx.globalAlpha = alpha;
+              ctx.fillStyle = '#fff9eb';
+              ctx.beginPath();
+              ctx.arc(pNow.x, pNow.y, Math.max(0.9, ptc.size * pNow.s * 0.68), 0, TAU);
+              ctx.fill();
+              ctx.restore();
+
+              // Subtle floor reflection shimmer for low bright sparks
+              if (py < 180 && pNow.s > 0.55 && iLowEnough(py)) {
+                const ry = horizonY + (horizonY - pNow.y) * 0.45;
+                if (ry > horizonY && ry < logicalH) {
+                  ctx.fillStyle = ptc.color;
+                  ctx.globalAlpha = alpha * 0.12;
+                  ctx.fillRect(pNow.x - 1, ry, 2, 4);
+                  ctx.globalAlpha = 1;
+                }
+              }
+            }
+          }
+        }
+        const iLowEnough = (py) => py > -260;
+
+        function renderHero2027AndTitle(t, cam, horizonY) {
+          if (t < 6.4) return;
+          const enter = easeOutExpo(clamp01((t - 6.45) / 1.15));
+          const fadeOut = 1 - smoothstep(14.15, 14.98, t);
+          const alpha = enter * fadeOut;
+          if (alpha <= 0.01) return;
+
+          const riseY = lerp(88, aspectMode === '9:16' ? 40 : 62, enter);
+          const p = project3D(0, riseY, 0, cam);
+          if (!p) return;
+
+          const baseW = (aspectMode === '9:16' ? 620 : 820) * p.s * lerp(0.86, 1.0, enter);
+          const baseH = baseW * (340 / 980);
+          const yaw = -cam.yaw * 0.55 + Math.sin((t - 6.45) * 0.85) * 0.055 * (1 - smoothstep(10.5, 13.0, t));
+          const cosY = Math.max(0.55, Math.cos(yaw));
+          const drawW = baseW * cosY;
+          const drawH = baseH;
+
+          // Subtle planar reflection of 2027 on dark obsidian floor
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, horizonY + 1, logicalW, logicalH - horizonY);
+          ctx.clip();
+          const rc = reflectBuf.getContext('2d');
+          rc.clearRect(0, 0, 980, 340);
+          rc.drawImage(yearBuf, 0, 0, 980, 340);
+          const rg = rc.createLinearGradient(0, 40, 0, 300);
+          rg.addColorStop(0, 'rgba(0,0,0,0.92)');
+          rg.addColorStop(0.5, 'rgba(0,0,0,0.45)');
+          rg.addColorStop(1, 'rgba(0,0,0,0.0)');
+          rc.globalCompositeOperation = 'destination-out';
+          rc.fillStyle = rg;
+          rc.fillRect(0, 0, 980, 340);
+          rc.globalCompositeOperation = 'source-over';
+
+          const reflY = horizonY + drawH * 0.25;
+          ctx.globalAlpha = alpha * 0.28;
+          ctx.translate(p.x, reflY);
+          ctx.scale(1, -0.58);
+          ctx.drawImage(reflectBuf, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+          ctx.restore();
+
+          // Soft grounded contact shadow beneath 2027
+          const sh = ctx.createRadialGradient(p.x, horizonY + 12, 8, p.x, horizonY + 12, drawW * 0.52);
+          sh.addColorStop(0, `rgba(0, 0, 0, ${(alpha * 0.52).toFixed(3)})`);
+          sh.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = sh;
+          ctx.beginPath();
+          ctx.ellipse(p.x, horizonY + 12, drawW * 0.52, 16, 0, 0, TAU);
+          ctx.fill();
+
+          // 3D Extruded side depth slices for brushed gold "2027"
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.globalAlpha = alpha;
+          const slices = 18;
+          const extX = Math.sin(yaw) * 34 * p.s + 3 * p.s;
+          const extY = 10 * p.s;
+          for (let i = slices; i >= 1; i--) {
+            const f = i / slices;
+            ctx.drawImage(
+              yearSideBuf,
+              -drawW * 0.5 - extX * f,
+              -drawH * 0.5 + extY * f,
+              drawW,
+              drawH,
+            );
+          }
+
+          // Front brushed champagne-gold face
+          ctx.drawImage(yearBuf, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+
+          // Studio softbox diagonal specular sheen sweep across gold numerals (NO neon glow)
+          let sheen = -1;
+          if (t >= 7.1 && t <= 8.5) sheen = (t - 7.1) / 1.4;
+          else if (t >= 10.65 && t <= 12.1) sheen = (t - 10.65) / 1.45;
+          if (sheen > -0.2 && sheen < 1.2) {
+            ctx.save();
+            // Mask sweep strictly onto gold letter silhouette using a tiny offscreen compose
+            const sc = reflectBuf.getContext('2d');
+            sc.clearRect(0, 0, 980, 340);
+            sc.drawImage(yearBuf, 0, 0, 980, 340);
+            sc.globalCompositeOperation = 'source-in';
+            const sx = lerp(-160, 1120, sheen);
+            sc.save();
+            sc.translate(sx, 0);
+            sc.transform(1, 0, -0.35, 1, 0, 0);
+            const sg = sc.createLinearGradient(-95, 0, 95, 0);
+            sg.addColorStop(0, 'rgba(255,250,235,0)');
+            sg.addColorStop(0.5, 'rgba(255,250,235,0.64)');
+            sg.addColorStop(1, 'rgba(255,250,235,0)');
+            sc.fillStyle = sg;
+            sc.fillRect(-95, 0, 190, 340);
+            sc.restore();
+            sc.globalCompositeOperation = 'source-over';
+            ctx.drawImage(reflectBuf, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+            ctx.restore();
+          }
+          ctx.restore();
+
+          // Act IV–V Monumental "HAPPY NEW YEAR" title positioned cleanly BELOW the M crown & ABOVE 2027
+          const titleAlpha = smoothstep(9.95, 10.85, t) * fadeOut;
+          if (titleAlpha > 0.01) {
+            const titleLift = lerp(16, 0, easeOutCubic(smoothstep(9.95, 10.85, t)));
+            const titleY = p.y - drawH * 0.50 - (aspectMode === '9:16' ? 22 : 16) * p.s + titleLift;
+            const fontSize = Math.round((aspectMode === '9:16' ? 30 : 34) * p.s);
+            const tracking = (aspectMode === '9:16' ? 8 : 13) * p.s;
+
+            ctx.save();
+            ctx.globalAlpha = titleAlpha;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+            ctx.fillStyle = '#f6f2ea';
+            drawTrackedText(ctx, 'HAPPY NEW YEAR', p.x, titleY, tracking);
+
+            // Signature hairline brass rules left/right of subtitle (exact measured gap so zero overlap in 16:9 & 9:16)
+            const footerFontPx = Math.round((aspectMode === '9:16' ? 16 : 15) * p.s);
+            const footerTrack = (aspectMode === '9:16' ? 7 : 9) * p.s;
+            const lineLen = (aspectMode === '9:16' ? 68 : 112) * p.s * easeOutCubic(smoothstep(10.25, 11.1, t));
+            const footerY = p.y + drawH * 0.44 + (aspectMode === '9:16' ? 58 : 26) * p.s;
+            ctx.fillStyle = 'rgba(240, 209, 142, 0.90)';
+            ctx.font = `500 ${footerFontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+            const monoText = 'MONO STUDIO';
+            const monoChars = Array.from(monoText);
+            const monoW =
+              monoChars.reduce((acc, ch) => acc + ctx.measureText(ch).width, 0) +
+              footerTrack * Math.max(0, monoChars.length - 1);
+            drawTrackedText(ctx, monoText, p.x, footerY, footerTrack);
+
+            const gap = monoW * 0.5 + 18 * p.s;
+            ctx.fillStyle = 'rgba(240, 209, 142, 0.54)';
+            ctx.fillRect(p.x - gap - lineLen, footerY - 0.6, lineLen, 1.2);
+            ctx.fillRect(p.x + gap, footerY - 0.6, lineLen, 1.2);
+
+            // Subtle closing wish line in Act IV–V
+            const subAlpha = smoothstep(11.1, 11.9, t) * fadeOut;
+            if (subAlpha > 0.01) {
+              ctx.globalAlpha = subAlpha * 0.88;
+              ctx.fillStyle = '#d3deeb';
+              ctx.font = `400 ${Math.round((aspectMode === '9:16' ? 14 : 13) * p.s)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+              drawTrackedText(ctx, 'WISHING YOU BRILLIANT CODE & CREATIVITY', p.x, footerY + 26 * p.s, 3.0 * p.s);
+            }
+            ctx.restore();
+          }
+        }
+
+        function renderConfetti(t, cam) {
+          if (t < 6.6) return;
+          const fadeOut = 1 - smoothstep(14.1, 14.98, t);
+          if (fadeOut <= 0.01) return;
+
+          const projected = [];
+          for (const c of confetti) {
+            const dt = t - c.delay;
+            if (dt < 0) continue;
+            const x = c.x0 + Math.sin(dt * c.swayFreq + c.swayPhase) * c.swayAmp;
+            const y = c.y0 + dt * c.vy;
+            const z = c.z0 + Math.cos(dt * c.swayFreq * 0.7 + c.swayPhase) * 28;
+            if (y > 460 || y < -480) continue;
+            const p = project3D(x, y, z, cam);
+            if (!p || p.x < -30 || p.x > logicalW + 30 || p.y < -30 || p.y > logicalH + 30) continue;
+            projected.push({ c, p, dt });
+          }
+
+          projected.sort((a, b) => b.p.z - a.p.z);
+
+          for (const item of projected) {
+            const { c, p, dt } = item;
+            const rx = c.rx0 + c.vrx * dt;
+            const ry = c.ry0 + c.vry * dt;
+            const rz = c.rz0 + c.vrz * dt;
+            const cosX = Math.cos(rx);
+            const cosY = Math.cos(ry);
+            const frontFacing = cosX * cosY >= 0;
+            const w = c.w * p.s * Math.max(0.18, Math.abs(cosY));
+            const h = c.h * p.s * Math.max(0.22, Math.abs(cosX));
+            // Real directional light specular glint (not neon)
+            const glint = Math.pow(Math.max(0, Math.abs(cosX * cosY)), 6);
+            const depthFade = smoothstep(25, 190, p.z) * (1 - smoothstep(950, 1400, p.z));
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(rz);
+            ctx.globalAlpha = fadeOut * depthFade * 0.92;
+            ctx.fillStyle = frontFacing ? c.colorFront : c.colorBack;
+            ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+            if (glint > 0.6) {
+              ctx.fillStyle = `rgba(255, 250, 232, ${((glint - 0.6) * 1.1).toFixed(3)})`;
+              ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+            }
+            ctx.restore();
+          }
+        }
+
+        function renderFinishingGrade(t) {
+          // Delicate film grain pattern to eliminate gradient banding
+          const pat = ctx.createPattern(grainTile, 'repeat');
+          if (pat) {
+            ctx.fillStyle = pat;
+            ctx.fillRect(0, 0, logicalW, logicalH);
+          }
+
+          // Subtle luxury cinema vignette
+          const vg = ctx.createRadialGradient(
+            logicalW * 0.5,
+            logicalH * 0.48,
+            Math.min(logicalW, logicalH) * 0.34,
+            logicalW * 0.5,
+            logicalH * 0.5,
+            Math.max(logicalW, logicalH) * 0.72,
+          );
+          vg.addColorStop(0, 'rgba(0,0,0,0)');
+          vg.addColorStop(1, 'rgba(2,4,8,0.58)');
+          ctx.fillStyle = vg;
+          ctx.fillRect(0, 0, logicalW, logicalH);
+
+          // Cinema letterbox bars gently framing 16:9 widescreen film feel
+          if (aspectMode === '16:9') {
+            ctx.fillStyle = '#030508';
+            ctx.fillRect(0, 0, logicalW, 44);
+            ctx.fillRect(0, logicalH - 44, logicalW, 44);
+          }
+
+          // Smooth fade-in from obsidian & fade-out at 15.0s
+          const fadeIn = 1 - smoothstep(0.0, 0.55, t);
+          const fadeOut = smoothstep(14.3, 15.0, t);
+          const veil = Math.max(fadeIn, fadeOut);
+          if (veil > 0.005) {
+            ctx.fillStyle = `rgba(3, 5, 9, ${veil.toFixed(3)})`;
+            ctx.fillRect(0, 0, logicalW, logicalH);
+          }
+        }
+
+        function renderFrame(t) {
+          const safeT = Math.max(0, Math.min(DURATION, t));
+          const cam = computeCamera(safeT);
+          const horizonY = renderBackgroundAndFloor(safeT, cam);
+          renderAtmosphereDust(safeT, cam);
+          renderFireworks(safeT, cam, horizonY);
+          renderCountdown(safeT, cam);
+          renderHero2027AndTitle(safeT, cam, horizonY);
+          renderMonoLogoAct(safeT, cam, horizonY);
+          renderConfetti(safeT, cam);
+          renderFinishingGrade(safeT);
+        }
+
+        // ─────────────────────────────────────────────────────────────────────
+        // 6. Procedural Web Audio Studio Soundtrack (100% zero external files)
+        // ─────────────────────────────────────────────────────────────────────
+        let audioCtx = null;
+        let audioGain = null;
+        let audioEnabled = true;
+        let activeNodes = [];
+        let lastAudioTime = -1;
+        let triggeredCues = new Set();
+
+        function ensureAudio() {
+          if (audioCtx) {
+            if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+            return;
+          }
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          audioCtx = new AC();
+          audioGain = audioCtx.createGain();
+          audioGain.gain.value = audioEnabled ? 0.55 : 0;
+          audioGain.connect(audioCtx.destination);
+        }
+
+        function playTick(pitch = 920) {
+          if (!audioCtx || !audioGain || !audioEnabled) return;
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(pitch, now);
+          osc.frequency.exponentialRampToValueAtTime(pitch * 0.42, now + 0.045);
+          g.gain.setValueAtTime(0.26, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+          osc.connect(g).connect(audioGain);
+          osc.start(now);
+          osc.stop(now + 0.06);
+          activeNodes.push(osc);
+        }
+
+        function playSoftChime(freqs, dur = 1.6, vol = 0.14) {
+          if (!audioCtx || !audioGain || !audioEnabled) return;
+          const now = audioCtx.currentTime;
+          freqs.forEach((f, i) => {
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+            osc.frequency.setValueAtTime(f, now + i * 0.035);
+            g.gain.setValueAtTime(0.0001, now + i * 0.035);
+            g.gain.linearRampToValueAtTime(vol / freqs.length, now + i * 0.035 + 0.04);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.035 + dur);
+            osc.connect(g).connect(audioGain);
+            osc.start(now + i * 0.035);
+            osc.stop(now + i * 0.035 + dur + 0.05);
+            activeNodes.push(osc);
+          });
+        }
+
+        function playFireworkBoom(size = 1) {
+          if (!audioCtx || !audioGain || !audioEnabled) return;
+          const now = audioCtx.currentTime;
+          // Deep sub-bass thump
+          const sub = audioCtx.createOscillator();
+          const subG = audioCtx.createGain();
+          sub.type = 'sine';
+          sub.frequency.setValueAtTime(98 + Math.random() * 14, now);
+          sub.frequency.exponentialRampToValueAtTime(28, now + 0.38);
+          subG.gain.setValueAtTime(0.28 * Math.min(1.25, size), now);
+          subG.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+          sub.connect(subG).connect(audioGain);
+          sub.start(now);
+          sub.stop(now + 0.5);
+
+          // Filtered noise burst (realistic air pop + soft tail)
+          const bufLen = Math.floor(audioCtx.sampleRate * 0.55);
+          const buf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < bufLen; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.22));
+          }
+          const src = audioCtx.createBufferSource();
+          src.buffer = buf;
+          const lp = audioCtx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(1700, now);
+          lp.frequency.exponentialRampToValueAtTime(260, now + 0.5);
+          const ng = audioCtx.createGain();
+          ng.gain.setValueAtTime(0.18 * Math.min(1.2, size), now);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+          src.connect(lp).connect(ng).connect(audioGain);
+          src.start(now);
+          src.stop(now + 0.55);
+          activeNodes.push(sub, src);
+        }
+
+        function updateAudioCues(t) {
+          if (!playing || !audioEnabled || !audioCtx || audioCtx.state !== 'running') return;
+          if (t < lastAudioTime - 0.1) triggeredCues.clear();
+          lastAudioTime = t;
+
+          const cue = (id, timeSec, fn) => {
+            if (!triggeredCues.has(id) && t >= timeSec && t < timeSec + 0.2) {
+              triggeredCues.add(id);
+              fn();
+            }
+          };
+
+          cue('tick3', 0.06, () => playTick(860));
+          cue('tick2', 1.04, () => playTick(960));
+          cue('tick1', 2.02, () => playTick(1080));
+          cue('logoReveal', 3.0, () => playSoftChime([261.63, 392.0, 523.25, 659.25], 2.2, 0.34));
+          cue('yearRise', 6.45, () => playSoftChime([196.0, 293.66, 392.0, 493.88], 2.4, 0.3));
+          fireworks.forEach((fw, i) => {
+            cue(`fw-${i}`, fw.t0, () => playFireworkBoom(fw.size));
+          });
+          cue('heroChord', 10.42, () =>
+            playSoftChime([130.81, 261.63, 329.63, 392.0, 493.88, 587.33], 3.8, 0.52),
+          );
+          cue('outroShimmer', 12.6, () => playSoftChime([523.25, 659.25, 783.99, 1046.5], 2.2, 0.22));
+        }
+
+        // ─────────────────────────────────────────────────────────────────────
+        // 7. Playback Loop & Controls
+        // ─────────────────────────────────────────────────────────────────────
+        let currentTime = 0;
+        let playing = true;
+        let lastTs = null;
+        let rafId = 0;
+        let recording = false;
+
+        const btnPlay = document.getElementById('btn-play');
+        const btnReplay = document.getElementById('btn-replay');
+        const btnAudio = document.getElementById('btn-audio');
+        const btn16x9 = document.getElementById('btn-16x9');
+        const btn9x16 = document.getElementById('btn-9x16');
+        const btnRecord = document.getElementById('btn-record');
+        const btnMp4 = document.getElementById('btn-mp4');
+        const scrubber = document.getElementById('scrubber');
+        const timeReadout = document.getElementById('time-readout');
+        const actLabel = document.getElementById('act-label');
+        const dockWrap = document.getElementById('dock-wrap');
+        const btnToggleDock = document.getElementById('btn-toggle-dock');
+
+        function describeAct(t) {
+          if (t < 3.0) return 'Act I · Countdown';
+          if (t < 6.5) return 'Act II · Mono Studio';
+          if (t < 10.5) return 'Act III · 2027 & Fireworks';
+          if (t < 13.0) return 'Act IV · Happy New Year';
+          return 'Act V · Outro';
+        }
+
+        function syncHud() {
+          scrubber.value = currentTime.toFixed(2);
+          timeReadout.textContent = `${currentTime.toFixed(1)}s / ${DURATION.toFixed(1)}s`;
+          actLabel.textContent = describeAct(currentTime);
+          btnPlay.textContent = playing ? 'Pause' : 'Play';
+        }
+
+        function tick(ts) {
+          if (lastTs === null) lastTs = ts;
+          const dt = Math.min(0.05, (ts - lastTs) / 1000);
+          lastTs = ts;
+
+          if (playing) {
+            currentTime += dt;
+            if (currentTime >= DURATION) {
+              currentTime = DURATION;
+              playing = false;
+              renderFrame(currentTime);
+              syncHud();
+            } else {
+              updateAudioCues(currentTime);
+              renderFrame(currentTime);
+              syncHud();
+            }
+          }
+          rafId = requestAnimationFrame(tick);
+        }
+
+        btnPlay.addEventListener('click', () => {
+          ensureAudio();
+          if (currentTime >= DURATION) {
+            currentTime = 0;
+            triggeredCues.clear();
+          }
+          playing = !playing;
+          lastTs = null;
+          syncHud();
+        });
+
+        btnReplay.addEventListener('click', () => {
+          ensureAudio();
+          currentTime = 0;
+          triggeredCues.clear();
+          playing = true;
+          lastTs = null;
+          syncHud();
+        });
+
+        btnAudio.addEventListener('click', () => {
+          ensureAudio();
+          audioEnabled = !audioEnabled;
+          if (audioGain) audioGain.gain.value = audioEnabled ? 0.55 : 0;
+          btnAudio.textContent = audioEnabled ? 'Sound On' : 'Muted';
+          btnAudio.classList.toggle('active', audioEnabled);
+        });
+
+        btn16x9.addEventListener('click', () => {
+          setCanvasResolution('16:9');
+          btn16x9.classList.add('active');
+          btn9x16.classList.remove('active');
+          renderFrame(currentTime);
+        });
+
+        btn9x16.addEventListener('click', () => {
+          setCanvasResolution('9:16');
+          btn9x16.classList.add('active');
+          btn16x9.classList.remove('active');
+          renderFrame(currentTime);
+        });
+
+        scrubber.addEventListener('input', () => {
+          currentTime = Number(scrubber.value);
+          triggeredCues.clear();
+          lastAudioTime = currentTime;
+          renderFrame(currentTime);
+          syncHud();
+        });
+
+        btnToggleDock.addEventListener('click', () => {
+          const collapsed = dockWrap.classList.toggle('collapsed');
+          btnToggleDock.textContent = collapsed ? '▴ Show Controls' : '▾ Hide Controls';
+        });
+
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'h' || e.key === 'H') {
+            btnToggleDock.click();
+          } else if (e.key === ' ') {
+            e.preventDefault();
+            btnPlay.click();
+          }
+        });
+
+        // Browser WebM export with procedural soundtrack
+        btnRecord.addEventListener('click', async () => {
+          if (recording || typeof MediaRecorder === 'undefined') return;
+          ensureAudio();
+          recording = true;
+          btnRecord.disabled = true;
+          btnRecord.textContent = 'Recording 15s…';
+
+          const stream = canvas.captureStream(30);
+          if (audioCtx && audioGain) {
+            const dest = audioCtx.createMediaStreamDestination();
+            audioGain.connect(dest);
+            dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
+          }
+          const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+            ? 'video/webm;codecs=vp9,opus'
+            : 'video/webm';
+          const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+          const chunks = [];
+          recorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+          };
+          recorder.onstop = () => {
+            const blob = new Blob(chunks, { type: mime });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `mono-studio-happy-new-year-2027-${aspectMode.replace(':', 'x')}.webm`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+            recording = false;
+            btnRecord.disabled = false;
+            btnRecord.textContent = 'Export WebM';
+          };
+
+          currentTime = 0;
+          triggeredCues.clear();
+          playing = true;
+          lastTs = null;
+          recorder.start();
+          setTimeout(() => {
+            if (recorder.state !== 'inactive') recorder.stop();
+          }, DURATION * 1000 + 180);
+        });
+
+        // Show pre-rendered MP4 button only if a real video file is hosted alongside this page
+        fetch('./mono-studio-happy-new-year-2027.mp4', { method: 'HEAD' })
+          .then((res) => {
+            const ct = res.headers.get('content-type') || '';
+            if (res.ok && ct.includes('video/')) btnMp4.style.display = 'inline-flex';
+          })
+          .catch(() => {});
+
+        // Deterministic external control API for Playwright visual verification & MP4 rendering
+        window.__NEW_YEAR_CTRL = {
+          getDuration: () => DURATION,
+          pause: () => {
+            playing = false;
+            syncHud();
+          },
+          play: () => {
+            playing = true;
+            lastTs = null;
+            syncHud();
+          },
+          seek: (t) => {
+            playing = false;
+            currentTime = Math.max(0, Math.min(DURATION, Number(t) || 0));
+            renderFrame(currentTime);
+            syncHud();
+          },
+          setAspect: (mode) => {
+            setCanvasResolution(mode === '9:16' ? '9:16' : '16:9');
+            renderFrame(currentTime);
+          },
+          setCaptureMode: (on) => {
+            document.body.classList.toggle('capture-mode', Boolean(on));
+          },
+          getCanvasDataUrl: () => canvas.toDataURL('image/jpeg', 0.94),
+        };
+
+        renderFrame(0);
+        syncHud();
+        rafId = requestAnimationFrame(tick);
+      })();
+    </script>
+  </body>
+</html>
